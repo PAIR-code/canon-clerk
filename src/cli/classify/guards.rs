@@ -16,7 +16,7 @@
 
 use super::ClassifyArgs;
 use crate::caseload::{ClassificationOutcome, HeuristicNode, normalize_classification_score};
-use crate::classify::{DEFAULT_CLASSIFY_THRESHOLD, ENV_CLASSIFY_THRESHOLD};
+use crate::classify::{ClassifyError, DEFAULT_CLASSIFY_THRESHOLD, ENV_CLASSIFY_THRESHOLD};
 use crate::cli::CliError;
 use crate::cli::node_args::UnqualifiedTuningHints;
 use crate::cli::provenance::StageDisposition;
@@ -68,6 +68,36 @@ pub(crate) fn resolve_classify_threshold(
     }
 
     Ok(DEFAULT_CLASSIFY_THRESHOLD)
+}
+
+/// Maps a domain [`ClassifyError`] to an exit-code-2 [`CliError`] with actionable CLI remediation hints.
+pub(crate) fn map_classify_error(err: ClassifyError) -> CliError {
+    match err {
+        ClassifyError::InvalidThreshold { detail } => CliError::usage(format!(
+            "Invalid classify threshold: {detail}.\n  \
+             Hint: Pass a finite float in `[0.0, 1.0]` via `--classify-threshold <FLOAT>` or `{ENV_CLASSIFY_THRESHOLD}` (default: `{DEFAULT_CLASSIFY_THRESHOLD}`)."
+        )),
+        ClassifyError::MissingIntent => CliError::usage(
+            "Prospective classification requires a non-empty design intent.\n  \
+             Hint: Pass inquiry text (`canon-clerk classify \"...\"` or `--intent <TEXT>` on `apprise`), `--github-issue [<NUMBER>]`, or `--caseload <PATH|->` with `.intake.intent` populated.",
+        ),
+        ClassifyError::MissingSurvey => CliError::usage(
+            "Missing upstream `.survey` namespace required by `classify`.\n  \
+             Hint: Run `canon-clerk survey` first or let `classify`/`apprise` execute the `[intake, survey, configure, classify]` closure without a partial `--caseload`.",
+        ),
+        ClassifyError::MissingConfig => CliError::usage(
+            "Missing upstream `.config.nodes.classify` binding required by `classify`.\n  \
+             Hint: Run `canon-clerk configure` or pass `--provider <slug>` / `--classify-model <PROVIDER:MODEL>`.",
+        ),
+        ClassifyError::UnsupportedGenerativeModel { specifier } => CliError::usage(format!(
+            "Model `{specifier}` is a generative model, but `classify` requires a discriminative `Noul` model.\n  \
+             Hint: Configure a discriminative model via `--classify-model <PROVIDER:MODEL>` or `CANON_CLERK_CLASSIFY_MODEL` (for example, `google:gemini-decision-1`)."
+        )),
+        ClassifyError::Provider(provider_err) => CliError::usage(format!(
+            "Classify provider error: {provider_err}.\n  \
+             Hint: Verify your provider credentials/endpoint (`canon-clerk probe`) or adjust `--timeout` / `--max-retries` / `--classify-model`."
+        )),
+    }
 }
 
 /// Maps a [`ClassificationOutcome`] to its Pipeline Funnel Provenance [`StageDisposition`].

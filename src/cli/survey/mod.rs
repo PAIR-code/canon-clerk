@@ -117,6 +117,13 @@ impl SurveyPolicyArgs {
     }
 
     /// Resolves effective [`SurveyOptions`] using CLI flags and environment variables.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if `--survey-max-file-chars`,
+    /// `--survey-max-total-chars`, `CANON_CLERK_SURVEY_MAX_FILE_CHARS`, or
+    /// `CANON_CLERK_SURVEY_MAX_TOTAL_CHARS` contains a non-integer, zero, or otherwise
+    /// invalid ceiling value.
     pub fn resolve_options(
         &self,
         env: &BTreeMap<String, String>,

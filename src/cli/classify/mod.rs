@@ -17,7 +17,9 @@
 mod guards;
 mod render;
 
-pub(crate) use guards::{classify_disposition_for_outcome, resolve_classify_threshold};
+pub(crate) use guards::{
+    classify_disposition_for_outcome, map_classify_error, resolve_classify_threshold,
+};
 
 use crate::caseload::{Caseload, CaseloadSurvey, HeuristicNode};
 use crate::classify::{ClassifyOptions, execute_classify};
@@ -379,7 +381,7 @@ fn run_classify_configure_and_stage(
                 execute_classify(&classify_opts, configured, &instrumented)
             }
         })
-        .map_err(|err| CliError::usage(err.to_string()))?;
+        .map_err(map_classify_error)?;
 
     Ok((final_caseload, configure_disp))
 }

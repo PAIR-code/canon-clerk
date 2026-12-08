@@ -24,7 +24,7 @@ use crate::caseload::{
 use crate::classify::{ClassifyOptions, execute_classify};
 use crate::cli::CliError;
 use crate::cli::args::CanonSelectionArgs;
-use crate::cli::classify::classify_disposition_for_outcome;
+use crate::cli::classify::{classify_disposition_for_outcome, map_classify_error};
 use crate::cli::closure::{ClosureBackend, has_provider_overrides, merge_metadata_onto_intake};
 use crate::cli::provenance::StageDisposition;
 use crate::cli::runners::{
@@ -221,7 +221,7 @@ fn resolve_apprise_classify(
                 execute_classify(&classify_opts, configured, &instrumented)
             }
         })
-        .map_err(|err| CliError::usage(err.to_string()))?;
+        .map_err(map_classify_error)?;
     let disp = out
         .classification
         .as_ref()
