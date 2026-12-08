@@ -79,7 +79,7 @@ flowchart LR
 2. **Honest Greenfield Degradation:** When `.survey.files` is empty, `classify` omits the `in_scope` question from the `Noul` batch, sets `survey_grounded: false`, and omits `scores.in_scope` rather than fabricating a synthetic score.
 3. **Deterministic Outcome Precedence:** Safety gates strictly dominate scope and actionability gates regardless of model score ordering:
    $$\texttt{adversarial}\;(\texttt{good\_faith} < \tau) \;\succ\; \texttt{out\_of\_scope}\;(\texttt{survey\_grounded} \land \texttt{in\_scope} < \tau) \;\succ\; \texttt{non\_actionable}\;(\texttt{actionable} < \tau) \;\succ\; \texttt{eligible}$$
-4. **Deterministic Kind Resolution:** `kind` is always resolved from `{bug_report, change_proposal, question}` (even for `non_actionable`, `out_of_scope`, or `adversarial` inquiries) by selecting the highest-scoring dimension $\ge \tau$ with deterministic tie-breaking (`change_proposal` $\succ$ `bug_report` $\succ$ `question`), falling back to `"other"` when all three score $< \tau$.
+4. **Deterministic Kind Resolution:** `kind` is always resolved from `{bug_report, change_proposal, question}` (even for `non_actionable`, `out_of_scope`, or `adversarial` inquiries) by selecting the highest-scoring dimension $\ge \tau$ with deterministic tie-breaking (`change_proposal` $\succ$ `bug_report` $\succ$ `question`), falling back to `"other"` when all candidate kind dimensions score $< \tau$.
 
 ---
 
@@ -89,7 +89,7 @@ flowchart LR
    - Verifies that non-empty prospective design intent is present on `caseload.intake.intent` (failing fast with exit code `2` when missing or blank).
    - Reads `.survey` from the cumulative `Caseload` (failing fast with exit code `2` if missing). When `.survey.files` is non-empty, renders the surveyed repository identity files in deterministic lexicographical path order as bounded shared context alongside the inquiry payload; when `.survey.files` is empty, marks `survey_grounded = false` and omits repository context framing.
 2. **Single-Pass Parallel `Noul` Classification (`Discriminator` Required):**
-   - Evaluates the shared inquiry + survey context in a **single discriminative forward pass** (5 `Noul`s when ungrounded, 6 `Noul`s when `survey_grounded: true`, zero output tokens) using `caseload.config.nodes.classify`, which strictly requires a `Discriminator` model ([`../providers.md` §2–§3](../providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities)).
+   - Evaluates the shared inquiry + survey context in a **single discriminative forward pass** (omitting `in_scope` from the `Noul` batch when ungrounded, including `in_scope` when `survey_grounded: true`, zero output tokens) using `caseload.config.nodes.classify`, which strictly requires a `Discriminator` model ([`../providers.md` §2–§3](../providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities)).
    - Executes over the shared pooled provider transport ([`../transport.md`](../transport.md)), emitting `ProviderRetry` and per-call `ModelCall` telemetry alongside `StageStart` / `StageFinish` with `stage: "classify"`.
    - Enforces the active model's `DecisionBudgetProfile` state character ceiling ([`../providers.md` §4](../providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)), truncating oversized inquiry text deterministically on a Unicode scalar boundary when necessary so single-pass classification fits within context bounds.
 3. **Deterministic Threshold Gating (`--classify-threshold`, default: `0.50`):**
