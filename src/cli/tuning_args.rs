@@ -41,10 +41,26 @@ pub struct RejectedUnqualifiedTuningArgs {
     pub(crate) rejected_max_concurrent_calls: Option<String>,
 }
 
+/// Subcommand-specific remediation hints for rejecting unqualified or retired tuning flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnqualifiedTuningHints<'a> {
+    /// Subcommand name displayed in usage diagnostics (for example, `"classify"` or `"audit"`).
+    pub subcommand: &'a str,
+    /// Stage-prefixed threshold flag hint inserted after `Hint: Pass stage-prefixed `.
+    pub threshold_hint: &'a str,
+    /// Stage-prefixed model flag hint inserted after `Hint: Pass --provider <slug> or stage-prefixed `.
+    pub model_hint: &'a str,
+    /// Optional batch-size flag hint; when `None`, falls back to
+    /// `"per-stage `--apprise-batch-size <COUNT>` or `--docket-batch-size <COUNT>`"`.
+    pub batch_hint: Option<&'a str>,
+    /// Stage-prefixed concurrency flag hint inserted after `Hint: Pass stage-prefixed `.
+    pub concurrency_hint: &'a str,
+}
+
 impl RejectedUnqualifiedTuningArgs {
     /// Rejects any ambiguous unqualified or retired alias CLI flag with exit code `2` and an actionable `Hint:`.
     ///
-    /// When `batch_hint` is `None`, the batch-size remediation hint falls back to
+    /// When `hints.batch_hint` is `None`, the batch-size remediation hint falls back to
     /// `"per-stage `--apprise-batch-size <COUNT>` or `--docket-batch-size <COUNT>`"`.
     ///
     /// # Errors
@@ -52,24 +68,20 @@ impl RejectedUnqualifiedTuningArgs {
     /// Returns a usage [`CliError`] (exit code `2`) if any unqualified or retired tuning flag
     /// (`--threshold`, `--model`, `--batch-size`, `--max-canons-per-call`, `--concurrency`, or
     /// `--max-concurrent-calls`) is supplied.
-    pub fn validate(
-        &self,
-        subcommand: &str,
-        threshold_hint: &str,
-        model_hint: &str,
-        batch_hint: Option<&str>,
-        concurrency_hint: &str,
-    ) -> Result<(), CliError> {
+    pub fn validate(&self, hints: &UnqualifiedTuningHints<'_>) -> Result<(), CliError> {
+        let subcommand = hints.subcommand;
         if self.rejected_threshold.is_some() {
             return Err(CliError::usage(format!(
                 "Ambiguous unqualified flag `--threshold` is disallowed on `canon-clerk {subcommand}`.\n  \
-                 Hint: Pass stage-prefixed {threshold_hint}."
+                 Hint: Pass stage-prefixed {}.",
+                hints.threshold_hint
             )));
         }
         if self.rejected_model.is_some() {
             return Err(CliError::usage(format!(
                 "Ambiguous unqualified flag `--model` is disallowed on `canon-clerk {subcommand}`.\n  \
-                 Hint: Pass `--provider <slug>` or stage-prefixed {model_hint}."
+                 Hint: Pass `--provider <slug>` or stage-prefixed {}.",
+                hints.model_hint
             )));
         }
         for flag in [
@@ -77,7 +89,7 @@ impl RejectedUnqualifiedTuningArgs {
             ("--max-canons-per-call", &self.rejected_max_canons_per_call),
         ] {
             if flag.1.is_some() {
-                let hint = batch_hint.unwrap_or(
+                let hint = hints.batch_hint.unwrap_or(
                     "per-stage `--apprise-batch-size <COUNT>` or `--docket-batch-size <COUNT>`",
                 );
                 return Err(CliError::usage(format!(
@@ -97,8 +109,8 @@ impl RejectedUnqualifiedTuningArgs {
             if flag.1.is_some() {
                 return Err(CliError::usage(format!(
                     "Unqualified flag `{}` is disallowed on `canon-clerk {subcommand}`.\n  \
-                     Hint: Pass stage-prefixed {concurrency_hint}.",
-                    flag.0
+                     Hint: Pass stage-prefixed {}.",
+                    flag.0, hints.concurrency_hint
                 )));
             }
         }

@@ -57,13 +57,14 @@ pub(super) fn validate_apprise_preflight(
 }
 
 pub(super) fn ensure_stage_prefixed_threshold_flags(args: &AppriseArgs) -> Result<(), CliError> {
-    args.rejected_unqualified.validate(
-        "apprise",
-        "`--apprise-threshold <FLOAT>` (or set `CANON_CLERK_APPRISE_THRESHOLD`)",
-        "`--apprise-model <PROVIDER:MODEL>`",
-        Some("`--apprise-batch-size <COUNT>`"),
-        "`--apprise-concurrency <COUNT>`",
-    )?;
+    args.rejected_unqualified
+        .validate(&crate::cli::node_args::UnqualifiedTuningHints {
+            subcommand: "apprise",
+            threshold_hint: "`--apprise-threshold <FLOAT>` (or set `CANON_CLERK_APPRISE_THRESHOLD`)",
+            model_hint: "`--apprise-model <PROVIDER:MODEL>`",
+            batch_hint: Some("`--apprise-batch-size <COUNT>`"),
+            concurrency_hint: "`--apprise-concurrency <COUNT>`",
+        })?;
     let _ = args.models.resolve_node_models()?;
     if args.rejected_docket_threshold.is_some() {
         return Err(CliError::usage(

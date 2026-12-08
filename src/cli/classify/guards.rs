@@ -18,6 +18,7 @@ use super::ClassifyArgs;
 use crate::caseload::{ClassificationOutcome, HeuristicNode, normalize_classification_score};
 use crate::classify::{DEFAULT_CLASSIFY_THRESHOLD, ENV_CLASSIFY_THRESHOLD};
 use crate::cli::CliError;
+use crate::cli::node_args::UnqualifiedTuningHints;
 use crate::cli::provenance::StageDisposition;
 use crate::configure::StoredConfig;
 use crate::github::{GithubChecksClient, resolve_github_issue_inquiry};
@@ -81,13 +82,14 @@ pub(crate) fn classify_disposition_for_outcome(outcome: ClassificationOutcome) -
 }
 
 pub(super) fn validate_classify_flags(args: &ClassifyArgs) -> Result<(), CliError> {
-    args.rejected_unqualified.validate(
-        "classify",
-        "`--classify-threshold <FLOAT>` (or set `CANON_CLERK_CLASSIFY_THRESHOLD`)",
-        "`--classify-model <PROVIDER:MODEL>`",
-        None,
-        "a stage-prefixed `--<stage>-concurrency <COUNT>` on multi-batch stages",
-    )?;
+    args.rejected_unqualified
+        .validate(&UnqualifiedTuningHints {
+            subcommand: "classify",
+            threshold_hint: "`--classify-threshold <FLOAT>` (or set `CANON_CLERK_CLASSIFY_THRESHOLD`)",
+            model_hint: "`--classify-model <PROVIDER:MODEL>`",
+            batch_hint: None,
+            concurrency_hint: "a stage-prefixed `--<stage>-concurrency <COUNT>` on multi-batch stages",
+        })?;
     let _ = args.models.resolve_node_models()?;
     for (flag, val) in [
         ("--apprise-threshold", &args.rejected_apprise_threshold),

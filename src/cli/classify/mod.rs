@@ -48,14 +48,14 @@ use std::path::Path;
 const CLASSIFY_EXAMPLES: &str = "\
 Examples:
   # Classify inline prospective intent against repo survey context:
-  canon-clerk classify --intent \"Add a --format json flag to the CLI subcommands\"
+  canon-clerk classify \"Add a --format json flag to the CLI subcommands\"
 
   # Classify a GitHub Issue (Actions `on: issues` or explicit issue number):
   canon-clerk classify --github-issue
   canon-clerk classify --github-issue 448 --github-repo PAIR-code/canon-clerk --json
 
   # Classify without repository context grounding (greenfield or explicit bypass):
-  canon-clerk classify --intent \"How do I install this?\" --no-survey-context --format compact
+  canon-clerk classify \"How do I install this?\" --no-survey-context --format compact
 
   # Replay from a cached Caseload envelope:
   canon-clerk classify --caseload intake-and-survey.json --output-caseload classified.json";
@@ -80,12 +80,11 @@ pub enum ClassifyFormat {
     after_help = CLASSIFY_EXAMPLES
 )]
 pub struct ClassifyArgs {
-    /// Inline prospective design intent or issue description (overrides `--github-issue` text when paired; when omitted, falls back to `--github-issue` or pre-populated `.intake.intent` from `--caseload`).
+    /// Prospective inquiry or design intent text to classify (positional operand; overrides `--github-issue` text when paired; when omitted, falls back to `--github-issue` or pre-populated `.intake.intent` from `--caseload`).
     #[arg(
-        long = "intent",
-        value_name = "TEXT",
+        value_name = "INTENT",
         help_heading = "Filing Sources",
-        help = "Inline prospective inquiry or design intent text"
+        help = "Prospective inquiry or design intent text to classify"
     )]
     pub intent: Option<String>,
 
@@ -277,7 +276,10 @@ fn resolve_classify_intake_and_survey(
         (updated, StageDisposition::Executed)
     } else {
         let existing = incoming.ok_or_else(|| {
-            CliError::usage("Missing upstream caseload or `--intent` for `classify`.")
+            CliError::usage(
+                "Missing upstream caseload or `<INTENT>` for `classify`.\n  \
+                 Hint: Pass inquiry text as a positional argument (`canon-clerk classify \"...\"`), `--github-issue [<NUMBER>]`, or `--caseload <PATH|->`.",
+            )
         })?;
         (existing, StageDisposition::PrePopulated)
     };
@@ -352,7 +354,7 @@ fn run_classify_configure_and_stage(
     )?;
     let classify_opts = ClassifyOptions {
         threshold,
-        timeout_ms,
+        timeout: std::time::Duration::from_millis(timeout_ms),
     };
     let live_provider = match backend {
         ClassifyBackend::Hermetic { .. } => None,
@@ -440,8 +442,8 @@ fn run_classify_core(
     };
     if !has_intent {
         return Err(CliError::usage(
-            "Prospective classification requires a non-empty design intent (`--intent <TEXT>` or `--github-issue`).\n  \
-             Hint: Pass `--intent <TEXT>` or `--github-issue [<NUMBER>]`, or supply `--caseload <PATH|->` with `.intake.intent` populated.",
+            "Prospective classification requires a non-empty design intent (`<INTENT>` or `--github-issue`).\n  \
+             Hint: Pass inquiry text as a positional argument (`canon-clerk classify \"...\"`), `--github-issue [<NUMBER>]`, or `--caseload <PATH|->` with `.intake.intent` populated.",
         ));
     }
 
@@ -771,7 +773,7 @@ mod tests {
             .render_help()
             .to_string();
         for flag in [
-            "--intent",
+            "[INTENT]",
             "--github-issue",
             "--survey-context",
             "--no-survey-context",
@@ -779,6 +781,26 @@ mod tests {
             "--classify-model",
         ] {
             assert!(help.contains(flag), "classify --help must document {flag}");
+        }
+    }
+
+    #[test]
+    fn test_classify_parses_positional_intent_operand() {
+        use clap::Parser;
+        let parsed = crate::cli::Cli::try_parse_from([
+            "canon-clerk",
+            "classify",
+            "Add a --format json flag to the CLI subcommands",
+        ])
+        .expect("positional intent must parse");
+        match parsed.command {
+            Some(crate::cli::Commands::Classify(args)) => {
+                assert_eq!(
+                    args.intent.as_deref(),
+                    Some("Add a --format json flag to the CLI subcommands")
+                );
+            }
+            other => panic!("expected Classify command, got {other:?}"),
         }
     }
 }

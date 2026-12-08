@@ -102,21 +102,21 @@ flowchart LR
 
 ```bash
 # 1. Classify inline prospective intent against repo survey context:
-canon-clerk classify --intent "Add a --format json flag to the CLI subcommands"
+canon-clerk classify "Add a --format json flag to the CLI subcommands"
 
 # 2. Classify a GitHub Issue (GitHub Actions on: issues or local CLI):
 canon-clerk classify --github-issue
 canon-clerk classify --github-issue 448 --github-repo PAIR-code/canon-clerk --json
 
 # 3. Classify without repository context grounding (greenfield or explicit bypass):
-canon-clerk classify --intent "How do I install this?" --no-survey-context --format compact
+canon-clerk classify "How do I install this?" --no-survey-context --format compact
 
 # 4. Replay from a cached Caseload envelope (zero disk re-survey / fast-forward):
 canon-clerk classify --caseload intake-and-survey.json --output-caseload classified.json
 ```
 
 ### CLI Flags & Environment
-- `--intent <TEXT>`: Inline prospective inquiry text (overrides formatted issue text when paired with `--github-issue`).
+- `[INTENT]` (positional operand): Inline prospective inquiry text (overrides formatted issue text when paired with `--github-issue`; omitted when using `--github-issue` or a pre-populated `--caseload`).
 - `--github-issue [<NUMBER>]`: Opt-in native GitHub Issue inquiry source populating `.intake.intent` (mutually exclusive with `--github-pr`; see [`../github.md` §7](../github.md#7-github-issue-inquiry-ingestion---github-issue)).
 - `--github-repo <OWNER/REPO>`: Target GitHub repository slug (fallback env: `GITHUB_REPOSITORY`) for numbered `--github-issue <NUMBER>`.
 - **Transitive Survey Controls (`survey`):** Accepts `--survey-context <GLOB>`, `--no-survey-context`, `--survey-max-file-chars <COUNT>`, and `--survey-max-total-chars <COUNT>` per [`survey.md` §5](survey.md#5-driving-adapter-cli).

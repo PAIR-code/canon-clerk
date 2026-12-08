@@ -30,13 +30,14 @@ use std::collections::BTreeMap;
 
 pub(super) fn ensure_stage_prefixed_threshold_flags(args: &DocketArgs) -> Result<(), CliError> {
     args.rejected_github_issue.validate_contentious("docket")?;
-    args.rejected_unqualified.validate(
-        "docket",
-        "`--docket-threshold <FLOAT>` (or set `CANON_CLERK_DOCKET_THRESHOLD`)",
-        "`--docket-model <PROVIDER:MODEL>`",
-        Some("`--docket-batch-size <COUNT>`"),
-        "`--docket-concurrency <COUNT>`",
-    )?;
+    args.rejected_unqualified
+        .validate(&crate::cli::node_args::UnqualifiedTuningHints {
+            subcommand: "docket",
+            threshold_hint: "`--docket-threshold <FLOAT>` (or set `CANON_CLERK_DOCKET_THRESHOLD`)",
+            model_hint: "`--docket-model <PROVIDER:MODEL>`",
+            batch_hint: Some("`--docket-batch-size <COUNT>`"),
+            concurrency_hint: "`--docket-concurrency <COUNT>`",
+        })?;
     let _ = args.models.resolve_node_models()?;
     if args.rejected_apprise_threshold.is_some() {
         return Err(CliError::usage(

@@ -207,7 +207,7 @@ fn resolve_apprise_classify(
             .resolve_timeout_ms_for_model(env, stored, &classify_model)?;
     let classify_opts = ClassifyOptions {
         threshold: classify_threshold,
-        timeout_ms: classify_timeout_ms,
+        timeout: std::time::Duration::from_millis(classify_timeout_ms),
     };
     let out = telemetry
         .run_stage(PipelineStage::Classify, |scope| match backend {

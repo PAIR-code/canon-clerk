@@ -83,7 +83,8 @@ pub use io::{
 };
 pub use node_args::{
     AdmitNodeModelArgs, AllNodeModelArgs, AppriseNodeModelArgs, AuditNodeModelArgs,
-    ClassifyNodeModelArgs, DocketNodeModelArgs, RejectedUnqualifiedTuningArgs, VetNodeModelArgs,
+    ClassifyNodeModelArgs, DocketNodeModelArgs, RejectedUnqualifiedTuningArgs,
+    UnqualifiedTuningHints, VetNodeModelArgs,
 };
 pub use probe::{
     ProbeArgs, ProbeFormat, run_probe, run_probe_live_with_telemetry,

@@ -26,6 +26,7 @@ use crate::provider::{
 };
 use std::collections::BTreeMap;
 use std::fmt::{self, Write as _};
+use std::time::Duration;
 
 /// Default classification threshold in `[0.0, 1.0]` (`docs/architecture/nodes/classify.md` §4.3).
 pub const DEFAULT_CLASSIFY_THRESHOLD: f64 = 0.5;
@@ -83,15 +84,15 @@ requesting usage help, or starting a general support discussion?\n\
 pub struct ClassifyOptions {
     /// Eligibility and kind score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_CLASSIFY_THRESHOLD`]).
     pub threshold: f64,
-    /// Per-request timeout ceiling in milliseconds (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`]).
-    pub timeout_ms: u64,
+    /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`] milliseconds).
+    pub timeout: Duration,
 }
 
 impl Default for ClassifyOptions {
     fn default() -> Self {
         Self {
             threshold: DEFAULT_CLASSIFY_THRESHOLD,
-            timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+            timeout: Duration::from_millis(DEFAULT_GENERATION_TIMEOUT_MS),
         }
     }
 }
@@ -288,7 +289,7 @@ pub fn execute_classify(
         model_specifier: model_specifier.clone(),
         state,
         questions,
-        timeout_ms: options.timeout_ms,
+        timeout_ms: u64::try_from(options.timeout.as_millis()).unwrap_or(u64::MAX),
         call_label: None,
     };
 

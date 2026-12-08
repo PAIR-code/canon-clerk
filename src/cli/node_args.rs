@@ -376,8 +376,8 @@ impl AuditNodeModelArgs {
     }
 }
 
-pub use crate::cli::tuning_args::RejectedUnqualifiedTuningArgs;
 pub(crate) use crate::cli::tuning_args::check_retired_tuning_env_vars;
+pub use crate::cli::tuning_args::{RejectedUnqualifiedTuningArgs, UnqualifiedTuningHints};
 
 pub(crate) fn insert_opt(
     map: &mut BTreeMap<HeuristicNode, String>,
