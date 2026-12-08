@@ -92,8 +92,8 @@ impl RejectedGithubIssueArgs {
     pub fn validate_intermediate(&self, stage: &str) -> Result<(), CliError> {
         if self.rejected_github_issue.is_some() {
             return Err(CliError::usage(format!(
-                "Flag `--github-issue` is scoped to `intake` and `apprise`, not `canon-clerk {stage}`.\n  \
-                 Hint: Run `canon-clerk apprise --github-issue [<NUMBER>]` for prospective issue screening, \
+                "Flag `--github-issue` is scoped to `intake`, `classify`, and `apprise`, not `canon-clerk {stage}`.\n  \
+                 Hint: Run `canon-clerk classify --github-issue [<NUMBER>]` or `canon-clerk apprise --github-issue [<NUMBER>]` for prospective issue screening, \
                  or pipe `canon-clerk intake --github-issue [<NUMBER>] --json | canon-clerk {stage} --caseload -`."
             )));
         }

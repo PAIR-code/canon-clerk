@@ -65,6 +65,83 @@ pub enum SurveyFormat {
     Compact,
 }
 
+/// Reusable transitive `--survey-*` and `--no-survey-context` CLI options for closures containing `survey`
+/// (`survey`, `classify`, `apprise`; `docs/architecture/nodes/survey.md` §5).
+#[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
+pub struct SurveyPolicyArgs {
+    /// Repeatable workspace-relative glob overriding `survey-context-chain:` and built-in defaults.
+    #[arg(
+        long = "survey-context",
+        value_name = "GLOB",
+        conflicts_with = "no_survey_context",
+        help_heading = "Survey Policy & Ceilings",
+        help = "Override survey-context-chain and defaults with explicit workspace-relative glob(s)"
+    )]
+    pub survey_context: Vec<String>,
+
+    /// Explicitly disable repository-identity context collection (produces an empty `.survey`).
+    #[arg(
+        long = "no-survey-context",
+        conflicts_with = "survey_context",
+        help_heading = "Survey Policy & Ceilings",
+        help = "Disable repository-identity context collection (emit empty .survey)"
+    )]
+    pub no_survey_context: bool,
+
+    /// Maximum materialized characters per surveyed file (fallback env: `CANON_CLERK_SURVEY_MAX_FILE_CHARS`; default: 4000).
+    #[arg(
+        long = "survey-max-file-chars",
+        value_name = "COUNT",
+        help_heading = "Survey Policy & Ceilings",
+        help = "Maximum materialized characters per file (default: 4000; fallback env: CANON_CLERK_SURVEY_MAX_FILE_CHARS)"
+    )]
+    pub survey_max_file_chars: Option<NonZeroUsize>,
+
+    /// Maximum aggregate materialized characters across all surveyed files (fallback env: `CANON_CLERK_SURVEY_MAX_TOTAL_CHARS`; default: 12000).
+    #[arg(
+        long = "survey-max-total-chars",
+        value_name = "COUNT",
+        help_heading = "Survey Policy & Ceilings",
+        help = "Maximum aggregate materialized characters across all files (default: 12000; fallback env: CANON_CLERK_SURVEY_MAX_TOTAL_CHARS)"
+    )]
+    pub survey_max_total_chars: Option<NonZeroUsize>,
+}
+
+impl SurveyPolicyArgs {
+    /// Returns `true` when any explicit `--survey-*` or `--no-survey-context` override flag was supplied.
+    pub fn has_explicit_overrides(&self) -> bool {
+        !self.survey_context.is_empty()
+            || self.no_survey_context
+            || self.survey_max_file_chars.is_some()
+            || self.survey_max_total_chars.is_some()
+    }
+
+    /// Resolves effective [`SurveyOptions`] using CLI flags and environment variables.
+    pub fn resolve_options(
+        &self,
+        env: &BTreeMap<String, String>,
+    ) -> Result<SurveyOptions, CliError> {
+        let max_file_chars = resolve_survey_ceiling(
+            SurveyCeilingKind::MaxFileChars,
+            self.survey_max_file_chars,
+            env,
+        )
+        .map_err(map_survey_error)?;
+        let max_total_chars = resolve_survey_ceiling(
+            SurveyCeilingKind::MaxTotalChars,
+            self.survey_max_total_chars,
+            env,
+        )
+        .map_err(map_survey_error)?;
+        Ok(SurveyOptions {
+            context_globs: self.survey_context.clone(),
+            no_survey_context: self.no_survey_context,
+            max_file_chars,
+            max_total_chars,
+        })
+    }
+}
+
 /// Command-line arguments for `canon-clerk survey`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 #[command(
@@ -338,7 +415,6 @@ mod tests {
             "validate",
             "configure",
             "probe",
-            "apprise",
             "docket",
             "admit",
             "vet",

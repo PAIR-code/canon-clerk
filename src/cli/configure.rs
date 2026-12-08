@@ -439,7 +439,7 @@ mod tests {
             assert!(rendered.contains("Credentials      : TYPESAFE_API_KEY (verified)"));
             assert!(!rendered.contains(ts_secret));
             let ts_cfg = ts_caseload.config.expect("config");
-            assert_eq!(ts_cfg.nodes.len(), 4);
+            assert_eq!(ts_cfg.nodes.len(), 5);
             assert!(!ts_cfg.nodes.contains_key(&HeuristicNode::Audit));
 
             // 2. Hybrid `--provider typesafe --audit-model google:gemini-4-carbon` verifies both keys

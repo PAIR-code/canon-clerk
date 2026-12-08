@@ -18,28 +18,32 @@ mod guards;
 mod render;
 mod stages;
 
-use crate::caseload::{Caseload, CaseloadApprisal};
+use crate::caseload::{Caseload, ClassificationOutcome};
 use crate::cli::CliError;
 use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, GithubIssueArgs, ProviderConfigArgs,
     ProviderTransportArgs,
 };
+use crate::cli::classify::classify_disposition_for_outcome;
 use crate::cli::closure::{ClosureBackend, materialize_closure_snapshot, resolve_closure_validate};
-use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::{AppriseNodeModelArgs, RejectedUnqualifiedTuningArgs};
 use crate::cli::provenance::StageDisposition;
-use crate::cli::runners::load_optional_host_stored_config;
+use crate::cli::survey::SurveyPolicyArgs;
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
 use clap::{Args, ValueEnum};
 use guards::{
-    can_fast_forward_completed_apprisal, enforce_intent_required_guard,
-    ensure_stage_prefixed_threshold_flags, resolve_apprise_batch_size, resolve_apprise_concurrency,
-    resolve_apprise_threshold,
+    can_fast_forward_completed_apprisal, enforce_intent_required_guard, validate_apprise_preflight,
 };
-use render::{AppriseWatermarks, render_apprise_output};
-use stages::{execute_jit_configure_and_apprise, resolve_apprise_discover, resolve_apprise_intake};
+use render::{
+    AppriseWatermarks, finish_zero_candidate_apprisal, handle_validation_failure,
+    pre_populated_watermarks, render_apprise_output,
+};
+use stages::{
+    AppriseJitOutcome, execute_jit_survey_configure_classify_and_apprise, resolve_apprise_discover,
+    resolve_apprise_intake,
+};
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{Read, Write};
@@ -93,6 +97,19 @@ pub struct AppriseArgs {
 
     #[command(flatten)]
     pub canons: CanonSelectionArgs,
+
+    #[command(flatten)]
+    pub survey: SurveyPolicyArgs,
+
+    /// Upstream `classify` eligibility and kind threshold in `[0.0, 1.0]` (default: `0.5`; env: `CANON_CLERK_CLASSIFY_THRESHOLD`).
+    #[arg(
+        long = "classify-threshold",
+        value_name = "FLOAT",
+        allow_hyphen_values = true,
+        help_heading = "Apprisal Options",
+        help = "Upstream classify threshold in [0.0, 1.0] (default: 0.5; fallback env: CANON_CLERK_CLASSIFY_THRESHOLD)"
+    )]
+    pub classify_threshold: Option<f64>,
 
     /// Prospective applicability score threshold in `[0.0, 1.0]` (default: `0.5`; env: `CANON_CLERK_APPRISE_THRESHOLD`).
     #[arg(
@@ -253,21 +270,7 @@ fn run_apprise_core(
     backend: ClosureBackend<'_>,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    ensure_stage_prefixed_threshold_flags(args)?;
-    args.provider.validate_thinking_flags()?;
-    ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
-    let stored_config = load_optional_host_stored_config(env)?;
-    let threshold = resolve_apprise_threshold(args.apprise_threshold, env, stored_config.as_ref())?;
-    let _validated_batch_size =
-        resolve_apprise_batch_size(args.apprise_batch_size, env, stored_config.as_ref())?;
-    let _validated_concurrency =
-        resolve_apprise_concurrency(args.apprise_concurrency, env, stored_config.as_ref())?;
-    let _validated_retry = args
-        .transport
-        .resolve_retry_policy(env, stored_config.as_ref())?;
-    let _validated_timeout = args
-        .transport
-        .resolve_explicit_timeout_ms(env, stored_config.as_ref())?;
+    let (stored_config, classify_threshold, threshold) = validate_apprise_preflight(args, env)?;
 
     let incoming = args.io.read_caseload(stdin)?;
     let intake_opts = args
@@ -280,7 +283,7 @@ fn run_apprise_core(
     {
         telemetry.finish_pipeline();
         args.io.write_output_caseload(&completed)?;
-        let wm = pre_populated_watermarks(threshold);
+        let wm = pre_populated_watermarks(classify_threshold, threshold);
         render_apprise_output(args, &completed, &wm, stdout)?;
         return Ok(completed);
     }
@@ -314,6 +317,7 @@ fn run_apprise_core(
             caseload_after_discover,
             intake_disp,
             total_workspace_canons,
+            classify_threshold,
             threshold,
             stdout,
         );
@@ -334,15 +338,17 @@ fn run_apprise_core(
             intake_disp,
             discover_disp,
             total_workspace_canons,
+            classify_threshold,
             threshold,
             stdout,
         );
     }
 
-    let (final_caseload, configure_disp) = execute_jit_configure_and_apprise(
+    let jit = execute_jit_survey_configure_classify_and_apprise(
         args,
         env,
         stored_config,
+        classify_threshold,
         threshold,
         caseload_after_validate,
         &snapshot,
@@ -351,86 +357,117 @@ fn run_apprise_core(
     )?;
     telemetry.finish_pipeline();
 
-    args.io.write_output_caseload(&final_caseload)?;
-    let wm = AppriseWatermarks {
-        intake: intake_disp,
-        discover: discover_disp,
-        validate: validate_disp,
-        configure: configure_disp,
-        apprise: StageDisposition::Executed,
+    finalize_apprise_jit_outcome(
+        args,
+        jit,
+        intake_disp,
+        discover_disp,
+        validate_disp,
         total_workspace_canons,
+        classify_threshold,
         threshold,
-    };
-    render_apprise_output(args, &final_caseload, &wm, stdout)?;
-    Ok(final_caseload)
+        stdout,
+    )
 }
 
-fn finish_zero_candidate_apprisal(
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Internal finalizer threading CLI args, JIT outcome, watermarks, thresholds, and stdout"
+)]
+fn finalize_apprise_jit_outcome(
     args: &AppriseArgs,
-    caseload_after_discover: Caseload,
-    intake_disp: StageDisposition,
-    total_workspace_canons: Option<usize>,
-    threshold: f64,
-    stdout: &mut dyn Write,
-) -> Result<Caseload, CliError> {
-    let short_circuited = caseload_after_discover.with_apprisal(CaseloadApprisal::default());
-    args.io.write_output_caseload(&short_circuited)?;
-    let wm = AppriseWatermarks {
-        intake: intake_disp,
-        discover: StageDisposition::ZeroCandidateShortCircuit,
-        validate: StageDisposition::SkippedZeroCandidates,
-        configure: StageDisposition::SkippedZeroCandidates,
-        apprise: StageDisposition::SkippedZeroCandidates,
-        total_workspace_canons,
-        threshold,
-    };
-    render_apprise_output(args, &short_circuited, &wm, stdout)?;
-    Ok(short_circuited)
-}
-
-fn pre_populated_watermarks(threshold: f64) -> AppriseWatermarks {
-    AppriseWatermarks {
-        intake: StageDisposition::PrePopulated,
-        discover: StageDisposition::PrePopulated,
-        validate: StageDisposition::PrePopulated,
-        configure: StageDisposition::PrePopulated,
-        apprise: StageDisposition::PrePopulated,
-        total_workspace_canons: None,
-        threshold,
-    }
-}
-
-fn handle_validation_failure(
-    args: &AppriseArgs,
-    caseload: &Caseload,
+    jit: AppriseJitOutcome,
     intake_disp: StageDisposition,
     discover_disp: StageDisposition,
+    validate_disp: StageDisposition,
     total_workspace_canons: Option<usize>,
+    classify_threshold: f64,
     threshold: f64,
     stdout: &mut dyn Write,
 ) -> Result<Caseload, CliError> {
-    args.io.write_output_caseload(caseload)?;
-    let wm = AppriseWatermarks {
-        intake: intake_disp,
-        discover: discover_disp,
-        validate: StageDisposition::ValidationFailed,
-        configure: StageDisposition::SkippedValidationFailed,
-        apprise: StageDisposition::SkippedValidationFailed,
-        total_workspace_canons,
-        threshold,
-    };
-    if args.io.json || args.format != AppriseFormat::Compact {
-        render_apprise_output(args, caseload, &wm, stdout)?;
+    match jit {
+        AppriseJitOutcome::Completed {
+            caseload,
+            survey_disp,
+            configure_disp,
+            classify_disp,
+        } => {
+            args.io.write_output_caseload(&caseload)?;
+            let wm = AppriseWatermarks {
+                intake: intake_disp,
+                discover: discover_disp,
+                validate: validate_disp,
+                survey: survey_disp,
+                configure: configure_disp,
+                classify: classify_disp,
+                apprise: StageDisposition::Executed,
+                total_workspace_canons,
+                classify_threshold,
+                threshold,
+            };
+            render_apprise_output(args, &caseload, &wm, stdout)?;
+            Ok(caseload)
+        }
+        AppriseJitOutcome::ShortCircuitedNonEligible {
+            caseload,
+            survey_disp,
+            configure_disp,
+            classify_disp,
+        } => {
+            args.io.write_output_caseload(&caseload)?;
+            let wm = AppriseWatermarks {
+                intake: intake_disp,
+                discover: discover_disp,
+                validate: validate_disp,
+                survey: survey_disp,
+                configure: configure_disp,
+                classify: classify_disp,
+                apprise: StageDisposition::SkippedClassifyNonEligible,
+                total_workspace_canons,
+                classify_threshold,
+                threshold,
+            };
+            render_apprise_output(args, &caseload, &wm, stdout)?;
+            Ok(caseload)
+        }
+        AppriseJitOutcome::HaltedAdversarial {
+            caseload,
+            survey_disp,
+            configure_disp,
+            classify_disp,
+        } => {
+            args.io.write_output_caseload(&caseload)?;
+            let wm = AppriseWatermarks {
+                intake: intake_disp,
+                discover: discover_disp,
+                validate: validate_disp,
+                survey: survey_disp,
+                configure: configure_disp,
+                classify: classify_disp,
+                apprise: StageDisposition::HaltedClassifyAdversarial,
+                total_workspace_canons,
+                classify_threshold,
+                threshold,
+            };
+            if args.io.json || args.format != AppriseFormat::Compact {
+                render_apprise_output(args, &caseload, &wm, stdout)?;
+            }
+            let good_faith = caseload
+                .classification
+                .as_ref()
+                .map_or(0.0, |c| c.scores.good_faith);
+            let outcome_str = caseload
+                .classification
+                .as_ref()
+                .map_or(ClassificationOutcome::Adversarial.as_str(), |c| {
+                    c.outcome.as_str()
+                });
+            let _ = classify_disposition_for_outcome;
+            Err(CliError::runtime(format!(
+                "Prospective inquiry classified as `{outcome_str}` (good_faith {good_faith:.2} < {classify_threshold:.2}); halting `apprise` before downstream evaluation."
+            )))
+        }
     }
-
-    let total_errors: usize = caseload
-        .validation
-        .as_ref()
-        .map_or(1, |v| v.results.values().map(|m| m.error_count).sum());
-    Err(CliError::runtime(format!(
-        "Candidate canon validation failed with {total_errors} error(s); aborting `apprise` before model spend.\n  \
-         Hint: Run `canon-clerk validate` to inspect and repair malformed candidate canons."
-    )))
 }
 
 #[cfg(test)]
@@ -439,8 +476,8 @@ mod tests {
     use crate::apprise::ENV_APPRISE_THRESHOLD;
     use crate::canon::ParseCanonOptions;
     use crate::caseload::{
-        ApprisalStatus, CanonApprisalAssessment, CaseloadConfig, CaseloadDiscovery, CaseloadIntake,
-        DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DiscoveryMode,
+        ApprisalStatus, CanonApprisalAssessment, CaseloadApprisal, CaseloadConfig,
+        CaseloadDiscovery, CaseloadIntake, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DiscoveryMode,
     };
     use crate::cli::{Cli, Commands};
     use crate::configure::ENV_GEMINI_API_KEY;
@@ -502,7 +539,15 @@ mod tests {
                         }
                     }
                     for key in request.questions.keys() {
-                        scores.entry(key.clone()).or_insert(0.05);
+                        let default_score = match key.as_str() {
+                            "good_faith" => 0.96,
+                            "in_scope" => 0.92,
+                            "actionable" => 0.90,
+                            "change_proposal" => 0.91,
+                            "bug_report" | "question" => 0.08,
+                            _ => 0.05,
+                        };
+                        scores.entry(key.clone()).or_insert(default_score);
                     }
                     Ok(crate::provider::DecisionResponse {
                         scores,
@@ -886,7 +931,7 @@ mod tests {
             let discovery = caseload.discovery.as_ref().expect("discovery populated");
             assert_eq!(discovery.mode, DiscoveryMode::AllCanons);
             assert_eq!(discovery.candidate_canons.len(), 2);
-            assert_eq!(provider.call_count(), 1);
+            assert_eq!(provider.call_count(), 2);
 
             let stylish_text = String::from_utf8(stylish_out).expect("utf8");
             assert!(
@@ -1394,13 +1439,18 @@ mod tests {
                     "finish:discover:0",
                     "start:validate",
                     "finish:validate:0",
+                    "start:survey",
+                    "finish:survey:0",
                     "start:configure",
                     "finish:configure:0",
+                    "start:classify",
+                    "call:classify:320",
+                    "finish:classify:320",
                     "start:apprise",
                     "call:apprise:320",
                     "progress:apprise:1/1",
                     "finish:apprise:320",
-                    "pipeline:320",
+                    "pipeline:640",
                 ]
             );
         }
@@ -1460,9 +1510,19 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(CaseloadConfig::default().with_node_model(
-                    crate::caseload::HeuristicNode::Apprise,
-                    crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
+                .with_survey(crate::caseload::CaseloadSurvey::default())
+                .with_config(CaseloadConfig::default())
+                .with_classification(crate::caseload::CaseloadClassification::from_scores(
+                    crate::caseload::ClassificationScores {
+                        good_faith: 0.96,
+                        in_scope: None,
+                        actionable: 0.90,
+                        bug_report: 0.08,
+                        change_proposal: 0.92,
+                        question: 0.05,
+                    },
+                    false,
+                    0.5,
                 ));
             let raw_upstream = serde_json::to_vec(&upstream).expect("serialize upstream");
 
@@ -1488,47 +1548,21 @@ mod tests {
             )
             .expect("fast-forwarded upstream stages");
 
-            let ff_events = ff_sink.events();
-            assert_eq!(ff_events.len(), 5);
-            assert!(matches!(
-                ff_events[0],
-                TelemetryEvent::StageStart {
-                    stage: PipelineStage::Apprise,
-                    ..
-                }
-            ));
-            assert!(matches!(
-                ff_events[1],
-                TelemetryEvent::ModelCall {
-                    stage: PipelineStage::Apprise,
-                    usage,
-                    ..
-                } if usage.total_tokens == 320
-            ));
-            assert!(matches!(
-                ff_events[2],
-                TelemetryEvent::StageProgress {
-                    stage: PipelineStage::Apprise,
-                    completed: 1,
-                    total: 1,
-                    ..
-                }
-            ));
-            assert!(matches!(
-                ff_events[3],
-                TelemetryEvent::StageFinish {
-                    stage: PipelineStage::Apprise,
-                    usage: Some(u),
-                    ..
-                } if u.total_tokens == 320
-            ));
-            assert!(matches!(
-                ff_events[4],
-                TelemetryEvent::PipelineFinish {
-                    total_tokens: 320,
-                    ..
-                }
-            ));
+            let ff_summary: Vec<String> = ff_sink
+                .events()
+                .iter()
+                .map(summarize_telemetry_event)
+                .collect();
+            assert_eq!(
+                ff_summary,
+                vec![
+                    "start:apprise",
+                    "call:apprise:320",
+                    "progress:apprise:1/1",
+                    "finish:apprise:320",
+                    "pipeline:320",
+                ]
+            );
         }
 
         #[test]
@@ -1683,8 +1717,8 @@ mod tests {
             .expect("default gemini-decision-1 apprise on 60 canons");
             assert_eq!(
                 *probe.dec_batch_sizes.lock().expect("lock"),
-                vec![60],
-                "default google:gemini-decision-1 must pack 60 canons into a single 256-noul pass"
+                vec![5, 60],
+                "default google:gemini-decision-1 must run 5-noul classify then pack 60 canons into a single 256-noul apprise pass"
             );
 
             // 3. Explicit typesafe:jev-latest preserves its 48-noul batch profile (48 + 12)
@@ -1712,8 +1746,8 @@ mod tests {
             probe.dec_batch_sizes.lock().expect("lock").sort_unstable();
             assert_eq!(
                 *probe.dec_batch_sizes.lock().expect("lock"),
-                vec![12, 48],
-                "discriminative Jev must preserve its 48-noul batch ceiling across 60 canons"
+                vec![5, 12, 48],
+                "discriminative Jev must preserve its 48-noul batch ceiling across 60 canons (after 5-noul classify)"
             );
         }
     }

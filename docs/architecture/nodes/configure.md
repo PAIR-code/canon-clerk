@@ -29,6 +29,7 @@ flowchart LR
     Params --> Config
 
     Config --> Docket["docket<br/><i>(Adjudication Path)</i><br/><code>.docket</code>"]
+    Config --> Classify["classify<br/><i>(Apprisal Path)</i><br/><code>.classification</code>"]
     Config --> Apprise["apprise<br/><i>(Apprisal Path)</i><br/><code>.apprisal</code>"]
     Config -. "diagnostic probe" .-> Probe["probe<br/><i>(Diagnostic Path)</i><br/><code>.probe</code>"]
     Config -. "standalone CLI" .-> ConfigReport["Resolved Configuration<br/><i>(Terminus Happy Path, Exit 0)</i>"]
@@ -53,7 +54,7 @@ flowchart LR
 `configure` populates the `.config` namespace on the cumulative `Caseload` envelope with resolved provider and per-node runtime bindings:
 
 - **Default Provider (`provider`):** Canonical slug of the resolved active default provider (`"google"`, `"typesafe"`, `"local"`, or a custom profile slug declared under `providers.<slug>` in `config.json`).
-- **Resolved Heuristic Node Bindings (`nodes`):** Deterministic map ordered by canonical DAG stage (`apprise`, `docket`, `admit`, `vet`, `audit`) across the heuristic nodes resolved for the active closure. Each node entry records:
+- **Resolved Heuristic Node Bindings (`nodes`):** Deterministic map ordered by canonical DAG stage (`classify`, `apprise`, `docket`, `admit`, `vet`, `audit`) across the heuristic nodes resolved for the active closure. Each node entry records:
   - **Model Specifier (`model`):** Canonical `<provider>:<model>` identifier bound to that node (for example, `"google:gemini-decision-1"`, `"typesafe:jev-latest"`, `"local:kev-4b"`, or `"google:gemini-4-carbon"`).
   - **Thinking Level (`thinking_level`):** Optional qualitative reasoning effort tier (`"minimal"`, `"low"`, `"medium"`, `"high"`) resolved for a `Generator`-bound node (mutually exclusive with `reasoning_budget`; omitted when unset or when the node binds to a `Discriminator` model).
   - **Reasoning Budget (`reasoning_budget`):** Optional non-negative integer token ceiling resolved for a `Generator`-bound node (mutually exclusive with `thinking_level`; omitted when unset or when the node binds to a `Discriminator` model).
@@ -74,11 +75,11 @@ flowchart LR
    Resolves the active default provider profile, per-profile API keys, and normalized `baseUrl` endpoints along the deterministic specificity cascades and built-in/custom profile matrix in [`../providers.md` §3 & §5](../providers.md#3-built-in--custom-provider-profiles).
 
 2. **4-Level Node Model Specificity Cascade (Per Heuristic Node `<node>`):**  
-   Each heuristic DAG node (`apprise`, `docket`, `admit`, `vet`, `audit`) resolves its `<provider>:<model>` binding independently along a 4-level specificity cascade:
-   - **Level 1 — Stage CLI Flag:** `--apprise-model`, `--docket-model`, `--admit-model`, `--vet-model`, `--audit-model` (scoped to closure on evaluation subcommands per [`../scheduling.md` §4](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract); all heuristic node overrides accepted on standalone `configure` and `probe`).
-   - **Level 2 — Stage Environment Variable:** `CANON_CLERK_APPRISE_MODEL`, `CANON_CLERK_DOCKET_MODEL`, `CANON_CLERK_ADMIT_MODEL`, `CANON_CLERK_VET_MODEL`, `CANON_CLERK_AUDIT_MODEL`.
+   Each heuristic DAG node (`classify`, `apprise`, `docket`, `admit`, `vet`, `audit`) resolves its `<provider>:<model>` binding independently along a 4-level specificity cascade:
+   - **Level 1 — Stage CLI Flag:** `--classify-model`, `--apprise-model`, `--docket-model`, `--admit-model`, `--vet-model`, `--audit-model` (scoped to closure on evaluation subcommands per [`../scheduling.md` §4](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract); all heuristic node overrides accepted on standalone `configure` and `probe`).
+   - **Level 2 — Stage Environment Variable:** `CANON_CLERK_CLASSIFY_MODEL`, `CANON_CLERK_APPRISE_MODEL`, `CANON_CLERK_DOCKET_MODEL`, `CANON_CLERK_ADMIT_MODEL`, `CANON_CLERK_VET_MODEL`, `CANON_CLERK_AUDIT_MODEL`.
    - **Level 3 — User Configuration File Node Pin:** `nodes.<node>.model` in `~/.config/canon-clerk/config.json`.
-   - **Level 4 — Active Provider Capability Default:** Screening and vetting nodes (`apprise`, `docket`, `admit`, `vet`) use the active profile's `defaultDiscriminator` (failing fast with exit code `2` if unpinned on a profile without one), while `audit` uses `defaultGenerator` (remaining unprovisioned on discriminator-only profiles until `audit` is invoked; see [`../providers.md` §2–§3](../providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities)).
+   - **Level 4 — Active Provider Capability Default:** Screening and vetting nodes (`classify`, `apprise`, `docket`, `admit`, `vet`) use the active profile's `defaultDiscriminator` (failing fast with exit code `2` if unpinned on a profile without one), while `audit` uses `defaultGenerator` (remaining unprovisioned on discriminator-only profiles until `audit` is invoked; see [`../providers.md` §2–§3](../providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities)).
 
 3. **Co-Located Provider Profiles & Operational Knobs (`providers`, `defaults` & `nodes.<node>`):**  
    User-level `~/.config/canon-clerk/config.json` co-locates built-in and custom provider profiles under `providers`, global defaults under `defaults`, and stage-specific overrides under `nodes.<node>`:
@@ -119,7 +120,7 @@ flowchart LR
    Per-profile execution knob cascades (`threshold`, `batchSize`, `concurrency`, `thinkingLevel`/`reasoningBudget`) are defined authoritatively in [`../providers.md` §4](../providers.md#4-decisionbudgetprofile--per-profile-execution-defaults), live transport controls (`timeoutMs`, `maxRetries`, `maxBackoffMs`) in [`../transport.md` §6](../transport.md#6-out-of-band-telemetry--cli-transport-controls), and the runtime diff head-context budget (`defaults.diffHeadLines`) in [`../exhibits.md` §2](../exhibits.md#2-diff-exhibit-head-context-budget).
 
 4. **Closure-Exact Credential Validation & Partial-Closure `--caseload` Chaining:**
-   - **Converged Evaluation Closures (`apprise`, `docket`, `admit`, `vet`, `audit`):** Resolve node bindings and verify provider credentials **strictly for the heuristic nodes executed in that subcommand's closure** (`{apprise}` on `apprise`; `{docket}` on `docket`; `{docket, admit}` on `admit`; `{docket, admit, vet}` on `vet`; `{docket, admit, vet, audit}` on telescoping `audit`).
+   - **Converged Evaluation Closures (`classify`, `apprise`, `docket`, `admit`, `vet`, `audit`):** Resolve node bindings and verify provider credentials **strictly for the heuristic nodes executed in that subcommand's closure** (`{classify}` on `classify`; `{classify, apprise}` on `apprise`; `{docket}` on `docket`; `{docket, admit}` on `admit`; `{docket, admit, vet}` on `vet`; `{docket, admit, vet, audit}` on telescoping `audit`).
    - **Partial-Closure Chaining (`--caseload`):** When an upstream command writes a partial `Caseload` that is piped into a downstream command (`canon-clerk vet --output-caseload c.json || canon-clerk audit --caseload c.json`), downstream `audit` preserves pre-populated upstream node bindings in `.config.nodes` without re-verifying credentials for already-completed upstream stages, resolves `audit` JIT, and verifies credentials strictly for the newly executed stage(s)—invalidating pre-populated upstream/downstream stages only when an upstream stage's model is explicitly overridden or `--provider <slug>` selects a provider slug different from the already-recorded `.config.provider` (passing a matching `--provider <slug>` is idempotent and preserves pre-populated upstream `.docket`/`.evidence`/`.vetting` stages).
    - **Standalone `configure` and `probe`:** Resolve all provisioned heuristic nodes for the active configuration (all heuristic nodes on `--provider google`, or the discriminative nodes on `--provider typesafe` or `--provider local` when `audit` is unpinned—or all heuristic nodes when `audit` is pinned via `--audit-model` / `CANON_CLERK_AUDIT_MODEL` / `nodes.audit.model`) and verify credentials strictly for the providers referenced by those provisioned nodes.
 
@@ -159,4 +160,4 @@ canon-clerk configure --provider local --audit-model google:gemini-4-carbon
 
 ### CLI Exit Codes
 - **0:** Configuration valid, node bindings and endpoint URLs resolved, and referenced provider credentials verified.
-- **2:** Missing required provider credentials, malformed `baseUrl` or missing custom-profile `protocol`/`baseUrl`, bare or unrecognized `<provider>:<model>` specifier, unrecognized `--provider`, `Generator` model on a screening/vetting node (`apprise`, `docket`, `admit`, `vet`), `Discriminator` model on `audit`, retired root or unknown `config.json` keys, insecure or workspace-resident runtime `config.json` file, or conflicting extended thinking options.
+- **2:** Missing required provider credentials, malformed `baseUrl` or missing custom-profile `protocol`/`baseUrl`, bare or unrecognized `<provider>:<model>` specifier, unrecognized `--provider`, `Generator` model on a screening/vetting node (`classify`, `apprise`, `docket`, `admit`, `vet`), `Discriminator` model on `audit`, retired root or unknown `config.json` keys, insecure or workspace-resident runtime `config.json` file, or conflicting extended thinking options.

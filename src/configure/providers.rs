@@ -77,7 +77,8 @@ impl ProviderCapability {
     /// Returns the default canonical `<provider>:<model>` specifier for `node` (`configure.md` §4.2).
     pub const fn default_model_for(self, node: HeuristicNode) -> Option<&'static str> {
         match node {
-            HeuristicNode::Apprise
+            HeuristicNode::Classify
+            | HeuristicNode::Apprise
             | HeuristicNode::Docket
             | HeuristicNode::Admit
             | HeuristicNode::Vet => match self.default_discriminator {
@@ -172,7 +173,8 @@ impl ProviderProfile {
     /// Returns the default `<slug>:<model>` specifier for `node`, if defined on this profile.
     pub fn default_model_for(&self, node: HeuristicNode) -> Option<&str> {
         match node {
-            HeuristicNode::Apprise
+            HeuristicNode::Classify
+            | HeuristicNode::Apprise
             | HeuristicNode::Docket
             | HeuristicNode::Admit
             | HeuristicNode::Vet => self.default_discriminator.as_deref(),

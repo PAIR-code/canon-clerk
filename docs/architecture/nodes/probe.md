@@ -37,7 +37,7 @@ flowchart LR
 
 - **Direct Prerequisites:** `configure` (requires resolved per-node model bindings in `caseload.config.nodes` and verified provider credentials).
 - **Transitive Prerequisites:** None.
-- **Pruned from Cascades:** `probe` is **never executed during review cascades** (`canon-clerk apprise`, `docket`, `admit`, `vet`, `audit`). This ensures evaluation runs never incur redundant health-check roundtrips prior to screening.
+- **Pruned from Cascades:** `probe` is **never executed during review cascades** (`canon-clerk classify`, `apprise`, `docket`, `admit`, `vet`, `audit`). This ensures evaluation runs never incur redundant health-check roundtrips prior to screening.
 
 ---
 
@@ -46,9 +46,9 @@ flowchart LR
 ### Caseload Delta
 `probe` populates the `.probe` namespace on the cumulative `Caseload` envelope with live diagnostic health records across the deduplicated model targets bound in `.config.nodes`:
 
-- **Deduplicated Probe Targets (`targets`):** Ordered list of endpoint probe records grouped by unique `(model, thinking_level, reasoning_budget)` tuple in canonical DAG stage encounter order (`apprise` $\to$ `docket` $\to$ `admit` $\to$ `vet` $\to$ `audit`). Each target record captures:
+- **Deduplicated Probe Targets (`targets`):** Ordered list of endpoint probe records grouped by unique `(model, thinking_level, reasoning_budget)` tuple in canonical DAG stage encounter order (`classify` $\to$ `apprise` $\to$ `docket` $\to$ `admit` $\to$ `vet` $\to$ `audit`). Each target record captures:
   - **Configured Model (`model`):** Canonical `<provider>:<model>` specifier probed.
-  - **Bound Heuristic Nodes (`nodes`):** Ordered list of provisioned heuristic nodes sharing this target (for example, `["apprise", "docket", "admit", "vet"]` or `["audit"]`).
+  - **Bound Heuristic Nodes (`nodes`):** Ordered list of provisioned heuristic nodes sharing this target (for example, `["classify", "apprise", "docket", "admit", "vet"]` or `["audit"]`).
   - **Extended Thinking Controls (`thinking_level` / `reasoning_budget`):** Optional thinking configuration forwarded on the probe when explicitly configured on a `Generator` target (omitted when unset).
   - **Health Status (`status`):** `"ok"` when reachable and authenticated, or `"error"` on timeout, authentication rejection, or HTTP error.
   - **Roundtrip Latency (`latency_ms`):** Measured single-shot roundtrip latency in milliseconds.

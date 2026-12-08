@@ -25,7 +25,7 @@ Every model specifier across CLI flags, environment variables, `config.json` def
   - **`gemini` Protocol Profiles (`google` and custom `"protocol": "gemini"` profiles):** Classify `<slug>:gemini-decision-*` as `Discriminator` and other `<slug>:gemini-*` identifiers as `Generator`.
   - **`systemone` Protocol Profiles (`typesafe`, `local`, and custom `"protocol": "systemone"` profiles):** Classify `<slug>:<model>` strictly as `Discriminator` (`systemone` profiles do not provide `Generator` models and reject `defaultGenerator` with exit code `2`). Built-in `typesafe` validates `jev-*` model identifiers, whereas built-in `local` and custom `systemone` profiles accept any non-empty `[A-Za-z0-9._/-]+` `<model>` identifier (such as `local:kev-4b`, `local:kev-0.8b`, or `lan-gpu:clef-flash`, while rejecting generative `gemini-*` names).
 - **Stage Capability Requirements:**
-  - **Screening & Vetting Nodes (`apprise`, `docket`, `admit`, `vet`):** Strictly require a `Discriminator` model. Configuring any `Generator` model on these nodes fails fast with exit code `2` and an actionable remediation hint pointing to supported discriminator providers (`google:gemini-decision-*`, `typesafe:jev-*`, or `local:*`).
+  - **Screening & Vetting Nodes (`classify`, `apprise`, `docket`, `admit`, `vet`):** Strictly require a `Discriminator` model. Configuring any `Generator` model on these nodes fails fast with exit code `2` and an actionable remediation hint pointing to supported discriminator providers (`google:gemini-decision-*`, `typesafe:jev-*`, or `local:*`).
   - **Judicial Adjudication Node (`audit`):** Strictly requires a `Generator` model (to synthesize `Exception` rulings, `Remediation` prose, and 1-based `CodeAnnotation` spans). Configuring any `Discriminator` model on `audit` fails fast with exit code `2`.
 
 ---
@@ -71,7 +71,7 @@ Discriminative context/question-batching budgets (`DecisionBudgetProfile`) and s
 
 | Knob | Specificity Cascade | Built-In / Profile Default | Envelope Persistence |
 | :--- | :--- | :--- | :--- |
-| `threshold` | `--<node>-threshold` $\succ$ `CANON_CLERK_<NODE>_THRESHOLD` $\succ$ `nodes.<node>.threshold` $\succ$ default | `0.80` on `vet`; `0.50` on `apprise`, `docket`, `admit`, `audit` | Execution parameter (not in `.config`) |
+| `threshold` | `--<node>-threshold` $\succ$ `CANON_CLERK_<NODE>_THRESHOLD` $\succ$ `nodes.<node>.threshold` $\succ$ default | `0.80` on `vet`; `0.50` on `classify`, `apprise`, `docket`, `admit`, `audit` | Execution parameter (not in `.config`) |
 | `batchSize` *(`apprise`, `docket` only)* | `--<node>-batch-size` $\succ$ `CANON_CLERK_<NODE>_BATCH_SIZE` $\succ$ `nodes.<node>.batchSize` $\succ$ profile default | `256` (`gemini`), `48` (cloud `systemone`), `2` (`local:*`) | Execution parameter (not in `.config`; rejected on `admit`, `vet`, `audit`) |
 | `concurrency` | `--<node>-concurrency` $\succ$ `CANON_CLERK_<NODE>_CONCURRENCY` $\succ$ `nodes.<node>.concurrency` $\succ$ profile default | `4` (cloud profiles); `1` (`local:*`) | Execution parameter (not in `.config`) |
 | `thinkingLevel` / `reasoningBudget` | `--thinking-level` / `--reasoning-budget` $\succ$ `CANON_CLERK_THINKING_LEVEL` / `CANON_CLERK_REASONING_BUDGET` $\succ$ `nodes.<node>.*` $\succ$ `defaults.*` $\succ$ stage default | `"low"` (`includeThoughts: true`) on `audit` | Recorded on `.config.nodes.audit` when explicitly set |
