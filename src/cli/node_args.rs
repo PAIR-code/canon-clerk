@@ -130,6 +130,10 @@ pub struct DocketNodeModelArgs {
 
 impl DocketNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
             ("--classify-model", &self.rejected_classify_model),
@@ -190,6 +194,10 @@ pub struct AdmitNodeModelArgs {
 
 impl AdmitNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
             ("--classify-model", &self.rejected_classify_model),
@@ -257,6 +265,10 @@ pub struct VetNodeModelArgs {
 
 impl VetNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
             ("--classify-model", &self.rejected_classify_model),
@@ -331,6 +343,10 @@ pub struct AuditNodeModelArgs {
 
 impl AuditNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
             ("--classify-model", &self.rejected_classify_model),

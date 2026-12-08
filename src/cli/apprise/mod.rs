@@ -456,7 +456,8 @@ fn finalize_apprise_jit_outcome(
                 });
             let _ = classify_disposition_for_outcome;
             Err(CliError::runtime(format!(
-                "Prospective inquiry classified as `{outcome_str}` (good_faith {good_faith:.2} < {:.2}); halting `apprise` before downstream evaluation.",
+                "Prospective inquiry classified as `{outcome_str}` (good_faith {good_faith:.2} < {:.2}); halting `apprise` before downstream evaluation.\n  \
+                 Hint: Run `canon-clerk classify --json` to inspect `.classification` scores, revise the inquiry if it was flagged in error, or adjust `--classify-threshold <FLOAT>` (`CANON_CLERK_CLASSIFY_THRESHOLD`).",
                 thresholds.classify
             )))
         }

@@ -177,6 +177,10 @@ enum ClassifyBackend<'a> {
 
 /// Executes `canon-clerk classify` hermetically with an explicit provider and optional workspace root for `survey`.
 ///
+/// When `workspace_root` is `None` and the incoming `--caseload` does not already contain a populated `.survey`,
+/// `survey` emits an empty [`CaseloadSurvey`] without touching disk (causing `classify` to run ungrounded with
+/// `survey_grounded: false` and `scores.in_scope` omitted).
+///
 /// # Errors
 ///
 /// Returns [`CliError`] with exit code `2` on invalid or out-of-closure CLI flags, missing/blank intent,
