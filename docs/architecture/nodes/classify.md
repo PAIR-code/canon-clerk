@@ -50,7 +50,7 @@ flowchart LR
   - `configure` (Branch B: resolved `classify` node model binding in `caseload.config.nodes.classify`, strictly requiring a `Discriminator` model, and verified provider credentials).
 - **Standalone Closure (`{intake, survey, configure, classify}`):** Zero dependency on `.canons/`, `discover`, or `validate`, enabling standalone issue triage and prompt-injection firewalling even in greenfield repositories without a `.canons/` directory.
 - **Converged Apprisal Track Closure (`{intake, discover, validate, survey, configure, classify, apprise}`):** Upstream of `apprise`, preserving the [Guarded / Lazy Scheduling Invariant](../scheduling.md#3-the-guarded--lazy-scheduling-invariant) so local `discover` (0 candidates) and `validate` (malformed canons) still short-circuit before `survey`, JIT `configure`, and `classify`.
-- **Adjudication Track & Diagnostic Isolation:** Pruned from all [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) closures (`docket`, `admit`, `vet`, `audit`); diagnostic leaf `probe` is never scheduled.
+- **Adjudication Track & Diagnostic Isolation:** Pruned from all [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) closures; diagnostic leaf `probe` is never scheduled.
 
 ---
 
@@ -120,7 +120,7 @@ canon-clerk classify --caseload intake-and-survey.json --output-caseload classif
 - `--github-issue [<NUMBER>]`: Opt-in native GitHub Issue inquiry source populating `.intake.intent` (mutually exclusive with `--github-pr`; see [`../github.md` §7](../github.md#7-github-issue-inquiry-ingestion---github-issue)).
 - `--github-repo <OWNER/REPO>`: Target GitHub repository slug (fallback env: `GITHUB_REPOSITORY`) for numbered `--github-issue <NUMBER>`.
 - **Transitive Survey Controls (`survey`):** Accepts `--survey-context <GLOB>`, `--no-survey-context`, `--survey-max-file-chars <COUNT>`, and `--survey-max-total-chars <COUNT>` per [`survey.md` §5](survey.md#5-driving-adapter-cli).
-- `--classify-threshold <FLOAT>` (fallback env: `CANON_CLERK_CLASSIFY_THRESHOLD`; config key: `nodes.classify.threshold`): Classification threshold in `[0.0, 1.0]` (default: `0.50`). Out-of-closure stage flags (`--apprise-*`, `--docket-*`, `--admit-*`, `--vet-*`, `--audit-*`) and unqualified `--threshold` are rejected with exit code `2`.
+- `--classify-threshold <FLOAT>` (fallback env: `CANON_CLERK_CLASSIFY_THRESHOLD`; config key: `nodes.classify.threshold`): Classification threshold in `[0.0, 1.0]` (default: `0.50`). Out-of-closure stage flags and unqualified `--threshold` are rejected with exit code `2` per the [Stage-Prefixed Flag Scoping Contract](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract).
 - **Shared Provider, Model, Credential, Endpoint & Thinking Controls:** Accepts `--classify-model <PROVIDER:MODEL>` (`CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`) and shared provider/credential/endpoint/thinking overrides per [`../providers.md` §5](../providers.md#5-shared-provider-credential-endpoint--thinking-controls).
 - **Shared Transport Controls:** Accepts `--timeout`, `--max-retries`, and `--max-backoff-ms` per [`../transport.md` §6](../transport.md#6-out-of-band-telemetry--cli-transport-controls).
 - `-v` / `--verbose`, `--log-file <PATH>`, `--format <stylish|json|compact>`, `--json`, `--caseload <PATH|->`, `--output-caseload <PATH>`.

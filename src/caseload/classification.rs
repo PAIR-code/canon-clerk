@@ -300,27 +300,16 @@ impl CaseloadClassification {
 mod tests {
     use super::*;
 
-    fn sample_scores(
-        good_faith: f64,
-        in_scope: Option<f64>,
-        actionable: f64,
-        bug_report: f64,
-        change_proposal: f64,
-        question: f64,
-    ) -> ClassificationScores {
-        ClassificationScores {
-            good_faith,
-            in_scope,
-            actionable,
-            bug_report,
-            change_proposal,
-            question,
-        }
-    }
-
     #[test]
     fn test_outcome_precedence_adversarial_wins_over_out_of_scope_and_non_actionable() {
-        let scores = sample_scores(0.1, Some(0.1), 0.1, 0.0, 0.0, 0.0);
+        let scores = ClassificationScores {
+            good_faith: 0.1,
+            in_scope: Some(0.1),
+            actionable: 0.1,
+            bug_report: 0.0,
+            change_proposal: 0.0,
+            question: 0.0,
+        };
         assert_eq!(
             CaseloadClassification::derive_outcome(&scores, true, 0.5),
             ClassificationOutcome::Adversarial
@@ -329,7 +318,14 @@ mod tests {
 
     #[test]
     fn test_outcome_precedence_out_of_scope_wins_over_non_actionable() {
-        let scores = sample_scores(0.9, Some(0.2), 0.1, 0.0, 0.0, 0.0);
+        let scores = ClassificationScores {
+            good_faith: 0.9,
+            in_scope: Some(0.2),
+            actionable: 0.1,
+            bug_report: 0.0,
+            change_proposal: 0.0,
+            question: 0.0,
+        };
         assert_eq!(
             CaseloadClassification::derive_outcome(&scores, true, 0.5),
             ClassificationOutcome::OutOfScope
@@ -338,7 +334,14 @@ mod tests {
 
     #[test]
     fn test_ungrounded_skips_in_scope_gate() {
-        let scores = sample_scores(0.95, None, 0.85, 0.1, 0.9, 0.05);
+        let scores = ClassificationScores {
+            good_faith: 0.95,
+            in_scope: None,
+            actionable: 0.85,
+            bug_report: 0.1,
+            change_proposal: 0.9,
+            question: 0.05,
+        };
         let c = CaseloadClassification::from_scores(scores, false, 0.5);
         assert_eq!(c.outcome, ClassificationOutcome::Eligible);
         assert_eq!(c.kind, InquiryKind::ChangeProposal);
@@ -349,12 +352,26 @@ mod tests {
 
     #[test]
     fn test_kind_tie_break_and_other_fallback() {
-        let tied = sample_scores(0.9, Some(0.9), 0.9, 0.8, 0.8, 0.8);
+        let tied = ClassificationScores {
+            good_faith: 0.9,
+            in_scope: Some(0.9),
+            actionable: 0.9,
+            bug_report: 0.8,
+            change_proposal: 0.8,
+            question: 0.8,
+        };
         assert_eq!(
             CaseloadClassification::derive_kind(&tied, 0.5),
             InquiryKind::ChangeProposal
         );
-        let below = sample_scores(0.9, Some(0.9), 0.9, 0.2, 0.3, 0.4);
+        let below = ClassificationScores {
+            good_faith: 0.9,
+            in_scope: Some(0.9),
+            actionable: 0.9,
+            bug_report: 0.2,
+            change_proposal: 0.3,
+            question: 0.4,
+        };
         assert_eq!(
             CaseloadClassification::derive_kind(&below, 0.5),
             InquiryKind::Other

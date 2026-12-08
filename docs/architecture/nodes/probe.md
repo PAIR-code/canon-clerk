@@ -37,7 +37,7 @@ flowchart LR
 
 - **Direct Prerequisites:** `configure` (requires resolved per-node model bindings in `caseload.config.nodes` and verified provider credentials).
 - **Transitive Prerequisites:** None.
-- **Pruned from Cascades:** `probe` is **never executed during review cascades** (`canon-clerk classify`, `apprise`, `docket`, `admit`, `vet`, `audit`). This ensures evaluation runs never incur redundant health-check roundtrips prior to screening.
+- **Pruned from Cascades:** `probe` is **never executed during [heuristic evaluation cascades](../overview.md#5-the-caseload-pipeline-nodes)** (the [Apprisal Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) and [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track)). This ensures evaluation runs never incur redundant health-check roundtrips prior to screening.
 
 ---
 
