@@ -16,6 +16,7 @@
 
 use super::AppriseArgs;
 use super::guards::{resolve_apprise_batch_size, resolve_apprise_concurrency};
+use super::render::AppriseThresholds;
 use crate::apprise::{AppriseOptions, execute_apprise};
 use crate::caseload::{
     Caseload, CaseloadSurvey, ClassificationOutcome, HeuristicNode, IntakeScope,
@@ -230,6 +231,13 @@ fn resolve_apprise_classify(
     Ok((out, disp))
 }
 
+/// Named-field batching and concurrency tuning parameters for `apprise`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct AppriseExecutionTuning {
+    max_canons_per_call: Option<usize>,
+    max_concurrent_calls: Option<usize>,
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "Internal stage helper threading CLI args, env, stored config, thresholds, caseload, workspace, backend, and telemetry"
@@ -238,8 +246,7 @@ pub(super) fn execute_jit_survey_configure_classify_and_apprise(
     args: &AppriseArgs,
     env: &BTreeMap<String, String>,
     stored_config: Option<StoredConfig>,
-    classify_threshold: f64,
-    threshold: f64,
+    thresholds: AppriseThresholds,
     caseload: Caseload,
     snapshot: &WorkspaceSnapshot,
     backend: &ClosureBackend<'_>,
@@ -255,16 +262,18 @@ pub(super) fn execute_jit_survey_configure_classify_and_apprise(
         stored_config,
         env,
     )?;
-    let max_canons_per_call = resolve_apprise_batch_size(
-        args.apprise_batch_size,
-        env,
-        configure_options.stored_config.as_ref(),
-    )?;
-    let max_concurrent_calls = resolve_apprise_concurrency(
-        args.apprise_concurrency,
-        env,
-        configure_options.stored_config.as_ref(),
-    )?;
+    let tuning = AppriseExecutionTuning {
+        max_canons_per_call: resolve_apprise_batch_size(
+            args.apprise_batch_size,
+            env,
+            configure_options.stored_config.as_ref(),
+        )?,
+        max_concurrent_calls: resolve_apprise_concurrency(
+            args.apprise_concurrency,
+            env,
+            configure_options.stored_config.as_ref(),
+        )?,
+    };
     let retry_policy = args
         .transport
         .resolve_retry_policy(env, configure_options.stored_config.as_ref())?;
@@ -298,7 +307,7 @@ pub(super) fn execute_jit_survey_configure_classify_and_apprise(
         args,
         env,
         configure_options.stored_config.as_ref(),
-        classify_threshold,
+        thresholds.classify,
         configured,
         live_provider.as_ref(),
         backend,
@@ -332,9 +341,8 @@ pub(super) fn execute_jit_survey_configure_classify_and_apprise(
         env,
         configure_options.stored_config.as_ref(),
         &cfg_snapshot,
-        threshold,
-        max_canons_per_call,
-        max_concurrent_calls,
+        thresholds.apprise,
+        tuning,
         classified,
         snapshot,
         live_provider.as_ref(),
@@ -360,8 +368,7 @@ fn run_apprise_stage(
     stored: Option<&StoredConfig>,
     cfg_snapshot: &crate::caseload::CaseloadConfig,
     threshold: f64,
-    max_canons_per_call: Option<usize>,
-    max_concurrent_calls: Option<usize>,
+    tuning: AppriseExecutionTuning,
     classified: Caseload,
     snapshot: &WorkspaceSnapshot,
     live_provider: Option<&crate::provider::MultiModelProvider>,
@@ -377,8 +384,8 @@ fn run_apprise_stage(
     let apprise_opts = AppriseOptions {
         threshold,
         timeout_ms,
-        max_canons_per_call,
-        max_concurrent_calls,
+        max_canons_per_call: tuning.max_canons_per_call,
+        max_concurrent_calls: tuning.max_concurrent_calls,
     };
 
     telemetry

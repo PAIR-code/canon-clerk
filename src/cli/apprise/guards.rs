@@ -15,6 +15,7 @@
 //! Intent-required guard, stage-prefixed flag validation, and fast-forward predicates for `canon-clerk apprise`.
 
 use super::AppriseArgs;
+use super::render::AppriseThresholds;
 use crate::apprise::{
     DEFAULT_APPRISE_MAX_CONCURRENT_CALLS, DEFAULT_APPRISE_THRESHOLD, ENV_APPRISE_BATCH_SIZE,
     ENV_APPRISE_CONCURRENCY, ENV_APPRISE_THRESHOLD,
@@ -33,15 +34,15 @@ use std::collections::BTreeMap;
 pub(super) fn validate_apprise_preflight(
     args: &AppriseArgs,
     env: &BTreeMap<String, String>,
-) -> Result<(Option<StoredConfig>, f64, f64), CliError> {
+) -> Result<(Option<StoredConfig>, AppriseThresholds), CliError> {
     ensure_stage_prefixed_threshold_flags(args)?;
     args.provider.validate_thinking_flags()?;
     ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
     let stored_config = load_optional_host_stored_config(env)?;
-    let classify_threshold =
+    let classify =
         resolve_classify_threshold(args.classify_threshold, env, stored_config.as_ref())?;
     let _validated_survey = args.survey.resolve_options(env)?;
-    let threshold = resolve_apprise_threshold(args.apprise_threshold, env, stored_config.as_ref())?;
+    let apprise = resolve_apprise_threshold(args.apprise_threshold, env, stored_config.as_ref())?;
     let _validated_batch_size =
         resolve_apprise_batch_size(args.apprise_batch_size, env, stored_config.as_ref())?;
     let _validated_concurrency =
@@ -52,7 +53,7 @@ pub(super) fn validate_apprise_preflight(
     let _validated_timeout = args
         .transport
         .resolve_explicit_timeout_ms(env, stored_config.as_ref())?;
-    Ok((stored_config, classify_threshold, threshold))
+    Ok((stored_config, AppriseThresholds { classify, apprise }))
 }
 
 pub(super) fn ensure_stage_prefixed_threshold_flags(args: &AppriseArgs) -> Result<(), CliError> {

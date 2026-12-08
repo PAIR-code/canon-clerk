@@ -92,6 +92,11 @@ impl fmt::Display for InquiryKind {
 }
 
 /// Validates that a classification score is finite and within `[0.0, 1.0]`, normalizing `-0.0` to `0.0`.
+///
+/// # Errors
+///
+/// Returns `Err` with a descriptive diagnostic message when `score` is non-finite (`NaN` or infinite)
+/// or outside the closed unit interval `[0.0, 1.0]`.
 pub fn normalize_classification_score(score: f64) -> Result<f64, String> {
     if !score.is_finite() {
         return Err("classification score must be a finite number in [0.0, 1.0]".to_string());

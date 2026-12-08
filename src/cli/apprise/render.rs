@@ -26,6 +26,13 @@ use crate::cli::provenance::{
 };
 use std::io::Write;
 
+/// Named-field stage thresholds across the Apprisal Track (`classify` and `apprise`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct AppriseThresholds {
+    pub classify: f64,
+    pub apprise: f64,
+}
+
 /// Complete provenance watermarks across the `[intake, discover, validate, survey, configure, classify, apprise]` closure.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct AppriseWatermarks {
@@ -37,8 +44,7 @@ pub(super) struct AppriseWatermarks {
     pub classify: StageDisposition,
     pub apprise: StageDisposition,
     pub total_workspace_canons: Option<usize>,
-    pub classify_threshold: f64,
-    pub threshold: f64,
+    pub thresholds: AppriseThresholds,
 }
 
 pub(super) fn render_apprise_output(
@@ -122,20 +128,25 @@ fn render_stylish_output(
     write_classify_provenance(
         caseload.classification.as_ref(),
         wm.classify,
-        wm.classify_threshold,
+        wm.thresholds.classify,
         stdout,
     )?;
     write_apprise_provenance(
         caseload.apprisal.as_ref(),
         caseload.classification.as_ref(),
         wm.apprise,
-        wm.threshold,
+        wm.thresholds.apprise,
         stdout,
     )?;
     writeln!(stdout)?;
 
     if let Some(apprisal) = &caseload.apprisal {
-        write_apprisal_summary(apprisal, caseload.discovery.as_ref(), wm.threshold, stdout)?;
+        write_apprisal_summary(
+            apprisal,
+            caseload.discovery.as_ref(),
+            wm.thresholds.apprise,
+            stdout,
+        )?;
     }
 
     Ok(())
@@ -226,8 +237,7 @@ pub(super) fn finish_zero_candidate_apprisal(
     caseload_after_discover: Caseload,
     intake_disp: StageDisposition,
     total_workspace_canons: Option<usize>,
-    classify_threshold: f64,
-    threshold: f64,
+    thresholds: AppriseThresholds,
     stdout: &mut dyn Write,
 ) -> Result<Caseload, CliError> {
     let short_circuited = caseload_after_discover.with_apprisal(CaseloadApprisal::default());
@@ -241,17 +251,13 @@ pub(super) fn finish_zero_candidate_apprisal(
         classify: StageDisposition::SkippedZeroCandidates,
         apprise: StageDisposition::SkippedZeroCandidates,
         total_workspace_canons,
-        classify_threshold,
-        threshold,
+        thresholds,
     };
     render_apprise_output(args, &short_circuited, &wm, stdout)?;
     Ok(short_circuited)
 }
 
-pub(super) fn pre_populated_watermarks(
-    classify_threshold: f64,
-    threshold: f64,
-) -> AppriseWatermarks {
+pub(super) fn pre_populated_watermarks(thresholds: AppriseThresholds) -> AppriseWatermarks {
     AppriseWatermarks {
         intake: StageDisposition::PrePopulated,
         discover: StageDisposition::PrePopulated,
@@ -261,8 +267,7 @@ pub(super) fn pre_populated_watermarks(
         classify: StageDisposition::PrePopulated,
         apprise: StageDisposition::PrePopulated,
         total_workspace_canons: None,
-        classify_threshold,
-        threshold,
+        thresholds,
     }
 }
 
@@ -276,8 +281,7 @@ pub(super) fn handle_validation_failure(
     intake_disp: StageDisposition,
     discover_disp: StageDisposition,
     total_workspace_canons: Option<usize>,
-    classify_threshold: f64,
-    threshold: f64,
+    thresholds: AppriseThresholds,
     stdout: &mut dyn Write,
 ) -> Result<Caseload, CliError> {
     args.io.write_output_caseload(caseload)?;
@@ -290,8 +294,7 @@ pub(super) fn handle_validation_failure(
         classify: StageDisposition::SkippedValidationFailed,
         apprise: StageDisposition::SkippedValidationFailed,
         total_workspace_canons,
-        classify_threshold,
-        threshold,
+        thresholds,
     };
     if args.io.json || args.format != AppriseFormat::Compact {
         render_apprise_output(args, caseload, &wm, stdout)?;

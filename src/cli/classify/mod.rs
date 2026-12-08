@@ -80,7 +80,7 @@ pub enum ClassifyFormat {
     after_help = CLASSIFY_EXAMPLES
 )]
 pub struct ClassifyArgs {
-    /// Inline prospective design intent or issue description (overrides `--github-issue` text when paired).
+    /// Inline prospective design intent or issue description (overrides `--github-issue` text when paired; when omitted, falls back to `--github-issue` or pre-populated `.intake.intent` from `--caseload`).
     #[arg(
         long = "intent",
         value_name = "TEXT",
@@ -89,7 +89,7 @@ pub struct ClassifyArgs {
     )]
     pub intent: Option<String>,
 
-    /// Ingest a GitHub Issue as prospective inquiry (omit NUMBER to read `$GITHUB_EVENT_PATH`).
+    /// Opt-in GitHub Issue inquiry source (when omitted, skips GitHub issue ingestion; when passed without `NUMBER`, reads `$GITHUB_EVENT_PATH`).
     #[arg(
         long = "github-issue",
         value_name = "NUMBER",
@@ -99,7 +99,7 @@ pub struct ClassifyArgs {
     )]
     pub github_issue: Option<Option<NonZeroU64>>,
 
-    /// Target GitHub repository slug (`owner/repo`, fallback env: `GITHUB_REPOSITORY`).
+    /// Target GitHub repository slug (`owner/repo`; when omitted, falls back to `GITHUB_REPOSITORY` for numbered `--github-issue <NUMBER>`).
     #[arg(
         long = "github-repo",
         value_name = "OWNER/REPO",
@@ -111,7 +111,7 @@ pub struct ClassifyArgs {
     #[command(flatten)]
     pub survey: SurveyPolicyArgs,
 
-    /// Classification score threshold in `[0.0, 1.0]` (default: `0.5`; env: `CANON_CLERK_CLASSIFY_THRESHOLD`).
+    /// Classification score threshold in `[0.0, 1.0]` (when omitted, falls back to `CANON_CLERK_CLASSIFY_THRESHOLD`, `nodes.classify.threshold`, then `0.5`).
     #[arg(
         long = "classify-threshold",
         value_name = "FLOAT",
@@ -124,16 +124,21 @@ pub struct ClassifyArgs {
     #[command(flatten)]
     pub rejected_unqualified: RejectedUnqualifiedTuningArgs,
 
+    /// Hidden out-of-closure capture for `--apprise-threshold` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "apprise-threshold", hide = true, allow_hyphen_values = true)]
-    pub rejected_apprise_threshold: Option<String>,
+    pub(crate) rejected_apprise_threshold: Option<String>,
+    /// Hidden out-of-closure capture for `--docket-threshold` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "docket-threshold", hide = true, allow_hyphen_values = true)]
-    pub rejected_docket_threshold: Option<String>,
+    pub(crate) rejected_docket_threshold: Option<String>,
+    /// Hidden out-of-closure capture for `--admit-threshold` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "admit-threshold", hide = true, allow_hyphen_values = true)]
-    pub rejected_admit_threshold: Option<String>,
+    pub(crate) rejected_admit_threshold: Option<String>,
+    /// Hidden out-of-closure capture for `--vet-threshold` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "vet-threshold", hide = true, allow_hyphen_values = true)]
-    pub rejected_vet_threshold: Option<String>,
+    pub(crate) rejected_vet_threshold: Option<String>,
+    /// Hidden out-of-closure capture for `--audit-threshold` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "audit-threshold", hide = true, allow_hyphen_values = true)]
-    pub rejected_audit_threshold: Option<String>,
+    pub(crate) rejected_audit_threshold: Option<String>,
 
     #[command(flatten)]
     pub models: ClassifyNodeModelArgs,
@@ -171,6 +176,12 @@ enum ClassifyBackend<'a> {
 }
 
 /// Executes `canon-clerk classify` hermetically with an explicit provider and optional workspace root for `survey`.
+///
+/// # Errors
+///
+/// Returns [`CliError`] with exit code `2` on invalid or out-of-closure CLI flags, missing/blank intent,
+/// GitHub Issue ingestion errors, invalid thresholds or survey policy/globs, missing credentials, or
+/// provider errors; returns exit code `1` on local workspace, `--output-caseload`, or `stdout` I/O failures.
 pub fn run_classify_with_provider(
     args: &ClassifyArgs,
     stdin: &mut dyn Read,
@@ -194,6 +205,12 @@ pub fn run_classify_with_provider(
 }
 
 /// Executes `canon-clerk classify` against the live working directory with an explicit [`TelemetrySession`].
+///
+/// # Errors
+///
+/// Returns [`CliError`] with exit code `1` if the current working directory cannot be resolved or
+/// local workspace/output I/O fails, and exit code `2` on invalid flags, missing/blank intent,
+/// GitHub Issue ingestion errors, configuration/credential errors, or provider failures.
 pub fn run_classify_live_with_telemetry(
     args: &ClassifyArgs,
     stdin: &mut dyn Read,
@@ -219,6 +236,11 @@ pub fn run_classify_live_with_telemetry(
 }
 
 /// Executes `canon-clerk classify` using the current working directory and process environment.
+///
+/// # Errors
+///
+/// Returns [`CliError`] with exit code `1` on working-directory or I/O failures, and exit code `2`
+/// on usage, intent, GitHub Issue, configuration, credential, or provider failures.
 pub fn run_classify(
     args: &ClassifyArgs,
     stdin: &mut dyn Read,
@@ -732,5 +754,27 @@ mod tests {
         )
         .expect_err("out-of-closure --apprise-threshold must fail with exit 2");
         assert_eq!(flag_err.exit_code(), 2);
+    }
+
+    #[test]
+    fn test_classify_help_lists_expected_flags() {
+        use clap::CommandFactory;
+        let mut root = crate::cli::Cli::command();
+        root.build();
+        let help = root
+            .find_subcommand_mut("classify")
+            .expect("classify subcommand")
+            .render_help()
+            .to_string();
+        for flag in [
+            "--intent",
+            "--github-issue",
+            "--survey-context",
+            "--no-survey-context",
+            "--classify-threshold",
+            "--classify-model",
+        ] {
+            assert!(help.contains(flag), "classify --help must document {flag}");
+        }
     }
 }

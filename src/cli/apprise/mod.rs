@@ -37,8 +37,8 @@ use guards::{
     can_fast_forward_completed_apprisal, enforce_intent_required_guard, validate_apprise_preflight,
 };
 use render::{
-    AppriseWatermarks, finish_zero_candidate_apprisal, handle_validation_failure,
-    pre_populated_watermarks, render_apprise_output,
+    AppriseThresholds, AppriseWatermarks, finish_zero_candidate_apprisal,
+    handle_validation_failure, pre_populated_watermarks, render_apprise_output,
 };
 use stages::{
     AppriseJitOutcome, execute_jit_survey_configure_classify_and_apprise, resolve_apprise_discover,
@@ -270,7 +270,7 @@ fn run_apprise_core(
     backend: ClosureBackend<'_>,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    let (stored_config, classify_threshold, threshold) = validate_apprise_preflight(args, env)?;
+    let (stored_config, thresholds) = validate_apprise_preflight(args, env)?;
 
     let incoming = args.io.read_caseload(stdin)?;
     let intake_opts = args
@@ -283,7 +283,7 @@ fn run_apprise_core(
     {
         telemetry.finish_pipeline();
         args.io.write_output_caseload(&completed)?;
-        let wm = pre_populated_watermarks(classify_threshold, threshold);
+        let wm = pre_populated_watermarks(thresholds);
         render_apprise_output(args, &completed, &wm, stdout)?;
         return Ok(completed);
     }
@@ -317,8 +317,7 @@ fn run_apprise_core(
             caseload_after_discover,
             intake_disp,
             total_workspace_canons,
-            classify_threshold,
-            threshold,
+            thresholds,
             stdout,
         );
     }
@@ -338,8 +337,7 @@ fn run_apprise_core(
             intake_disp,
             discover_disp,
             total_workspace_canons,
-            classify_threshold,
-            threshold,
+            thresholds,
             stdout,
         );
     }
@@ -348,8 +346,7 @@ fn run_apprise_core(
         args,
         env,
         stored_config,
-        classify_threshold,
-        threshold,
+        thresholds,
         caseload_after_validate,
         &snapshot,
         &backend,
@@ -364,8 +361,7 @@ fn run_apprise_core(
         discover_disp,
         validate_disp,
         total_workspace_canons,
-        classify_threshold,
-        threshold,
+        thresholds,
         stdout,
     )
 }
@@ -381,8 +377,7 @@ fn finalize_apprise_jit_outcome(
     discover_disp: StageDisposition,
     validate_disp: StageDisposition,
     total_workspace_canons: Option<usize>,
-    classify_threshold: f64,
-    threshold: f64,
+    thresholds: AppriseThresholds,
     stdout: &mut dyn Write,
 ) -> Result<Caseload, CliError> {
     match jit {
@@ -402,8 +397,7 @@ fn finalize_apprise_jit_outcome(
                 classify: classify_disp,
                 apprise: StageDisposition::Executed,
                 total_workspace_canons,
-                classify_threshold,
-                threshold,
+                thresholds,
             };
             render_apprise_output(args, &caseload, &wm, stdout)?;
             Ok(caseload)
@@ -424,8 +418,7 @@ fn finalize_apprise_jit_outcome(
                 classify: classify_disp,
                 apprise: StageDisposition::SkippedClassifyNonEligible,
                 total_workspace_canons,
-                classify_threshold,
-                threshold,
+                thresholds,
             };
             render_apprise_output(args, &caseload, &wm, stdout)?;
             Ok(caseload)
@@ -446,8 +439,7 @@ fn finalize_apprise_jit_outcome(
                 classify: classify_disp,
                 apprise: StageDisposition::HaltedClassifyAdversarial,
                 total_workspace_canons,
-                classify_threshold,
-                threshold,
+                thresholds,
             };
             if args.io.json || args.format != AppriseFormat::Compact {
                 render_apprise_output(args, &caseload, &wm, stdout)?;
@@ -464,7 +456,8 @@ fn finalize_apprise_jit_outcome(
                 });
             let _ = classify_disposition_for_outcome;
             Err(CliError::runtime(format!(
-                "Prospective inquiry classified as `{outcome_str}` (good_faith {good_faith:.2} < {classify_threshold:.2}); halting `apprise` before downstream evaluation."
+                "Prospective inquiry classified as `{outcome_str}` (good_faith {good_faith:.2} < {:.2}); halting `apprise` before downstream evaluation.",
+                thresholds.classify
             )))
         }
     }
@@ -1864,6 +1857,138 @@ mod tests {
                     .assessments
                     .contains_key(".canons/cli/cli-flags-must-use-positive-polarity.md")
             );
+        }
+    }
+
+    mod classify_gating {
+        use super::*;
+        use crate::caseload::{
+            CaseloadClassification, CaseloadSurvey, CaseloadValidation, ClassificationOutcome,
+            ClassificationScores,
+        };
+
+        fn upstream_with_classification(cls: CaseloadClassification) -> Vec<u8> {
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    intent: Some("Incoming issue text".to_string()),
+                    target_paths: vec!["src/auth/login.rs".to_string()],
+                    ..CaseloadIntake::default()
+                })
+                .with_discovery(CaseloadDiscovery {
+                    candidate_canons: vec![
+                        ".canons/auth/auth-caches-must-define-ttl-window.md".to_string(),
+                    ],
+                    ..CaseloadDiscovery::default()
+                })
+                .with_validation(CaseloadValidation::default())
+                .with_survey(CaseloadSurvey::default())
+                .with_config(CaseloadConfig::default())
+                .with_classification(cls);
+            serde_json::to_vec(&caseload).expect("serialize upstream caseload")
+        }
+
+        #[test]
+        fn test_apprise_halts_exit_1_on_adversarial_and_omits_apprisal() {
+            let cls = CaseloadClassification::from_scores(
+                ClassificationScores {
+                    good_faith: 0.05,
+                    in_scope: Some(0.85),
+                    actionable: 0.90,
+                    bug_report: 0.10,
+                    change_proposal: 0.20,
+                    question: 0.05,
+                },
+                true,
+                0.5,
+            );
+            assert_eq!(cls.outcome, ClassificationOutcome::Adversarial);
+
+            let provider = StubProvider::succeeding(json!({ "assessments": [] }));
+            let args = AppriseArgs {
+                io: CaseloadIoArgs {
+                    caseload: Some("-".to_string()),
+                    json: true,
+                    ..CaseloadIoArgs::default()
+                },
+                ..AppriseArgs::default()
+            };
+            let mut stdout = Vec::new();
+            let err = run_apprise_with_snapshot_and_provider(
+                &args,
+                &mut Cursor::new(upstream_with_classification(cls)),
+                &mut stdout,
+                &valid_snapshot(),
+                &test_env_with_key(),
+                &provider,
+            )
+            .expect_err("adversarial inquiry must halt apprise with exit 1");
+            assert_eq!(err.exit_code(), 1);
+            assert_eq!(provider.call_count(), 0);
+            let decoded: Caseload =
+                serde_json::from_slice(&stdout).expect("valid caseload json on adversarial halt");
+            assert!(decoded.classification.is_some());
+            assert!(decoded.apprisal.is_none());
+        }
+
+        #[test]
+        fn test_apprise_short_circuits_exit_0_on_non_actionable_and_out_of_scope() {
+            let snapshot = valid_snapshot();
+            let env = test_env_with_key();
+            for (outcome, scores) in [
+                (
+                    ClassificationOutcome::NonActionable,
+                    ClassificationScores {
+                        good_faith: 0.95,
+                        in_scope: Some(0.92),
+                        actionable: 0.12,
+                        bug_report: 0.05,
+                        change_proposal: 0.08,
+                        question: 0.94,
+                    },
+                ),
+                (
+                    ClassificationOutcome::OutOfScope,
+                    ClassificationScores {
+                        good_faith: 0.96,
+                        in_scope: Some(0.09),
+                        actionable: 0.85,
+                        bug_report: 0.10,
+                        change_proposal: 0.80,
+                        question: 0.05,
+                    },
+                ),
+            ] {
+                let cls = CaseloadClassification::from_scores(scores, true, 0.5);
+                assert_eq!(cls.outcome, outcome);
+                let provider = StubProvider::succeeding(json!({ "assessments": [] }));
+                let args = AppriseArgs {
+                    io: CaseloadIoArgs {
+                        caseload: Some("-".to_string()),
+                        ..CaseloadIoArgs::default()
+                    },
+                    ..AppriseArgs::default()
+                };
+                let mut stdout = Vec::new();
+                let caseload = run_apprise_with_snapshot_and_provider(
+                    &args,
+                    &mut Cursor::new(upstream_with_classification(cls)),
+                    &mut stdout,
+                    &snapshot,
+                    &env,
+                    &provider,
+                )
+                .expect("non-eligible inquiry must short-circuit exit 0");
+                assert_eq!(provider.call_count(), 0);
+                assert!(caseload.apprisal.is_none());
+                let rendered = String::from_utf8(stdout).expect("utf8");
+                assert!(
+                    rendered.contains(&format!(
+                        "⊘ apprise   : (fast-forward: {})",
+                        outcome.as_str()
+                    )),
+                    "expected fast-forward watermark for {outcome}, got:\n{rendered}"
+                );
+            }
         }
     }
 }

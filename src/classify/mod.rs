@@ -216,6 +216,16 @@ fn extract_clamped_score(
 /// Consumes `.intake.intent`, `.survey`, and `.config.nodes.classify`, dispatches a single
 /// parallel `Noul` discriminative forward pass (5 `Noul`s when ungrounded, 6 when `.survey.files`
 /// is non-empty), and populates `.classification` on the returned [`Caseload`].
+///
+/// # Errors
+///
+/// Returns:
+/// - [`ClassifyError::InvalidThreshold`] when `options.threshold` is non-finite or outside `[0.0, 1.0]`.
+/// - [`ClassifyError::MissingIntent`] when `.intake.intent` is absent or blank whitespace.
+/// - [`ClassifyError::MissingSurvey`] when `.survey` is absent from `caseload`.
+/// - [`ClassifyError::MissingConfig`] when `.config.nodes.classify` is absent from `caseload`.
+/// - [`ClassifyError::UnsupportedGenerativeModel`] when `nodes.classify` resolves to a `Generator` model instead of a `Discriminator`.
+/// - [`ClassifyError::Provider`] when the decision provider request fails or returns a missing/non-finite dimension score.
 pub fn execute_classify(
     options: &ClassifyOptions,
     caseload: Caseload,

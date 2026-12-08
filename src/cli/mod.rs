@@ -15,6 +15,7 @@
 //! Canon Clerk CLI driving adapter and subcommand router.
 
 pub mod admit;
+mod apprisal_node_args;
 mod apprisal_provenance;
 pub mod apprise;
 pub mod args;

@@ -47,7 +47,7 @@ pub struct ResolvedFilingSource {
     pub fetched_pr_actor: Option<String>,
 }
 
-/// Composable CLI argument group for opt-in GitHub Issue inquiry ingestion (`intake` and `apprise` only).
+/// Composable CLI argument group for opt-in GitHub Issue inquiry ingestion (`intake`, `classify`, and `apprise` only).
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct GithubIssueArgs {
     /// Ingest a GitHub Issue as prospective design intent (omit NUMBER to read `$GITHUB_EVENT_PATH`).
@@ -62,7 +62,7 @@ pub struct GithubIssueArgs {
     pub github_issue: Option<Option<NonZeroU64>>,
 }
 
-/// Hidden Clap capture rejecting `--github-issue` on stages outside `intake` and `apprise`.
+/// Hidden Clap capture rejecting `--github-issue` on stages outside `intake`, `classify`, and `apprise`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct RejectedGithubIssueArgs {
     /// Hidden capture rejecting `--github-issue` with an actionable stage-specific `Hint:`.

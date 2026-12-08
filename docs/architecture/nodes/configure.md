@@ -28,10 +28,10 @@ flowchart LR
     Env --> Config["configure<br/><b>(Current Node)</b><br/><code>.config</code>"]
     Params --> Config
 
-    Config --> Docket["docket<br/><i>(Adjudication Path)</i><br/><code>.docket</code>"]
-    Config --> Classify["classify<br/><i>(Apprisal Path)</i><br/><code>.classification</code>"]
-    Config --> Apprise["apprise<br/><i>(Apprisal Path)</i><br/><code>.apprisal</code>"]
-    Config -. "diagnostic probe" .-> Probe["probe<br/><i>(Diagnostic Path)</i><br/><code>.probe</code>"]
+    Config --> Docket["docket<br/><i>(Adjudication Track)</i><br/><code>.docket</code>"]
+    Config --> Classify["classify<br/><i>(Apprisal Track)</i><br/><code>.classification</code>"]
+    Config --> Apprise["apprise<br/><i>(Apprisal Track)</i><br/><code>.apprisal</code>"]
+    Config -. "diagnostic probe" .-> Probe["probe<br/><i>(Diagnostic Leaf)</i><br/><code>.probe</code>"]
     Config -. "standalone CLI" .-> ConfigReport["Resolved Configuration<br/><i>(Terminus Happy Path, Exit 0)</i>"]
     Config -. "missing key / invalid flags" .-> Error["Configuration Error<br/><i>(Exit 2, Abort)</i>"]
 

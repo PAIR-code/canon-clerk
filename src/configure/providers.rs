@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Domain evaluation capability port satisfied by a model (`docs/architecture/overview.md` §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelCapability {
-    /// Parallel binary-question (`Noul`) classifier valid on `apprise`, `docket`, `admit`, and `vet`.
+    /// Parallel binary-question (`Noul`) classifier valid on `classify`, `apprise`, `docket`, `admit`, and `vet`.
     Discriminator,
     /// Structured JSON generative model valid on `audit` as well as screening/vetting overrides.
     Generator,
