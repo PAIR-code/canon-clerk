@@ -191,11 +191,35 @@ fn build_classify_state(intent: &str, survey: &CaseloadSurvey, max_state_chars: 
     out
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClassifyDimension {
+    GoodFaith,
+    InScope,
+    Actionable,
+    BugReport,
+    ChangeProposal,
+    Question,
+}
+
+impl ClassifyDimension {
+    const fn as_key(self) -> &'static str {
+        match self {
+            Self::GoodFaith => KEY_GOOD_FAITH,
+            Self::InScope => KEY_IN_SCOPE,
+            Self::Actionable => KEY_ACTIONABLE,
+            Self::BugReport => KEY_BUG_REPORT,
+            Self::ChangeProposal => KEY_CHANGE_PROPOSAL,
+            Self::Question => KEY_QUESTION,
+        }
+    }
+}
+
 fn extract_clamped_score(
     probabilities: &BTreeMap<String, f64>,
-    key: &str,
+    dimension: ClassifyDimension,
     model_specifier: &str,
 ) -> Result<f64, ClassifyError> {
+    let key = dimension.as_key();
     let raw = probabilities.get(key).copied().ok_or_else(|| {
         ClassifyError::Provider(ProviderError::MalformedResponse {
             model_specifier: model_specifier.to_string(),
@@ -295,21 +319,40 @@ pub fn execute_classify(
 
     let response = provider.evaluate_decisions(&request)?;
 
-    let good_faith = extract_clamped_score(&response.scores, KEY_GOOD_FAITH, &model_specifier)?;
+    let good_faith = extract_clamped_score(
+        &response.scores,
+        ClassifyDimension::GoodFaith,
+        &model_specifier,
+    )?;
     let in_scope = if survey_grounded {
         Some(extract_clamped_score(
             &response.scores,
-            KEY_IN_SCOPE,
+            ClassifyDimension::InScope,
             &model_specifier,
         )?)
     } else {
         None
     };
-    let actionable = extract_clamped_score(&response.scores, KEY_ACTIONABLE, &model_specifier)?;
-    let bug_report = extract_clamped_score(&response.scores, KEY_BUG_REPORT, &model_specifier)?;
-    let change_proposal =
-        extract_clamped_score(&response.scores, KEY_CHANGE_PROPOSAL, &model_specifier)?;
-    let question = extract_clamped_score(&response.scores, KEY_QUESTION, &model_specifier)?;
+    let actionable = extract_clamped_score(
+        &response.scores,
+        ClassifyDimension::Actionable,
+        &model_specifier,
+    )?;
+    let bug_report = extract_clamped_score(
+        &response.scores,
+        ClassifyDimension::BugReport,
+        &model_specifier,
+    )?;
+    let change_proposal = extract_clamped_score(
+        &response.scores,
+        ClassifyDimension::ChangeProposal,
+        &model_specifier,
+    )?;
+    let question = extract_clamped_score(
+        &response.scores,
+        ClassifyDimension::Question,
+        &model_specifier,
+    )?;
 
     let scores = ClassificationScores {
         good_faith,
