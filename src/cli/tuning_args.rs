@@ -21,22 +21,37 @@ use std::collections::BTreeMap;
 /// Hidden captures rejecting ambiguous unqualified or retired operational flags (`scheduling.md` §4).
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct RejectedUnqualifiedTuningArgs {
+    /// Hidden capture rejecting `--threshold` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "threshold", hide = true, allow_hyphen_values = true)]
-    pub rejected_threshold: Option<String>,
+    pub(crate) rejected_threshold: Option<String>,
+    /// Hidden capture rejecting `--model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "model", hide = true, allow_hyphen_values = true)]
-    pub rejected_model: Option<String>,
+    pub(crate) rejected_model: Option<String>,
+    /// Hidden capture rejecting `--batch-size` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "batch-size", hide = true, allow_hyphen_values = true)]
-    pub rejected_batch_size: Option<String>,
+    pub(crate) rejected_batch_size: Option<String>,
+    /// Hidden capture rejecting `--max-canons-per-call` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "max-canons-per-call", hide = true, allow_hyphen_values = true)]
-    pub rejected_max_canons_per_call: Option<String>,
+    pub(crate) rejected_max_canons_per_call: Option<String>,
+    /// Hidden capture rejecting `--concurrency` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "concurrency", hide = true, allow_hyphen_values = true)]
-    pub rejected_concurrency: Option<String>,
+    pub(crate) rejected_concurrency: Option<String>,
+    /// Hidden capture rejecting `--max-concurrent-calls` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "max-concurrent-calls", hide = true, allow_hyphen_values = true)]
-    pub rejected_max_concurrent_calls: Option<String>,
+    pub(crate) rejected_max_concurrent_calls: Option<String>,
 }
 
 impl RejectedUnqualifiedTuningArgs {
     /// Rejects any ambiguous unqualified or retired alias CLI flag with exit code `2` and an actionable `Hint:`.
+    ///
+    /// When `batch_hint` is `None`, the batch-size remediation hint falls back to
+    /// `"per-stage `--apprise-batch-size <COUNT>` or `--docket-batch-size <COUNT>`"`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any unqualified or retired tuning flag
+    /// (`--threshold`, `--model`, `--batch-size`, `--max-canons-per-call`, `--concurrency`, or
+    /// `--max-concurrent-calls`) is supplied.
     pub fn validate(
         &self,
         subcommand: &str,
