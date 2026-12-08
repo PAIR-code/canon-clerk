@@ -15,26 +15,56 @@
 //! Intent-required guard, stage-prefixed flag validation, and fast-forward predicates for `canon-clerk apprise`.
 
 use super::AppriseArgs;
+use super::render::AppriseThresholds;
 use crate::apprise::{
     DEFAULT_APPRISE_MAX_CONCURRENT_CALLS, DEFAULT_APPRISE_THRESHOLD, ENV_APPRISE_BATCH_SIZE,
     ENV_APPRISE_CONCURRENCY, ENV_APPRISE_THRESHOLD,
 };
 use crate::caseload::{Caseload, HeuristicNode, normalize_unit_score};
 use crate::cli::CliError;
+use crate::cli::classify::resolve_classify_threshold;
 use crate::cli::closure::has_provider_overrides;
+use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::check_retired_tuning_env_vars;
+use crate::cli::runners::load_optional_host_stored_config;
 use crate::configure::StoredConfig;
 use crate::intake::IntakeOptions;
 use std::collections::BTreeMap;
 
+pub(super) fn validate_apprise_preflight(
+    args: &AppriseArgs,
+    env: &BTreeMap<String, String>,
+) -> Result<(Option<StoredConfig>, AppriseThresholds), CliError> {
+    ensure_stage_prefixed_threshold_flags(args)?;
+    args.provider.validate_thinking_flags()?;
+    ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
+    let stored_config = load_optional_host_stored_config(env)?;
+    let classify =
+        resolve_classify_threshold(args.classify_threshold, env, stored_config.as_ref())?;
+    let _validated_survey = args.survey.resolve_options(env)?;
+    let apprise = resolve_apprise_threshold(args.apprise_threshold, env, stored_config.as_ref())?;
+    let _validated_batch_size =
+        resolve_apprise_batch_size(args.apprise_batch_size, env, stored_config.as_ref())?;
+    let _validated_concurrency =
+        resolve_apprise_concurrency(args.apprise_concurrency, env, stored_config.as_ref())?;
+    let _validated_retry = args
+        .transport
+        .resolve_retry_policy(env, stored_config.as_ref())?;
+    let _validated_timeout = args
+        .transport
+        .resolve_explicit_timeout_ms(env, stored_config.as_ref())?;
+    Ok((stored_config, AppriseThresholds { classify, apprise }))
+}
+
 pub(super) fn ensure_stage_prefixed_threshold_flags(args: &AppriseArgs) -> Result<(), CliError> {
-    args.rejected_unqualified.validate(
-        "apprise",
-        "`--apprise-threshold <FLOAT>` (or set `CANON_CLERK_APPRISE_THRESHOLD`)",
-        "`--apprise-model <PROVIDER:MODEL>`",
-        Some("`--apprise-batch-size <COUNT>`"),
-        "`--apprise-concurrency <COUNT>`",
-    )?;
+    args.rejected_unqualified
+        .validate(&crate::cli::node_args::UnqualifiedTuningHints {
+            subcommand: "apprise",
+            threshold_hint: "`--apprise-threshold <FLOAT>` (or set `CANON_CLERK_APPRISE_THRESHOLD`)",
+            model_hint: "`--apprise-model <PROVIDER:MODEL>`",
+            batch_hint: Some("`--apprise-batch-size <COUNT>`"),
+            concurrency_hint: "`--apprise-concurrency <COUNT>`",
+        })?;
     let _ = args.models.resolve_node_models()?;
     if args.rejected_docket_threshold.is_some() {
         return Err(CliError::usage(
@@ -202,6 +232,8 @@ pub(super) fn can_fast_forward_completed_apprisal(
     incoming.is_some_and(|c| c.apprisal.is_some())
         && !intake_opts.has_designated_source()
         && args.canons.is_empty()
+        && !args.survey.has_explicit_overrides()
+        && args.classify_threshold.is_none()
         && args.apprise_threshold.is_none()
         && args.apprise_batch_size.is_none()
         && args.apprise_concurrency.is_none()

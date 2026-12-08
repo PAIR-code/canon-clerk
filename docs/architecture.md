@@ -23,7 +23,11 @@ flowchart TD
     configure --> docket
     docket --> admit --> vet --> audit
 
+    intake --> classify["classify (inquiry firewall)"]
+    survey --> classify
+    configure --> classify
     validate --> apprise["apprise (apprisal)"]
+    classify --> apprise
     configure --> apprise
 ```
 
@@ -56,6 +60,7 @@ Comprehensive specifications for each imperative verb stage:
 - **[admit](architecture/nodes/admit.md):** Micro triage establishing evidentiary admissibility (`admissibility_score >= 0.5`) per active case (Adjudication Track).
 - **[vet](architecture/nodes/vet.md):** Pre-trial prima facie compliance vetting (`vetting_score >= 0.8`) clearing uncontested cases and binding contested cases over for trial (Adjudication Track).
 - **[audit](architecture/nodes/audit.md):** Generative substantive adjudication rendering decrees, evaluating exceptions, and generating line annotations for contested cases (Adjudication Track).
+- **[classify](architecture/nodes/classify.md):** Pre-apprise prospective inquiry firewall and categorical classifier gating `good_faith`, `in_scope` (grounded in `.survey`), `actionable`, and inquiry `kind` (Apprisal Track).
 - **[apprise](architecture/nodes/apprise.md):** Prospective design-time procedural notice identifying governing canons intersecting prospective intent (Apprisal Track).
 
 ---
@@ -74,7 +79,8 @@ Comprehensive specifications for each imperative verb stage:
 | `admit` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `admissibility_score >= 0.5`; exits 0 if no exhibits |
 | `vet` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `vetting_score >= 0.8` $\implies$ vetted (0), else contested (1) |
 | `audit` | Adjudication Track | [`Generator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, contested only | `compliance_score >= 0.5` $\implies$ pass (0), else fail (1) |
-| `apprise` | Apprisal Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Determines prospective governing canons; exits 0 |
+| `classify` | Apprisal Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Classifies `outcome` & `kind`; standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
+| `apprise` | Apprisal Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Determines prospective governing canons; exits 0 (or 1 if `classify` halts `adversarial`) |
 
 ---
 

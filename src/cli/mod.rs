@@ -15,10 +15,13 @@
 //! Canon Clerk CLI driving adapter and subcommand router.
 
 pub mod admit;
+mod apprisal_node_args;
+mod apprisal_provenance;
 pub mod apprise;
 pub mod args;
 pub mod audit;
 pub mod canon_args;
+pub mod classify;
 pub(crate) mod closure;
 mod commit_messages;
 pub mod configure;
@@ -37,6 +40,7 @@ pub mod runners;
 pub mod survey;
 pub mod telemetry;
 mod transport_args;
+mod tuning_args;
 pub mod validate;
 pub mod vet;
 
@@ -55,6 +59,10 @@ pub use args::{
 pub use audit::{
     AuditArgs, AuditFormat, OnMissingCredentials, run_audit, run_audit_live_with_telemetry,
     run_audit_with_snapshot_and_provider, run_audit_with_telemetry,
+};
+pub use classify::{
+    ClassifyArgs, ClassifyFormat, run_classify, run_classify_live_with_telemetry,
+    run_classify_with_provider,
 };
 pub use configure::{
     ConfigureArgs, ConfigureFormat, run_configure, run_configure_with_env,
@@ -75,7 +83,8 @@ pub use io::{
 };
 pub use node_args::{
     AdmitNodeModelArgs, AllNodeModelArgs, AppriseNodeModelArgs, AuditNodeModelArgs,
-    DocketNodeModelArgs, RejectedUnqualifiedTuningArgs, VetNodeModelArgs,
+    ClassifyNodeModelArgs, DocketNodeModelArgs, RejectedUnqualifiedTuningArgs,
+    UnqualifiedTuningHints, VetNodeModelArgs,
 };
 pub use probe::{
     ProbeArgs, ProbeFormat, run_probe, run_probe_live_with_telemetry,
@@ -88,8 +97,8 @@ pub use runners::{
     run_branch_a_intake, run_branch_a_validate, run_branch_b_configure,
 };
 pub use survey::{
-    SurveyArgs, SurveyFormat, map_survey_error, run_survey, run_survey_in_workspace,
-    run_survey_with_env_and_telemetry, run_survey_with_telemetry,
+    SurveyArgs, SurveyFormat, SurveyPolicyArgs, map_survey_error, run_survey,
+    run_survey_in_workspace, run_survey_with_env_and_telemetry, run_survey_with_telemetry,
 };
 pub use telemetry::{
     DEFAULT_VERBOSE_LOG_FILTER, ENV_LOG_FILE, ENV_VERBOSE, StderrProgressSink,
@@ -185,6 +194,8 @@ pub enum Commands {
     Survey(SurveyArgs),
     /// Diagnostic network health check: verify live connectivity and latency of configured endpoints.
     Probe(ProbeArgs),
+    /// Prospective inquiry firewall & categorical classifier: gate good-faith, scope, actionability, and kind.
+    Classify(ClassifyArgs),
     /// Prospective statutory notice: determine governing canons for planned design intent and target scope.
     Apprise(AppriseArgs),
     /// Macro jurisdiction triage: screen candidate canons to open active cases on the docket.
@@ -206,6 +217,7 @@ impl Commands {
             | Self::Configure(_)
             | Self::Survey(_)
             | Self::Probe(_)
+            | Self::Classify(_)
             | Self::Apprise(_)
             | Self::Docket(_)
             | Self::Admit(_)
@@ -224,6 +236,7 @@ impl Commands {
             | Self::Configure(_)
             | Self::Survey(_)
             | Self::Probe(_)
+            | Self::Classify(_)
             | Self::Apprise(_)
             | Self::Docket(_)
             | Self::Admit(_) => {}
@@ -397,6 +410,9 @@ fn dispatch_subcommand(
         Commands::Probe(args) => {
             run_probe_live_with_telemetry(args, stdin, stdout, env_map, session)?;
         }
+        Commands::Classify(args) => {
+            run_classify_live_with_telemetry(args, stdin, stdout, session)?;
+        }
         Commands::Apprise(args) => {
             run_apprise_live_with_telemetry(args, stdin, stdout, session)?;
         }
@@ -493,6 +509,7 @@ mod tests {
                     | Commands::Configure(_)
                     | Commands::Survey(_)
                     | Commands::Probe(_)
+                    | Commands::Classify(_)
                     | Commands::Apprise(_)
                     | Commands::Docket(_)
                     | Commands::Admit(_)

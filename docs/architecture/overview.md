@@ -26,7 +26,7 @@ $$
 \text{Branch B (Environment Track):}\quad & \text{configure} \quad (\longrightarrow \text{probe}) \\
 \text{Branch C (Repository Context Track):}\quad & \text{survey} \\
 \text{Adjudication Track:}\quad & \{\text{validate}, \text{configure}\} \longrightarrow \text{docket} \longrightarrow \text{admit} \longrightarrow \text{vet} \longrightarrow \text{audit} \\
-\text{Apprisal Track:}\quad & \{\text{validate}, \text{configure}\} \longrightarrow \text{apprise}
+\text{Apprisal Track:}\quad & \{\text{intake}, \text{survey}, \text{configure}\} \longrightarrow \text{classify}; \quad \{\text{validate}, \text{survey}, \text{configure}\} \longrightarrow \text{classify} \longrightarrow \text{apprise}
 \end{aligned}
 $$
 
@@ -48,8 +48,8 @@ The DAG consists of independent **Feeder Branches**—where Branch A and Branch 
    An auxiliary termination node depending strictly on `configure`. Concurrently probes deduplicated configured model targets for live reachability and roundtrip latency without triggering an evaluation run.
 5. **The Adjudication Track (`docket` $\longrightarrow$ `admit` $\longrightarrow$ `vet` $\longrightarrow$ `audit`):**  
    Converges at `docket` (requiring both validated candidate canons and active node configuration) as a heuristic cascade, followed by exhibit admissibility screening (`admit`), prima facie compliance vetting on the papers (`vet`), and isolated generative adjudication of contested cases (`audit`).
-6. **The Apprisal Track (`apprise`):**  
-   Converges at `apprise` (requiring validated candidate canons and `apprise` node configuration) to evaluate prospective design intent before implementation, completely bypassing diff parsing, `docket`, `admit`, `vet`, and `audit`.
+6. **The Apprisal Track (`classify` $\longrightarrow$ `apprise`):**  
+   `classify` converges `{intake, survey, configure}` as a fast prospective inquiry firewall and categorical classifier (`good_faith`, `in_scope`, `actionable`, and `kind`), and feeds upstream into `apprise` (alongside validated candidate canons from Branch A) to evaluate prospective design intent before implementation—completely bypassing diff parsing, `docket`, `admit`, `vet`, and `audit`.
 
 ```mermaid
 flowchart TD
@@ -67,8 +67,8 @@ flowchart TD
         S4 -.-> S4_Probe["probe<br/>(Live deduplicated endpoint connectivity & latency check)"]
     end
 
-    subgraph ApprisalTrack ["The Apprisal Track (Design-Time · Statutory Notice · Discriminator)"]
-        S_Apprise["apprise<br/>(Statutory Notice: Candidate canons → Applicable Canons)"]
+    subgraph ApprisalTrack ["The Apprisal Track (Design-Time · Inquiry Firewall & Statutory Notice · Discriminator)"]
+        S_Classify["classify<br/>(Inquiry Firewall: Good-Faith, Scope, Actionability & Kind)"] --> S_Apprise["apprise<br/>(Statutory Notice: Candidate canons → Applicable Canons)"]
     end
 
     subgraph AdjudicationTrack ["The Adjudication Track (AI-Driven · Positive Polarity)"]
@@ -79,6 +79,8 @@ flowchart TD
 
     S3 --> S5
     S4 --> S5
+    S1 --> S_Classify
+    S4 --> S_Classify
     S3 --> S_Apprise
     S4 --> S_Apprise
 
@@ -198,7 +200,8 @@ All heuristic metrics share an identical polarity convention: **a higher score r
 | `configure` | Branch B (Environment Track) | Deterministic | 0 tokens, local | Valid node config & closure keys; fails fast (code 2) on invalid flags or missing keys |
 | `survey` | Branch C (Repository Context Track) | Deterministic | 0 tokens, local | Bounded `.survey` payload via `survey-context-chain:` / defaults; exits 0 (including 0 matches) |
 | `probe` | Diagnostic Leaf | Network probe | 0 tokens, single-shot ping | Deduplicated targets reachable; fails fast (code 2) on failure |
-| `apprise` | Apprisal Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `apprisal_score >= 0.5`; exits 0 if candidates empty |
+| `classify` | Apprisal Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Classifies `outcome` & `kind` (`>= 0.5`); standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
+| `apprise` | Apprisal Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `apprisal_score >= 0.5`; exits 0 if candidates empty or non-eligible |
 | `docket` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `colorability_score >= 0.5`; exits 0 if docket empty |
 | `admit` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `admissibility_score >= 0.5`; exits 0 if no exhibits |
 | `vet` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `vetting_score >= 0.8` $\implies$ vetted (0), else contested (1) |
@@ -264,10 +267,10 @@ The formal Caseload domain models and granular payload schemas are specified in 
 ### Top-Level Envelope Constraints
 
 1. **Schema Versioning (`version`):** Every serialized `Caseload` envelope carries a top-level `version` identifier (currently `"1.0"`) establishing wire-format compatibility across piped CLI invocations and archived CI artifacts.
-2. **Stage Namespace Isolation:** Each pipeline stage owns a dedicated, non-overlapping top-level optional namespace on the `Caseload` envelope (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.probe`, `.apprisal`, `.docket`, `.evidence`, `.vetting`, `.verdict`). Unexecuted or pruned stages are omitted from serialized JSON rather than emitted as null placeholders.
+2. **Stage Namespace Isolation:** Each pipeline stage owns a dedicated, non-overlapping top-level optional namespace on the `Caseload` envelope (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.probe`, `.classification`, `.apprisal`, `.docket`, `.evidence`, `.vetting`, `.verdict`). Unexecuted or pruned stages are omitted from serialized JSON rather than emitted as null placeholders.
 3. **Additive Immutability:** Stages enrich only their designated namespace while preserving pre-existing upstream namespaces bit-for-bit (and when chaining partial closures via `--caseload`, `configure` additively resolves unpopulated downstream node bindings onto `.config.nodes` while preserving un-overridden upstream node bindings).
 4. **Three-Tier Determinism & Stability Contract:**
-   - **Engine & Wire Determinism (Bit-for-Bit):** Heuristic node collections serialize in canonical DAG stage order (`apprise`, `docket`, `admit`, `vet`, `audit`), while all canon/file map keys, entity collections, per-case adjudications, and line annotations across stage payloads serialize in canonical lexicographical order so identical model responses, `--caseload` fast-forwards, and concurrent fold completion orders produce byte-for-byte identical JSON envelopes.
+   - **Engine & Wire Determinism (Bit-for-Bit):** Heuristic node collections serialize in canonical DAG stage order (`classify`, `apprise`, `docket`, `admit`, `vet`, `audit`), while all canon/file map keys, entity collections, per-case adjudications, and line annotations across stage payloads serialize in canonical lexicographical order so identical model responses, `--caseload` fast-forwards, and concurrent fold completion orders produce byte-for-byte identical JSON envelopes.
    - **Gate Verdict Stability (1D Flipper Contract):** Across repeated live runs at `temperature: 0.0`, heuristic stages anchor numeric scores to polarized bands away from their decision boundaries (`0.5` for `apprise`, `docket`, `admit`, `audit`; `0.8` for `vet`) so per-canon gate classifications (`applicable`, `docketed`, `admitted`, `vetted`/`contested`, `pass`/`fail`) remain unanimous even when extended reasoning trajectories vary.
    - **Guidance & Span Granularity (Benign Generative Variance):** Natural wording variations in rationale/remediation prose and minor line-span granularity shifts under extended reasoning are tolerated and never constitute verdict flippers, bounded by deterministic structural anchoring guardrails.
 
@@ -283,6 +286,7 @@ Each pipeline stage owns a dedicated, non-overlapping field on the cumulative `C
 | `.config` | `configure` | Branch B (Environment Track) | Resolved default `provider` slug and per-node `<provider>:<model>` + optional thinking bindings | [`nodes/configure.md`](nodes/configure.md#caseload-delta) |
 | `.survey` | `survey` | Branch C (Repository Context Track) | Bounded repository-identity context files, character ceilings, policy provenance, and omissions | [`nodes/survey.md`](nodes/survey.md#caseload-delta) |
 | `.probe` | `probe` | Diagnostic Leaf | Deduplicated target endpoint reachability, bound nodes, roundtrip latency (ms), and resolved models | [`nodes/probe.md`](nodes/probe.md#caseload-delta) |
+| `.classification` | `classify` | Apprisal Track | Prospective inquiry eligibility `outcome`, categorical `kind`, `survey_grounded`, and per-dimension `scores` | [`nodes/classify.md`](nodes/classify.md#caseload-delta) |
 | `.apprisal` | `apprise` | Apprisal Track | Prospective statutory jurisdiction assessments (`apprisal_score`, `apprisal_summary`) | [`nodes/apprise.md`](nodes/apprise.md#caseload-delta) |
 | `.docket` | `docket` | Adjudication Track | Macro triage colorability assessments and list of opened active cases | [`nodes/docket.md`](nodes/docket.md#caseload-delta) |
 | `.evidence` | `admit` | Adjudication Track | Micro triage evidence admissibility: admitted file exhibits per active case | [`nodes/admit.md`](nodes/admit.md#caseload-delta) |

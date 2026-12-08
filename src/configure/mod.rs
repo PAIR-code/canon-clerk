@@ -53,6 +53,9 @@ use thinking::{resolve_global_thinking_layers, resolve_node_thinking_options};
 /// Environment variable name for overriding the active default provider (`google`, `typesafe`, or custom slug).
 pub const ENV_PROVIDER: &str = "CANON_CLERK_PROVIDER";
 
+/// Environment variable name for overriding `classify`'s `<provider>:<model>` specifier.
+pub const ENV_CLASSIFY_MODEL: &str = "CANON_CLERK_CLASSIFY_MODEL";
+
 /// Environment variable name for overriding `apprise`'s `<provider>:<model>` specifier.
 pub const ENV_APPRISE_MODEL: &str = "CANON_CLERK_APPRISE_MODEL";
 
@@ -644,7 +647,7 @@ mod tests {
             .expect("standalone configure --provider typesafe succeeds");
             let cfg = standalone.config.expect("config");
             assert_eq!(cfg.provider, "typesafe");
-            assert_eq!(cfg.nodes.len(), 4);
+            assert_eq!(cfg.nodes.len(), 5);
             assert!(!cfg.nodes.contains_key(&HeuristicNode::Audit));
             assert_eq!(
                 cfg.model_for(HeuristicNode::Vet),

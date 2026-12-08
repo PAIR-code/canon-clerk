@@ -37,10 +37,10 @@ fn test_github_issue_conflicts_with_github_pr_and_stage_scoping() {
         assert_eq!(zero_err.kind(), clap::error::ErrorKind::ValueValidation);
     }
 
-    // 2. Help visibility: shown on intake & apprise, hidden on all other stages
+    // 2. Help visibility: shown on intake, classify & apprise, hidden on all other stages
     let mut root = Cli::command();
     root.build();
-    for shown in ["intake", "apprise"] {
+    for shown in ["intake", "classify", "apprise"] {
         let help = root
             .find_subcommand_mut(shown)
             .unwrap()

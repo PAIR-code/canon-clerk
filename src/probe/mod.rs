@@ -427,6 +427,7 @@ mod tests {
             assert_eq!(
                 probe.targets[0].nodes,
                 vec![
+                    HeuristicNode::Classify,
                     HeuristicNode::Apprise,
                     HeuristicNode::Docket,
                     HeuristicNode::Admit,

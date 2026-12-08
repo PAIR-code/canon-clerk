@@ -38,7 +38,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Domain evaluation capability port satisfied by a model (`docs/architecture/overview.md` §3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelCapability {
-    /// Parallel binary-question (`Noul`) classifier valid on `apprise`, `docket`, `admit`, and `vet`.
+    /// Parallel binary-question (`Noul`) classifier valid on `classify`, `apprise`, `docket`, `admit`, and `vet`.
     Discriminator,
     /// Structured JSON generative model valid on `audit` as well as screening/vetting overrides.
     Generator,
@@ -77,7 +77,8 @@ impl ProviderCapability {
     /// Returns the default canonical `<provider>:<model>` specifier for `node` (`configure.md` §4.2).
     pub const fn default_model_for(self, node: HeuristicNode) -> Option<&'static str> {
         match node {
-            HeuristicNode::Apprise
+            HeuristicNode::Classify
+            | HeuristicNode::Apprise
             | HeuristicNode::Docket
             | HeuristicNode::Admit
             | HeuristicNode::Vet => match self.default_discriminator {
@@ -172,7 +173,8 @@ impl ProviderProfile {
     /// Returns the default `<slug>:<model>` specifier for `node`, if defined on this profile.
     pub fn default_model_for(&self, node: HeuristicNode) -> Option<&str> {
         match node {
-            HeuristicNode::Apprise
+            HeuristicNode::Classify
+            | HeuristicNode::Apprise
             | HeuristicNode::Docket
             | HeuristicNode::Admit
             | HeuristicNode::Vet => self.default_discriminator.as_deref(),

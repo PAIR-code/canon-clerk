@@ -20,21 +20,31 @@ use crate::caseload::{
 };
 use crate::cli::CliError;
 use crate::cli::provenance::{
-    StageDisposition, fast_forward_suffix, glyph_for, write_closure_configure_provenance,
-    write_discover_provenance, write_intent_intake_provenance, write_validate_provenance,
+    StageDisposition, fast_forward_suffix, glyph_for, write_classify_provenance,
+    write_closure_configure_provenance, write_discover_provenance, write_intent_intake_provenance,
+    write_survey_provenance, write_validate_provenance,
 };
 use std::io::Write;
 
-/// Complete provenance watermarks across the `[intake, discover, validate, configure, apprise]` closure.
+/// Named-field stage thresholds across the Apprisal Track (`classify` and `apprise`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct AppriseThresholds {
+    pub classify: f64,
+    pub apprise: f64,
+}
+
+/// Complete provenance watermarks across the `[intake, discover, validate, survey, configure, classify, apprise]` closure.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct AppriseWatermarks {
     pub intake: StageDisposition,
     pub discover: StageDisposition,
     pub validate: StageDisposition,
+    pub survey: StageDisposition,
     pub configure: StageDisposition,
+    pub classify: StageDisposition,
     pub apprise: StageDisposition,
     pub total_workspace_canons: Option<usize>,
-    pub threshold: f64,
+    pub thresholds: AppriseThresholds,
 }
 
 pub(super) fn render_apprise_output(
@@ -108,12 +118,35 @@ fn render_stylish_output(
         stdout,
     )?;
     write_validate_provenance(caseload.validation.as_ref(), wm.validate, stdout)?;
-    write_closure_configure_provenance(caseload, &[HeuristicNode::Apprise], wm.configure, stdout)?;
-    write_apprise_provenance(caseload.apprisal.as_ref(), wm.apprise, wm.threshold, stdout)?;
+    write_survey_provenance(caseload.survey.as_ref(), wm.survey, stdout)?;
+    write_closure_configure_provenance(
+        caseload,
+        &[HeuristicNode::Classify, HeuristicNode::Apprise],
+        wm.configure,
+        stdout,
+    )?;
+    write_classify_provenance(
+        caseload.classification.as_ref(),
+        wm.classify,
+        wm.thresholds.classify,
+        stdout,
+    )?;
+    write_apprise_provenance(
+        caseload.apprisal.as_ref(),
+        caseload.classification.as_ref(),
+        wm.apprise,
+        wm.thresholds.apprise,
+        stdout,
+    )?;
     writeln!(stdout)?;
 
     if let Some(apprisal) = &caseload.apprisal {
-        write_apprisal_summary(apprisal, caseload.discovery.as_ref(), wm.threshold, stdout)?;
+        write_apprisal_summary(
+            apprisal,
+            caseload.discovery.as_ref(),
+            wm.thresholds.apprise,
+            stdout,
+        )?;
     }
 
     Ok(())
@@ -121,6 +154,7 @@ fn render_stylish_output(
 
 fn write_apprise_provenance(
     apprisal: Option<&CaseloadApprisal>,
+    classification: Option<&crate::caseload::CaseloadClassification>,
     disp: StageDisposition,
     threshold: f64,
     stdout: &mut dyn Write,
@@ -137,6 +171,13 @@ fn write_apprise_provenance(
                 stdout,
                 "  ⊘ apprise   : (fast-forward: canon validation failed)"
             )
+        }
+        StageDisposition::SkippedClassifyNonEligible => {
+            let reason = classification.map_or("non_eligible", |c| c.outcome.as_str());
+            writeln!(stdout, "  ⊘ apprise   : (fast-forward: {reason})")
+        }
+        StageDisposition::HaltedClassifyAdversarial => {
+            writeln!(stdout, "  ⊘ apprise   : (halted: adversarial inquiry)")
         }
         _ => {
             let glyph = glyph_for(disp);
@@ -189,4 +230,82 @@ fn write_apprisal_summary(
         }
     }
     Ok(())
+}
+
+pub(super) fn finish_zero_candidate_apprisal(
+    args: &AppriseArgs,
+    caseload_after_discover: Caseload,
+    intake_disp: StageDisposition,
+    total_workspace_canons: Option<usize>,
+    thresholds: AppriseThresholds,
+    stdout: &mut dyn Write,
+) -> Result<Caseload, CliError> {
+    let short_circuited = caseload_after_discover.with_apprisal(CaseloadApprisal::default());
+    args.io.write_output_caseload(&short_circuited)?;
+    let wm = AppriseWatermarks {
+        intake: intake_disp,
+        discover: StageDisposition::ZeroCandidateShortCircuit,
+        validate: StageDisposition::SkippedZeroCandidates,
+        survey: StageDisposition::SkippedZeroCandidates,
+        configure: StageDisposition::SkippedZeroCandidates,
+        classify: StageDisposition::SkippedZeroCandidates,
+        apprise: StageDisposition::SkippedZeroCandidates,
+        total_workspace_canons,
+        thresholds,
+    };
+    render_apprise_output(args, &short_circuited, &wm, stdout)?;
+    Ok(short_circuited)
+}
+
+pub(super) fn pre_populated_watermarks(thresholds: AppriseThresholds) -> AppriseWatermarks {
+    AppriseWatermarks {
+        intake: StageDisposition::PrePopulated,
+        discover: StageDisposition::PrePopulated,
+        validate: StageDisposition::PrePopulated,
+        survey: StageDisposition::PrePopulated,
+        configure: StageDisposition::PrePopulated,
+        classify: StageDisposition::PrePopulated,
+        apprise: StageDisposition::PrePopulated,
+        total_workspace_canons: None,
+        thresholds,
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Internal error rendering helper threading args, caseload, watermarks, thresholds, and stdout"
+)]
+pub(super) fn handle_validation_failure(
+    args: &AppriseArgs,
+    caseload: &Caseload,
+    intake_disp: StageDisposition,
+    discover_disp: StageDisposition,
+    total_workspace_canons: Option<usize>,
+    thresholds: AppriseThresholds,
+    stdout: &mut dyn Write,
+) -> Result<Caseload, CliError> {
+    args.io.write_output_caseload(caseload)?;
+    let wm = AppriseWatermarks {
+        intake: intake_disp,
+        discover: discover_disp,
+        validate: StageDisposition::ValidationFailed,
+        survey: StageDisposition::SkippedValidationFailed,
+        configure: StageDisposition::SkippedValidationFailed,
+        classify: StageDisposition::SkippedValidationFailed,
+        apprise: StageDisposition::SkippedValidationFailed,
+        total_workspace_canons,
+        thresholds,
+    };
+    if args.io.json || args.format != AppriseFormat::Compact {
+        render_apprise_output(args, caseload, &wm, stdout)?;
+    }
+
+    let total_errors: usize = caseload
+        .validation
+        .as_ref()
+        .map_or(1, |v| v.results.values().map(|m| m.error_count).sum());
+    Err(CliError::runtime(format!(
+        "Candidate canon validation failed with {total_errors} error(s); aborting `apprise` before model spend.\n  \
+         Hint: Run `canon-clerk validate` to inspect and repair malformed candidate canons."
+    )))
 }

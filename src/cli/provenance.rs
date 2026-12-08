@@ -16,8 +16,8 @@
 
 use crate::caseload::{
     Caseload, CaseloadConfig, CaseloadDiscovery, CaseloadDocket, CaseloadEvidence, CaseloadIntake,
-    CaseloadSurvey, CaseloadValidation, CaseloadVerdict, CaseloadVetting, DiscoveryMode,
-    HeuristicNode, IntakeScope,
+    CaseloadValidation, CaseloadVerdict, CaseloadVetting, DiscoveryMode, HeuristicNode,
+    IntakeScope,
 };
 use std::io::Write;
 
@@ -44,6 +44,14 @@ pub enum StageDisposition {
     SkippedAbsentVetting,
     /// Downstream `audit` skipped because upstream `vet` cleared all active cases (`contested_cases` empty).
     SkippedAllVetted,
+    /// `classify` executed and short-circuited (`out_of_scope` or `non_actionable`).
+    ClassifyNonEligible,
+    /// `classify` executed and tripped the adversarial firewall (`adversarial`).
+    ClassifyAdversarial,
+    /// Downstream `apprise` skipped because upstream `classify` returned `out_of_scope` or `non_actionable`.
+    SkippedClassifyNonEligible,
+    /// Downstream `apprise` halted because upstream `classify` returned `adversarial`.
+    HaltedClassifyAdversarial,
 }
 
 pub(crate) fn glyph_for(disp: StageDisposition) -> &'static str {
@@ -56,8 +64,11 @@ pub(crate) fn glyph_for(disp: StageDisposition) -> &'static str {
         | StageDisposition::SkippedEmptyDocket
         | StageDisposition::SkippedZeroEvidence
         | StageDisposition::SkippedAbsentVetting
-        | StageDisposition::SkippedAllVetted => "⊘",
-        StageDisposition::ValidationFailed => "✗",
+        | StageDisposition::SkippedAllVetted
+        | StageDisposition::ClassifyNonEligible
+        | StageDisposition::SkippedClassifyNonEligible
+        | StageDisposition::HaltedClassifyAdversarial => "⊘",
+        StageDisposition::ValidationFailed | StageDisposition::ClassifyAdversarial => "✗",
     }
 }
 
@@ -82,25 +93,9 @@ pub(crate) fn format_thousands(n: usize) -> String {
     out
 }
 
-/// Writes the `survey` provenance line for Branch C (`survey`) closures (`docs/architecture/nodes/survey.md` §5).
-pub(crate) fn write_survey_provenance(
-    survey: Option<&CaseloadSurvey>,
-    disp: StageDisposition,
-    stdout: &mut dyn Write,
-) -> std::io::Result<()> {
-    let suffix = fast_forward_suffix(disp);
-    let (file_count, total_chars) = survey.map_or((0, 0), |s| (s.files.len(), s.total_chars));
-    if file_count == 0 && disp == StageDisposition::Executed {
-        return writeln!(stdout, "  ⊘ survey    : 0 context files matched");
-    }
-    let glyph = glyph_for(disp);
-    let noun = if file_count == 1 { "file" } else { "files" };
-    writeln!(
-        stdout,
-        "  {glyph} survey    : {file_count} context {noun} ({} chars){suffix}",
-        format_thousands(total_chars)
-    )
-}
+pub(crate) use crate::cli::apprisal_provenance::{
+    write_classify_provenance, write_survey_provenance,
+};
 
 /// Writes the `intake` provenance line for prospective statutory apprisal (`apprise`).
 pub(crate) fn write_intent_intake_provenance(

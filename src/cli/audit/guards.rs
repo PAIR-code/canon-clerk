@@ -64,13 +64,14 @@ pub(super) fn resolve_and_validate_audit_cli_params(
 
 pub(super) fn ensure_stage_prefixed_threshold_flags(args: &AuditArgs) -> Result<(), CliError> {
     args.rejected_github_issue.validate_contentious("audit")?;
-    args.rejected_unqualified.validate(
-        "audit",
-        "`--audit-threshold <FLOAT>`, `--vet-threshold <FLOAT>`, `--admit-threshold <FLOAT>`, or `--docket-threshold <FLOAT>`",
-        "`--audit-model <PROVIDER:MODEL>`, `--vet-model <PROVIDER:MODEL>`, `--admit-model <PROVIDER:MODEL>`, or `--docket-model <PROVIDER:MODEL>`",
-        Some("`--docket-batch-size <COUNT>`"),
-        "`--audit-concurrency <COUNT>`, `--vet-concurrency <COUNT>`, `--admit-concurrency <COUNT>`, or `--docket-concurrency <COUNT>`",
-    )?;
+    args.rejected_unqualified
+        .validate(&crate::cli::node_args::UnqualifiedTuningHints {
+            subcommand: "audit",
+            threshold_hint: "`--audit-threshold <FLOAT>`, `--vet-threshold <FLOAT>`, `--admit-threshold <FLOAT>`, or `--docket-threshold <FLOAT>`",
+            model_hint: "`--audit-model <PROVIDER:MODEL>`, `--vet-model <PROVIDER:MODEL>`, `--admit-model <PROVIDER:MODEL>`, or `--docket-model <PROVIDER:MODEL>`",
+            batch_hint: Some("`--docket-batch-size <COUNT>`"),
+            concurrency_hint: "`--audit-concurrency <COUNT>`, `--vet-concurrency <COUNT>`, `--admit-concurrency <COUNT>`, or `--docket-concurrency <COUNT>`",
+        })?;
     let _ = args.models.resolve_node_models()?;
     if args.rejected_apprise_threshold.is_some() {
         return Err(CliError::usage(

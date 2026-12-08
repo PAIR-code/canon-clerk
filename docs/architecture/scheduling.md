@@ -29,7 +29,11 @@ flowchart TD
     configure --> docket
     docket --> admit --> vet --> audit
 
+    intake --> classify["classify (inquiry firewall)"]
+    survey --> classify
+    configure --> classify
     validate --> apprise["apprise (apprisal)"]
+    classify --> apprise
     configure --> apprise
 ```
 
@@ -48,7 +52,8 @@ When an operator or CI workflow executes a subcommand $T$, the runner constructs
 | `admit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{docket}, \text{admit}\}$ | Branch C, Diagnostic Leaf, Apprisal Track, downstream Adjudication Track (`vet`, `audit`) |
 | `vet` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{docket}, \text{admit}, \text{vet}\}$ | Branch C, Diagnostic Leaf, Apprisal Track, `audit` |
 | `audit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{docket}, \text{admit}, \text{vet}, \text{audit}\}$ | Branch C, Diagnostic Leaf, Apprisal Track |
-| `apprise` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{apprise}\}$ | Branch C, Diagnostic Leaf, Adjudication Track |
+| `classify` | $\{\text{intake}, \text{survey}, \text{configure}, \text{classify}\}$ | `discover`, `validate`, Diagnostic Leaf, Adjudication Track, `apprise` |
+| `apprise` | $\{\text{intake}, \text{discover}, \text{validate}, \text{survey}, \text{configure}, \text{classify}, \text{apprise}\}$ | Diagnostic Leaf, Adjudication Track |
 
 ### Transitive Closure Pruning Rules
 1. **Branch A Independence:** `configure` and `probe` execute with zero knowledge of Git diffs, modified files, or repository canons.
@@ -125,8 +130,8 @@ canon-clerk vet --caseload caseload-6.json --output-caseload caseload-7.json \
 
 ### Pattern C: The Stage-Prefixed Flag Scoping Contract
 To prevent cross-stage parameter leakage in telescoping cascades, all stage-specific model, threshold, batching, and concurrency options use **explicit stage-prefixed flags**:
-- **Per-Node Model (`--<node>-model <provider:model>`):** `--apprise-model`, `--docket-model`, `--admit-model`, `--vet-model`, `--audit-model`
-- **Per-Node Threshold (`--<node>-threshold <float>`):** `--docket-threshold` (`0.5`), `--admit-threshold` (`0.5`), `--vet-threshold` (`0.8`), `--audit-threshold` (`0.5`), `--apprise-threshold` (`0.5`)
+- **Per-Node Model (`--<node>-model <provider:model>`):** `--classify-model`, `--apprise-model`, `--docket-model`, `--admit-model`, `--vet-model`, `--audit-model`
+- **Per-Node Threshold (`--<node>-threshold <float>`):** `--classify-threshold` (`0.5`), `--docket-threshold` (`0.5`), `--admit-threshold` (`0.5`), `--vet-threshold` (`0.8`), `--audit-threshold` (`0.5`), `--apprise-threshold` (`0.5`)
 - **Per-Node Batch Size (`--<node>-batch-size <count>`):** `--apprise-batch-size`, `--docket-batch-size`
 - **Per-Node Concurrency (`--<node>-concurrency <count>`):** `--apprise-concurrency`, `--docket-concurrency`, `--admit-concurrency`, `--vet-concurrency`, `--audit-concurrency`
 - **Repository Survey Controls (`--survey-*` / `--no-survey-context`):** `--survey-context <glob>`, `--no-survey-context`, `--survey-max-file-chars <count>`, `--survey-max-total-chars <count>` (accepted strictly on closures containing `survey`; rejected with exit code `2` on all out-of-closure commands).
@@ -137,7 +142,8 @@ To prevent cross-stage parameter leakage in telescoping cascades, all stage-spec
    - `canon-clerk vet` accepts `--vet-*`, `--admit-*`, and `--docket-*` flags.
    - `canon-clerk admit` accepts `--docket-*` and `--admit-*` flags.
    - `canon-clerk docket` accepts `--docket-*` flags.
-   - `canon-clerk apprise` accepts `--apprise-*` flags.
+   - `canon-clerk classify` accepts `--classify-*` and `--survey-*` / `--no-survey-context` flags.
+   - `canon-clerk apprise` accepts `--apprise-*`, `--classify-*`, and `--survey-*` / `--no-survey-context` flags.
 2. **Strict Rejection (Exit 2):** Any subcommand whose closure does NOT execute a stage rejects that stage's flags with exit code `2` (Usage Error). For example:
    - `canon-clerk discover --admit-threshold 0.7` $\implies$ Exit `2` (unexpected flag; prevents dead-letter configuration).
    - `canon-clerk vet --audit-model google:gemini-4-carbon` $\implies$ Exit `2` (`audit` is outside `vet`'s closure).
@@ -161,7 +167,8 @@ The scheduler determines the node sequence using a deterministic static table. F
 | `canon-clerk admit` | `[intake, discover, validate, configure, docket, admit]` | Skips any node whose corresponding field is already populated |
 | `canon-clerk vet` | `[intake, discover, validate, configure, docket, admit, vet]` | Skips any node whose corresponding field (`.intake`, `.discovery`, `.validation`, `.config`, `.docket`, `.evidence`, `.vetting`) is already populated |
 | `canon-clerk audit` | `[intake, discover, validate, configure, docket, admit, vet, audit]` | Skips any node whose corresponding field is already populated |
-| `canon-clerk apprise` | `[intake, discover, validate, configure, apprise]` | Skips any node whose corresponding field (`.intake`, `.discovery`, `.validation`, `.config`, `.apprisal`) is already present |
+| `canon-clerk classify` | `[intake, survey, configure, classify]` | Skips any node whose corresponding field (`.intake`, `.survey`, `.config`, `.classification`) is already present |
+| `canon-clerk apprise` | `[intake, discover, validate, survey, configure, classify, apprise]` | Skips any node whose corresponding field (`.intake`, `.discovery`, `.validation`, `.survey`, `.config`, `.classification`, `.apprisal`) is already present |
 
 ### Missing Input Source Guard vs. Empty Stream Short-Circuit
 The scheduler and CLI enforce strict input handling to distinguish operator error from legitimate no-ops:
@@ -185,7 +192,8 @@ Across the pipeline, the following deterministic short-circuit conditions trigge
 3. **At `docket`:** If `active_docket` is empty $\implies$ Exit `0` immediately (all candidate canons dismissed at macro screening; zero trials scheduled).
 4. **At `admit`:** If all active cases retain zero admitted exhibits $\implies$ Exit `0` immediately (no admissible evidence; zero trials scheduled).
 5. **At `vet` (cascading into `audit`):** If `contested_cases` is empty $\implies$ `audit` folds `vetted_cases` into a passing `.verdict` and exits `0` immediately with zero `audit` model calls.
-6. **At `apprise`:** If `candidate_canons` is empty $\implies$ Exit `0` immediately (all candidate canons dismissed at discovery; empty apprisal brief attached to emitted Caseload).
+6. **At `classify` (cascading into `apprise`):** If `.classification.outcome` is `"out_of_scope"` or `"non_actionable"` $\implies$ Exit `0` immediately (`apprise` skipped, `.apprisal` omitted). If `.classification.outcome` is `"adversarial"` $\implies$ Fail fast with Exit `1` immediately (`apprise` halted, `.apprisal` omitted).
+7. **At `apprise`:** If `candidate_canons` is empty $\implies$ Exit `0` immediately (all candidate canons dismissed at discovery; empty apprisal brief attached to emitted Caseload).
 
 ---
 

@@ -25,27 +25,32 @@ In the court clerkship taxonomy, `apprise` represents the court exercising its *
 flowchart LR
     subgraph Inputs["Inputs"]
         Validate["validate (Branch A)<br/><code>.validation</code>"]
+        Classify["classify (Apprisal Track)<br/><code>.classification</code>"]
         Config["configure (Branch B)<br/><code>.config</code>"]
-        Params["Stage Flags<br/><i>(--apprise-threshold, --apprise-batch-size,<br/>--apprise-concurrency, --intent,<br/>--provider, --apprise-model)</i>"]
+        Params["Stage Flags<br/><i>(--apprise-threshold, --apprise-batch-size,<br/>--apprise-concurrency, --classify-*, --survey-*,<br/>--intent, --provider, --apprise-model)</i>"]
     end
 
     Validate --> Apprise["apprise<br/><b>(Current Node)</b><br/><code>.apprisal</code>"]
+    Classify --> Apprise
     Config --> Apprise
     Params --> Apprise
 
     Apprise --> Notice["Statutory Notice Report<br/><i>(Applicable canons & guidance, Exit 0)</i>"]
-    Apprise -. "zero candidates" .-> EmptyNotice["Fast Exit (No-op 0)<br/><i>Empty apprisal assessment</i>"]
+    Apprise -. "zero candidates / out_of_scope / non_actionable" .-> EmptyNotice["Fast Exit (No-op 0)<br/><i>Short-circuited before apprisal</i>"]
+    Apprise -. "adversarial inquiry" .-> AdversarialHalt["Firewall Halt (Exit 1)<br/><i>Halted by classify</i>"]
     Apprise -. "missing or blank intent" .-> UsageError["Usage Error<br/><i>(Intent-required guard, Exit 2)</i>"]
 
     style Apprise fill:#1f6feb,stroke:#58a6ff,stroke-width:2px,color:#fff
     style EmptyNotice stroke-dasharray: 5 5
+    style AdversarialHalt stroke-dasharray: 5 5
     style UsageError stroke-dasharray: 5 5
 ```
 
 - **Direct Prerequisites:**
   - `validate` (Branch A: validated candidate canons in `caseload.discovery.candidate_canons` and `caseload.validation`).
-  - `configure` (Branch B: resolved `apprise` node model binding in `caseload.config.nodes.apprise` and verified provider credentials).
-- **Transitive Prerequisites:** `intake`, `discover`.
+  - `classify` (Apprisal Track: `.classification` inquiry firewall and categorical kind; short-circuits `out_of_scope`/`non_actionable` with exit `0` and halts `adversarial` with exit `1`).
+  - `configure` (Branch B: resolved `classify` and `apprise` node model bindings in `caseload.config.nodes` and verified provider credentials).
+- **Transitive Prerequisites:** `intake`, `discover`, `survey`.
 - **The Intent-Required Invariant & Default `--all-canons` Scope:** Statutory apprisal strictly requires a non-empty prospective design `intent` (`--intent <text>`, `--github-issue [<number>]`, or pre-populated `.intake.intent`); omitting intent or supplying blank whitespace fails fast with exit code `2`. When non-empty design intent is supplied **without** an explicit target or canon scope (`TARGETS`, `-`, `--diff`, `--all-targets`, `--all-canons`, `--canon`, or pre-populated upstream `.discovery`), `apprise` defaults discovery to `--all-canons` so contributors and agents do not miss cross-cutting canons before they know every file they will touch. When explicit targets or canon filters *are* supplied, existing scoped discovery behavior is preserved.
 - **Branch Independence & Pruning:**
   - Evaluates without requiring code diffs, patches, or work-in-progress (WIP) exhibits.
@@ -134,7 +139,8 @@ When discovery matches zero candidate canons, the command attaches an empty `.ap
 - `--github-repo <OWNER/REPO>`: Target GitHub repository slug (fallback env: `GITHUB_REPOSITORY`) used by numbered `--github-issue <NUMBER>` and `--github-pr`.
 - **Shared Filing Source & Metadata Controls:** Accepts the shared filing source and metadata flags defined in [`intake.md` §5](intake.md#5-driving-adapter-cli).
 - **Shared Canon Selection Controls:** Accepts the shared canon selection scope flags defined in [`discover.md` §5](discover.md#5-driving-adapter-cli).
-- `--apprise-threshold <FLOAT>` (fallback env: `CANON_CLERK_APPRISE_THRESHOLD`; config key: `nodes.apprise.threshold`): Prospective applicability threshold in `[0.0, 1.0]` (default: `0.5`). Ambiguous unqualified `--threshold` and out-of-closure stage flags (`--docket-*`, `--admit-*`, `--vet-*`, `--audit-*`) are rejected with exit code `2` and guidance pointing to `--apprise-*`.
+- **Transitive Survey & Classify Controls:** Accepts `--survey-context <GLOB>`, `--no-survey-context`, `--survey-max-file-chars <COUNT>`, `--survey-max-total-chars <COUNT>` ([`survey.md` §5](survey.md#5-driving-adapter-cli)), `--classify-model <PROVIDER:MODEL>`, and `--classify-threshold <FLOAT>` ([`classify.md` §5](classify.md#5-driving-adapter-cli)).
+- `--apprise-threshold <FLOAT>` (fallback env: `CANON_CLERK_APPRISE_THRESHOLD`; config key: `nodes.apprise.threshold`): Prospective applicability threshold in `[0.0, 1.0]` (default: `0.5`). Ambiguous unqualified `--threshold` and out-of-closure [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) stage flags are rejected with exit code `2` per the [Stage-Prefixed Flag Scoping Contract](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract).
 - `--apprise-batch-size <COUNT>` (`CANON_CLERK_APPRISE_BATCH_SIZE`; config key: `nodes.apprise.batchSize`): Positive integer (`>= 1`) capping candidate canons evaluated per model call (profile defaults and cascade in [`../providers.md` §4](../providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)).
 - `--apprise-concurrency <COUNT>` (`CANON_CLERK_APPRISE_CONCURRENCY`; config key: `nodes.apprise.concurrency`): Positive integer (`>= 1`) bounding concurrent in-flight batch calls (profile defaults and cascade in [`../providers.md` §4](../providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)).
 - **Shared Provider, Model, Credential, Endpoint & Thinking Controls:** Accepts `--apprise-model` and shared provider/credential/endpoint/thinking overrides per [`../providers.md` §5](../providers.md#5-shared-provider-credential-endpoint--thinking-controls) (resolved JIT only when validated candidate canons exist).
@@ -151,7 +157,7 @@ When discovery matches zero candidate canons, the command attaches an empty `.ap
 - **`json` / `--json`:** Emits the cumulative `Caseload` JSON envelope containing the populated `.apprisal` container.
 
 ### CLI Exit Codes
-- **0:** Successful statutory apprisal (including clean zero-candidate short-circuits).
-- **1:** Candidate canon validation failure (`validation.has_errors` is `true`, evaluated before checking provider credentials) or local workspace I/O runtime error.
+- **0:** Successful statutory apprisal (including clean zero-candidate short-circuits and `classify` `out_of_scope` / `non_actionable` short-circuits with `.apprisal` omitted).
+- **1:** Candidate canon validation failure (`validation.has_errors` is `true`, evaluated before checking provider credentials), upstream `classify` adversarial firewall halt (`.classification.outcome == "adversarial"`, halting before any `apprise` model call with `.apprisal` omitted), or local workspace I/O runtime error.
 - **2:** Usage error, intent-required guard violation (missing or blank design intent), conflicting `--github-pr` and `--github-issue`, missing/invalid GitHub token, repository, issue number, or `$GITHUB_EVENT_PATH` payload, PR-as-issue rejection, GitHub API fetch failure, invalid or out-of-range `--apprise-threshold`, invalid or zero `--apprise-batch-size` / `--apprise-concurrency`, invalid `--max-retries` / `--max-backoff-ms`, invalid `<provider>:<model>` specifier, rejected unqualified or out-of-closure stage flag, conflicting `stdin` operands, missing API credentials, or model provider error.
 

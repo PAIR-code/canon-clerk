@@ -19,9 +19,18 @@ use crate::cli::CliError;
 use clap::Args;
 use std::collections::BTreeMap;
 
-/// Full 5-node `--<node>-model` argument group for `configure`, `probe`, and `consistency_bench`.
+/// Full 6-node `--<node>-model` argument group for `configure`, `probe`, and `consistency_bench`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct AllNodeModelArgs {
+    /// Canonical `<provider>:<model>` override for `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
+    #[arg(
+        long = "classify-model",
+        value_name = "PROVIDER:MODEL",
+        help_heading = "Model & Reasoning Options",
+        help = "Canonical <provider>:<model> override for classify (fallback env: CANON_CLERK_CLASSIFY_MODEL)"
+    )]
+    pub classify_model: Option<String>,
+
     /// Canonical `<provider>:<model>` override for `apprise` (env: `CANON_CLERK_APPRISE_MODEL`).
     #[arg(
         long = "apprise-model",
@@ -72,6 +81,7 @@ impl AllNodeModelArgs {
     /// Collects all explicitly provided `--<node>-model` CLI flags into a canonical [`BTreeMap`].
     pub fn to_node_map(&self) -> BTreeMap<HeuristicNode, String> {
         let mut map = BTreeMap::new();
+        insert_opt(&mut map, HeuristicNode::Classify, &self.classify_model);
         insert_opt(&mut map, HeuristicNode::Apprise, &self.apprise_model);
         insert_opt(&mut map, HeuristicNode::Docket, &self.docket_model);
         insert_opt(&mut map, HeuristicNode::Admit, &self.admit_model);
@@ -82,7 +92,8 @@ impl AllNodeModelArgs {
 
     /// Returns `true` when at least one `--<node>-model` flag was supplied.
     pub fn has_overrides(&self) -> bool {
-        self.apprise_model.is_some()
+        self.classify_model.is_some()
+            || self.apprise_model.is_some()
             || self.docket_model.is_some()
             || self.admit_model.is_some()
             || self.vet_model.is_some()
@@ -90,54 +101,7 @@ impl AllNodeModelArgs {
     }
 }
 
-/// Closure-scoped `--apprise-model` argument group for `canon-clerk apprise`.
-#[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
-pub struct AppriseNodeModelArgs {
-    /// Canonical `<provider>:<model>` override for `apprise` (env: `CANON_CLERK_APPRISE_MODEL`).
-    #[arg(
-        long = "apprise-model",
-        value_name = "PROVIDER:MODEL",
-        help_heading = "Model & Reasoning Options",
-        help = "Canonical <provider>:<model> override for apprise (fallback env: CANON_CLERK_APPRISE_MODEL)"
-    )]
-    pub apprise_model: Option<String>,
-
-    #[arg(long = "docket-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_docket_model: Option<String>,
-    #[arg(long = "admit-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_admit_model: Option<String>,
-    #[arg(long = "vet-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_vet_model: Option<String>,
-    #[arg(long = "audit-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_audit_model: Option<String>,
-}
-
-impl AppriseNodeModelArgs {
-    /// Validates closure scoping and returns the map of explicit node model overrides.
-    pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
-        for (flag, val) in [
-            ("--docket-model", &self.rejected_docket_model),
-            ("--admit-model", &self.rejected_admit_model),
-            ("--vet-model", &self.rejected_vet_model),
-            ("--audit-model", &self.rejected_audit_model),
-        ] {
-            reject_out_of_closure_model_flag(
-                flag,
-                val,
-                "apprise",
-                "`--apprise-model <PROVIDER:MODEL>`",
-            )?;
-        }
-        let mut map = BTreeMap::new();
-        insert_opt(&mut map, HeuristicNode::Apprise, &self.apprise_model);
-        Ok(map)
-    }
-
-    /// Returns `true` when `--apprise-model` was explicitly supplied.
-    pub fn has_overrides(&self) -> bool {
-        self.apprise_model.is_some()
-    }
-}
+pub use crate::cli::apprisal_node_args::{AppriseNodeModelArgs, ClassifyNodeModelArgs};
 
 /// Closure-scoped `--docket-model` argument group for `canon-clerk docket`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
@@ -151,6 +115,9 @@ pub struct DocketNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
+    /// Hidden out-of-closure capture for `--classify-model` (no-op when omitted; fails with exit `2` when supplied).
+    #[arg(long = "classify-model", hide = true, allow_hyphen_values = true)]
+    pub(crate) rejected_classify_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
     #[arg(long = "admit-model", hide = true, allow_hyphen_values = true)]
@@ -163,8 +130,13 @@ pub struct DocketNodeModelArgs {
 
 impl DocketNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
+            ("--classify-model", &self.rejected_classify_model),
             ("--apprise-model", &self.rejected_apprise_model),
             ("--admit-model", &self.rejected_admit_model),
             ("--vet-model", &self.rejected_vet_model),
@@ -209,6 +181,9 @@ pub struct AdmitNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
+    /// Hidden out-of-closure capture for `--classify-model` (no-op when omitted; fails with exit `2` when supplied).
+    #[arg(long = "classify-model", hide = true, allow_hyphen_values = true)]
+    pub(crate) rejected_classify_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
     #[arg(long = "vet-model", hide = true, allow_hyphen_values = true)]
@@ -219,8 +194,13 @@ pub struct AdmitNodeModelArgs {
 
 impl AdmitNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
+            ("--classify-model", &self.rejected_classify_model),
             ("--apprise-model", &self.rejected_apprise_model),
             ("--vet-model", &self.rejected_vet_model),
             ("--audit-model", &self.rejected_audit_model),
@@ -274,6 +254,9 @@ pub struct VetNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
+    /// Hidden out-of-closure capture for `--classify-model` (no-op when omitted; fails with exit `2` when supplied).
+    #[arg(long = "classify-model", hide = true, allow_hyphen_values = true)]
+    pub(crate) rejected_classify_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
     #[arg(long = "audit-model", hide = true, allow_hyphen_values = true)]
@@ -282,8 +265,13 @@ pub struct VetNodeModelArgs {
 
 impl VetNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
+            ("--classify-model", &self.rejected_classify_model),
             ("--apprise-model", &self.rejected_apprise_model),
             ("--audit-model", &self.rejected_audit_model),
         ] {
@@ -346,19 +334,31 @@ pub struct AuditNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
+    /// Hidden out-of-closure capture for `--classify-model` (no-op when omitted; fails with exit `2` when supplied).
+    #[arg(long = "classify-model", hide = true, allow_hyphen_values = true)]
+    pub(crate) rejected_classify_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
 }
 
 impl AuditNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
-        reject_out_of_closure_model_flag(
-            "--apprise-model",
-            &self.rejected_apprise_model,
-            "audit",
-            "`--audit-model`, `--vet-model`, `--admit-model`, or `--docket-model`",
-        )?;
+        for (flag, val) in [
+            ("--classify-model", &self.rejected_classify_model),
+            ("--apprise-model", &self.rejected_apprise_model),
+        ] {
+            reject_out_of_closure_model_flag(
+                flag,
+                val,
+                "audit",
+                "`--audit-model`, `--vet-model`, `--admit-model`, or `--docket-model`",
+            )?;
+        }
         let mut map = BTreeMap::new();
         insert_opt(&mut map, HeuristicNode::Docket, &self.docket_model);
         insert_opt(&mut map, HeuristicNode::Admit, &self.admit_model);
@@ -376,105 +376,10 @@ impl AuditNodeModelArgs {
     }
 }
 
-/// Hidden captures rejecting ambiguous unqualified or retired operational flags (`scheduling.md` §4).
-#[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
-pub struct RejectedUnqualifiedTuningArgs {
-    #[arg(long = "threshold", hide = true, allow_hyphen_values = true)]
-    pub rejected_threshold: Option<String>,
-    #[arg(long = "model", hide = true, allow_hyphen_values = true)]
-    pub rejected_model: Option<String>,
-    #[arg(long = "batch-size", hide = true, allow_hyphen_values = true)]
-    pub rejected_batch_size: Option<String>,
-    #[arg(long = "max-canons-per-call", hide = true, allow_hyphen_values = true)]
-    pub rejected_max_canons_per_call: Option<String>,
-    #[arg(long = "concurrency", hide = true, allow_hyphen_values = true)]
-    pub rejected_concurrency: Option<String>,
-    #[arg(long = "max-concurrent-calls", hide = true, allow_hyphen_values = true)]
-    pub rejected_max_concurrent_calls: Option<String>,
-}
+pub(crate) use crate::cli::tuning_args::check_retired_tuning_env_vars;
+pub use crate::cli::tuning_args::{RejectedUnqualifiedTuningArgs, UnqualifiedTuningHints};
 
-impl RejectedUnqualifiedTuningArgs {
-    /// Rejects any ambiguous unqualified or retired alias CLI flag with exit code `2` and an actionable `Hint:`.
-    pub fn validate(
-        &self,
-        subcommand: &str,
-        threshold_hint: &str,
-        model_hint: &str,
-        batch_hint: Option<&str>,
-        concurrency_hint: &str,
-    ) -> Result<(), CliError> {
-        if self.rejected_threshold.is_some() {
-            return Err(CliError::usage(format!(
-                "Ambiguous unqualified flag `--threshold` is disallowed on `canon-clerk {subcommand}`.\n  \
-                 Hint: Pass stage-prefixed {threshold_hint}."
-            )));
-        }
-        if self.rejected_model.is_some() {
-            return Err(CliError::usage(format!(
-                "Ambiguous unqualified flag `--model` is disallowed on `canon-clerk {subcommand}`.\n  \
-                 Hint: Pass `--provider <slug>` or stage-prefixed {model_hint}."
-            )));
-        }
-        for flag in [
-            ("--batch-size", &self.rejected_batch_size),
-            ("--max-canons-per-call", &self.rejected_max_canons_per_call),
-        ] {
-            if flag.1.is_some() {
-                let hint = batch_hint.unwrap_or(
-                    "per-stage `--apprise-batch-size <COUNT>` or `--docket-batch-size <COUNT>`",
-                );
-                return Err(CliError::usage(format!(
-                    "Unqualified flag `{}` is disallowed on `canon-clerk {subcommand}`.\n  \
-                     Hint: Pass {hint}.",
-                    flag.0
-                )));
-            }
-        }
-        for flag in [
-            ("--concurrency", &self.rejected_concurrency),
-            (
-                "--max-concurrent-calls",
-                &self.rejected_max_concurrent_calls,
-            ),
-        ] {
-            if flag.1.is_some() {
-                return Err(CliError::usage(format!(
-                    "Unqualified flag `{}` is disallowed on `canon-clerk {subcommand}`.\n  \
-                     Hint: Pass stage-prefixed {concurrency_hint}.",
-                    flag.0
-                )));
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Rejects retired `CANON_CLERK_MAX_CANONS_PER_CALL` and `CANON_CLERK_MAX_CONCURRENT_CALLS` env vars.
-pub(crate) fn check_retired_tuning_env_vars(
-    env: &BTreeMap<String, String>,
-) -> Result<(), CliError> {
-    if env
-        .get("CANON_CLERK_MAX_CANONS_PER_CALL")
-        .is_some_and(|v| !v.trim().is_empty())
-    {
-        return Err(CliError::usage(
-            "Retired environment variable `CANON_CLERK_MAX_CANONS_PER_CALL` is no longer supported.\n  \
-             Hint: Unset `CANON_CLERK_MAX_CANONS_PER_CALL` and set stage-prefixed `CANON_CLERK_APPRISE_BATCH_SIZE` or `CANON_CLERK_DOCKET_BATCH_SIZE`.",
-        ));
-    }
-    if env
-        .get("CANON_CLERK_MAX_CONCURRENT_CALLS")
-        .is_some_and(|v| !v.trim().is_empty())
-    {
-        return Err(CliError::usage(
-            "Retired environment variable `CANON_CLERK_MAX_CONCURRENT_CALLS` is no longer supported.\n  \
-             Hint: Unset `CANON_CLERK_MAX_CONCURRENT_CALLS` and set stage-prefixed `CANON_CLERK_<STAGE>_CONCURRENCY`.",
-        ));
-    }
-    Ok(())
-}
-
-fn insert_opt(
+pub(crate) fn insert_opt(
     map: &mut BTreeMap<HeuristicNode, String>,
     node: HeuristicNode,
     val: &Option<String>,
@@ -484,7 +389,7 @@ fn insert_opt(
     }
 }
 
-fn reject_out_of_closure_model_flag(
+pub(crate) fn reject_out_of_closure_model_flag(
     flag: &str,
     val: &Option<String>,
     subcommand: &str,
