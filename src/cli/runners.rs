@@ -368,8 +368,15 @@ mod tests {
             let existing = Caseload::new();
             let filing = FilingSourceArgs::default();
             let mut stdin = Cursor::new(b"");
-            let result = run_branch_a_intake(&filing, Some(existing.clone()), &mut stdin, &session)
-                .expect("fast-forward skip on intake");
+            let result = run_branch_a_intake_with_issue_and_env(
+                &filing,
+                None,
+                Some(existing.clone()),
+                &mut stdin,
+                &BTreeMap::new(),
+                &session,
+            )
+            .expect("fast-forward skip on intake");
             assert_eq!(result, existing);
             assert!(sink.events().is_empty());
         }

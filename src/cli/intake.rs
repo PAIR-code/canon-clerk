@@ -214,6 +214,20 @@ mod tests {
     use std::fs;
     use std::io::Cursor;
 
+    fn run_intake_hermetic(
+        args: &IntakeArgs,
+        stdin: &mut dyn Read,
+        stdout: &mut dyn Write,
+    ) -> Result<Caseload, CliError> {
+        run_intake_with_env_and_telemetry(
+            args,
+            stdin,
+            stdout,
+            &BTreeMap::new(),
+            &TelemetrySession::noop(),
+        )
+    }
+
     mod help_and_flag_parsing {
         use super::*;
 
@@ -276,7 +290,7 @@ mod tests {
             let mut stdin = Cursor::new("src/lib.rs\n");
             let mut stdout = Vec::new();
 
-            let err = run_intake(&args, &mut stdin, &mut stdout)
+            let err = run_intake_hermetic(&args, &mut stdin, &mut stdout)
                 .expect_err("conflicting stdin sources must fail");
             assert_eq!(err.exit_code(), 2);
             assert!(err.to_string().contains("Conflicting standard input"));
@@ -295,7 +309,7 @@ mod tests {
             let mut stdin = Cursor::new("src/lib.rs\n");
             let mut stdout = Vec::new();
 
-            let err = run_intake(&args, &mut stdin, &mut stdout)
+            let err = run_intake_hermetic(&args, &mut stdin, &mut stdout)
                 .expect_err("duplicate positional '-' must fail");
             assert_eq!(err.exit_code(), 2);
             assert!(err.to_string().contains("specified multiple times"));
@@ -316,8 +330,8 @@ mod tests {
             let mut stdin = Cursor::new(Vec::<u8>::new());
             let mut stdout = Vec::new();
 
-            let caseload =
-                run_intake(&args, &mut stdin, &mut stdout).expect("empty diff stream must succeed");
+            let caseload = run_intake_hermetic(&args, &mut stdin, &mut stdout)
+                .expect("empty diff stream must succeed");
             let intake = caseload.intake.expect("intake present");
             assert!(intake.diffs.is_empty());
             assert!(intake.target_paths.is_empty());
@@ -341,8 +355,8 @@ mod tests {
             let mut stdin = Cursor::new("src/main.rs\n./src/lib.rs\n\n");
             let mut stdout = Vec::new();
 
-            let caseload =
-                run_intake(&args, &mut stdin, &mut stdout).expect("stdin target paths succeed");
+            let caseload = run_intake_hermetic(&args, &mut stdin, &mut stdout)
+                .expect("stdin target paths succeed");
             let intake = caseload.intake.expect("intake present");
             assert_eq!(intake.target_paths, vec!["src/lib.rs", "src/main.rs"]);
 
@@ -395,7 +409,8 @@ diff --git a/src/lib.rs b/src/lib.rs
 
             let mut stdin = Cursor::new(Vec::<u8>::new());
             let mut stdout = Vec::new();
-            run_intake(&args, &mut stdin, &mut stdout).expect("run_intake succeeds");
+            run_intake_hermetic(&args, &mut stdin, &mut stdout)
+                .expect("run_intake_hermetic succeeds");
 
             // Default stdout receives human summary while --output-caseload writes JSON
             let stdout_str = String::from_utf8(stdout).expect("utf8");

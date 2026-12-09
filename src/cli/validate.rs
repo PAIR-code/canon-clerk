@@ -395,6 +395,22 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
+    fn run_validate_hermetic(
+        args: &ValidateArgs,
+        stdin: &mut dyn Read,
+        stdout: &mut dyn Write,
+        workspace_root: &Path,
+    ) -> Result<Caseload, CliError> {
+        run_validate_with_env_and_telemetry(
+            args,
+            stdin,
+            stdout,
+            workspace_root,
+            &BTreeMap::new(),
+            &TelemetrySession::noop(),
+        )
+    }
+
     mod source_and_stdin_guards {
         use super::*;
 
@@ -403,7 +419,8 @@ mod tests {
             let args = ValidateArgs::default();
             let mut stdin = Cursor::new(b"");
             let mut stdout = Vec::new();
-            let err = run_validate(&args, &mut stdin, &mut stdout).expect_err("naked must fail");
+            let err = run_validate_hermetic(&args, &mut stdin, &mut stdout, Path::new("."))
+                .expect_err("naked must fail");
             assert_eq!(err.exit_code(), 2);
             assert!(err.to_string().contains("Hint:"));
         }
@@ -423,8 +440,8 @@ mod tests {
             };
             let mut stdin = Cursor::new(b"");
             let mut stdout = Vec::new();
-            let err =
-                run_validate(&args, &mut stdin, &mut stdout).expect_err("multiple stdin must fail");
+            let err = run_validate_hermetic(&args, &mut stdin, &mut stdout, Path::new("."))
+                .expect_err("multiple stdin must fail");
             assert_eq!(err.exit_code(), 2);
             assert!(err.to_string().contains("Hint:"));
         }
@@ -504,9 +521,8 @@ mod tests {
             };
             let mut stdin = Cursor::new(b"");
             let mut stdout = Vec::new();
-            let caseload =
-                run_validate_in_workspace(&args, &mut stdin, &mut stdout, fixture.path())
-                    .expect("validate --all-canons");
+            let caseload = run_validate_hermetic(&args, &mut stdin, &mut stdout, fixture.path())
+                .expect("validate --all-canons");
             let val = caseload.validation.expect("validation populated");
             assert!(!val.has_errors);
             assert_eq!(
@@ -523,7 +539,7 @@ mod tests {
                 ..args
             };
             let mut no_builtins_stdout = Vec::new();
-            let no_builtins_cl = run_validate_in_workspace(
+            let no_builtins_cl = run_validate_hermetic(
                 &no_builtins_args,
                 &mut stdin,
                 &mut no_builtins_stdout,
@@ -809,7 +825,7 @@ mod tests {
             };
             let mut out = Vec::new();
             let caseload =
-                run_validate_in_workspace(&valid_args, &mut Cursor::new(""), &mut out, dir.path())
+                run_validate_hermetic(&valid_args, &mut Cursor::new(""), &mut out, dir.path())
                     .expect("standalone inline canon should pass validate");
             let disc = caseload.discovery.as_ref().expect("discovery");
             assert_eq!(disc.candidate_canons, vec!["inline:avoid-eval".to_string()]);
@@ -832,7 +848,7 @@ mod tests {
                 ..ValidateArgs::default()
             };
             let mut bad_out = Vec::new();
-            let err = run_validate_in_workspace(
+            let err = run_validate_hermetic(
                 &bad_stem_args,
                 &mut Cursor::new("Code MUST avoid eval()."),
                 &mut bad_out,
@@ -855,7 +871,7 @@ mod tests {
                 ..ValidateArgs::default()
             };
             let mut resume_out = Vec::new();
-            let resumed = run_validate_in_workspace(
+            let resumed = run_validate_hermetic(
                 &resume_args,
                 &mut Cursor::new(encoded),
                 &mut resume_out,
@@ -892,14 +908,12 @@ survey-context-chain:
                     no_builtins: true,
                     ..CanonSelectionArgs::default()
                 },
-                format: Some(ValidateFormat::Stylish),
                 max_warnings: Some(0),
                 ..ValidateArgs::default()
             };
             let mut stdout = Vec::new();
-            let err =
-                run_validate_in_workspace(&args, &mut Cursor::new(b""), &mut stdout, dir.path())
-                    .expect_err("policy warnings must trip --max-warnings 0");
+            let err = run_validate_hermetic(&args, &mut Cursor::new(b""), &mut stdout, dir.path())
+                .expect_err("policy warnings must trip --max-warnings 0");
             assert_eq!(err.exit_code(), 1);
 
             let out = String::from_utf8(stdout).expect("utf8");

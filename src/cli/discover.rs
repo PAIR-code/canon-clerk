@@ -508,9 +508,15 @@ mod tests {
             };
             let mut stdin = Cursor::new(b"");
             let mut stdout = Vec::new();
-            let caseload =
-                crate::cli::run_validate_in_workspace(&args, &mut stdin, &mut stdout, &ws.path)
-                    .expect("validate --all-canons");
+            let caseload = crate::cli::validate::run_validate_with_env_and_telemetry(
+                &args,
+                &mut stdin,
+                &mut stdout,
+                &ws.path,
+                &std::collections::BTreeMap::new(),
+                &TelemetrySession::noop(),
+            )
+            .expect("validate --all-canons");
             let disc = caseload.discovery.expect("discovery");
             assert_eq!(
                 disc.policy_files,
