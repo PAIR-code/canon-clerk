@@ -150,7 +150,7 @@ pub fn execute_discover(
     execute_discover_with_root(options, caseload, workspace, None)
 }
 
-fn execute_discover_with_root(
+pub(crate) fn execute_discover_with_root(
     options: &DiscoverOptions,
     caseload: Caseload,
     workspace: &WorkspaceSnapshot,

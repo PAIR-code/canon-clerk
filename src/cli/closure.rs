@@ -19,7 +19,7 @@ use crate::cli::CliError;
 use crate::cli::args::{CanonSelectionArgs, ProviderConfigArgs};
 use crate::cli::provenance::StageDisposition;
 use crate::cli::runners::map_discover_error;
-use crate::discover::{DiscoverOptions, WorkspaceSnapshot, execute_discover};
+use crate::discover::{DiscoverOptions, WorkspaceSnapshot, execute_discover_with_root};
 use crate::intake::{IntakeError, IntakeOptions, execute_intake};
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::{PipelineStage, TelemetrySession};
@@ -37,6 +37,17 @@ pub(crate) enum ClosureBackend<'a> {
         workspace: &'a WorkspaceSnapshot,
         provider: &'a dyn StructuredModelProvider,
     },
+}
+
+impl ClosureBackend<'_> {
+    /// Returns the on-disk workspace root when running under [`ClosureBackend::LiveDisk`],
+    /// enabling lazy content-rider reads (`match-str` / `match-regex`) during closure discovery.
+    pub(crate) fn workspace_root(&self) -> Option<&Path> {
+        match self {
+            Self::LiveDisk { workspace_root } => Some(*workspace_root),
+            Self::Hermetic { .. } => None,
+        }
+    }
 }
 
 /// Returns `true` if any explicit CLI provider, reasoning, or credential override flag was passed.
@@ -239,6 +250,7 @@ pub(crate) fn resolve_cascade_discover(
     inline_canons: &BTreeMap<String, String>,
     mut caseload: Caseload,
     snapshot: &WorkspaceSnapshot,
+    workspace_root: Option<&Path>,
     intake_changed: bool,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<(Caseload, StageDisposition), CliError> {
@@ -262,7 +274,8 @@ pub(crate) fn resolve_cascade_discover(
     };
 
     let updated = telemetry.run_stage(PipelineStage::Discover, |_scope| {
-        execute_discover(&discover_opts, caseload, snapshot).map_err(map_discover_error)
+        execute_discover_with_root(&discover_opts, caseload, snapshot, workspace_root)
+            .map_err(map_discover_error)
     })?;
     Ok((updated, StageDisposition::Executed))
 }
@@ -450,5 +463,150 @@ mod tests {
             &differing_opts,
             Some(&existing)
         ));
+    }
+
+    #[test]
+    fn test_live_disk_closure_discover_evaluates_content_riders() {
+        use std::fs;
+        use std::io::Cursor;
+        use std::path::PathBuf;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        struct TempWorkspace(PathBuf);
+        impl TempWorkspace {
+            fn new(label: &str) -> Self {
+                let unique = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .expect("clock")
+                    .as_nanos();
+                let path = std::env::temp_dir().join(format!(
+                    "canon-clerk-closure-{label}-{unique}-{}",
+                    std::process::id()
+                ));
+                fs::create_dir_all(&path).expect("create temp workspace");
+                Self(path)
+            }
+
+            fn write(&self, rel: &str, content: &str) {
+                let full = self.0.join(rel);
+                if let Some(parent) = full.parent() {
+                    fs::create_dir_all(parent).expect("create parent dirs");
+                }
+                fs::write(full, content).expect("write fixture file");
+            }
+        }
+        impl Drop for TempWorkspace {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let ws = TempWorkspace::new("content-riders");
+        ws.write(
+            ".canons/rust-tests-only.canon.md",
+            "\
+---
+trigger-policy-chain:
+  - allow: \"**/*.rs\"
+    match-str: [\"#[cfg(test)]\", \"#[test]\"]
+inspect:
+  - diff
+---
+Rust unit tests MUST stay deterministic.
+",
+        );
+        ws.write(
+            ".canons/shebang-scripts.canon.md",
+            "\
+---
+trigger-policy-chain:
+  - allow: all
+    match-regex: \"^#!/.*\\\\b(?:ba)?sh\\\\b\"
+inspect:
+  - diff
+---
+Shell scripts MUST set strict error handling.
+",
+        );
+        ws.write(
+            "src/with_tests.rs",
+            "pub fn ok() {}\n\n#[cfg(test)]\nmod tests {}\n",
+        );
+        ws.write(
+            "src/prod_only.rs",
+            "pub fn add(a: i32, b: i32) -> i32 { a + b }\n",
+        );
+        ws.write("scripts/helper", "#!/bin/sh\necho ok\n");
+
+        let backend = ClosureBackend::LiveDisk {
+            workspace_root: &ws.0,
+        };
+        assert_eq!(backend.workspace_root(), Some(ws.0.as_path()));
+
+        let canons = CanonSelectionArgs {
+            no_builtins: true,
+            ..CanonSelectionArgs::default()
+        };
+        let mut intake = CaseloadIntake {
+            target_paths: vec![
+                "src/with_tests.rs".to_string(),
+                "src/prod_only.rs".to_string(),
+                "scripts/helper".to_string(),
+            ],
+            ..CaseloadIntake::default()
+        };
+        for path in ["src/with_tests.rs", "src/prod_only.rs", "scripts/helper"] {
+            intake.diffs.insert(
+                path.to_string(),
+                crate::caseload::FileArtifact {
+                    path: path.to_string(),
+                    status: crate::caseload::FileChangeStatus::Modified,
+                    previous_path: None,
+                    lines_added: 1,
+                    lines_deleted: 1,
+                    patch: Some("@@ -1 +1 @@\n-old\n+new\n".to_string()),
+                    patch_omission_reason: None,
+                    content: None,
+                    content_omission_reason: Some(
+                        crate::caseload::ContentOmissionReason::NotRequested,
+                    ),
+                },
+            );
+        }
+        let caseload = Caseload::new().with_intake(intake);
+
+        let (snapshot, inline_canons) =
+            materialize_closure_snapshot(&backend, &canons, &mut Cursor::new(b""), &caseload)
+                .expect("materialize live-disk snapshot");
+        assert!(
+            snapshot.file_contents.is_empty(),
+            "materialize_closure_snapshot must not eagerly load target files"
+        );
+
+        let (discovered, disp) = resolve_cascade_discover(
+            &canons,
+            &inline_canons,
+            caseload,
+            &snapshot,
+            backend.workspace_root(),
+            true,
+            &TelemetrySession::noop(),
+        )
+        .expect("resolve_cascade_discover");
+        assert_eq!(disp, StageDisposition::Executed);
+
+        let disc = discovered.discovery.expect("discovery populated");
+        assert_eq!(
+            disc.triggers_join
+                .get(".canons/rust-tests-only.canon.md")
+                .cloned(),
+            Some(vec!["src/with_tests.rs".to_string()])
+        );
+        assert_eq!(
+            disc.triggers_join
+                .get(".canons/shebang-scripts.canon.md")
+                .cloned(),
+            Some(vec!["scripts/helper".to_string()])
+        );
     }
 }

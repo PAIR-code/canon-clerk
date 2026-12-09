@@ -33,7 +33,7 @@ use crate::cli::runners::{
 };
 use crate::cli::survey::map_survey_error;
 use crate::configure::{ConfigureScope, StoredConfig, can_fast_forward_existing_config};
-use crate::discover::{DiscoverOptions, WorkspaceSnapshot, execute_discover};
+use crate::discover::{DiscoverOptions, WorkspaceSnapshot, execute_discover_with_root};
 use crate::intake::{IntakeError, IntakeOptions, execute_intake};
 use crate::survey::execute_survey_on_disk;
 use crate::telemetry::{PipelineStage, TelemetrySession};
@@ -129,6 +129,7 @@ pub(super) fn resolve_apprise_discover(
     inline_canons: &BTreeMap<String, String>,
     mut caseload: Caseload,
     snapshot: &WorkspaceSnapshot,
+    workspace_root: Option<&std::path::Path>,
     target_changed: bool,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<(Caseload, StageDisposition), CliError> {
@@ -152,7 +153,8 @@ pub(super) fn resolve_apprise_discover(
     };
 
     let updated = telemetry.run_stage(PipelineStage::Discover, |_scope| {
-        execute_discover(&discover_opts, caseload, snapshot).map_err(map_discover_error)
+        execute_discover_with_root(&discover_opts, caseload, snapshot, workspace_root)
+            .map_err(map_discover_error)
     })?;
     Ok((updated, StageDisposition::Executed))
 }
