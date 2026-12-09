@@ -1,7 +1,7 @@
 ---
 trigger-policy-chain:
-  - allow: "**/src/**"
-  - allow: "**/*.{rs,py,ts,js,go,java,kt}"
+  - allow: "**/*.{cjs,go,java,js,jsx,kt,mjs,py,rs,ts,tsx}"
+    match-regex: "\b(async|await|tokio|Runtime|block_on|asyncio|ExecutorService|CoroutineScope|reqwest|ClientPool|HttpClient|aiohttp|httpx)\b"
 inspect:
   - diff
 tags:

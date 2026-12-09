@@ -1,6 +1,24 @@
 ---
 trigger-policy-chain:
-  - allow: "**/src/**"
+  - allow: "**/*.{bash,c,cjs,cpp,cs,ex,exs,go,h,hpp,java,js,jsx,kt,lua,mjs,php,py,rb,rs,scala,sh,swift,ts,tsx,zig,zsh}"
+    match-str:
+      - "HOME"
+      - "USERPROFILE"
+      - "XDG_"
+      - ".config"
+      - "config_dir"
+      - "home_dir"
+      - "UserHomeDir"
+      - "UserConfigDir"
+      - "homedir"
+      - "expanduser"
+      - "std::env"
+      - "process.env"
+      - "os.environ"
+      - "os.getenv"
+      - "os.Getenv"
+      - "os.LookupEnv"
+      - "System.getenv"
 inspect:
   - diff
 tags:
