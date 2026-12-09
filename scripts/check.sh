@@ -49,8 +49,9 @@ cargo fmt --check
 echo "=== 5/7: Running Clippy Lints ==="
 cargo clippy --all-targets --all-features -- -D warnings
 
-echo "=== 6/7: Running Test Suite ==="
-cargo test
+echo "=== 6/7: Running Test Suite (CI-env canary) ==="
+# Canary: inject GITHUB_ACTIONS=true so any test leaking ambient CI env fails locally.
+GITHUB_ACTIONS=true cargo test
 
 echo "=== 7/7: Validating Repository Canons ==="
 cargo run --locked -- validate --all-canons --max-warnings 0
