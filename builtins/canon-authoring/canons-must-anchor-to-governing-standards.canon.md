@@ -10,4 +10,6 @@ When a canon invariant codifies an established domain practice, formal specifica
 
 Exception: Canons codifying purely project-internal conventions or proprietary workflows MAY omit formal standard citations IFF no external industry specification or standard precedent exists for the subject matter.
 
+Precedent: Canon Format Specification (§5).
+
 Rationale: Explicit standard citations (e.g. RFCs, POSIX, IEEE, SemVer, clig.dev) serve as high-affinity latent anchors for evaluator models, grounding edge-case evaluation in established consensus without verbose prose.
