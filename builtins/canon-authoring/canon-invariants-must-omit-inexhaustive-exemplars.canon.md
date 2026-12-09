@@ -6,7 +6,7 @@ inspect:
 tags:
   - canon-authoring
 ---
-Canon invariant clauses MUST define scope with precise domain terminology without illustrative example lists.
+Canon invariant clauses MUST state their normative scope directly without illustrative example lists.
 
 Exception: An invariant clause MAY enumerate concrete tokens IFF those tokens constitute a closed or canonical syntactic set governed directly by the rule, and `Remediation` directives MAY include concrete examples IFF required to specify actionable templates.
 
