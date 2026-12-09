@@ -31,8 +31,8 @@ pub(crate) use exhibits::{
     is_metadata_plane_id,
 };
 pub(crate) use reference_overlay::{
-    apply_base_diff_to_references, collect_base_reference_disk_paths,
-    materialize_base_diff_exhibits,
+    apply_base_diff_to_references, apply_best_effort_unified_patch,
+    collect_base_reference_disk_paths, materialize_base_diff_exhibits,
 };
 pub(crate) use slice_pack::{
     RenderedFileExhibit, format_pinned_reference_exhibits, pack_rendered_exhibit_slices,

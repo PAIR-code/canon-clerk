@@ -790,6 +790,87 @@ Items MUST be valid.";
         }
 
         #[test]
+        fn test_trigger_policy_chain_content_riders_validation() {
+            let opts = ParseCanonOptions::with_source_ref(".canons/items-must-be-valid.canon.md");
+
+            // Valid content riders, qualified catch-all before allow, and distinct riders on same glob pass cleanly.
+            let valid = "\
+---
+trigger-policy-chain:
+  - deny: all
+    match-str: [\"@generated\", \"DO NOT EDIT\"]
+  - allow: \"**/*.ts\"
+    match-str: \"useEffect\"
+  - allow: \"**/*.ts\"
+    match-str: \"useLayoutEffect\"
+  - allow: all
+    match-regex: \"^#!/.*\\\\b(?:ba)?sh\\\\b\"
+---
+Items MUST be valid.";
+            let m = lint_canon_source(valid, &opts);
+            assert_eq!(m.result, ValidationOutcome::Pass, "{:?}", m.diagnostics);
+            assert_eq!(m.warning_count, 0, "{:?}", m.diagnostics);
+
+            // Combining match-str and match-regex fails.
+            let both = "\
+---
+trigger-policy-chain:
+  - allow: \"**/*.ts\"
+    match-str: \"foo\"
+    match-regex: \"bar\"
+---
+Items MUST be valid.";
+            let m_both = lint_canon_source(both, &opts);
+            assert_eq!(m_both.result, ValidationOutcome::Fail);
+            assert!(
+                m_both.diagnostics.iter().any(|d| {
+                    d.title.as_deref() == Some("valid-trigger-policy-chain")
+                        && d.message.contains("both 'match-str' and 'match-regex'")
+                }),
+                "{:?}",
+                m_both.diagnostics
+            );
+
+            // Invalid regex emits `regex-syntax`.
+            let bad_regex = "\
+---
+trigger-policy-chain:
+  - allow: all
+    match-regex: \"[unclosed\"
+---
+Items MUST be valid.";
+            let m_re = lint_canon_source(bad_regex, &opts);
+            assert_eq!(m_re.result, ValidationOutcome::Fail);
+            assert!(
+                m_re.diagnostics
+                    .iter()
+                    .any(|d| d.title.as_deref() == Some("regex-syntax")),
+                "{:?}",
+                m_re.diagnostics
+            );
+
+            // Identical adjacent riders on the same glob still trigger `no-duplicate-globs`.
+            let dup = "\
+---
+trigger-policy-chain:
+  - allow: \"**/*.ts\"
+    match-str: \"useEffect\"
+  - allow: \"**/*.ts\"
+    match-str: \"useEffect\"
+---
+Items MUST be valid.";
+            let m_dup = lint_canon_source(dup, &opts);
+            assert!(
+                m_dup
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.title.as_deref() == Some("no-duplicate-globs")),
+                "{:?}",
+                m_dup.diagnostics
+            );
+        }
+
+        #[test]
         fn test_kebab_case_filenames() {
             let raw = "Items MUST be valid.";
             let bad_meta = lint_canon_source(

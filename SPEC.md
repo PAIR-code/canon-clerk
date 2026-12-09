@@ -102,7 +102,7 @@ All YAML frontmatter fields are _optional_. Default / Resolution Order describes
 | :--- | :--- | :--- | :--- |
 | **`id`** | `string` | 1. Frontmatter `id:`<br>2. File stem slug | Machine identifier used in Check Runs, CLI filtering, and state tracking. |
 | **`title`** | `string` | 1. Frontmatter `title:`<br>2. First `# Heading` in body<br>3. `id` value converted to Title Case | Human-readable title displayed in check run summaries and reports. |
-| **`trigger-policy-chain`** | `PolicyEntry[]` | 1. Frontmatter `trigger-policy-chain:`<br>2. `[{ allow: all }]` (all files) | Ordered, first-match-wins `allow`/`deny` path policy chain defining the file modifications that activate this canon for evaluation (implicit trailing `deny: all` when present). |
+| **`trigger-policy-chain`** | `PolicyEntry[]` | 1. Frontmatter `trigger-policy-chain:`<br>2. `[{ allow: all }]` (all files) | Ordered, first-match-wins `allow`/`deny` path (and optional content) policy chain defining the file modifications that activate this canon for evaluation (implicit trailing `deny: all` when present). |
 | **`exists`** | `string[]` | 1. Frontmatter `exists:`<br>2. `[]` (empty list) | Path globs of files that MUST exist in the target state (PR `HEAD`, local workspace, or speculative plan) for this canon to run; missing matches skip evaluation. |
 | **`inspect`** | `string[]` | 1. Frontmatter `inspect:`<br>2. `["diff", "pr_title?", "pr_body?"]` | Context elements prepared at intake and supplied during evaluation (supports `?` optional rider). |
 | **`tags`** | `string[]` | 1. Frontmatter `tags:`<br>2. `[]` (empty list) | Categorical labels used for topical organization, cataloging, and selective filtering. |
@@ -133,21 +133,31 @@ When optional metadata fields are omitted, implementations MUST resolve them acc
    * Otherwise, extract the first Markdown heading (`# Heading` or `## Heading`) found in the body.
    * If no heading exists, convert the derived `id` into Title Case (e.g. `prs-must-include-tests` $\rightarrow$ `"Prs Must Include Tests"`).
 
-3. **`trigger-policy-chain` Derivation (Deterministic Path Filtering):**
-   * Reuses the shared ordered path policy chain syntax from [Section 7](#7-workspace-policy-chains-canonspolicy-chainsyaml) (`- allow: <glob|all>` or `- deny: <glob|all>`):
+3. **`trigger-policy-chain` Derivation (Deterministic Path & Content Filtering):**
+   * Reuses the shared ordered path policy chain syntax from [Section 7](#7-workspace-policy-chains-canonspolicy-chainsyaml) (`- allow: <glob|all>` or `- deny: <glob|all>`), with optional content-matching riders (`match-str:` or `match-regex:`):
      ```yaml
      trigger-policy-chain:
        - deny: "**/test/**"
        - deny: "**/*.{test,spec}.{cj,mj,j,t}s"
+       - deny: "**/*.ts"
+         match-str: ["@generated", "DO NOT EDIT"]
        - allow: "**/*.{cj,mj,j,t}s"
+       - allow: all
+         match-regex: "^#!/.*\\b(?:ba)?sh\\b"
      ```
-   * **Entry Syntax:** Ordered YAML sequence of single-key mappings, each declaring exactly one action key (`allow` or `deny`) whose value is a non-empty path glob string or the sentinel `all` (matching every file in scope). Globs MUST support recursive globstar (`**`) and brace expansion (`{alt1,alt2}`) for alternation (e.g., `src/**/*.{spec,test}.{js,ts}`).
+   * **Entry Syntax:** Ordered YAML sequence of mappings, each declaring exactly one action key (`allow` or `deny`) whose value is a non-empty path glob string or the sentinel `all` (matching every file in scope), plus at most one optional content rider (`match-str:` or `match-regex:`). Globs MUST support recursive globstar (`**`) and brace expansion (`{alt1,alt2}`) for alternation (e.g., `src/**/*.{spec,test}.{js,ts}`).
+   * **Content-Matching Riders (`match-str:` / `match-regex:`, OPTIONAL, Mutually Exclusive):**
+     * **`match-str:`** accepts a single non-empty literal substring or a non-empty list of non-empty literal substrings (evaluated disjunctively / logical OR, strictly case-sensitive).
+     * **`match-regex:`** accepts a single non-empty regular expression or a non-empty list of non-empty regular expressions (evaluated disjunctively / logical OR) compiled with linear-time, ReDoS-safe regular expression semantics (Rust `regex` syntax: case-sensitive by default, `^`/`$` anchored to start/end of the full file so `^#!/` matches line 1 only, and `.` not matching `\n`). Standard inline flags (`(?i)`, `(?m)`, `(?s)`) are supported inside pattern strings (e.g., `"(?m)^//.*GENERATED"` or `"(?i)do not edit"`).
+     * **Short-Circuit Evaluation:** The path glob is evaluated first; file content is read and scanned only when the path glob matches. A qualified entry matches if and only if both its path selector and its content rider match.
+     * **Target Content Resolution:** Content riders evaluate against full post-patch UTF-8 file content (reconstructed in memory via the best-effort diff overlay under `--workspace-state base`). Non-scannable files (`Deleted` files, binary or non-UTF-8 files, missing files on workspace-absent diff replays, and files exceeding a 1 MiB scan ceiling) MUST be treated as non-matching rather than failing discovery.
    * **Evaluation Order:** Strictly top-to-bottom, **first-match-wins**. When `trigger-policy-chain` is present, unmatched files fall through to an **implicit trailing `deny: all`**.
    * **Default When Omitted:** When `trigger-policy-chain` is omitted, defaults to `[{ allow: all }]` (matching all repository files in scope), preserving Zero Barrier to Entry ([Section 1.3.1](#13-core-principles)).
    * **Scoped Canons & Scope Containment:** For scoped canons located in `<scope>/.canons/`, every entry's path glob MUST be evaluated strictly relative to `<scope>/`. Leading `/` absolute paths and `../` directory traversal segments MUST be rejected during validation as schema errors.
    * **Validation:**
      * Explicit empty `trigger-policy-chain: []` or explicit `null` MUST fail `validate`.
-     * An untriggerable chain with no reachable `allow:` entry (e.g., deny-only chains, or `allow:` entries appearing after `- deny: all` / `- deny: "**/*"`) MUST fail `validate`.
+     * Combining both `match-str:` and `match-regex:` on the same entry, specifying empty/null riders or empty pattern strings, or supplying syntactically invalid regular expressions MUST fail `validate`.
+     * An untriggerable chain with no reachable `allow:` entry (e.g., deny-only chains, or `allow:` entries appearing after an unqualified `- deny: all` / `- deny: "**/*"`) MUST fail `validate`. A qualified catch-all entry (e.g., `- deny: all` with `match-regex:` or `match-str:`) is conditional and does NOT render subsequent entries unreachable.
 
 4. **`inspect` Derivation:**
    * If omitted, defaults to `["diff", "pr_title?", "pr_body?"]`.

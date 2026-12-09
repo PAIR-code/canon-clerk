@@ -77,7 +77,7 @@ flowchart LR
     Root -. "first match" .-> Decision
 ```
 
-1. **First-Match-Wins Within a File:** Rules within a chain evaluate strictly top-to-bottom; the first matching entry determines the outcome (`allow` or `deny`) and terminates evaluation. This same ordered path-chain engine also powers per-canon `trigger-policy-chain:` frontmatter (with an implicit trailing `deny: all` when declared, and default `allow: all` when omitted; see [`SPEC.md` §4.2.3](../../SPEC.md#42-deterministic-derivation-rules)).
+1. **First-Match-Wins Within a File:** Rules within a chain evaluate strictly top-to-bottom; the first matching entry determines the outcome (`allow` or `deny`) and terminates evaluation. This same ordered path-chain engine also powers per-canon `trigger-policy-chain:` frontmatter (with an implicit trailing `deny: all` when declared, default `allow: all` when omitted, and optional mutually exclusive `match-str:` / `match-regex:` content riders evaluated after path-glob short-circuiting; see [`SPEC.md` §4.2.3](../../SPEC.md#42-deterministic-derivation-rules)).
 2. **Nearest-Scope-First Lexical Cascade:**
    - For a file-anchored target under `<scope>/`, evaluation walks scopes from the deepest enclosing directory upward to the repository root: `[<deepest-scope> -> <parent> -> ... -> root -> chain default]`.
    - For non-file-anchored evaluations (such as metadata-only filings or plenary `--all-canons`), evaluation anchors at the subject's own scope (`[<subject-scope> -> <ancestor> -> ... -> root -> chain default]`, with global and `builtin:*` canons anchored at repository root).

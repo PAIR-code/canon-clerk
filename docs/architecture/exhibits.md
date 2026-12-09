@@ -50,9 +50,9 @@ Under `--workspace-state base`, Canon Clerk never mutates the workspace on disk 
    - Validation runs eagerly post-`validate` (0-token pre-flight) and idempotently prior to `vet` and `audit` on `--caseload` resumes.
    - Any missing base file, omitted patch (`binary`, `oversized`, `not_requested`) on a modified or added reference file, or unified diff hunk conflict fails fast with **exit code `2`** and an actionable remediation `Hint:`.
    - **Policy Security Boundary:** Declarative `<scope>/.canons/policy-chains.yaml` policy files remain read strictly from the trusted base checkout on disk and are never patched from untrusted diff streams ([`policy.md` §3](policy.md#3-scoped-discovery-containment--trust-boundaries), [`SPEC.md` §7](../../SPEC.md#7-workspace-policy-chains-canonspolicy-chainsyaml)).
-2. **Best-Effort Diff Exhibit Overlay (Head-Context Expansion in `admit`, `vet`, and `audit`):**
-   - For `Modified`, `Renamed`, and `Copied` exhibits, post-patch head lines are reconstructed strictly in memory by applying `.intake.diffs` onto the base-branch file (`previous_path` for `Renamed`/`Copied`).
-   - Unlike statutory `references:`, any missing base file, non-UTF-8/binary payload, or patch mismatch falls back cleanly to raw unified diff hunks without aborting evaluation and without exposing unpatched base-branch lines.
+2. **Best-Effort Diff Exhibit Overlay (Head-Context Expansion in `admit`, `vet`, `audit` & Content-Rider Scanning in `discover`):**
+   - For `Modified`, `Renamed`, and `Copied` exhibits, post-patch file contents are reconstructed strictly in memory by applying `.intake.diffs` onto the base-branch file (`previous_path` for `Renamed`/`Copied`), and `Added` files reconstruct directly from their diff patch.
+   - Unlike statutory `references:`, any missing base file, non-UTF-8/binary payload, or patch mismatch falls back cleanly (to raw unified diff hunks in `admit`/`vet`/`audit`, or to non-matching content in `discover`) without aborting evaluation and without exposing unpatched base-branch lines.
 
 | File Change Status | Fail-Closed `references:` Overlay (`vet`, `audit`) | Best-Effort Diff Head-Context Overlay (`admit`, `vet`, `audit`) |
 | :--- | :--- | :--- |
