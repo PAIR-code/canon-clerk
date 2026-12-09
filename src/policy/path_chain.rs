@@ -158,6 +158,14 @@ pub enum PathPolicyEntryError {
 ///
 /// Enforces single-key polarity (`allow` or `deny`), non-empty string selector,
 /// scope-relative path containment (no leading `/` or `../`), and valid glob syntax.
+///
+/// # Errors
+///
+/// Returns [`PathPolicyEntryError`] when `item` is not a YAML mapping (`NotMapping`),
+/// has non-string or unrecognized keys (`NonStringKey`, `UnknownKey`), omits or combines
+/// `allow`/`deny` (`MissingAction`, `BothAllowAndDeny`), provides a non-string or empty
+/// selector (`NonStringPattern`, `EmptyPattern`), uses a leading `/` or `..` traversal
+/// (`LeadingSlash`, `DirectoryTraversal`), or contains an invalid glob (`InvalidGlob`).
 pub fn parse_path_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
     let Some(mapping) = item.as_mapping() else {
         return Err(PathPolicyEntryError::NotMapping);
@@ -200,6 +208,12 @@ pub fn parse_path_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPoli
 }
 
 /// Compiles a [`PathPolicyEntry`] into a [`CompiledPathPolicyRule`].
+///
+/// # Errors
+///
+/// Returns [`PathPolicyEntryError`] if `entry.pattern` is empty (`EmptyPattern`), starts
+/// with a leading `/` (`LeadingSlash`), contains a `..` traversal segment
+/// (`DirectoryTraversal`), or fails glob compilation (`InvalidGlob`).
 pub fn compile_path_policy_entry(
     entry: &PathPolicyEntry,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
@@ -235,6 +249,12 @@ pub fn compile_path_policy_entry(
 }
 
 /// Parses and compiles a raw YAML path policy chain entry in one step.
+///
+/// # Errors
+///
+/// Returns [`PathPolicyEntryError`] for any YAML structure, polarity, scope-containment,
+/// or glob syntax violation documented by [`parse_path_policy_entry`] and
+/// [`compile_path_policy_entry`].
 pub fn parse_and_compile_path_policy_entry(
     item: &Value,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
