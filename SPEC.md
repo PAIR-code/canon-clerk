@@ -133,31 +133,55 @@ When optional metadata fields are omitted, implementations MUST resolve them acc
    * Otherwise, extract the first Markdown heading (`# Heading` or `## Heading`) found in the body.
    * If no heading exists, convert the derived `id` into Title Case (e.g. `prs-must-include-tests` $\rightarrow$ `"Prs Must Include Tests"`).
 
-3. **`trigger-policy-chain` Derivation (Deterministic Path & Content Filtering):**
-   * Reuses the shared ordered path policy chain syntax from [Section 7](#7-workspace-policy-chains-canonspolicy-chainsyaml) (`- allow: <glob|all>` or `- deny: <glob|all>`), with optional content-matching riders (`match-str:` or `match-regex:`):
+3. **`trigger-policy-chain` Derivation (Deterministic Path, File-Type & Content Filtering):**
+   * Reuses the shared ordered path policy chain syntax from [Section 7](#7-workspace-policy-chains-canonspolicy-chainsyaml) (`- allow: <glob|all>` or `- deny: <glob|all>`), with optional `file-type:` qualifiers and optional content-matching riders (`match-str:` or `match-regex:`):
      ```yaml
      trigger-policy-chain:
        - deny: "**/test/**"
        - deny: "**/*.{test,spec}.{cj,mj,j,t}s"
-       - deny: "**/*.ts"
+       - deny: all
+         file-type: typescript
          match-str: ["@generated", "DO NOT EDIT"]
-       - allow: "**/*.{cj,mj,j,t}s"
        - allow: all
-         match-regex: "^#!/.*\\b(?:ba)?sh\\b"
+         file-type: go
+         match-str: "//"
+       - allow: all
+         file-type: programming
+         match-str: ["///", "//!", "/**", "\"\"\"", "'''"]
      ```
-   * **Entry Syntax:** Ordered YAML sequence of mappings, each declaring exactly one action key (`allow` or `deny`) whose value is a non-empty path glob string or the sentinel `all` (matching every file in scope), plus at most one optional content rider (`match-str:` or `match-regex:`). Globs MUST support recursive globstar (`**`) and brace expansion (`{alt1,alt2}`) for alternation (e.g., `src/**/*.{spec,test}.{js,ts}`).
+   * **Entry Syntax:** Ordered YAML sequence of mappings, each declaring exactly one action key (`allow` or `deny`) whose value is a non-empty path glob string or the sentinel `all` (matching every file in scope), an optional `file-type:` qualifier, and at most one optional content rider (`match-str:` or `match-regex:`). Globs MUST support recursive globstar (`**`) and brace expansion (`{alt1,alt2}`) for alternation (e.g., `src/**/*.{spec,test}.{js,ts}`).
+   * **File-Type Qualifier (`file-type:`, OPTIONAL):**
+     * Accepts a single non-empty canonical slug or a non-empty list of canonical slugs (evaluated disjunctively / logical OR, AND'd with the entry's path selector and optional content rider).
+     * Grounded in **GitHub Linguist** coarse format classes and **`pre-commit`/`identify`** composable tags:
+       * **Coarse format classes (Linguist, imply `text`):** `programming`, `markup`, `data`, `prose`.
+       * **Content classes (`identify`):** `text`, `binary`.
+       * **Language traits (imply `programming` and `text`):** `static-typed`, `shell`.
+       * **Canonical language / format slugs (lowercase):**
+         * *Static-typed (`static-typed` → `programming` → `text`):* `c`, `cpp`, `csharp`, `dart`, `go`, `java`, `kotlin`, `rust`, `scala`, `swift`, `typescript`, `zig`.
+         * *Shell (`shell` → `programming` → `text`):* `bash`, `fish`, `sh`, `zsh`.
+         * *Programming (`programming` → `text`):* `dockerfile`, `elixir`, `groovy`, `haskell`, `javascript`, `lua`, `makefile`, `nix`, `ocaml`, `perl`, `php`, `powershell`, `python`, `r`, `ruby`, `sql`, `starlark`.
+         * *Markup (`markup` → `text`):* `css`, `html`, `svg`, `xml`.
+         * *Data (`data` → `text`):* `csv`, `graphql`, `ini`, `json`, `protobuf`, `toml`, `yaml`.
+         * *Prose (`prose` → `text`):* `asciidoc`, `markdown`, `plaintext`, `rst`.
+         * *Binary (`binary`):* `archive`, `font`, `image`, `pdf`, `wasm`.
+     * **Deterministic Resolution:**
+       1. **Table-first (zero I/O):** Known extensions (matched case-insensitively) and well-known extensionless filenames (`Makefile`, `GNUmakefile`, `Dockerfile`, `Containerfile`, `Rakefile`, `Gemfile`, `BUILD`, `BUILD.bazel`, `WORKSPACE`, `WORKSPACE.bazel`, `MODULE.bazel`, `LICENSE`, `NOTICE`, `AUTHORS`, `COPYING`) resolve strictly from the static registry table.
+       2. **Extensionless shebang peek:** For extensionless files not resolved by filename, implementations MUST inspect line 1 for a `#!` shebang at byte 0. Any valid UTF-8 text file starting with `#!` classifies as `programming` + `text`, and additionally attaches recognized interpreter slugs (e.g., `/usr/bin/env [-S] bash|sh|zsh|fish|python3|node|deno|bun|ruby|perl|php|lua|elixir|pwsh|Rscript`, plus `shell` for POSIX shells).
+       3. **Lazy `text`/`binary` byte-sniff fallback (`identify` / Git semantics):** Only when a rule explicitly queries `text` or `binary` on a file with an unknown extension or no extension, implementations lazily inspect up to 8 KiB for a NUL byte (`0x00`) or invalid UTF-8 (`binary`), classifying valid UTF-8 without NUL bytes as `text`. Rules that do not query `text`/`binary` MUST NOT trigger byte sniffing. Deleted or unreconstructable files fail closed for content-derived tags.
    * **Content-Matching Riders (`match-str:` / `match-regex:`, OPTIONAL, Mutually Exclusive):**
      * **`match-str:`** accepts a single non-empty literal substring or a non-empty list of non-empty literal substrings (evaluated disjunctively / logical OR, strictly case-sensitive).
      * **`match-regex:`** accepts a single non-empty regular expression or a non-empty list of non-empty regular expressions (evaluated disjunctively / logical OR) compiled with linear-time, ReDoS-safe regular expression semantics (Rust `regex` syntax: case-sensitive by default, `^`/`$` anchored to start/end of the full file so `^#!/` matches line 1 only, and `.` not matching `\n`). Standard inline flags (`(?i)`, `(?m)`, `(?s)`) are supported inside pattern strings (e.g., `"(?m)^//.*GENERATED"` or `"(?i)do not edit"`).
-     * **Short-Circuit Evaluation:** The path glob is evaluated first; file content is read and scanned only when the path glob matches. A qualified entry matches if and only if both its path selector and its content rider match.
-     * **Target Content Resolution:** Content riders evaluate against full post-patch UTF-8 file content (reconstructed in memory via the best-effort diff overlay under `--workspace-state base`). Non-scannable files (`Deleted` files, binary or non-UTF-8 files, missing files on workspace-absent diff replays, and files exceeding a 1 MiB scan ceiling) MUST be treated as non-matching rather than failing discovery.
+     * **Short-Circuit Evaluation:** Entries evaluate strictly in cost order: path glob → filename/extension table lookup → extensionless line-1 shebang peek (when needed) → lazy 8 KiB `text`/`binary` sniff (only when `text`/`binary` is queried on unknown/extensionless files) → full content scan (`match-str:`/`match-regex:`). A qualified entry matches if and only if its path selector, `file-type:` qualifier (if present), and content rider (if present) all match.
+     * **Target Content Resolution:** Content riders and content-derived `file-type:` peeks evaluate against full post-patch UTF-8 file content (reconstructed in memory via the best-effort diff overlay under `--workspace-state base`). Non-scannable files (`Deleted` files, binary or non-UTF-8 files for content riders, missing files on workspace-absent diff replays, and files exceeding a 1 MiB scan ceiling for content riders) MUST be treated as non-matching rather than failing discovery.
    * **Evaluation Order:** Strictly top-to-bottom, **first-match-wins**. When `trigger-policy-chain` is present, unmatched files fall through to an **implicit trailing `deny: all`**.
    * **Default When Omitted:** When `trigger-policy-chain` is omitted, defaults to `[{ allow: all }]` (matching all repository files in scope), preserving Zero Barrier to Entry ([Section 1.3.1](#13-core-principles)).
    * **Scoped Canons & Scope Containment:** For scoped canons located in `<scope>/.canons/`, every entry's path glob MUST be evaluated strictly relative to `<scope>/`. Leading `/` absolute paths and `../` directory traversal segments MUST be rejected during validation as schema errors.
    * **Validation:**
      * Explicit empty `trigger-policy-chain: []` or explicit `null` MUST fail `validate`.
+     * Unknown `file-type:` slugs or empty/null `file-type:` values MUST fail `validate` with actionable suggestions (curated alias hints such as `ts` → `typescript`, `py` → `python`, `c++` → `cpp`, plus edit-distance suggestions).
      * Combining both `match-str:` and `match-regex:` on the same entry, specifying empty/null riders or empty pattern strings, or supplying syntactically invalid regular expressions MUST fail `validate`.
-     * An untriggerable chain with no reachable `allow:` entry (e.g., deny-only chains, or `allow:` entries appearing after an unqualified `- deny: all` / `- deny: "**/*"`) MUST fail `validate`. A qualified catch-all entry (e.g., `- deny: all` with `match-regex:` or `match-str:`) is conditional and does NOT render subsequent entries unreachable.
+     * An untriggerable chain with no reachable `allow:` entry (e.g., deny-only chains, or `allow:` entries appearing after an unqualified `- deny: all` / `- deny: "**/*"`) MUST fail `validate`. A qualified catch-all entry (e.g., `- deny: all` or `- allow: all` with `file-type:`, `match-regex:`, or `match-str:`) is conditional and does NOT render subsequent unrelated entries unreachable.
+     * Entries occluded by an earlier unconditional (no content rider) entry via path subsumption and `file-type:` tag-hierarchy subsumption (including pure extension globs such as `**/*.rs` occluded by `allow: all` + `file-type: programming`) SHOULD be flagged as unreachable warnings (`no-subsumed-globs`).
 
 4. **`inspect` Derivation:**
    * If omitted, defaults to `["diff", "pr_title?", "pr_body?"]`.

@@ -211,6 +211,7 @@ fn execute_discover_with_root(
         workspace,
         workspace_root,
         content_cache: HashMap::new(),
+        raw_head_cache: HashMap::new(),
     };
 
     let mut candidate_canons = Vec::new();

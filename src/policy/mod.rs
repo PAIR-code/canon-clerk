@@ -17,16 +17,23 @@
 //! (`SPEC.md` §7, `docs/architecture/policy.md`).
 
 mod content_matcher;
+mod file_type;
+mod file_type_registry;
 mod parse;
 mod path_chain;
 mod survey;
 
 pub use content_matcher::{CompiledContentMatcher, ContentMatcher};
+pub use file_type::{
+    MAX_BINARY_SNIFF_BYTES, file_type_set_subsumes, file_type_subsumes, infer_glob_file_types,
+    is_binary_bytes, is_valid_file_type, matches_file_types, suggest_file_type,
+};
 pub use path_chain::{
-    CompiledPathPolicyRule, PathPolicyEntry, PathPolicyEntryError, PathPolicySelector,
-    PolicyAction, compile_path_policy_entry, evaluate_path_policy_chain,
-    evaluate_path_policy_chain_with_content, format_path_policy_chain,
-    parse_and_compile_path_policy_entry, parse_path_policy_entry, parse_trigger_policy_entry,
+    CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyEntry, PathPolicyEntryError,
+    PathPolicySelector, PolicyAction, compile_path_policy_entry, evaluate_path_policy_chain,
+    evaluate_path_policy_chain_with_content, evaluate_path_policy_chain_with_exhibits,
+    format_path_policy_chain, parse_and_compile_path_policy_entry, parse_path_policy_entry,
+    parse_trigger_policy_entry,
 };
 pub use survey::DEFAULT_SURVEY_CONTEXT_PATHS;
 

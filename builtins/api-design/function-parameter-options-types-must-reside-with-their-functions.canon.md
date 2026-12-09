@@ -1,6 +1,7 @@
 ---
 trigger-policy-chain:
-  - allow: "**/*.{c,cpp,cs,go,h,hpp,java,kt,rs,ts,tsx}"
+  - allow: all
+    file-type: static-typed
 inspect:
   - diff
 tags:

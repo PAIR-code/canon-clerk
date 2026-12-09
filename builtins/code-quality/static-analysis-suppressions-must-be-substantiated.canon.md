@@ -1,6 +1,7 @@
 ---
 trigger-policy-chain:
-  - allow: "**/*.{bash,c,cjs,cpp,cs,ex,exs,go,h,hpp,java,js,jsx,kt,lua,mjs,php,py,rb,rs,scala,sh,swift,ts,tsx,zig,zsh}"
+  - allow: all
+    file-type: programming
     match-str:
       - "#[allow("
       - "#![allow("
@@ -29,8 +30,6 @@ trigger-policy-chain:
       - "nosemgrep"
   - allow: ".github/workflows/*.{yml,yaml}"
     match-str: "zizmor: ignore"
-  - allow: all
-    match-regex: "(?s)^#!/.*shellcheck\\s+disable"
 inspect:
   - diff
 tags:
