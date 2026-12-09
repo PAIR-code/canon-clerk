@@ -892,6 +892,7 @@ survey-context-chain:
                     no_builtins: true,
                     ..CanonSelectionArgs::default()
                 },
+                format: Some(ValidateFormat::Stylish),
                 max_warnings: Some(0),
                 ..ValidateArgs::default()
             };
