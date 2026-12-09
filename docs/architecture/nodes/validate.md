@@ -38,7 +38,7 @@ flowchart LR
     style Abort stroke-dasharray: 5 5
 ```
 
-- **Direct Prerequisites:** `discover` (strictly validates `caseload.discovery.candidate_canons`).
+- **Direct Prerequisites:** `discover` (validates `caseload.discovery.candidate_canons` and discovered `caseload.discovery.policy_files`).
 - **Transitive Prerequisites:** `intake`.
 - **Topological Invariant:** `validate` does not maintain alternate roots or bypass `discover`. Instead, `discover` provides the candidate set:
   - **Facial Codex Review:** When invoked with `--all-canons`, `discover` populates `candidate_canons` with all repository canons.
@@ -50,11 +50,11 @@ flowchart LR
 ## 3. Caseload Contribution & Data Plane Constraints
 
 ### Caseload Delta
-`validate` populates the `.validation` namespace on the cumulative `Caseload` envelope with deterministic static analysis results for all candidate canons:
+`validate` populates the `.validation` namespace on the cumulative `Caseload` envelope with deterministic static analysis results for all candidate canons, discovered workspace policy files, and `.canons/` directory-hygiene findings:
 
-- **Per-Canon Validation Metadata (`results`):** A deterministic map keyed by candidate canon identifier recording each canon's overall `result` (`"pass"` or `"fail"`), `warning_count`, `error_count`, and structured `diagnostics`.
+- **Per-Subject Validation Metadata (`results`):** A deterministic map keyed by validated subject identifier (candidate canon identifier, `<scope>/.canons/policy-chains.yaml` path, or stray workspace file path) recording each subject's `kind` (`"canon"`, `"policy"`, or `"workspace_file"`), overall `result` (`"pass"` or `"fail"`), `warning_count`, `error_count`, and structured `diagnostics`. Tagging each entry with `kind` preserves strictly accurate canon and policy-file counts while keeping a single map for diagnostics, `--max-warnings`, and all output renderers.
 - **Line-and-Column Diagnostics (`CodeAnnotation`):** Each diagnostic entry pinpoints the target `path`, 1-based line span (`start_line`, `end_line`), optional column span (`start_column`, `end_column`), severity `annotation_level` (`"failure"`, `"warning"`, `"notice"`), diagnostic `message`, and optional rule `title`.
-- **Aggregate Error Flag (`has_errors`):** Boolean summary indicating whether any evaluated candidate canon produced one or more validation errors (or exceeded `--max-warnings`).
+- **Aggregate Error Flag (`has_errors`):** Boolean summary indicating whether any evaluated subject produced one or more validation errors (or exceeded `--max-warnings`).
 
 ### Data Plane & Domain Error Invariants
 1. **Envelope Immutability & Deterministic Ordering:** Executing `validate` enriches `.validation` without mutating upstream `.intake` or `.discovery` namespaces, maintaining `results` keys and diagnostic lists in deterministic order.
@@ -64,15 +64,19 @@ flowchart LR
 
 ## 4. Process & Domain Logic (`core`)
 
-1. **Candidate Intake:** Extracts `candidate_canons` from `caseload.discovery` (which was populated upstream either via path-trigger discovery or plenary `--all-canons` discovery).
+1. **Candidate Intake:** Extracts `candidate_canons` and discovered `policy_files` from `caseload.discovery` (populated upstream either via path-trigger discovery or plenary `--all-canons` discovery).
 2. **AST Parsing:** Parses Markdown AST and YAML frontmatter blocks.
 3. **Static Rule Verification:**
    - **Frontmatter Schema & Extensions:** Validates YAML types (`id`, `title`, `trigger-policy-chain`, `exists`, `inspect`, `tags`, `references`), validates `trigger-policy-chain` entry syntax, mutually exclusive `match-str:` (UTF-8 / RFC 3629 literal substring) / `match-regex:` (RE2 / Rust `regex` linear-time finite-automaton grammar per [`../policy.md` §1](../policy.md#1-architectural-role--cross-cutting-scope)) content riders (non-empty strings/lists and valid regex syntax), non-emptiness, and reachable `allow:` entries (`valid-trigger-policy-chain`), flags duplicate keys (`duplicate-frontmatter-keys`), and warns on unrecognized keys (`no-unrecognized-keys`) while exempting `x-*` extension keys with a non-empty suffix per `SPEC.md` §4.3.
-   - **Frontmatter Glob Hygiene:** Checks `exists`, `references`, and adjacent same-polarity runs with compatible content riders within `trigger-policy-chain` for uncollapsed sibling extension globs (`prefer-brace-alternation`), post-expansion duplicate globs (`no-duplicate-globs`), catch-all subsumed globs (`no-subsumed-globs`), and unreachable `trigger-policy-chain` entries following an unqualified catch-all (`all` / `**/*`).
+   - **Frontmatter Glob & Trigger-Chain Hygiene:** Checks `exists`, `references`, and adjacent same-polarity runs with compatible content riders within `trigger-policy-chain` for uncollapsed sibling extension globs (`prefer-brace-alternation`), post-expansion duplicate globs (`no-duplicate-globs`), catch-all subsumed globs (`no-subsumed-globs`), and unreachable `trigger-policy-chain` entries following an unqualified catch-all (`all` / `**/*`). Additionally warns when a `trigger-policy-chain:` begins with an unqualified catch-all `allow` (`no-redundant-default-trigger-chain`, since omitting `trigger-policy-chain` already defaults to `[{ allow: all }]` per `SPEC.md` §4.2.3) or uses bare `"**"` / `"**/*"` instead of the canonical `all` sentinel (`prefer-all-sentinel`).
+   - **Workspace Policy-Chain Verification (`policy-chains.yaml`):** Evaluates discovered `<scope>/.canons/policy-chains.yaml` files (`caseload.discovery.policy_files`, read from `WorkspaceSnapshot.policy_files` with zero direct filesystem I/O) and records each evaluated file in `.validation.results` with `kind: "policy"` and 1-based line coordinates for:
+     - `unreachable-policy-entry` (warning): flags `canon-policy-chain:` entries strictly shadowed by an earlier entry in the same file (following unconditional `allow: all` / `deny: all`, `builtin:<pattern>` following unconditional `builtin:**`, or identical selector with subsumed/identical `exhibits:`), as well as `survey-context-chain:` entries shadowed by an earlier unconditional catch-all or duplicate pattern.
+     - `root-parents-selector-noop` (warning): flags `parents:<path-or-glob>` selectors in root `.canons/policy-chains.yaml`, where no enclosing ancestor scope exists.
+     - `prefer-all-sentinel` (warning): flags bare `"**"` / `"**/*"` catch-alls in `survey-context-chain:` in favor of the canonical `all` sentinel.
    - **Scope Containment Verification:** Enforces that scoped canons located in `<scope>/.canons/**` do not attempt directory traversal (e.g. `../`) or declare leading-`/` absolute paths or paths superior/external to `<scope>/` in `trigger-policy-chain:`, `exists:`, or `references:`.
    - **RFC 2119 Formulations:** Verifies normative keyword usage (`MUST`, `SHOULD`, etc.) in uppercase.
    - **Canon Naming, Filenames & ID Standards:** Enforces lowercase ASCII kebab-case filenames (`kebab-case-filenames`), invariant slug naming conventions (`no-negated-file-stems`, `no-negated-ids`, `id-matches-filename`), non-empty canonical `id` derivation from file stems, and realm-and-scope `id` uniqueness (`(source_kind, scope, id)`), preserving `SPEC.md` §6.2 cross-realm coexistence without false `duplicate-canon-id` collisions.
-   - **Directory Hygiene & Reference Integrity:** Evaluates purely against `WorkspaceSnapshot.existing_files` (zero direct filesystem I/O) to flag non-`.md` files under `**/.canons/**` other than direct `<scope>/.canons/policy-chains.yaml` policy files (`no-non-canon-files`), dead `references:` patterns matching zero workspace files (`valid-reference-targets`), and relative workspace Markdown links in canon body prose omitted from `references:` (`links-declared-in-references`).
+   - **Directory Hygiene & Reference Integrity:** Evaluates purely against `WorkspaceSnapshot.existing_files` (zero direct filesystem I/O) to flag non-`.md` files under `**/.canons/**` other than direct `<scope>/.canons/policy-chains.yaml` policy files (`no-non-canon-files`, recorded with `kind: "workspace_file"`), dead `references:` patterns matching zero workspace files (`valid-reference-targets`), and relative workspace Markdown links in canon body prose omitted from `references:` (`links-declared-in-references`).
    - **Rule Atomicity:** Ensures single-rule cohesion; flags compound invariants (`rule-atomicity`).
    - **Directive Headers & Casing:** Validates `Exception`, `Precedent`, `Rationale`, and `Remediation` directive blocks for blank payloads (`blank-directive`), duplicate single-occurrence directives (`duplicate-directive`), canonical capitalized casing (`valid-directive-casing`), and deprecated legacy `Guidance:` / `Supplement:` directives (`no-deprecated-directive`).
 4. **Diagnostic Assembly:** Assembles structured warnings and errors per canon into precise line-and-column `CodeAnnotation`s (e.g. YAML parse errors, lowercase RFC 2119 keyword locations, unclosed directives).
@@ -106,7 +110,7 @@ error: No filing source or canon scope provided for validate.
 ```
 
 ### CLI Output Modes & GitHub Actions Integration
-- **Default (`stylish`):** Emits the `Validation Summary (PASS/FAIL)` header with aggregate evaluated canon, error, and warning counts, followed by per-canon detail rows and indented line/column diagnostics **strictly for canons with validation errors or warnings** (omitting warning rows and warning-only canons when `--quiet` is active, and expanding clean `[pass]` per-canon rows only when `-v` / `--verbose` is active without `--quiet`).
+- **Default (`stylish`):** Emits the `Validation Summary (PASS/FAIL)` header with aggregate evaluated canon count (`kind: "canon"`), optional policy-file count (`kind: "policy"`, shown when non-zero), error count, and warning count, followed by per-subject detail rows and indented line/column diagnostics **strictly for subjects with validation errors or warnings** (omitting warning rows and warning-only subjects when `--quiet` is active, and expanding clean `[pass]` rows only when `-v` / `--verbose` is active without `--quiet`).
 - **`compact`:** Emits deterministic tab-separated `<path>\t<line>:<col>\t<level>\t<title>\t<message>` diagnostic lines strictly for validation errors and warnings (omitting warnings under `--quiet`, and exiting `0` with empty `stdout` when zero diagnostics are emitted).
 - **GitHub Actions (CI Mode):** When executing in GitHub Actions (auto-detected via `GITHUB_ACTIONS=true` or `--format github`), emits native GitHub Actions workflow command annotations:
   ```text

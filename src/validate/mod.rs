@@ -19,20 +19,24 @@ mod rules_directives;
 mod rules_frontmatter;
 mod rules_globs;
 mod rules_links;
+mod rules_policy_chain;
 mod rules_trigger_chain;
+mod rules_workspace;
 
 use crate::canon::{
-    Canon, CanonScope, CanonSourceKind, DEFAULT_FALLBACK_ID, ParseCanonOptions, derive_id,
-    extract_frontmatter_from_tokens, has_directory_traversal, parse_body_from_tokens,
-    resolve_source_info, tokenize_canon,
+    Canon, CanonSourceKind, DEFAULT_FALLBACK_ID, ParseCanonOptions, derive_id,
+    extract_frontmatter_from_tokens, parse_body_from_tokens, resolve_source_info, tokenize_canon,
 };
 use crate::caseload::{
-    AnnotationLevel, Caseload, CaseloadDiscovery, CaseloadValidation, CodeAnnotation,
-    DiscoveryMode, ValidatedCanonMetadata, ValidationOutcome,
+    AnnotationLevel, Caseload, CaseloadValidation, CodeAnnotation, ValidationOutcome,
+    ValidationResult, ValidationSubjectKind,
 };
-use crate::discover::{DiscoverError, GlobPattern, WorkspaceSnapshot, scope_relative_path};
+use crate::discover::{DiscoverError, WorkspaceSnapshot};
 use rules_body::lint_body;
 use rules_frontmatter::{annotation_from_parse_error, lint_frontmatter};
+use rules_workspace::{
+    check_no_non_canon_files, check_valid_reference_targets, extract_reference_patterns,
+};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
@@ -76,10 +80,10 @@ impl From<DiscoverError> for ValidateError {
 }
 
 /// Pure static linter that evaluates a single Canon Markdown document in-memory and returns
-/// structured [`ValidatedCanonMetadata`] with deterministically sorted [`CodeAnnotation`]s.
+/// structured [`ValidationResult`] with deterministically sorted [`CodeAnnotation`]s.
 ///
 /// Strictly pure with zero filesystem or network I/O side effects.
-pub fn lint_canon_source(raw_content: &str, options: &ParseCanonOptions) -> ValidatedCanonMetadata {
+pub fn lint_canon_source(raw_content: &str, options: &ParseCanonOptions) -> ValidationResult {
     let source_info = options.source_ref.as_deref().and_then(resolve_source_info);
     let path = source_info
         .as_ref()
@@ -105,7 +109,7 @@ pub fn lint_canon_source(raw_content: &str, options: &ParseCanonOptions) -> Vali
         Ok(t) => t,
         Err(err) => {
             diagnostics.push(annotation_from_parse_error(path, &err));
-            return finalize_metadata(diagnostics, false);
+            return finalize_metadata(ValidationSubjectKind::Canon, diagnostics, false);
         }
     };
 
@@ -156,10 +160,11 @@ pub fn lint_canon_source(raw_content: &str, options: &ParseCanonOptions) -> Vali
         &body,
         &mut diagnostics,
     );
-    finalize_metadata(diagnostics, false)
+    finalize_metadata(ValidationSubjectKind::Canon, diagnostics, false)
 }
 
-/// Executes the pure `validate` domain stage over `caseload.discovery.candidate_canons` against an in-memory [`WorkspaceSnapshot`].
+/// Executes the pure `validate` domain stage over `caseload.discovery.candidate_canons` and
+/// `caseload.discovery.policy_files` against an in-memory [`WorkspaceSnapshot`].
 pub fn execute_validate(
     options: &ValidateOptions,
     caseload: Caseload,
@@ -176,7 +181,8 @@ pub fn execute_validate(
 
     let duplicate_id_map = build_scope_id_collision_map(&workspace.canons);
 
-    let mut raw_results: BTreeMap<String, Vec<CodeAnnotation>> = BTreeMap::new();
+    let mut raw_results: BTreeMap<String, (ValidationSubjectKind, Vec<CodeAnnotation>)> =
+        BTreeMap::new();
     let mut total_warnings = 0usize;
     let mut any_errors = false;
 
@@ -238,8 +244,19 @@ pub fn execute_validate(
                 AnnotationLevel::Notice => {}
             }
         }
-        raw_results.insert(canon_ref.clone(), diagnostics);
+        raw_results.insert(
+            canon_ref.clone(),
+            (ValidationSubjectKind::Canon, diagnostics),
+        );
     }
+
+    lint_discovered_policy_files(
+        &discovery.policy_files,
+        workspace,
+        &mut raw_results,
+        &mut any_errors,
+        &mut total_warnings,
+    );
 
     check_no_non_canon_files(discovery, workspace, &mut raw_results, &mut total_warnings);
 
@@ -248,9 +265,9 @@ pub fn execute_validate(
 
     let results = raw_results
         .into_iter()
-        .map(|(canon_ref, diagnostics)| {
-            let meta = finalize_metadata(diagnostics, warnings_exceeded);
-            (canon_ref, meta)
+        .map(|(subject_ref, (kind, diagnostics))| {
+            let meta = finalize_metadata(kind, diagnostics, warnings_exceeded);
+            (subject_ref, meta)
         })
         .collect();
 
@@ -288,124 +305,31 @@ pub fn execute_validate_on_disk(
     execute_validate(options, caseload, &snapshot)
 }
 
-fn extract_reference_patterns(
-    extracted: Option<&crate::canon::ExtractedFrontmatter>,
-) -> Vec<String> {
-    let Some(ext) = extracted else {
-        return Vec::new();
-    };
-    let Some(val) = ext.frontmatter.get("references") else {
-        return Vec::new();
-    };
-    match val {
-        serde_yaml::Value::String(s) => vec![s.clone()],
-        serde_yaml::Value::Sequence(seq) => seq
-            .iter()
-            .filter_map(|v| v.as_str().map(ToOwned::to_owned))
-            .collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn check_valid_reference_targets(
-    canon_ref: &str,
-    canon: &Canon,
+fn lint_discovered_policy_files(
+    policy_files: &[String],
     workspace: &WorkspaceSnapshot,
-    out: &mut Vec<CodeAnnotation>,
-) {
-    if canon.source_kind != Some(CanonSourceKind::Workspace) {
-        return;
-    }
-
-    let scope_obj = canon.scope.as_deref().map(|s| CanonScope(s.to_string()));
-    for entry in &canon.frontmatter_key_spans {
-        if entry.key != "references" {
-            continue;
-        }
-        let items: Vec<(String, crate::canon::SourceSpan)> = match &entry.raw_value {
-            serde_yaml::Value::String(s) => vec![(s.clone(), entry.value_span)],
-            serde_yaml::Value::Sequence(seq) => seq
-                .iter()
-                .enumerate()
-                .filter_map(|(idx, v)| {
-                    let s = v.as_str()?.to_string();
-                    let span = entry
-                        .item_spans
-                        .get(idx)
-                        .copied()
-                        .unwrap_or(entry.value_span);
-                    Some((s, span))
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-
-        for (pattern, span) in items {
-            if canon.scope.is_some() && has_directory_traversal(&pattern) {
-                continue;
-            }
-            let Ok(glob) = GlobPattern::parse(&pattern) else {
-                continue;
-            };
-            let matched = workspace.existing_files.iter().any(|existing| {
-                scope_relative_path(existing, scope_obj.as_ref())
-                    .is_some_and(|rel| glob.is_match(&rel))
-            });
-            if !matched {
-                out.push(CodeAnnotation {
-                    path: canon_ref.to_string(),
-                    start_line: span.start_line,
-                    end_line: span.end_line,
-                    start_column: Some(span.start_column),
-                    end_column: Some(span.end_column),
-                    annotation_level: AnnotationLevel::Warning,
-                    message: format!(
-                        "Reference pattern '{pattern}' matches zero files in the workspace (SPEC.md §4.2.7)."
-                    ),
-                    title: Some("valid-reference-targets".to_string()),
-                });
-            }
-        }
-    }
-}
-
-fn check_no_non_canon_files(
-    discovery: &CaseloadDiscovery,
-    workspace: &WorkspaceSnapshot,
-    raw_results: &mut BTreeMap<String, Vec<CodeAnnotation>>,
+    raw_results: &mut BTreeMap<String, (ValidationSubjectKind, Vec<CodeAnnotation>)>,
+    any_errors: &mut bool,
     total_warnings: &mut usize,
 ) {
-    for rel_path in &workspace.existing_files {
-        let in_canons_dir = rel_path.starts_with(".canons/") || rel_path.contains("/.canons/");
-        if !in_canons_dir {
-            continue;
-        }
-        if rel_path.to_ascii_lowercase().ends_with(".md") {
-            continue;
-        }
-        if crate::policy::is_direct_policy_file_path(rel_path) {
-            continue;
-        }
-        let should_report = discovery.mode == DiscoveryMode::AllCanons
-            || discovery.target_files.iter().any(|t| t == rel_path);
-        if !should_report {
-            continue;
-        }
-
-        let diag = CodeAnnotation {
-            path: rel_path.clone(),
-            start_line: 1,
-            end_line: 1,
-            start_column: Some(1),
-            end_column: Some(1),
-            annotation_level: AnnotationLevel::Warning,
-            message: format!(
-                "Non-canon file '{rel_path}' resides under '.canons/'. Remove it or move it outside '.canons/' (only '.md' files and direct '.canons/policy-chains.yaml' policy files are permitted)."
-            ),
-            title: Some("no-non-canon-files".to_string()),
+    for policy_path in policy_files {
+        let mut diagnostics = if let Some(raw_yaml) = workspace.policy_files.get(policy_path) {
+            rules_policy_chain::lint_policy_file_source(policy_path, raw_yaml)
+        } else {
+            Vec::new()
         };
-        *total_warnings += 1;
-        raw_results.entry(rel_path.clone()).or_default().push(diag);
+        sort_diagnostics(&mut diagnostics);
+        for d in &diagnostics {
+            match d.annotation_level {
+                AnnotationLevel::Failure => *any_errors = true,
+                AnnotationLevel::Warning => *total_warnings += 1,
+                AnnotationLevel::Notice => {}
+            }
+        }
+        raw_results.insert(
+            policy_path.clone(),
+            (ValidationSubjectKind::Policy, diagnostics),
+        );
     }
 }
 
@@ -447,9 +371,10 @@ fn sort_diagnostics(diagnostics: &mut [CodeAnnotation]) {
 }
 
 fn finalize_metadata(
+    kind: ValidationSubjectKind,
     mut diagnostics: Vec<CodeAnnotation>,
     warnings_exceeded: bool,
-) -> ValidatedCanonMetadata {
+) -> ValidationResult {
     sort_diagnostics(&mut diagnostics);
     let mut warning_count = 0usize;
     let mut error_count = 0usize;
@@ -469,7 +394,8 @@ fn finalize_metadata(
         ValidationOutcome::Pass
     };
 
-    ValidatedCanonMetadata {
+    ValidationResult {
+        kind,
         result,
         warning_count,
         error_count,
@@ -740,7 +666,7 @@ Items MUST be valid.";
 ---
 trigger-policy-chain:
   - deny: \"**/test/**\"
-  - allow: \"**/*\"
+  - allow: all
 ---
 Items MUST be valid.";
             let carve_meta = lint_canon_source(
@@ -1238,15 +1164,31 @@ See also [external](https://example.com), [anchor](#local), and `[inline](docs/i
                 execute_validate(&ValidateOptions::default(), caseload, &ws).expect("validate");
             let val = validated.validation.expect("validation");
 
-            // Stray non-.md file, legacy config.yaml, and nested policy-chains.yaml are flagged;
-            // direct policy-chains.yaml and README.md are allowed
-            assert!(val.results.contains_key(".canons/stray-notes.txt"));
-            assert!(val.results.contains_key(".canons/config.yaml"));
-            assert!(
-                val.results
-                    .contains_key(".canons/nested/policy-chains.yaml")
+            // Stray non-.md file, legacy config.yaml, and nested policy-chains.yaml are flagged as workspace_file;
+            // direct policy-chains.yaml is recorded as clean policy and README.md is allowed
+            assert_eq!(val.canon_count(), 2);
+            assert_eq!(val.policy_count(), 1);
+            assert_eq!(
+                val.results.get(".canons/stray-notes.txt").unwrap().kind,
+                ValidationSubjectKind::WorkspaceFile
             );
-            assert!(!val.results.contains_key(".canons/policy-chains.yaml"));
+            assert_eq!(
+                val.results.get(".canons/config.yaml").unwrap().kind,
+                ValidationSubjectKind::WorkspaceFile
+            );
+            assert_eq!(
+                val.results
+                    .get(".canons/nested/policy-chains.yaml")
+                    .unwrap()
+                    .kind,
+                ValidationSubjectKind::WorkspaceFile
+            );
+            let policy_meta = val
+                .results
+                .get(".canons/policy-chains.yaml")
+                .expect("policy file recorded");
+            assert_eq!(policy_meta.kind, ValidationSubjectKind::Policy);
+            assert!(policy_meta.diagnostics.is_empty());
             assert!(!val.results.contains_key(".canons/README.md"));
 
             let root_ref_diags: Vec<&CodeAnnotation> = val

@@ -49,7 +49,7 @@ const RUNTIME_ISOLATION_KEYS: &[&str] = &[
 
 const DEFERRED_TOP_LEVEL_KEYS: &[&str] = &["validate", "packs"];
 
-pub(super) fn parse_policy_file(
+pub(crate) fn parse_policy_file(
     path: &str,
     raw_yaml: &str,
 ) -> Result<CompiledPolicyFile, PolicyError> {

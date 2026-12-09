@@ -472,10 +472,7 @@ fn handle_validation_failure(
         render_admit_output(args, caseload, &wm, stdout)?;
     }
 
-    let total_errors: usize = caseload
-        .validation
-        .as_ref()
-        .map_or(1, |v| v.results.values().map(|m| m.error_count).sum());
+    let total_errors: usize = caseload.validation.as_ref().map_or(1, |v| v.total_errors());
     Err(CliError::runtime(format!(
         "Candidate canon validation failed with {total_errors} error(s); aborting `admit` before model spend.\n  \
          Hint: Run `canon-clerk validate` to inspect and repair malformed candidate canons."

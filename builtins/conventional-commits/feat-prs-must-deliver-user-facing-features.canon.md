@@ -1,6 +1,4 @@
 ---
-trigger-policy-chain:
-  - allow: "**"
 inspect:
   - diff
   - pr_title
