@@ -8,7 +8,7 @@ tags:
 ---
 A canon's `trigger-policy-chain` MUST match all file types, naming conventions, and directory layouts implied by its normative scope rather than silently excluding governed ecosystems.
 
-Exception: A canon's `trigger-policy-chain` MAY restrict matching to a conventional directory path IFF the governed tool or specification mandates that path (such as `.github/workflows/**` or `.agents/skills/**`).
+Exception: A canon's `trigger-policy-chain` MAY restrict matching to a conventional directory path IFF the governed tool or specification mandates that path.
 
 Precedent: Canon Format Specification (§4.2.3).
 
