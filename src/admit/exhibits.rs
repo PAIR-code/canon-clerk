@@ -386,7 +386,7 @@ mod tests {
         };
         let ws = WorkspaceSnapshot::new().with_file_content(
             "builtins/example.canon.md",
-            "---\ntriggers:\n  - \"**/*.md\"\nline 4\nnew 5\nline 6\n\nRationale: keep me visible.\n",
+            "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\nline 4\nnew 5\nline 6\n\nRationale: keep me visible.\n",
         );
 
         let mut expanded = String::new();

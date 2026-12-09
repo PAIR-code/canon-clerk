@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "llms.txt"
+trigger-policy-chain:
+  - allow: "llms.txt"
 references:
   - "llms.txt"
 inspect:

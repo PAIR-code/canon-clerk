@@ -324,12 +324,12 @@ mod tests {
                 fs::create_dir_all(path.join("src")).expect("create src");
                 fs::write(
                     path.join(".canons/rust-modules-must-compile.canon.md"),
-                    "---\ntriggers:\n  - \"src/**/*.rs\"\n---\nRust modules MUST compile cleanly.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\n---\nRust modules MUST compile cleanly.\n",
                 )
                 .expect("write rust fixture canon");
                 fs::write(
                     path.join(".canons/readme-must-be-concise.canon.md"),
-                    "---\ntriggers:\n  - \"README.md\"\n---\nREADME files MUST be concise.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"README.md\"\n---\nREADME files MUST be concise.\n",
                 )
                 .expect("write readme fixture canon");
                 fs::write(

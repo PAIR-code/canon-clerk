@@ -19,6 +19,7 @@ mod rules_directives;
 mod rules_frontmatter;
 mod rules_globs;
 mod rules_links;
+mod rules_trigger_chain;
 
 use crate::canon::{
     Canon, CanonScope, CanonSourceKind, DEFAULT_FALLBACK_ID, ParseCanonOptions, derive_id,
@@ -488,8 +489,9 @@ mod tests {
         fn test_valid_canon_passes_with_zero_diagnostics() {
             let raw = "\
 ---
-triggers:
-  - \"src/**/*.rs\"
+trigger-policy-chain:
+  - deny: \"**/test/**\"
+  - allow: \"src/**/*.rs\"
 inspect:
   - diff
 tags:
@@ -567,8 +569,10 @@ Items MUST be valid.";
         fn test_flags_scope_containment_and_exists_glob_errors() {
             let raw = "\
 ---
-triggers:
-  - \"../outside.rs\"
+trigger-policy-chain:
+  - allow: \"../outside.rs\"
+  - allow: \"/abs/path.rs\"
+  - allow: \"src/**/*.rs\"
 exists:
   - \"src/[unclosed.rs\"
 ---
@@ -581,13 +585,16 @@ Scoped items MUST stay inside scope.";
                 ),
             );
             assert_eq!(meta.result, ValidationOutcome::Fail);
-            assert_eq!(meta.error_count, 2);
+            assert_eq!(meta.error_count, 3);
             let titles: Vec<&str> = meta
                 .diagnostics
                 .iter()
                 .filter_map(|d| d.title.as_deref())
                 .collect();
-            assert!(titles.contains(&"scope-containment"));
+            assert_eq!(
+                titles.iter().filter(|&&t| t == "scope-containment").count(),
+                2
+            );
             assert!(titles.contains(&"exists-patterns"));
         }
 
@@ -614,8 +621,8 @@ Items MUST omit negated modal stems.";
 x-owner: \"@platform\"
 x-presets:
   - recommended
-triggers:
-  - \"src/**/*.rs\"
+trigger-policy-chain:
+  - allow: \"src/**/*.rs\"
 ---
 Items MUST be valid.";
 
@@ -651,10 +658,10 @@ Items MUST be valid.";
         fn test_prefer_brace_alternation_and_glob_hygiene() {
             let uncollapsed = "\
 ---
-triggers:
-  - \"**/*.go\"
-  - \"**/*.rs\"
-  - \"**/*.ts\"
+trigger-policy-chain:
+  - allow: \"**/*.go\"
+  - allow: \"**/*.rs\"
+  - allow: \"**/*.ts\"
 ---
 Items MUST be valid.";
             let meta = lint_canon_source(
@@ -673,9 +680,9 @@ Items MUST be valid.";
             // Two literal filenames should NOT trigger prefer-brace-alternation
             let two_literals = "\
 ---
-triggers:
-  - \"README.md\"
-  - \"SPEC.md\"
+trigger-policy-chain:
+  - allow: \"README.md\"
+  - allow: \"SPEC.md\"
 ---
 Items MUST be valid.";
             let two_meta = lint_canon_source(
@@ -687,10 +694,10 @@ Items MUST be valid.";
             // Three literal sibling filenames SHOULD trigger prefer-brace-alternation
             let three_literals = "\
 ---
-triggers:
-  - \"AGENTS.md\"
-  - \"README.md\"
-  - \"SPEC.md\"
+trigger-policy-chain:
+  - allow: \"AGENTS.md\"
+  - allow: \"README.md\"
+  - allow: \"SPEC.md\"
 ---
 Items MUST be valid.";
             let three_meta = lint_canon_source(
@@ -706,13 +713,14 @@ Items MUST be valid.";
                 three_meta.diagnostics
             );
 
-            // Duplicate (via brace expansion) and subsumed globs
+            // Duplicate (via brace expansion) and unreachable after catch-all
             let dup_and_subsumed = "\
 ---
-triggers:
-  - \"**\"
-  - \"**/*.ts\"
-  - \"**/*.{ts,tsx}\"
+trigger-policy-chain:
+  - allow: \"**/*.ts\"
+  - allow: \"**/*.{ts,tsx}\"
+  - allow: \"**\"
+  - allow: \"src/foo.rs\"
 ---
 Items MUST be valid.";
             let ds_meta = lint_canon_source(
@@ -726,6 +734,59 @@ Items MUST be valid.";
                 .collect();
             assert!(titles.contains(&"no-duplicate-globs"), "{titles:?}");
             assert!(titles.contains(&"no-subsumed-globs"), "{titles:?}");
+
+            // Opposing polarity (deny carve-out before broad allow) MUST NOT trigger subsumption
+            let carve_out = "\
+---
+trigger-policy-chain:
+  - deny: \"**/test/**\"
+  - allow: \"**/*\"
+---
+Items MUST be valid.";
+            let carve_meta = lint_canon_source(
+                carve_out,
+                &ParseCanonOptions::with_source_ref(".canons/items-must-be-valid.canon.md"),
+            );
+            assert_eq!(carve_meta.error_count, 0, "{:?}", carve_meta.diagnostics);
+            assert_eq!(carve_meta.warning_count, 0, "{:?}", carve_meta.diagnostics);
+        }
+
+        #[test]
+        fn test_trigger_policy_chain_validation() {
+            let opts = ParseCanonOptions::with_source_ref(".canons/items-must-be-valid.canon.md");
+
+            // Empty `trigger-policy-chain: []` and explicit null fail
+            for bad in [
+                "---\ntrigger-policy-chain: []\n---\nItems MUST be valid.",
+                "---\ntrigger-policy-chain:\n---\nItems MUST be valid.",
+            ] {
+                let m = lint_canon_source(bad, &opts);
+                assert_eq!(m.result, ValidationOutcome::Fail, "{bad}");
+                assert!(
+                    m.diagnostics
+                        .iter()
+                        .any(|d| d.title.as_deref() == Some("valid-trigger-policy-chain")),
+                    "{:?}",
+                    m.diagnostics
+                );
+            }
+
+            // Deny-only and allow-after-deny-all are untriggerable and fail
+            for untriggerable in [
+                "---\ntrigger-policy-chain:\n  - deny: \"**/test/**\"\n---\nItems MUST be valid.",
+                "---\ntrigger-policy-chain:\n  - deny: all\n  - allow: \"**/*.rs\"\n---\nItems MUST be valid.",
+            ] {
+                let m = lint_canon_source(untriggerable, &opts);
+                assert_eq!(m.result, ValidationOutcome::Fail, "{untriggerable}");
+                assert!(
+                    m.diagnostics.iter().any(|d| {
+                        d.title.as_deref() == Some("valid-trigger-policy-chain")
+                            && d.message.contains("no reachable 'allow'")
+                    }),
+                    "{:?}",
+                    m.diagnostics
+                );
+            }
         }
 
         #[test]
@@ -804,8 +865,8 @@ Precedent: RFC 2119.";
         fn test_flags_lowercase_rfc2119_keywords_outside_inline_code() {
             let raw = "\
 ---
-triggers:
-  - \"src/**/*.rs\"
+trigger-policy-chain:
+  - allow: \"src/**/*.rs\"
 ---
 Functions `must` obey invariants, and callers must validate inputs.";
 
@@ -1023,13 +1084,13 @@ See also [external](https://example.com), [anchor](#local), and `[inline](docs/i
         fn test_cross_realm_same_id_coexists_without_duplicate_canon_id_error() {
             let ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"src/**/*.rs\"\n---\nLocal CLI flags MUST use positive polarity.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\n---\nLocal CLI flags MUST use positive polarity.\n",
                     &ParseCanonOptions::with_source_ref(
                         ".canons/cli-flags-must-use-positive-polarity.md",
                     ),
                 )
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"src/**/*.rs\"\n---\nBuilt-in CLI flags MUST use positive polarity.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\n---\nBuilt-in CLI flags MUST use positive polarity.\n",
                     &ParseCanonOptions::with_source_ref(
                         "builtin:cli/cli-flags-must-use-positive-polarity",
                     ),

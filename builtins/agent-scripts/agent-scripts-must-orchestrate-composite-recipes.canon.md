@@ -1,6 +1,6 @@
 ---
-triggers:
-  - ".agents/skills/**"
+trigger-policy-chain:
+  - allow: ".agents/skills/**"
 tags:
   - agent-scripts
 ---

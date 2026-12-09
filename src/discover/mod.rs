@@ -471,11 +471,11 @@ mod tests {
             .with_file("packages/ui/src/button.tsx")
             .with_file("docs/README.md")
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/**/*.rs\"\n---\n# Rust Code Rule\n\nRust code MUST obey invariants.",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\n---\n# Rust Code Rule\n\nRust code MUST obey invariants.",
                 &ParseCanonOptions::with_source_ref(".canons/rust/rust-code-rule.md"),
             )
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/**/*.tsx\"\nexists:\n  - \"package.json\"\n---\n# UI Button Rule\n\nUI components MUST use tokens.",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.tsx\"\nexists:\n  - \"package.json\"\n---\n# UI Button Rule\n\nUI components MUST use tokens.",
                 &ParseCanonOptions::with_source_ref("packages/ui/.canons/ui-button-rule.md"),
             )
             .with_canon_markdown(
@@ -730,7 +730,7 @@ mod tests {
             let ws = WorkspaceSnapshot::new()
                 .with_file("src/lib.rs")
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"src/**/*.rs\"\n---\nLocal rule MUST hold.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\n---\nLocal rule MUST hold.\n",
                     &ParseCanonOptions::with_source_ref(".canons/local-rule.md"),
                 )
                 .with_builtins();
@@ -956,11 +956,11 @@ mod tests {
                 .with_file("packages/ui/vendor/lib.tsx")
                 .with_file("packages/ui/nested/deep.tsx")
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"**/*.{rs,tsx}\"\n---\n# Root Arch Rule\n\nRoot arch rule MUST hold.",
+                    "---\ntrigger-policy-chain:\n  - allow: \"**/*.{rs,tsx}\"\n---\n# Root Arch Rule\n\nRoot arch rule MUST hold.",
                     &ParseCanonOptions::with_source_ref(".canons/architecture/foo.canon.md"),
                 )
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"**/*.{rs,tsx}\"\n---\n# Root Style Rule\n\nRoot style rule MUST hold.",
+                    "---\ntrigger-policy-chain:\n  - allow: \"**/*.{rs,tsx}\"\n---\n# Root Style Rule\n\nRoot style rule MUST hold.",
                     &ParseCanonOptions::with_source_ref(".canons/style/bar.canon.md"),
                 )
                 .with_canon_markdown(
@@ -968,11 +968,11 @@ mod tests {
                     &ParseCanonOptions::with_source_ref(".canons/git/pr-title.canon.md"),
                 )
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"**/*.tsx\"\n---\n# UI Local Rule\n\nUI components MUST use tokens.",
+                    "---\ntrigger-policy-chain:\n  - allow: \"**/*.tsx\"\n---\n# UI Local Rule\n\nUI components MUST use tokens.",
                     &ParseCanonOptions::with_source_ref("packages/ui/.canons/ui/tokens.canon.md"),
                 )
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"**/*.tsx\"\n---\n# Nested Local Rule\n\nNested code MUST be pure.",
+                    "---\ntrigger-policy-chain:\n  - allow: \"**/*.tsx\"\n---\n# Nested Local Rule\n\nNested code MUST be pure.",
                     &ParseCanonOptions::with_source_ref(
                         "packages/ui/nested/.canons/pure.canon.md",
                     ),
@@ -1401,7 +1401,7 @@ mod tests {
             ws.canons.insert(
                 ".canons/commits.canon.md".to_string(),
                 crate::canon::parse_canon(
-                    "---\ntriggers:\n  - \"**/*\"\ninspect:\n  - diff\n  - commit_messages\n---\nCommits must follow convention.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"**/*\"\ninspect:\n  - diff\n  - commit_messages\n---\nCommits must follow convention.\n",
                     &crate::canon::ParseCanonOptions {
                         source_ref: Some(".canons/commits.canon.md".to_string()),
                         ..Default::default()
@@ -1471,7 +1471,7 @@ mod tests {
                     "canon-policy-chain:\n  - deny: all\n",
                 )
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"**/*.rs\"\n---\nWorkspace rule MUST hold.",
+                    "---\ntrigger-policy-chain:\n  - allow: \"**/*.rs\"\n---\nWorkspace rule MUST hold.",
                     &ParseCanonOptions::with_source_ref(".canons/ws-rule.canon.md"),
                 )
                 .with_builtins();
@@ -1533,7 +1533,7 @@ mod tests {
             let mut py_inline = BTreeMap::new();
             py_inline.insert(
                 "inline:py-only".to_string(),
-                "---\ntriggers:\n  - \"**/*.py\"\n---\nPython scripts MUST declare types."
+                "---\ntrigger-policy-chain:\n  - allow: \"**/*.py\"\n---\nPython scripts MUST declare types."
                     .to_string(),
             );
             let rs_only = execute_discover(
@@ -1576,6 +1576,72 @@ mod tests {
                 vec!["inline:py-only".to_string()]
             );
             assert!(py_matched.inline_canons.contains_key("inline:py-only"));
+        }
+
+        #[test]
+        fn test_trigger_policy_chain_first_match_wins_and_scope_containment() {
+            let ws = WorkspaceSnapshot::new()
+                .with_file("src/app.ts")
+                .with_file("src/app.test.ts")
+                .with_file("src/test/helper.ts")
+                .with_file("src/readme.md")
+                .with_file("packages/ui/src/Button.tsx")
+                .with_file("packages/ui/src/Button.spec.tsx")
+                .with_canon_markdown(
+                    "\
+---
+trigger-policy-chain:
+  - deny: \"**/test/**\"
+  - deny: \"**/*.{test,spec}.ts\"
+  - allow: \"**/*.ts\"
+---
+Production TypeScript MUST avoid console.log.",
+                    &ParseCanonOptions::with_source_ref(".canons/ts/no-console.canon.md"),
+                )
+                .with_canon_markdown(
+                    "\
+---
+trigger-policy-chain:
+  - deny: \"**/*.spec.tsx\"
+  - allow: \"src/**/*.tsx\"
+---
+UI components MUST use design tokens.",
+                    &ParseCanonOptions::with_source_ref("packages/ui/.canons/ui-tokens.canon.md"),
+                );
+
+            let disc = execute_discover(
+                &DiscoverOptions {
+                    include_builtins: false,
+                    ..DiscoverOptions::default()
+                },
+                Caseload::new().with_intake(CaseloadIntake {
+                    target_paths: vec![
+                        "src/app.ts".to_string(),
+                        "src/app.test.ts".to_string(),
+                        "src/test/helper.ts".to_string(),
+                        "src/readme.md".to_string(),
+                        "packages/ui/src/Button.tsx".to_string(),
+                        "packages/ui/src/Button.spec.tsx".to_string(),
+                    ],
+                    ..CaseloadIntake::default()
+                }),
+                &ws,
+            )
+            .expect("discover")
+            .discovery
+            .expect("discovery");
+
+            // Root TS canon admits only src/app.ts (denies test dir & .test.ts; implicit deny on .md and .tsx)
+            assert_eq!(
+                disc.triggers_join.get(".canons/ts/no-console.canon.md"),
+                Some(&vec!["src/app.ts".to_string()])
+            );
+            // Scoped UI canon evaluates scope-relative patterns and admits only packages/ui/src/Button.tsx
+            assert_eq!(
+                disc.triggers_join
+                    .get("packages/ui/.canons/ui-tokens.canon.md"),
+                Some(&vec!["packages/ui/src/Button.tsx".to_string()])
+            );
         }
     }
 }

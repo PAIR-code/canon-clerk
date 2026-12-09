@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "**/AGENTS.md"
+trigger-policy-chain:
+  - allow: "**/AGENTS.md"
 inspect:
   - diff
 tags:

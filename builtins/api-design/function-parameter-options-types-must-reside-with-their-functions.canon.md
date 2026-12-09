@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "**/src/**/*.ts"
+trigger-policy-chain:
+  - allow: "**/src/**/*.ts"
 inspect:
   - diff
 tags:

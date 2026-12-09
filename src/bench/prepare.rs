@@ -553,7 +553,7 @@ mod tests {
             let snapshot = WorkspaceSnapshot::new()
                 .with_file("src/cli/mod.rs")
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST have long names.\n\nRationale: Clarity across scripts.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST have long names.\n\nRationale: Clarity across scripts.\n",
                     &ParseCanonOptions::with_source_ref(".canons/cli/long-flags.md"),
                 );
 

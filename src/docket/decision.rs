@@ -264,11 +264,11 @@ mod tests {
         let drop_ref = ".canons/cli/drop.md";
         let ws = WorkspaceSnapshot::new()
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\n---\nCLI flags MUST be kebab-case.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\n---\nCLI flags MUST be kebab-case.\n",
                 &ParseCanonOptions::with_source_ref(keep_ref),
             )
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\n---\nDatabase migrations MUST include rollback.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\n---\nDatabase migrations MUST include rollback.\n",
                 &ParseCanonOptions::with_source_ref(drop_ref),
             );
         let caseload = Caseload::new()

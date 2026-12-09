@@ -12,11 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `survey-context-chain:` selector types and fail-fast YAML parser (`SPEC.md` §7.2).
+//! `survey-context-chain:` fail-fast YAML parser backed by the shared path policy engine (`SPEC.md` §7.2).
 
-use super::parse::{invalid_policy, unknown_key_error, validate_no_traversal_or_absolute};
-use super::{PolicyAction, PolicyError};
-use crate::discover::glob_matcher::GlobPattern;
+use super::PolicyError;
+use super::parse::{invalid_policy, unknown_key_error};
+use super::path_chain::{
+    CompiledPathPolicyRule, PathPolicyEntryError, parse_and_compile_path_policy_entry,
+};
 use serde_yaml::Value;
 
 pub(super) const SURVEY_CONTEXT_CHAIN_KEY: &str = "survey-context-chain";
@@ -33,31 +35,10 @@ pub const DEFAULT_SURVEY_CONTEXT_PATHS: &[&str] = &[
     "go.mod",
 ];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum SurveyContextSelector {
-    All,
-    Glob(GlobPattern),
-}
-
-impl SurveyContextSelector {
-    pub(crate) fn matches(&self, scope_rel_path: &str) -> bool {
-        match self {
-            Self::All => true,
-            Self::Glob(glob) => glob.is_match(scope_rel_path),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct CompiledSurveyContextRule {
-    pub(crate) action: PolicyAction,
-    pub(crate) selector: SurveyContextSelector,
-}
-
 pub(super) fn parse_survey_context_chain(
     path: &str,
     rules_val: Option<&Value>,
-) -> Result<Vec<CompiledSurveyContextRule>, PolicyError> {
+) -> Result<Vec<CompiledPathPolicyRule>, PolicyError> {
     let Some(val) = rules_val else {
         return Ok(Vec::new());
     };
@@ -82,88 +63,60 @@ fn parse_survey_context_rule(
     path: &str,
     idx: usize,
     item: &Value,
-) -> Result<CompiledSurveyContextRule, PolicyError> {
-    let Some(mapping) = item.as_mapping() else {
-        return Err(invalid_policy(
+) -> Result<CompiledPathPolicyRule, PolicyError> {
+    parse_and_compile_path_policy_entry(item).map_err(|err| match err {
+        PathPolicyEntryError::NotMapping => invalid_policy(
             path,
             format!(
                 "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` must be a YAML mapping specifying `allow` or `deny`."
             ),
-        ));
-    };
-
-    for key in mapping.keys() {
-        let Some(key_str) = key.as_str() else {
-            return Err(invalid_policy(
-                path,
-                format!("`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` keys must be strings."),
-            ));
-        };
-        if !matches!(key_str, "allow" | "deny") {
-            return Err(unknown_key_error(
-                path,
-                key_str,
-                &format!("`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]`"),
-            ));
+        ),
+        PathPolicyEntryError::NonStringKey => invalid_policy(
+            path,
+            format!("`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` keys must be strings."),
+        ),
+        PathPolicyEntryError::UnknownKey(key) => {
+            unknown_key_error(path, &key, &format!("`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]`"))
         }
-    }
-
-    let allow_val = mapping.get(Value::String("allow".to_string()));
-    let deny_val = mapping.get(Value::String("deny".to_string()));
-
-    let (action, selector_val) = match (allow_val, deny_val) {
-        (Some(v), None) => (PolicyAction::Allow, v),
-        (None, Some(v)) => (PolicyAction::Deny, v),
-        (Some(_), Some(_)) => {
-            return Err(invalid_policy(
-                path,
-                format!(
-                    "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` cannot specify both `allow` and `deny`."
-                ),
-            ));
-        }
-        (None, None) => {
-            return Err(invalid_policy(
-                path,
-                format!(
-                    "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` must specify either `allow` or `deny`."
-                ),
-            ));
-        }
-    };
-
-    let Some(selector_str) = selector_val.as_str() else {
-        return Err(invalid_policy(
+        PathPolicyEntryError::BothAllowAndDeny => invalid_policy(
+            path,
+            format!(
+                "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` cannot specify both `allow` and `deny`."
+            ),
+        ),
+        PathPolicyEntryError::MissingAction => invalid_policy(
+            path,
+            format!(
+                "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` must specify either `allow` or `deny`."
+            ),
+        ),
+        PathPolicyEntryError::NonStringPattern => invalid_policy(
             path,
             format!(
                 "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` action selector must be a non-empty string."
             ),
-        ));
-    };
-    let trimmed = selector_str.trim();
-    if trimmed.is_empty() {
-        return Err(invalid_policy(
+        ),
+        PathPolicyEntryError::EmptyPattern => invalid_policy(
             path,
             format!("`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` path selector must not be empty."),
-        ));
-    }
-
-    let selector = if trimmed == "all" {
-        SurveyContextSelector::All
-    } else {
-        validate_no_traversal_or_absolute(
+        ),
+        PathPolicyEntryError::LeadingSlash(pattern) => invalid_policy(
             path,
-            &format!("`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` selector"),
-            trimmed,
-        )?;
-        let glob = GlobPattern::parse(trimmed).map_err(|err| {
-            invalid_policy(
-                path,
-                format!("`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` selector `{selector_str}`: {err}"),
-            )
-        })?;
-        SurveyContextSelector::Glob(glob)
-    };
-
-    Ok(CompiledSurveyContextRule { action, selector })
+            format!(
+                "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` selector `{pattern}` must be relative to its enclosing scope (leading `/` is forbidden)."
+            ),
+        ),
+        PathPolicyEntryError::DirectoryTraversal(pattern) => invalid_policy(
+            path,
+            format!(
+                "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` selector `{pattern}` must not contain directory traversal (`../`)."
+            ),
+        ),
+        PathPolicyEntryError::InvalidGlob { pattern, message } => invalid_policy(
+            path,
+            format!(
+                "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` selector `{pattern}`: Invalid glob pattern `{pattern}`: {message}"
+            ),
+        ),
+    })
 }

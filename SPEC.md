@@ -15,7 +15,7 @@ The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT", "SHOULD", "S
 
 ### 1.3 Core Principles
 1. **Zero Barrier to Entry:** Even an empty file with a `.canon.md` extension MUST be treated as a fully valid, enforceable canon.
-2. **Progressive Disclosure:** Advanced optimizations (deterministic path filtering via `triggers:`, custom inspection scopes, and structured rubrics) are strictly OPTIONAL.
+2. **Progressive Disclosure:** Advanced optimizations (deterministic path filtering via `trigger-policy-chain:`, custom inspection scopes, and structured rubrics) are strictly OPTIONAL.
 3. **Progressive Canon Anatomy:** Canons scale along an intuitive cognitive architecture:
    * **What (The Invariant):** The boundary condition that MUST be true (formulated using RFC 2119 keywords).
    * **When (Permissible Deviations — `Exception`):** Strict, verifiable conditions under which an invariant violation is waived.
@@ -89,7 +89,7 @@ Within the local workspace, discovery locates repository canons:
   services/auth/.canons/tokens-must-expire-promptly.canon.md
   ```
   * **Scoping Rule:** A canon located in `<scope>/.canons/` automatically inherits an implicit path boundary of `<scope>/**`. Implementations MUST NOT evaluate a scoped canon against files outside its assigned `<scope>/`.
-  * **Subordination & Scope Containment:** A scoped canon MUST NOT refer to or in any way depend on files superior or external to its assigned `<scope>/`. All declared paths and glob patterns in `triggers:`, `exists:`, and `references:` MUST be evaluated strictly relative to `<scope>/`. Any pattern attempting directory traversal outside `<scope>/` (e.g. using `../`) MUST be rejected during validation as a schema error. If, to be functional, a canon requires accessing or inspecting files superior to its scope, that canon file MUST be hoisted to the relevant parent directory's `.canons/` directory (or the repository root), and narrowed via path prefixes in its `triggers`, `exists`, and `references` as needed.
+  * **Subordination & Scope Containment:** A scoped canon MUST NOT refer to or in any way depend on files superior or external to its assigned `<scope>/`. All declared paths and glob patterns in `trigger-policy-chain:`, `exists:`, and `references:` MUST be evaluated strictly relative to `<scope>/`. Any pattern attempting directory traversal outside `<scope>/` (e.g. using `../`) or using a leading `/` MUST be rejected during validation as a schema error. If, to be functional, a canon requires accessing or inspecting files superior to its scope, that canon file MUST be hoisted to the relevant parent directory's `.canons/` directory (or the repository root), and narrowed via path prefixes in its `trigger-policy-chain`, `exists`, and `references` as needed.
 
 ---
 
@@ -102,7 +102,7 @@ All YAML frontmatter fields are _optional_. Default / Resolution Order describes
 | :--- | :--- | :--- | :--- |
 | **`id`** | `string` | 1. Frontmatter `id:`<br>2. File stem slug | Machine identifier used in Check Runs, CLI filtering, and state tracking. |
 | **`title`** | `string` | 1. Frontmatter `title:`<br>2. First `# Heading` in body<br>3. `id` value converted to Title Case | Human-readable title displayed in check run summaries and reports. |
-| **`triggers`** | `string[]` | 1. Frontmatter `triggers:`<br>2. `["**/*"]` (all files) | Path globs defining the pull request file modifications that activate this canon for evaluation. |
+| **`trigger-policy-chain`** | `PolicyEntry[]` | 1. Frontmatter `trigger-policy-chain:`<br>2. `[{ allow: all }]` (all files) | Ordered, first-match-wins `allow`/`deny` path policy chain defining the file modifications that activate this canon for evaluation (implicit trailing `deny: all` when present). |
 | **`exists`** | `string[]` | 1. Frontmatter `exists:`<br>2. `[]` (empty list) | Path globs of files that MUST exist in the target state (PR `HEAD`, local workspace, or speculative plan) for this canon to run; missing matches skip evaluation. |
 | **`inspect`** | `string[]` | 1. Frontmatter `inspect:`<br>2. `["diff", "pr_title?", "pr_body?"]` | Context elements prepared at intake and supplied during evaluation (supports `?` optional rider). |
 | **`tags`** | `string[]` | 1. Frontmatter `tags:`<br>2. `[]` (empty list) | Categorical labels used for topical organization, cataloging, and selective filtering. |
@@ -133,14 +133,21 @@ When optional metadata fields are omitted, implementations MUST resolve them acc
    * Otherwise, extract the first Markdown heading (`# Heading` or `## Heading`) found in the body.
    * If no heading exists, convert the derived `id` into Title Case (e.g. `prs-must-include-tests` $\rightarrow$ `"Prs Must Include Tests"`).
 
-3. **`triggers` Derivation (Deterministic Path Filtering):**
-   * If `triggers` is specified in frontmatter, resolve entries as glob path patterns that activate the canon when matched by any modified file in the pull request.
-   * Globs MUST support recursive globstar (`**`) and brace expansion (`{alt1,alt2}`) for alternation (e.g., `src/**/*.{spec,test}.{js,ts}`).
-   * If omitted, defaults to matching all repository files: `["**/*"]`.
-   * **Scoped Canons & Scope Containment:** For scoped canons located in `<scope>/.canons/`, patterns MUST be automatically scoped to `<scope>/**`. Specifically:
-     * If the pattern begins with `**`, prefix the canonical scope path: `<scope>/<pattern>`.
-     * Absolute or leading-slash patterns are relative to `<scope>/`.
-     * In accordance with [Section 3.3](#33-scoped-canons-monorepo-packages), patterns MUST NOT traverse outside `<scope>/` (e.g. via `../`).
+3. **`trigger-policy-chain` Derivation (Deterministic Path Filtering):**
+   * Reuses the shared ordered path policy chain syntax from [Section 7](#7-workspace-policy-chains-canonspolicy-chainsyaml) (`- allow: <glob|all>` or `- deny: <glob|all>`):
+     ```yaml
+     trigger-policy-chain:
+       - deny: "**/test/**"
+       - deny: "**/*.{test,spec}.{cj,mj,j,t}s"
+       - allow: "**/*.{cj,mj,j,t}s"
+     ```
+   * **Entry Syntax:** Ordered YAML sequence of single-key mappings, each declaring exactly one action key (`allow` or `deny`) whose value is a non-empty path glob string or the sentinel `all` (matching every file in scope). Globs MUST support recursive globstar (`**`) and brace expansion (`{alt1,alt2}`) for alternation (e.g., `src/**/*.{spec,test}.{js,ts}`).
+   * **Evaluation Order:** Strictly top-to-bottom, **first-match-wins**. When `trigger-policy-chain` is present, unmatched files fall through to an **implicit trailing `deny: all`**.
+   * **Default When Omitted:** When `trigger-policy-chain` is omitted, defaults to `[{ allow: all }]` (matching all repository files in scope), preserving Zero Barrier to Entry ([Section 1.3.1](#13-core-principles)).
+   * **Scoped Canons & Scope Containment:** For scoped canons located in `<scope>/.canons/`, every entry's path glob MUST be evaluated strictly relative to `<scope>/`. Leading `/` absolute paths and `../` directory traversal segments MUST be rejected during validation as schema errors.
+   * **Validation:**
+     * Explicit empty `trigger-policy-chain: []` or explicit `null` MUST fail `validate`.
+     * An untriggerable chain with no reachable `allow:` entry (e.g., deny-only chains, or `allow:` entries appearing after `- deny: all` / `- deny: "**/*"`) MUST fail `validate`.
 
 4. **`inspect` Derivation:**
    * If omitted, defaults to `["diff", "pr_title?", "pr_body?"]`.

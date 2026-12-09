@@ -587,7 +587,7 @@ mod tests {
     fn sample_workspace() -> WorkspaceSnapshot {
         WorkspaceSnapshot::new()
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ninspect:\n  - diff\n  - pr_title?\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ninspect:\n  - diff\n  - pr_title?\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/cli-flags-kebab-case.md"),
             )
             .with_file_content("src/cli/admit.rs", "#[arg(long = \"admit-threshold\")]\n")
@@ -713,7 +713,7 @@ mod tests {
             // 2. Malformed candidate canon fails with exit 1 before checking GEMINI_API_KEY
             let broken_ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\nunknown_frontmatter_key: true\ntriggers:\n  - \"src/**\"\n---\n# Bad Canon\n\nRule must hold.\n",
+                    "---\nunknown_frontmatter_key: true\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\n# Bad Canon\n\nRule must hold.\n",
                     &ParseCanonOptions::with_source_ref(".canons/broken.md"),
                 )
                 .with_file("src/cli/admit.rs");

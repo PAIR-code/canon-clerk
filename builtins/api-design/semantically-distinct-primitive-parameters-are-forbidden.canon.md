@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "**/*.{c,cpp,cs,go,h,hpp,java,kt,rs,ts,tsx}"
+trigger-policy-chain:
+  - allow: "**/*.{c,cpp,cs,go,h,hpp,java,kt,rs,ts,tsx}"
 inspect:
   - diff
 tags:

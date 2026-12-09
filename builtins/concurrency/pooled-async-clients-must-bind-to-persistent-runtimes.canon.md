@@ -1,7 +1,7 @@
 ---
-triggers:
-  - "**/src/**"
-  - "**/*.{rs,py,ts,js,go,java,kt}"
+trigger-policy-chain:
+  - allow: "**/src/**"
+  - allow: "**/*.{rs,py,ts,js,go,java,kt}"
 inspect:
   - diff
 tags:

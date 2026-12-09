@@ -15,6 +15,7 @@
 //! Static frontmatter lint rules for Canon Markdown files (`docs/architecture/nodes/validate.md` §4).
 
 use super::rules_globs::check_glob_list_hygiene;
+use super::rules_trigger_chain::check_trigger_policy_chain;
 use crate::canon::{
     CanonParseError, CanonSourceInfo, CanonSourceKind, ExtractedFrontmatter, FrontmatterKeySpan,
     InspectToken, SourceSpan, has_directory_traversal,
@@ -26,15 +27,15 @@ use std::collections::BTreeSet;
 const RECOGNIZED_KEYS: &[&str] = &[
     "id",
     "title",
-    "triggers",
+    "trigger-policy-chain",
     "exists",
     "inspect",
     "tags",
     "references",
 ];
 
-const ARRAY_STRING_KEYS: &[&str] = &["triggers", "inspect", "tags", "references"];
-const SCOPED_PATH_KEYS: &[&str] = &["triggers", "exists", "references"];
+const ARRAY_STRING_KEYS: &[&str] = &["inspect", "tags", "references"];
+const SCOPED_PATH_KEYS: &[&str] = &["exists", "references"];
 const NEGATED_MODAL_SEGMENTS: &[&str] = &["must-not", "should-not", "shall-not", "cannot"];
 
 /// Converts a Stage 1 or frontmatter [`CanonParseError`] into a `valid-yaml-frontmatter` [`CodeAnnotation`].
@@ -97,7 +98,7 @@ pub(crate) fn lint_frontmatter(
                 AnnotationLevel::Warning,
                 "no-unrecognized-keys",
                 format!(
-                    "Unrecognized frontmatter key '{}'. Allowed keys are: id, title, triggers, exists, inspect, tags, references (or x-* extension keys).",
+                    "Unrecognized frontmatter key '{}'. Allowed keys are: id, title, trigger-policy-chain, exists, inspect, tags, references (or x-* extension keys).",
                     entry.key
                 ),
             ));
@@ -106,6 +107,7 @@ pub(crate) fn lint_frontmatter(
 
         check_entry_types(path, entry, out);
         check_id_conventions(path, source_info, entry, out);
+        check_trigger_policy_chain(path, scope, entry, out);
         check_scope_and_globs(path, scope, entry, out);
     }
 }

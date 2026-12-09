@@ -1,11 +1,11 @@
 ---
-triggers:
-  - "**/*integration*.*"
-  - "**/*integration*/**"
-  - "**/*.integration.test.*"
-  - "**/*.integration.spec.*"
-  - "**/*_integration_test.*"
-  - "**/test_*integration*.py"
+trigger-policy-chain:
+  - allow: "**/*integration*.*"
+  - allow: "**/*integration*/**"
+  - allow: "**/*.integration.test.*"
+  - allow: "**/*.integration.spec.*"
+  - allow: "**/*_integration_test.*"
+  - allow: "**/test_*integration*.py"
 inspect:
   - diff
 tags:

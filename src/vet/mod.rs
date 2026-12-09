@@ -439,11 +439,11 @@ mod tests {
         let contested_ref = ".canons/cli/contested-rule.md";
         let ws = WorkspaceSnapshot::new()
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST use kebab-case.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST use kebab-case.\n",
                 &ParseCanonOptions::with_source_ref(clean_ref),
             )
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ntags:\n  - cli\n---\nCLI errors MUST suggest remediations.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI errors MUST suggest remediations.\n",
                 &ParseCanonOptions::with_source_ref(contested_ref),
             );
         let diffs = BTreeMap::from([(
@@ -607,7 +607,7 @@ mod tests {
         fn multi_slice_fixture(canon_ref: &str) -> (WorkspaceSnapshot, Caseload) {
             let ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"src/**\"\nreferences:\n  - \"README.md\"\n---\nDeveloped features MUST be reflected in README.md.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\nreferences:\n  - \"README.md\"\n---\nDeveloped features MUST be reflected in README.md.\n",
                     &ParseCanonOptions::with_source_ref(canon_ref),
                 )
                 .with_file_content("README.md", "# Project\n");
@@ -854,7 +854,7 @@ mod tests {
             }
             let ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"src/**\"\n---\nProduction code MUST NOT call unwrap.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\nProduction code MUST NOT call unwrap.\n",
                     &ParseCanonOptions::with_source_ref(canon_ref),
                 )
                 .with_file_content("src/big.rs", &big_file)
@@ -989,7 +989,7 @@ mod tests {
             }
 
             let mut ws = WorkspaceSnapshot::new().with_canon_markdown(
-                "---\ntriggers:\n  - \"src/**\"\n---\nProduction code MUST NOT call unwrap.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\nProduction code MUST NOT call unwrap.\n",
                 &ParseCanonOptions::with_source_ref(canon_ref),
             );
             let mut target_paths = Vec::new();
@@ -1092,7 +1092,7 @@ mod tests {
 
             let ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"src/**\"\n---\nProduction code MUST NOT call unwrap.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\nProduction code MUST NOT call unwrap.\n",
                     &ParseCanonOptions::with_source_ref(canon_ref),
                 )
                 .with_file_content("src/near_cap.rs", &near_cap)
@@ -1196,7 +1196,7 @@ mod tests {
 
             let ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"src/**\"\n---\nReinventing standard solutions is forbidden.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\nReinventing standard solutions is forbidden.\n",
                     &ParseCanonOptions::with_source_ref(canon_ref),
                 )
                 .with_file_content("src/clock.rs", &clock_src)

@@ -17,11 +17,14 @@
 use super::frontmatter::RawFrontmatter;
 use super::lexer::{CanonParseError, CanonToken, CanonTokenKind, tokenize_canon};
 use super::sourcing::{CanonScope, CanonSourceInfo, scope_pattern};
+use crate::policy::{PathPolicyEntry, parse_path_policy_entry};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
-/// Default path trigger glob for global canons when `triggers:` is omitted (`SPEC.md` §4.1).
-pub const DEFAULT_GLOBAL_TRIGGER_PATTERN: &str = "**/*";
+/// Default `trigger-policy-chain` when omitted in frontmatter: `[{ allow: all }]` (`SPEC.md` §4.1, §4.2.3).
+pub fn default_trigger_policy_chain() -> Vec<PathPolicyEntry> {
+    vec![PathPolicyEntry::allow("all")]
+}
 
 /// Fallback machine identifier when both frontmatter `id` and source path are absent.
 pub const DEFAULT_FALLBACK_ID: &str = "unnamed-canon";
@@ -94,8 +97,8 @@ pub struct CanonMetadata {
     pub id: String,
     /// Human-readable canon title.
     pub title: String,
-    /// Path globs defining file modifications that activate this canon.
-    pub triggers: Vec<String>,
+    /// Ordered first-match-wins `allow`/`deny` path policy chain activating this canon.
+    pub trigger_policy_chain: Vec<PathPolicyEntry>,
     /// Path globs that must exist in the Target File Tree for this canon to run.
     pub exists: Vec<String>,
     /// Context exhibit planes supplied during evaluation.
@@ -266,36 +269,23 @@ fn extract_string_list(value: Option<&serde_yaml::Value>) -> Vec<String> {
     }
 }
 
-/// Derives `triggers` path globs (`SPEC.md` §4.2.3):
-/// 1. Frontmatter `triggers:` (list of strings, scalar string, or `{ paths: [...] }`), scoped to `<scope>/` when scoped
-/// 2. Scoped default `["<scope>/**"]`
-/// 3. Global default `["**/*"]`
-pub fn derive_triggers(
-    frontmatter_triggers: Option<&serde_yaml::Value>,
-    scope: Option<&CanonScope>,
-) -> Result<Vec<String>, CanonParseError> {
-    let raw_list = if let Some(serde_yaml::Value::Mapping(map)) = frontmatter_triggers {
-        let paths_val = map.get(serde_yaml::Value::String("paths".to_string()));
-        extract_string_list(paths_val)
-    } else {
-        extract_string_list(frontmatter_triggers)
+/// Derives `trigger-policy-chain` entries (`SPEC.md` §4.2.3):
+/// 1. When omitted (`None`): defaults to `[{ allow: all }]` (matches all files in scope).
+/// 2. When present as a YAML sequence: extracts valid ordered `allow`/`deny` [`PathPolicyEntry`] items
+///    (leaving invalid/empty/untriggerable diagnostics to `validate`).
+/// 3. When present as `null` or a non-sequence: returns an empty chain (matches zero files; flagged by `validate`).
+pub fn derive_trigger_policy_chain(
+    frontmatter_chain: Option<&serde_yaml::Value>,
+) -> Vec<PathPolicyEntry> {
+    let Some(val) = frontmatter_chain else {
+        return default_trigger_policy_chain();
     };
-
-    if !raw_list.is_empty() {
-        if let Some(sc) = scope {
-            return raw_list
-                .iter()
-                .map(|pattern| scope_pattern(pattern, sc))
-                .collect();
-        }
-        return Ok(raw_list);
-    }
-
-    if let Some(sc) = scope {
-        Ok(vec![format!("{}/**", sc.0)])
-    } else {
-        Ok(vec![DEFAULT_GLOBAL_TRIGGER_PATTERN.to_string()])
-    }
+    let Some(seq) = val.as_sequence() else {
+        return Vec::new();
+    };
+    seq.iter()
+        .filter_map(|item| parse_path_policy_entry(item).ok())
+        .collect()
 }
 
 /// Derives `exists` state precondition globs (`SPEC.md` §4.2.6):
@@ -398,8 +388,7 @@ pub fn derive_metadata(
 
     let id = derive_id(frontmatter.get("id"), source_info);
     let title = derive_title(frontmatter.get("title"), tokens, &id);
-    let triggers = derive_triggers(frontmatter.get("triggers"), effective_scope)
-        .map_err(|e| e.with_file_path(file_path))?;
+    let trigger_policy_chain = derive_trigger_policy_chain(frontmatter.get("trigger-policy-chain"));
     let exists = derive_exists(frontmatter.get("exists"), effective_scope)
         .map_err(|e| e.with_file_path(file_path))?;
     let inspect = derive_inspect(frontmatter.get("inspect"));
@@ -410,7 +399,7 @@ pub fn derive_metadata(
     Ok(CanonMetadata {
         id,
         title,
-        triggers,
+        trigger_policy_chain,
         exists,
         inspect,
         tags,

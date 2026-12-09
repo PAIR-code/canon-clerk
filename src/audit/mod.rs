@@ -468,15 +468,15 @@ mod tests {
     fn sample_workspace() -> WorkspaceSnapshot {
         WorkspaceSnapshot::new()
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ninspect:\n  - diff\n  - pr_title?\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n\n**Exception:** Legacy v0 aliases explicitly marked `hide = true`.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ninspect:\n  - diff\n  - pr_title?\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n\n**Exception:** Legacy v0 aliases explicitly marked `hide = true`.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/cli-flags-kebab-case.canon.md"),
             )
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"**/*\"\nreferences:\n  - \"README.md\"\ninspect:\n  - diff\n  - pr_title\n---\n# Feat PRs Must Update README\n\nPull requests introducing new user-facing features (`feat`) MUST update `README.md`.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"**/*\"\nreferences:\n  - \"README.md\"\ninspect:\n  - diff\n  - pr_title\n---\n# Feat PRs Must Update README\n\nPull requests introducing new user-facing features (`feat`) MUST update `README.md`.\n",
                 &ParseCanonOptions::with_source_ref(".canons/readme/feat-updates-readme.canon.md"),
             )
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"**/*\"\ninspect:\n  - pr_title\n---\n# Conventional Commit Title\n\nPR titles MUST use lowercase type prefixes.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"**/*\"\ninspect:\n  - pr_title\n---\n# Conventional Commit Title\n\nPR titles MUST use lowercase type prefixes.\n",
                 &ParseCanonOptions::with_source_ref(".canons/git/pr-title-lowercase.canon.md"),
             )
             .with_file_content("README.md", "# Canon Clerk\n\nExisting documentation.\n")
@@ -1009,7 +1009,7 @@ mod tests {
         ) -> (WorkspaceSnapshot, Caseload) {
             let ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"src/**\"\nreferences:\n  - \"README.md\"\n---\nEvery public CLI module MUST document flags in `README.md`.\n\nException: Internal helper modules marked `// internal` are exempt.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\nreferences:\n  - \"README.md\"\n---\nEvery public CLI module MUST document flags in `README.md`.\n\nException: Internal helper modules marked `// internal` are exempt.\n",
                     &ParseCanonOptions::with_source_ref(canon_ref),
                 )
                 .with_file_content("README.md", "# CLI Docs\n");
@@ -1426,7 +1426,7 @@ mod tests {
 
             let ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"src/**\"\n---\nProduction code MUST NOT call unwrap.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\nProduction code MUST NOT call unwrap.\n",
                     &ParseCanonOptions::with_source_ref(canon_ref),
                 )
                 .with_file_content("src/engine.rs", &src);

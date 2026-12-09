@@ -471,7 +471,7 @@ mod tests {
     #[test]
     fn test_head_workspace_state_is_noop() {
         let mut ws = sample_workspace_with_canon(
-            "---\ntriggers:\n  - \"src/**\"\nreferences:\n  - \"README.md\"\n---\nKeep README updated.\n",
+            "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\nreferences:\n  - \"README.md\"\n---\nKeep README updated.\n",
         )
         .with_file_content("README.md", "base line\n");
         let intake = CaseloadIntake {
@@ -495,7 +495,7 @@ mod tests {
     #[test]
     fn test_modified_reference_applies_cleanly_and_is_idempotent() {
         let mut ws = sample_workspace_with_canon(
-            "---\ntriggers:\n  - \"README.md\"\nreferences:\n  - \".github/settings.yml\"\n---\nSync settings.\n",
+            "---\ntrigger-policy-chain:\n  - allow: \"README.md\"\nreferences:\n  - \".github/settings.yml\"\n---\nSync settings.\n",
         )
         .with_file_content(
             ".github/settings.yml",
@@ -529,7 +529,7 @@ diff --git a/.github/settings.yml b/.github/settings.yml
     #[test]
     fn test_offset_shifted_hunk_applies_cleanly() {
         let mut ws = sample_workspace_with_canon(
-            "---\ntriggers:\n  - \"src/**\"\nreferences:\n  - \"README.md\"\n---\nKeep README updated.\n",
+            "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\nreferences:\n  - \"README.md\"\n---\nKeep README updated.\n",
         )
         .with_file_content(
             "README.md",
@@ -564,7 +564,7 @@ diff --git a/README.md b/README.md
     #[test]
     fn test_conflicting_hunk_pulls_andon_cord() {
         let mut ws = sample_workspace_with_canon(
-            "---\ntriggers:\n  - \"src/**\"\nreferences:\n  - \"README.md\"\n---\nKeep README updated.\n",
+            "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\nreferences:\n  - \"README.md\"\n---\nKeep README updated.\n",
         )
         .with_file_content("README.md", "completely different main content\n");
         let diff = "\
@@ -588,7 +588,7 @@ diff --git a/README.md b/README.md
     #[test]
     fn test_added_deleted_and_renamed_references() {
         let mut ws = sample_workspace_with_canon(
-            "---\ntriggers:\n  - \"src/**\"\nreferences:\n  - \"docs/*.md\"\n---\nKeep docs aligned.\n",
+            "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\nreferences:\n  - \"docs/*.md\"\n---\nKeep docs aligned.\n",
         )
         .with_file_content("docs/obsolete.md", "old doc\n")
         .with_file_content("docs/old-name.md", "header\nbody\n");
@@ -647,7 +647,7 @@ rename to docs/renamed-guide.md
     #[test]
     fn test_non_referenced_conflicting_file_is_ignored() {
         let mut ws = sample_workspace_with_canon(
-            "---\ntriggers:\n  - \"src/**\"\nreferences:\n  - \"README.md\"\n---\nKeep README updated.\n",
+            "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\nreferences:\n  - \"README.md\"\n---\nKeep README updated.\n",
         )
         .with_file_content("README.md", "unchanged readme\n");
         let diff = "\
@@ -667,7 +667,7 @@ diff --git a/src/lib.rs b/src/lib.rs
     #[test]
     fn test_omitted_patch_and_missing_base_file_fail_closed() {
         let mut ws = sample_workspace_with_canon(
-            "---\ntriggers:\n  - \"src/**\"\nreferences:\n  - \"assets/**\"\n  - \"README.md\"\n---\nKeep aligned.\n",
+            "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\nreferences:\n  - \"assets/**\"\n  - \"README.md\"\n---\nKeep aligned.\n",
         );
         let binary_diff = "\
 diff --git a/assets/diagram.png b/assets/diagram.png
@@ -718,7 +718,7 @@ diff --git a/README.md b/README.md
     #[test]
     fn test_pure_rename_and_collect_base_reference_disk_paths() {
         let mut ws = sample_workspace_with_canon(
-            "---\ntriggers:\n  - \"src/**\"\nreferences:\n  - \"docs/*.md\"\n---\nKeep docs aligned.\n",
+            "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\nreferences:\n  - \"docs/*.md\"\n---\nKeep docs aligned.\n",
         )
         .with_file("docs/old.md");
         let diff = "\

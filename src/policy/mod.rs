@@ -17,9 +17,14 @@
 //! (`SPEC.md` §7, `docs/architecture/policy.md`).
 
 mod parse;
+mod path_chain;
 mod survey;
 
-use survey::CompiledSurveyContextRule;
+pub use path_chain::{
+    CompiledPathPolicyRule, PathPolicyEntry, PathPolicyEntryError, PathPolicySelector,
+    PolicyAction, compile_path_policy_entry, evaluate_path_policy_chain, format_path_policy_chain,
+    parse_and_compile_path_policy_entry, parse_path_policy_entry,
+};
 pub use survey::DEFAULT_SURVEY_CONTEXT_PATHS;
 
 use crate::canon::{Canon, CanonScope, CanonSourceKind, resolve_source_info};
@@ -212,15 +217,6 @@ fn walk_policy_files(
     Ok(())
 }
 
-/// Effective action of an ordered workspace policy chain rule (`SPEC.md` §7.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PolicyAction {
-    /// Explicitly permit the matching item.
-    Allow,
-    /// Explicitly exclude the matching item.
-    Deny,
-}
-
 /// Evaluates a nearest-scope-first lexical cascade across `scopes`, stopping at the first
 /// scope whose evaluator returns `Some(PolicyAction)`.
 fn evaluate_scope_cascade<C, F>(
@@ -320,7 +316,7 @@ pub(crate) struct CompiledCanonPolicyRule {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CompiledPolicyFile {
     pub(crate) canon_policy_chain: Vec<CompiledCanonPolicyRule>,
-    pub(crate) survey_context_chain: Vec<CompiledSurveyContextRule>,
+    pub(crate) survey_context_chain: Vec<CompiledPathPolicyRule>,
 }
 
 /// Compiled set of all discovered `<scope>/.canons/policy-chains.yaml` policy files in a workspace.
@@ -425,12 +421,7 @@ impl WorkspacePolicySet {
         match evaluate_scope_cascade(&self.files_by_scope, &scopes, |scope, compiled| {
             let canon_scope_obj = scope.map(|s| CanonScope(s.to_string()));
             let rel_file = scope_relative_path(&normalized, canon_scope_obj.as_ref())?;
-            for rule in &compiled.survey_context_chain {
-                if rule.selector.matches(&rel_file) {
-                    return Some(rule.action);
-                }
-            }
-            None
+            evaluate_path_policy_chain(&compiled.survey_context_chain, &rel_file)
         }) {
             Some(PolicyAction::Allow) => true,
             Some(PolicyAction::Deny) => false,

@@ -574,8 +574,8 @@ mod tests {
     }
 
     fn valid_snapshot() -> WorkspaceSnapshot {
-        let auth_canon = "---\ntriggers:\n  - \"src/auth/**\"\ntags:\n  - auth\n---\nAuthentication caches MUST define an explicit TTL expiration window.\n\nRationale: Prevents unbounded stale token retention across provider rotations.\n";
-        let cli_canon = "---\ntriggers:\n  - \"src/cli/**\"\ntags:\n  - cli\n---\nCLI boolean flags MUST use positive polarity.\n\nRationale: Eliminates double-negative operator confusion.\n";
+        let auth_canon = "---\ntrigger-policy-chain:\n  - allow: \"src/auth/**\"\ntags:\n  - auth\n---\nAuthentication caches MUST define an explicit TTL expiration window.\n\nRationale: Prevents unbounded stale token retention across provider rotations.\n";
+        let cli_canon = "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI boolean flags MUST use positive polarity.\n\nRationale: Eliminates double-negative operator confusion.\n";
         WorkspaceSnapshot::new()
             .with_file("src/auth/login.rs")
             .with_file("src/cli/app.rs")
@@ -1021,7 +1021,7 @@ mod tests {
         #[test]
         fn test_zero_candidate_run_exits_0_without_gemini_api_key_or_validate() {
             // Add a malformed canon outside the triggered path so we prove `validate` is ALSO skipped on 0 candidates!
-            let broken_docs_canon = "---\ntriggers:\n  - \"docs/**\"\n---\nlowercase must keyword violates rfc 2119 lint.\n";
+            let broken_docs_canon = "---\ntrigger-policy-chain:\n  - allow: \"docs/**\"\n---\nlowercase must keyword violates rfc 2119 lint.\n";
             let snapshot = valid_snapshot().with_canon_markdown(
                 broken_docs_canon,
                 &ParseCanonOptions::with_source_ref(".canons/docs/broken-canon.md"),
@@ -1067,7 +1067,7 @@ mod tests {
 
         #[test]
         fn test_invalid_candidate_canon_exits_1_before_checking_gemini_api_key() {
-            let malformed_canon = "---\ntriggers:\n  - \"src/auth/**\"\nunknown_key: true\n---\nAuth caches must expire.\n";
+            let malformed_canon = "---\ntrigger-policy-chain:\n  - allow: \"src/auth/**\"\nunknown_key: true\n---\nAuth caches must expire.\n";
             let snapshot = WorkspaceSnapshot::new()
                 .with_file("src/auth/login.rs")
                 .with_canon_markdown(
@@ -1666,7 +1666,7 @@ mod tests {
             for i in 0..60 {
                 let canon_ref = format!(".canons/auth/rule-{i:03}.md");
                 ws = ws.with_canon_markdown(
-                    &format!("---\ntriggers:\n  - \"src/auth/**\"\n---\n# Rule {i}\n\nRule {i} MUST hold.\n"),
+                    &format!("---\ntrigger-policy-chain:\n  - allow: \"src/auth/**\"\n---\n# Rule {i}\n\nRule {i} MUST hold.\n"),
                     &ParseCanonOptions::with_source_ref(&canon_ref),
                 );
             }

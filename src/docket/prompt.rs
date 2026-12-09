@@ -213,8 +213,12 @@ pub(super) fn append_canon_section(
     let _ = writeln!(out, "### Canon: `{canon_ref}`");
     let _ = writeln!(out, "- ID: `{}`", canon.id);
     let _ = writeln!(out, "- Title: {}", canon.title);
-    if !canon.triggers.is_empty() {
-        let _ = writeln!(out, "- Triggers: {}", canon.triggers.join(", "));
+    if !canon.trigger_policy_chain.is_empty() {
+        let _ = writeln!(
+            out,
+            "- Trigger Policy Chain: {}",
+            crate::policy::format_path_policy_chain(&canon.trigger_policy_chain)
+        );
     }
     if !canon.exists.is_empty() {
         let _ = writeln!(out, "- Exists: {}", canon.exists.join(", "));

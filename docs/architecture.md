@@ -51,7 +51,7 @@ The complete architectural specification is partitioned across the following ded
 Comprehensive specifications for each imperative verb stage:
 
 - **[intake](architecture/nodes/intake.md):** Universal front door parsing diffs, target paths/globs, prospective intent queries, or whole-repo target scope (`--all-targets`) into `FileArtifact` records (Branch A).
-- **[discover](architecture/nodes/discover.md):** Path filter evaluating `triggers:` globs and declarative `<scope>/.canons/policy-chains.yaml` allow/deny policy against modified files, short-circuiting on zero matches, or compiling the full corpus via `--all-canons` (Branch A).
+- **[discover](architecture/nodes/discover.md):** Path filter evaluating `trigger-policy-chain:` rules and declarative `<scope>/.canons/policy-chains.yaml` allow/deny policy against modified files, short-circuiting on zero matches, or compiling the full corpus via `--all-canons` (Branch A).
 - **[validate](architecture/nodes/validate.md):** Deterministic AST and YAML schema pre-flight linter for candidate canons or full corpus (Branch A).
 - **[configure](architecture/nodes/configure.md):** Local environment and provider credential normalizer (Branch B).
 - **[survey](architecture/nodes/survey.md):** Independent deterministic repository-identity contextualizer cataloging bounded workspace manifests and top-level docs via `survey-context-chain:` policy into `.survey` (Branch C; standalone `{survey}` closure).

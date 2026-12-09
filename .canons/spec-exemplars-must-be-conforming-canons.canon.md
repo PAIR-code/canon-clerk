@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "SPEC.md"
+trigger-policy-chain:
+  - allow: "SPEC.md"
 references:
   - "builtins/canon-authoring/**"
 inspect:

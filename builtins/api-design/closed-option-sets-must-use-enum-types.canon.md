@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "**/src/**"
+trigger-policy-chain:
+  - allow: "**/src/**"
 inspect:
   - diff
 tags:

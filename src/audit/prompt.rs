@@ -211,8 +211,12 @@ pub(crate) fn append_governing_canon_statute(out: &mut String, canon_ref: &str, 
     let _ = writeln!(out, "- ID: `{}`", canon.id);
     let _ = writeln!(out, "- Title: {}", canon.title);
     let _ = writeln!(out, "- Normative Invariant: {}", canon.invariant.trim());
-    if !canon.triggers.is_empty() {
-        let _ = writeln!(out, "- Triggers: {}", canon.triggers.join(", "));
+    if !canon.trigger_policy_chain.is_empty() {
+        let _ = writeln!(
+            out,
+            "- Trigger Policy Chain: {}",
+            crate::policy::format_path_policy_chain(&canon.trigger_policy_chain)
+        );
     }
     if !canon.references.is_empty() {
         let _ = writeln!(out, "- References: {}", canon.references.join(", "));

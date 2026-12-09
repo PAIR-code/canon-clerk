@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "README.md"
+trigger-policy-chain:
+  - allow: "README.md"
 inspect:
   - diff
 tags:

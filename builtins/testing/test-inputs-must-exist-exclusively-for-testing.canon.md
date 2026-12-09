@@ -1,11 +1,11 @@
 ---
-triggers:
-  - "**/src/**"
-  - "**/tests/**"
-  - "**/*.test.*"
-  - "**/*.spec.*"
-  - "**/*_test.*"
-  - "**/test_*.py"
+trigger-policy-chain:
+  - allow: "**/src/**"
+  - allow: "**/tests/**"
+  - allow: "**/*.test.*"
+  - allow: "**/*.spec.*"
+  - allow: "**/*_test.*"
+  - allow: "**/test_*.py"
 inspect:
   - diff
 tags:

@@ -619,7 +619,7 @@ mod tests {
     fn sample_workspace() -> WorkspaceSnapshot {
         WorkspaceSnapshot::new()
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ninspect:\n  - diff\n  - pr_title?\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ninspect:\n  - diff\n  - pr_title?\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/cli-flags-kebab-case.md"),
             )
             .with_file_content(
@@ -757,7 +757,7 @@ mod tests {
 
             let broken_ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\nunknown_frontmatter_key: true\ntriggers:\n  - \"src/**\"\n---\n# Bad Canon\n\nRule must hold.\n",
+                    "---\nunknown_frontmatter_key: true\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\n# Bad Canon\n\nRule must hold.\n",
                     &ParseCanonOptions::with_source_ref(".canons/broken.md"),
                 )
                 .with_file("src/cli/audit.rs");
@@ -1233,7 +1233,7 @@ mod tests {
             use crate::cli::telemetry::{StderrProgressSink, StderrTelemetryOptions};
 
             let ws = sample_workspace().with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ninspect:\n  - diff\n---\n# CLI Help Grouping\n\nCLI flags MUST group by concern.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ninspect:\n  - diff\n---\n# CLI Help Grouping\n\nCLI flags MUST group by concern.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/cli-help-grouping.md"),
             );
 
@@ -1889,7 +1889,7 @@ mod tests {
         fn test_base_workspace_resolves_post_patch_reference_in_vet_and_audit_prompts() {
             let ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"README.md\"\nreferences:\n  - \".github/settings.yml\"\n---\nREADME description changes MUST update `.github/settings.yml`.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"README.md\"\nreferences:\n  - \".github/settings.yml\"\n---\nREADME description changes MUST update `.github/settings.yml`.\n",
                     &ParseCanonOptions::with_source_ref(".canons/settings-sync.md"),
                 )
                 .with_file_content("README.md", "# Canon Clerk\nOld tagline.\n")
@@ -1971,7 +1971,7 @@ diff --git a/.github/settings.yml b/.github/settings.yml
         fn test_base_workspace_conflict_fails_fast_post_validate_with_zero_model_calls() {
             let ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\ntriggers:\n  - \"README.md\"\nreferences:\n  - \".github/settings.yml\"\n---\nREADME description changes MUST update `.github/settings.yml`.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"README.md\"\nreferences:\n  - \".github/settings.yml\"\n---\nREADME description changes MUST update `.github/settings.yml`.\n",
                     &ParseCanonOptions::with_source_ref(".canons/settings-sync.md"),
                 )
                 .with_file_content("README.md", "# Canon Clerk\nOld tagline.\n")
@@ -2332,7 +2332,7 @@ diff --git a/.github/settings.yml b/.github/settings.yml
             // 2. Static validation failure -> conclusion: "failure" with validation diagnostics, exit 1.
             let broken_ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\nunknown_frontmatter_key: true\ntriggers:\n  - \"src/**\"\n---\n# Bad Canon\n\nRule must hold.\n",
+                    "---\nunknown_frontmatter_key: true\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\n# Bad Canon\n\nRule must hold.\n",
                     &ParseCanonOptions::with_source_ref(".canons/broken.md"),
                 )
                 .with_file("src/cli/audit.rs");

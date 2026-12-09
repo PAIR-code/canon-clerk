@@ -79,7 +79,7 @@ mod cli_surface_and_exit_codes {
         let ws = WorkspaceSnapshot::new()
             .with_file("src/cli/mod.rs")
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**/*.rs\"\n---\nCLI flags MUST use positive polarity.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**/*.rs\"\n---\nCLI flags MUST use positive polarity.\n",
                 &canon_clerk::ParseCanonOptions::with_source_ref(
                     ".canons/cli/cli-flags-must-use-positive-polarity.md",
                 ),

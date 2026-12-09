@@ -1,7 +1,7 @@
 ---
-triggers:
-  - "package.json"
-  - "Makefile"
+trigger-policy-chain:
+  - allow: "package.json"
+  - allow: "Makefile"
 inspect:
   - diff
 tags:
