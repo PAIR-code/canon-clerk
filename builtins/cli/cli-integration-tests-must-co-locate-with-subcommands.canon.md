@@ -1,4 +1,12 @@
 ---
+trigger-policy-chain:
+  - allow: "**/*.test.*"
+  - allow: "**/*.spec.*"
+  - allow: "**/*_test.*"
+  - allow: "**/test_*.py"
+  - allow: "**/tests/**"
+  - allow: "**/*.rs"
+    match-str: ["#[cfg(test)]", "#[test]"]
 inspect:
   - diff
 tags:

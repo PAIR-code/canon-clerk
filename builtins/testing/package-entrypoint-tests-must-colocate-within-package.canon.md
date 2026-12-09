@@ -7,6 +7,7 @@ trigger-policy-chain:
   - allow: "**/*.spec.*"
   - allow: "**/*_test.*"
   - allow: "**/test_*.py"
+  - allow: "**/tests/**"
 inspect:
   - diff
 tags:

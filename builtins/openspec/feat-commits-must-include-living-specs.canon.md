@@ -1,6 +1,6 @@
 ---
 trigger-policy-chain:
-  - allow: "**/src/**"
+  - allow: "**/*.{bash,c,cjs,cpp,cs,ex,exs,go,h,hpp,java,js,jsx,kt,lua,mjs,php,py,rb,rs,scala,sh,swift,ts,tsx,zig,zsh}"
   - allow: "openspec/**"
 exists:
   - "openspec/**"

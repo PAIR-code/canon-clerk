@@ -6,6 +6,11 @@ trigger-policy-chain:
   - allow: "**/*.integration.spec.*"
   - allow: "**/*_integration_test.*"
   - allow: "**/test_*integration*.py"
+  - allow: "**/*live*.*"
+  - allow: "**/*live*/**"
+  - allow: "**/tests/**"
+  - allow: "**/*.rs"
+    match-str: ["#[ignore]"]
 inspect:
   - diff
 tags:

@@ -1,5 +1,6 @@
 ---
 trigger-policy-chain:
+  - deny: "**/*.md"
   - allow: ".agents/skills/**"
 tags:
   - agent-scripts
