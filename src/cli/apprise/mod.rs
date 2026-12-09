@@ -302,7 +302,6 @@ fn run_apprise_core(
         &inline_canons,
         caseload_after_intake,
         &snapshot,
-        backend.workspace_root(),
         target_changed,
         telemetry,
     )?;

@@ -19,7 +19,7 @@ use crate::cli::CliError;
 use crate::cli::args::{CanonSelectionArgs, ProviderConfigArgs};
 use crate::cli::provenance::StageDisposition;
 use crate::cli::runners::map_discover_error;
-use crate::discover::{DiscoverOptions, WorkspaceSnapshot, execute_discover_with_root};
+use crate::discover::{DiscoverOptions, WorkspaceSnapshot, execute_discover};
 use crate::intake::{IntakeError, IntakeOptions, execute_intake};
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::{PipelineStage, TelemetrySession};
@@ -37,17 +37,6 @@ pub(crate) enum ClosureBackend<'a> {
         workspace: &'a WorkspaceSnapshot,
         provider: &'a dyn StructuredModelProvider,
     },
-}
-
-impl ClosureBackend<'_> {
-    /// Returns the on-disk workspace root when running under [`ClosureBackend::LiveDisk`],
-    /// enabling lazy content-rider reads (`match-str` / `match-regex`) during closure discovery.
-    pub(crate) fn workspace_root(&self) -> Option<&Path> {
-        match self {
-            Self::LiveDisk { workspace_root } => Some(*workspace_root),
-            Self::Hermetic { .. } => None,
-        }
-    }
 }
 
 /// Returns `true` if any explicit CLI provider, reasoning, or credential override flag was passed.
@@ -250,7 +239,6 @@ pub(crate) fn resolve_cascade_discover(
     inline_canons: &BTreeMap<String, String>,
     mut caseload: Caseload,
     snapshot: &WorkspaceSnapshot,
-    workspace_root: Option<&Path>,
     intake_changed: bool,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<(Caseload, StageDisposition), CliError> {
@@ -274,8 +262,7 @@ pub(crate) fn resolve_cascade_discover(
     };
 
     let updated = telemetry.run_stage(PipelineStage::Discover, |_scope| {
-        execute_discover_with_root(&discover_opts, caseload, snapshot, workspace_root)
-            .map_err(map_discover_error)
+        execute_discover(&discover_opts, caseload, snapshot).map_err(map_discover_error)
     })?;
     Ok((updated, StageDisposition::Executed))
 }
@@ -541,7 +528,6 @@ Shell scripts MUST set strict error handling.
         let backend = ClosureBackend::LiveDisk {
             workspace_root: &ws.0,
         };
-        assert_eq!(backend.workspace_root(), Some(ws.0.as_path()));
 
         let canons = CanonSelectionArgs {
             no_builtins: true,
@@ -578,6 +564,7 @@ Shell scripts MUST set strict error handling.
         let (snapshot, inline_canons) =
             materialize_closure_snapshot(&backend, &canons, &mut Cursor::new(b""), &caseload)
                 .expect("materialize live-disk snapshot");
+        assert_eq!(snapshot.disk_root.as_deref(), Some(ws.0.as_path()));
         assert!(
             snapshot.file_contents.is_empty(),
             "materialize_closure_snapshot must not eagerly load target files"
@@ -588,7 +575,6 @@ Shell scripts MUST set strict error handling.
             &inline_canons,
             caseload,
             &snapshot,
-            backend.workspace_root(),
             true,
             &TelemetrySession::noop(),
         )

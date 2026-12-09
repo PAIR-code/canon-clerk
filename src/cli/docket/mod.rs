@@ -297,7 +297,6 @@ fn run_docket_core(
         &inline_canons,
         caseload_after_intake,
         &snapshot,
-        backend.workspace_root(),
         intake_changed,
         telemetry,
     )?;

@@ -28,7 +28,7 @@ use crate::cli::runners::{
     run_branch_b_configure,
 };
 use crate::configure::{ConfigureScope, StoredConfig, can_fast_forward_existing_config};
-use crate::discover::{DiscoverOptions, WorkspaceSnapshot, execute_discover_with_root};
+use crate::discover::{DiscoverOptions, WorkspaceSnapshot, execute_discover};
 use crate::docket::{DocketOptions, execute_docket};
 use crate::intake::{IntakeError, IntakeOptions, execute_intake};
 use crate::telemetry::{PipelineStage, TelemetrySession};
@@ -90,7 +90,6 @@ pub(super) fn resolve_docket_discover(
     inline_canons: &BTreeMap<String, String>,
     mut caseload: Caseload,
     snapshot: &WorkspaceSnapshot,
-    workspace_root: Option<&std::path::Path>,
     intake_changed: bool,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<(Caseload, StageDisposition), CliError> {
@@ -111,8 +110,7 @@ pub(super) fn resolve_docket_discover(
     };
 
     let updated = telemetry.run_stage(PipelineStage::Discover, |_scope| {
-        execute_discover_with_root(&discover_opts, caseload, snapshot, workspace_root)
-            .map_err(map_discover_error)
+        execute_discover(&discover_opts, caseload, snapshot).map_err(map_discover_error)
     })?;
     Ok((updated, StageDisposition::Executed))
 }
