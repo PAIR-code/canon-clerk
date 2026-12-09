@@ -118,5 +118,14 @@ fn parse_survey_context_rule(
                 "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` selector `{pattern}`: Invalid glob pattern `{pattern}`: {message}"
             ),
         ),
+        PathPolicyEntryError::BothMatchStrAndMatchRegex
+        | PathPolicyEntryError::InvalidContentMatcherType { .. }
+        | PathPolicyEntryError::EmptyContentMatcher { .. }
+        | PathPolicyEntryError::InvalidRegex { .. } => invalid_policy(
+            path,
+            format!(
+                "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` does not support content-matching riders (`match-str` / `match-regex`)."
+            ),
+        ),
     })
 }

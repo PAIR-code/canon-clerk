@@ -96,14 +96,17 @@ flowchart LR
 6. **State Precondition Verification (`exists:`):** Evaluates declared `exists:` path patterns against the **Target File Tree** representing the final state being tested (PR `HEAD` commit in CI, filesystem working directory in local CLI, or speculative plan in dry-run modes):
    - All patterns in `exists:` MUST match at least one file present in the Target File Tree. If any pattern matches zero files, the canon is skipped / pruned with a diagnostic notice.
    - For scoped canons, `exists:` preconditions are evaluated strictly against the Target File Tree within `<scope>/`.
-7. **Bipartite Exhibit Matching (Required vs. Optional Exhibits):**
+7. **Trigger Policy Evaluation & Short-Circuit Content Riders (`trigger-policy-chain:`):** Evaluates each candidate canon's ordered `allow`/`deny` `trigger-policy-chain:` top-to-bottom (first-match-wins, implicit trailing `deny: all` when declared, default `allow: all` when omitted) against in-scope target files:
+   - Path globs evaluate first; when an entry declares an optional `match-str:` (case-sensitive UTF-8 / RFC 3629 literal substring) or `match-regex:` (RE2 / Rust `regex` linear-time finite-automaton syntax per [`../policy.md` §1](../policy.md#1-architectural-role--cross-cutting-scope) and [`SPEC.md` §4.2.3](../../../SPEC.md#42-deterministic-derivation-rules)) rider, post-patch UTF-8 file content is loaded lazily and scanned only for path-matching files (reconstructed in memory via the best-effort diff overlay under `--workspace-state base` per [`../exhibits.md` §3](../exhibits.md#3-workspace-state--in-memory-patch-overlay)).
+   - Non-scannable files (`Deleted` files, binary/non-UTF-8 files, missing files on workspace-absent diff replays, and files exceeding the 1 MiB scan ceiling) deterministically evaluate as non-matching without failing discovery.
+8. **Bipartite Exhibit Matching (Required vs. Optional Exhibits):**
    - **Required Planes (Default, e.g. `diff`, `pr_body`):** Evaluated strictly. A canon is pruned unless all of its declared required exhibit planes are satisfied in the intake filing (e.g. modified files allowed by `trigger-policy-chain:` or present metadata).
    - **Optional Planes (`?` Suffix, e.g. `pr_title?`, `pr_body?`):** Evaluated opportunistically. If present on `caseload.intake`, they are retained as active exhibits for the canon; if absent (such as in local CLI diff-only audits), their absence never causes the canon to be pruned.
    - **Default Frontmatter Ergonomics:** Canons with omitted `inspect` frontmatter default to `["diff", "pr_title?", "pr_body?"]`, guaranteeing that standard code rules apply seamlessly in local CLI runs (where `diff` is present but PR metadata is absent) without requiring dummy metadata flags.
-8. **Two-Sided Mutual Pruning & Token Hygiene:**
+9. **Two-Sided Mutual Pruning & Token Hygiene:**
    - **Inapplicable Canons Pruned:** Any canon denied by workspace policy, whose `exists:` preconditions are unmet, whose surviving `trigger-policy-chain:` admits 0 file exhibits after policy filtering, or whose required `inspect:` exhibit planes are unsatisfied is dropped $\implies$ `candidate_canons`.
    - **Un-inspected Exhibits Pruned:** Any tendered exhibit (file path, `pr_title`, `pr_body`, etc.) that is neither triggered nor inspected by any surviving candidate canon is dropped $\implies$ `active_exhibits`. Downstream screening (`docket`) and adjudication (`audit`) will never serialize un-inspected exhibits into model prompts.
-9. **Join Calculation:** Computes `triggers_join` mapping each candidate canon to the specific active exhibits that activated it.
+10. **Join Calculation:** Computes `triggers_join` mapping each candidate canon to the specific active exhibits that activated it.
 
 ---
 

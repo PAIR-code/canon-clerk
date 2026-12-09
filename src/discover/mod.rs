@@ -30,8 +30,8 @@ use crate::caseload::{
     IntakeScope,
 };
 use crate::policy::{PolicyError, WorkspacePolicySet, detect_nested_policy_files};
-use evaluate::evaluate_candidate_canon;
-use std::collections::{BTreeMap, BTreeSet};
+use evaluate::{DiscoverEvalContext, evaluate_candidate_canon};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::Path;
 use workspace::compile_canon_filter_globs;
@@ -147,6 +147,15 @@ pub fn execute_discover(
     caseload: Caseload,
     workspace: &WorkspaceSnapshot,
 ) -> Result<Caseload, DiscoverError> {
+    execute_discover_with_root(options, caseload, workspace, None)
+}
+
+fn execute_discover_with_root(
+    options: &DiscoverOptions,
+    caseload: Caseload,
+    workspace: &WorkspaceSnapshot,
+    workspace_root: Option<&Path>,
+) -> Result<Caseload, DiscoverError> {
     if caseload.discovery.is_some()
         && !options.all_canons
         && options.canon_patterns.is_empty()
@@ -194,6 +203,16 @@ pub fn execute_discover(
     let intake = caseload.intake.clone().unwrap_or_default();
     let target_file_tree = build_target_file_tree(&intake, &target_files, workspace);
 
+    let mut eval_ctx = DiscoverEvalContext {
+        intake: &intake,
+        target_files: &target_files,
+        target_file_tree: &target_file_tree,
+        policy: active_policy,
+        workspace,
+        workspace_root,
+        content_cache: HashMap::new(),
+    };
+
     let mut candidate_canons = Vec::new();
     let mut active_files_set = BTreeSet::new();
     let mut active_pr_title = false;
@@ -203,14 +222,7 @@ pub fn execute_discover(
     let mut triggers_join = BTreeMap::new();
 
     for (canon_ref, canon) in &filtered_canons {
-        if let Some(eval) = evaluate_candidate_canon(
-            canon_ref,
-            canon,
-            &intake,
-            &target_files,
-            &target_file_tree,
-            active_policy,
-        ) {
+        if let Some(eval) = evaluate_candidate_canon(canon_ref, canon, &mut eval_ctx) {
             candidate_canons.push(canon_ref.clone());
             for f in &eval.matched_files {
                 active_files_set.insert(f.clone());
@@ -278,7 +290,7 @@ pub fn execute_discover_on_disk(
         options.include_builtins,
     )?;
     snapshot.backfill_inline_canons(&options.inline_canons);
-    execute_discover(options, caseload, &snapshot)
+    execute_discover_with_root(options, caseload, &snapshot, Some(workspace_root))
 }
 
 fn parse_inline_canons(raw_inline_canons: &BTreeMap<String, String>) -> BTreeMap<String, Canon> {

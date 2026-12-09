@@ -14,6 +14,7 @@ This document is the single authoritative architectural contract for how `<scope
 - **XDG Base Directory Specification** (`$XDG_CONFIG_HOME`) and **RFC 8259 (JSON)** for workspace-external runtime configuration (`~/.config/canon-clerk/config.json`).
 - **POSIX.1** (and GNU/BSD CLI exit-status conventions) for workspace-relative POSIX paths, owner-only `0600`/`0400` secret file permissions, and exit code `2` usage/schema validation failures.
 - **Ordered ACL / packet-filter chain precedent** (such as `iptables`/netfilter first-match-wins `allow`/`deny` evaluation with scope fall-through) and **`.gitignore` / POSIX glob** precedent for nearest-scope-first path filtering.
+- **RE2 / Rust `regex` linear-time finite-automaton syntax** (with inline `(?i)`/`(?m)`/`(?s)` flags) and **UTF-8 (RFC 3629) case-sensitive literal substring matching** for optional `match-regex:` and `match-str:` content-matching riders on `trigger-policy-chain:` entries.
 
 Related internal contracts reside in:
 - **[`SPEC.md` §7](../../SPEC.md#7-workspace-policy-chains-canonspolicy-chainsyaml):** Normative file format, `canon-policy-chain:` and `survey-context-chain:` selector grammars, validation rules, and CLI precedence.
@@ -77,7 +78,7 @@ flowchart LR
     Root -. "first match" .-> Decision
 ```
 
-1. **First-Match-Wins Within a File:** Rules within a chain evaluate strictly top-to-bottom; the first matching entry determines the outcome (`allow` or `deny`) and terminates evaluation. This same ordered path-chain engine also powers per-canon `trigger-policy-chain:` frontmatter (with an implicit trailing `deny: all` when declared, and default `allow: all` when omitted; see [`SPEC.md` §4.2.3](../../SPEC.md#42-deterministic-derivation-rules)).
+1. **First-Match-Wins Within a File:** Rules within a chain evaluate strictly top-to-bottom; the first matching entry determines the outcome (`allow` or `deny`) and terminates evaluation. This same ordered path-chain engine also powers per-canon `trigger-policy-chain:` frontmatter (with an implicit trailing `deny: all` when declared, default `allow: all` when omitted, and optional mutually exclusive `match-str:` UTF-8 literal substring or `match-regex:` RE2 / Rust `regex` linear-time content riders evaluated after path-glob short-circuiting; see §1 and [`SPEC.md` §4.2.3](../../SPEC.md#42-deterministic-derivation-rules)).
 2. **Nearest-Scope-First Lexical Cascade:**
    - For a file-anchored target under `<scope>/`, evaluation walks scopes from the deepest enclosing directory upward to the repository root: `[<deepest-scope> -> <parent> -> ... -> root -> chain default]`.
    - For non-file-anchored evaluations (such as metadata-only filings or plenary `--all-canons`), evaluation anchors at the subject's own scope (`[<subject-scope> -> <ancestor> -> ... -> root -> chain default]`, with global and `builtin:*` canons anchored at repository root).

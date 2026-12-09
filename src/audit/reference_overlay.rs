@@ -412,6 +412,17 @@ fn reconstruct_added_file(
     })
 }
 
+/// Applies a unified diff patch to `base_content` in memory, returning `None` on any parse or
+/// hunk-application failure (shared best-effort helper for `discover` content-rider scanning).
+pub(crate) fn apply_best_effort_unified_patch(
+    base_content: &str,
+    old_path: Option<&str>,
+    new_path: &str,
+    raw_hunks: &str,
+) -> Option<String> {
+    apply_unified_patch(base_content, old_path, new_path, raw_hunks, "<best-effort>").ok()
+}
+
 fn apply_unified_patch(
     base_content: &str,
     old_path: Option<&str>,

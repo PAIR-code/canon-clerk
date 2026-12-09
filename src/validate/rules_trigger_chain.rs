@@ -17,7 +17,9 @@
 use super::rules_globs::check_glob_list_hygiene;
 use crate::canon::{FrontmatterKeySpan, SourceSpan};
 use crate::caseload::{AnnotationLevel, CodeAnnotation};
-use crate::policy::{PathPolicyEntry, PathPolicyEntryError, PolicyAction, parse_path_policy_entry};
+use crate::policy::{
+    ContentMatcher, PathPolicyEntry, PathPolicyEntryError, PolicyAction, parse_trigger_policy_entry,
+};
 
 /// Validates `trigger-policy-chain:` syntax, scope containment, reachability, and adjacent same-polarity glob hygiene.
 pub(crate) fn check_trigger_policy_chain(
@@ -55,7 +57,7 @@ pub(crate) fn check_trigger_policy_chain(
     let mut valid_entries: Vec<(usize, PathPolicyEntry)> = Vec::new();
     for (idx, item) in seq.iter().enumerate() {
         let span = item_or_value_span(entry, idx);
-        match parse_path_policy_entry(item) {
+        match parse_trigger_policy_entry(item) {
             Ok(parsed) => valid_entries.push((idx, parsed)),
             Err(err) => {
                 let (rule_id, message) = map_entry_error(scope, err);
@@ -120,7 +122,7 @@ fn check_adjacent_same_polarity_hygiene(
     reachable_entries: &[(usize, &PathPolicyEntry)],
     out: &mut Vec<CodeAnnotation>,
 ) {
-    let mut run_action: Option<PolicyAction> = None;
+    let mut run_key: Option<(PolicyAction, Option<&ContentMatcher>)> = None;
     let mut run_patterns: Vec<(usize, &str)> = Vec::new();
 
     for &(idx, pe) in reachable_entries {
@@ -129,16 +131,17 @@ fn check_adjacent_same_polarity_hygiene(
                 check_glob_list_hygiene(path, entry, &run_patterns, out);
             }
             run_patterns.clear();
-            run_action = None;
+            run_key = None;
             continue;
         }
-        if run_action == Some(pe.action) {
+        let current_key = (pe.action, pe.content_matcher.as_ref());
+        if run_key == Some(current_key) {
             run_patterns.push((idx, pe.pattern.as_str()));
         } else {
             if run_patterns.len() >= 2 {
                 check_glob_list_hygiene(path, entry, &run_patterns, out);
             }
-            run_action = Some(pe.action);
+            run_key = Some(current_key);
             run_patterns.clear();
             run_patterns.push((idx, pe.pattern.as_str()));
         }
@@ -162,7 +165,7 @@ fn map_entry_error(scope: Option<&str>, err: PathPolicyEntryError) -> (&'static 
         PathPolicyEntryError::UnknownKey(k) => (
             "valid-trigger-policy-chain",
             format!(
-                "Unrecognized key '{k}' in 'trigger-policy-chain' entry; only 'allow' or 'deny' is permitted."
+                "Unrecognized key '{k}' in 'trigger-policy-chain' entry; only 'allow', 'deny', 'match-str', and 'match-regex' are permitted."
             ),
         ),
         PathPolicyEntryError::BothAllowAndDeny => (
@@ -210,6 +213,25 @@ fn map_entry_error(scope: Option<&str>, err: PathPolicyEntryError) -> (&'static 
         PathPolicyEntryError::InvalidGlob { pattern, message } => (
             "glob-syntax",
             format!("Invalid glob pattern '{pattern}' in 'trigger-policy-chain': {message}."),
+        ),
+        PathPolicyEntryError::BothMatchStrAndMatchRegex => (
+            "valid-trigger-policy-chain",
+            "'trigger-policy-chain' entry cannot specify both 'match-str' and 'match-regex'; choose one content rider."
+                .to_string(),
+        ),
+        PathPolicyEntryError::InvalidContentMatcherType { key } => (
+            "valid-trigger-policy-chain",
+            format!(
+                "Rider '{key}' in 'trigger-policy-chain' must be a non-empty string or a non-empty list of non-empty strings."
+            ),
+        ),
+        PathPolicyEntryError::EmptyContentMatcher { key } => (
+            "valid-trigger-policy-chain",
+            format!("Rider '{key}' in 'trigger-policy-chain' must not be empty or contain empty patterns."),
+        ),
+        PathPolicyEntryError::InvalidRegex { pattern, message } => (
+            "regex-syntax",
+            format!("Invalid regex pattern '{pattern}' in 'trigger-policy-chain': {message}."),
         ),
     }
 }

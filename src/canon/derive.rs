@@ -17,7 +17,7 @@
 use super::frontmatter::RawFrontmatter;
 use super::lexer::{CanonParseError, CanonToken, CanonTokenKind, tokenize_canon};
 use super::sourcing::{CanonScope, CanonSourceInfo, scope_pattern};
-use crate::policy::{PathPolicyEntry, parse_path_policy_entry};
+use crate::policy::{PathPolicyEntry, parse_trigger_policy_entry};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -284,7 +284,7 @@ pub fn derive_trigger_policy_chain(
         return Vec::new();
     };
     seq.iter()
-        .filter_map(|item| parse_path_policy_entry(item).ok())
+        .filter_map(|item| parse_trigger_policy_entry(item).ok())
         .collect()
 }
 
