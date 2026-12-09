@@ -6,7 +6,9 @@ inspect:
 tags:
   - canon-authoring
 ---
-Exception: An invariant clause MAY enumerate concrete tokens IFF those tokens constitute a closed or canonical syntactic set governed directly by the rule, and `Remediation` directives MAY include concrete examples IFF required to specify actionable templates.
+Exception: An invariant clause MAY enumerate concrete tokens IFF those tokens constitute a closed or canonical syntactic set governed directly by the rule.
+
+Precedent: Canon Format Specification (§5).
 
 Rationale: Forward-pass relevance discriminators can fixate on enumerated examples as a soft closed set (inducing false negatives on unlisted instances) while lexical overlap with listed examples primes false-positive activation on unrelated diffs.
 
