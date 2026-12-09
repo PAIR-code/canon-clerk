@@ -23,12 +23,12 @@ use crate::caseload::{
     CaseloadIntake, FileArtifact, FileChangeStatus, PatchOmissionReason, WorkspaceState,
 };
 use crate::policy::{
-    CompiledPathPolicyRule, PolicyAction, WorkspacePolicySet, compile_path_policy_entry,
-    evaluate_path_policy_chain_with_content,
+    CompiledPathPolicyRule, FileExhibitContentProvider, MAX_BINARY_SNIFF_BYTES, PolicyAction,
+    WorkspacePolicySet, compile_path_policy_entry, evaluate_path_policy_chain_with_exhibits,
 };
-use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
+use std::io::Read as _;
 use std::path::Path;
 
 /// Maximum UTF-8 byte length scanned by `trigger-policy-chain` content riders (`SPEC.md` §4.2.3).
@@ -42,6 +42,7 @@ pub(super) struct DiscoverEvalContext<'a> {
     pub(super) workspace: &'a WorkspaceSnapshot,
     pub(super) workspace_root: Option<&'a Path>,
     pub(super) content_cache: HashMap<String, Option<String>>,
+    pub(super) raw_head_cache: HashMap<String, Option<Vec<u8>>>,
 }
 
 impl<'a> DiscoverEvalContext<'a> {
@@ -56,6 +57,18 @@ impl<'a> DiscoverEvalContext<'a> {
             self.content_cache.insert(file.to_string(), loaded);
         }
         self.content_cache.get(file).and_then(Option::as_deref)
+    }
+
+    pub(super) fn load_raw_head(&mut self, file: &str) -> Option<&[u8]> {
+        if !self.raw_head_cache.contains_key(file) {
+            let loaded = if let Some(Some(cached)) = self.content_cache.get(file) {
+                Some(truncate_head(cached.as_bytes()))
+            } else {
+                resolve_raw_file_head(file, self.intake, self.workspace, self.workspace_root)
+            };
+            self.raw_head_cache.insert(file.to_string(), loaded);
+        }
+        self.raw_head_cache.get(file).and_then(Option::as_deref)
     }
 }
 
@@ -135,6 +148,21 @@ fn verify_exists_preconditions(
     true
 }
 
+struct DiscoverFileContentProvider<'a, 'b> {
+    ctx: &'a mut DiscoverEvalContext<'b>,
+    file: &'a str,
+}
+
+impl FileExhibitContentProvider for DiscoverFileContentProvider<'_, '_> {
+    fn load_raw_head(&mut self) -> Option<Vec<u8>> {
+        self.ctx.load_raw_head(self.file).map(<[u8]>::to_vec)
+    }
+
+    fn load_content(&mut self) -> Option<&str> {
+        self.ctx.load_scannable_content(self.file)
+    }
+}
+
 fn match_canon_triggers(
     canon: &Canon,
     canon_scope: Option<&CanonScope>,
@@ -156,16 +184,79 @@ fn match_canon_triggers(
         let Some(rel_in_scope) = scope_relative_path(file, canon_scope) else {
             continue;
         };
+        let mut provider = DiscoverFileContentProvider { ctx, file };
         let decision =
-            evaluate_path_policy_chain_with_content(&compiled_rules, &rel_in_scope, || {
-                ctx.load_scannable_content(file)
-                    .map(|s| Cow::Owned(s.to_string()))
-            });
+            evaluate_path_policy_chain_with_exhibits(&compiled_rules, &rel_in_scope, &mut provider);
         if decision == Some(PolicyAction::Allow) {
             matched.push(file.clone());
         }
     }
     matched
+}
+
+fn truncate_head(bytes: &[u8]) -> Vec<u8> {
+    let end = bytes.len().min(MAX_BINARY_SNIFF_BYTES);
+    bytes[..end].to_vec()
+}
+
+fn read_disk_raw_head(root: &Path, rel_path: &str) -> Option<Vec<u8>> {
+    let full_path = root.join(rel_path);
+    let meta = fs::metadata(&full_path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let file = fs::File::open(&full_path).ok()?;
+    let mut buf = Vec::with_capacity(MAX_BINARY_SNIFF_BYTES.min(meta.len() as usize));
+    file.take(MAX_BINARY_SNIFF_BYTES as u64)
+        .read_to_end(&mut buf)
+        .ok()?;
+    Some(buf)
+}
+
+fn read_snapshot_or_disk_head(
+    rel_path: &str,
+    workspace: &WorkspaceSnapshot,
+    workspace_root: Option<&Path>,
+) -> Option<Vec<u8>> {
+    if let Some(in_mem) = workspace.file_contents.get(rel_path) {
+        return Some(truncate_head(in_mem.as_bytes()));
+    }
+    workspace_root.and_then(|root| read_disk_raw_head(root, rel_path))
+}
+
+fn resolve_raw_file_head(
+    file: &str,
+    intake: &CaseloadIntake,
+    workspace: &WorkspaceSnapshot,
+    workspace_root: Option<&Path>,
+) -> Option<Vec<u8>> {
+    let Some(artifact) = intake.diffs.get(file) else {
+        return read_snapshot_or_disk_head(file, workspace, workspace_root);
+    };
+    if artifact.status == FileChangeStatus::Deleted {
+        return None;
+    }
+    if let Some(content) = artifact.content.as_deref() {
+        return Some(truncate_head(content.as_bytes()));
+    }
+    match intake.workspace_state {
+        WorkspaceState::Head => {
+            if let Some(head) = read_snapshot_or_disk_head(file, workspace, workspace_root) {
+                return Some(head);
+            }
+            resolve_head_artifact(file, artifact, workspace, workspace_root)
+                .map(|s| truncate_head(s.as_bytes()))
+        }
+        WorkspaceState::Base => resolve_base_artifact(file, artifact, workspace, workspace_root)
+            .map(|s| truncate_head(s.as_bytes()))
+            .or_else(|| {
+                if artifact.status == FileChangeStatus::Unchanged {
+                    read_snapshot_or_disk_head(file, workspace, workspace_root)
+                } else {
+                    None
+                }
+            }),
+    }
 }
 
 fn accept_scannable(content: &str) -> Option<String> {

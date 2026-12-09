@@ -18,7 +18,8 @@ use super::rules_globs::check_glob_list_hygiene;
 use crate::canon::{FrontmatterKeySpan, SourceSpan};
 use crate::caseload::{AnnotationLevel, CodeAnnotation};
 use crate::policy::{
-    ContentMatcher, PathPolicyEntry, PathPolicyEntryError, PolicyAction, parse_trigger_policy_entry,
+    ContentMatcher, PathPolicyEntry, PathPolicyEntryError, PolicyAction, file_type_set_subsumes,
+    infer_glob_file_types, parse_trigger_policy_entry,
 };
 
 /// Validates `trigger-policy-chain:` syntax, scope containment, reachability, and adjacent same-polarity glob hygiene.
@@ -102,6 +103,19 @@ fn check_reachability_and_sentinels<'a>(
                     "Entry '{pe}' in 'trigger-policy-chain' is unreachable after earlier catch-all '{broad}'."
                 ),
             ));
+        } else if let Some((_, occluder)) = reachable_entries
+            .iter()
+            .find(|(_, earlier)| entry_occludes(earlier, pe))
+        {
+            out.push(make_annotation(
+                path,
+                span,
+                AnnotationLevel::Warning,
+                "no-subsumed-globs",
+                format!(
+                    "Entry '{pe}' in 'trigger-policy-chain' is occluded by earlier entry '{occluder}'."
+                ),
+            ));
         } else {
             let is_redundant_default =
                 idx == 0 && pe.action == PolicyAction::Allow && pe.is_catch_all();
@@ -152,13 +166,44 @@ fn check_reachability_and_sentinels<'a>(
     reachable_entries
 }
 
+fn entry_occludes(earlier: &PathPolicyEntry, later: &PathPolicyEntry) -> bool {
+    if earlier.content_matcher.is_some() {
+        return false;
+    }
+    let earlier_pat = earlier.pattern.trim().trim_start_matches("./");
+    let later_pat = later.pattern.trim().trim_start_matches("./");
+    let path_subsumes =
+        earlier.is_all() || is_bare_catch_all_glob(earlier_pat) || earlier_pat == later_pat;
+    if !path_subsumes {
+        return false;
+    }
+    let Some(earlier_types) = earlier.file_types.as_deref() else {
+        return true;
+    };
+    if let Some(later_types) = later.file_types.as_deref() {
+        return file_type_set_subsumes(earlier_types, later_types);
+    }
+    if !later.is_all()
+        && let Some(inferred) = infer_glob_file_types(&later.pattern)
+    {
+        return file_type_set_subsumes(earlier_types, &inferred);
+    }
+    false
+}
+
+type HygieneRunKey<'a> = (
+    PolicyAction,
+    Option<&'a [String]>,
+    Option<&'a ContentMatcher>,
+);
+
 fn check_adjacent_same_polarity_hygiene(
     path: &str,
     entry: &FrontmatterKeySpan,
     reachable_entries: &[(usize, &PathPolicyEntry)],
     out: &mut Vec<CodeAnnotation>,
 ) {
-    let mut run_key: Option<(PolicyAction, Option<&ContentMatcher>)> = None;
+    let mut run_key: Option<HygieneRunKey<'_>> = None;
     let mut run_patterns: Vec<(usize, &str)> = Vec::new();
 
     for &(idx, pe) in reachable_entries {
@@ -170,7 +215,11 @@ fn check_adjacent_same_polarity_hygiene(
             run_key = None;
             continue;
         }
-        let current_key = (pe.action, pe.content_matcher.as_ref());
+        let current_key = (
+            pe.action,
+            pe.file_types.as_deref(),
+            pe.content_matcher.as_ref(),
+        );
         if run_key == Some(current_key) {
             run_patterns.push((idx, pe.pattern.as_str()));
         } else {
@@ -201,7 +250,7 @@ fn map_entry_error(scope: Option<&str>, err: PathPolicyEntryError) -> (&'static 
         PathPolicyEntryError::UnknownKey(k) => (
             "valid-trigger-policy-chain",
             format!(
-                "Unrecognized key '{k}' in 'trigger-policy-chain' entry; only 'allow', 'deny', 'match-str', and 'match-regex' are permitted."
+                "Unrecognized key '{k}' in 'trigger-policy-chain' entry; only 'allow', 'deny', 'file-type', 'match-str', and 'match-regex' are permitted."
             ),
         ),
         PathPolicyEntryError::BothAllowAndDeny => (
@@ -250,6 +299,32 @@ fn map_entry_error(scope: Option<&str>, err: PathPolicyEntryError) -> (&'static 
             "glob-syntax",
             format!("Invalid glob pattern '{pattern}' in 'trigger-policy-chain': {message}."),
         ),
+        other => map_rider_error(other),
+    }
+}
+
+fn map_rider_error(err: PathPolicyEntryError) -> (&'static str, String) {
+    match err {
+        PathPolicyEntryError::InvalidFileTypeType => (
+            "valid-trigger-policy-chain",
+            "Qualifier 'file-type' in 'trigger-policy-chain' must be a canonical slug string or non-empty list of slug strings."
+                .to_string(),
+        ),
+        PathPolicyEntryError::EmptyFileType => (
+            "valid-trigger-policy-chain",
+            "Qualifier 'file-type' in 'trigger-policy-chain' must not be empty or contain empty slugs."
+                .to_string(),
+        ),
+        PathPolicyEntryError::UnknownFileType { slug, suggestion } => {
+            let hint = match suggestion {
+                Some(s) => format!(" Did you mean '{s}'?"),
+                None => " See SPEC.md §4.2.3 for canonical file-type slugs.".to_string(),
+            };
+            (
+                "valid-trigger-policy-chain",
+                format!("Unknown file-type '{slug}' in 'trigger-policy-chain'.{hint}"),
+            )
+        }
         PathPolicyEntryError::BothMatchStrAndMatchRegex => (
             "valid-trigger-policy-chain",
             "'trigger-policy-chain' entry cannot specify both 'match-str' and 'match-regex'; choose one content rider."
@@ -268,6 +343,10 @@ fn map_entry_error(scope: Option<&str>, err: PathPolicyEntryError) -> (&'static 
         PathPolicyEntryError::InvalidRegex { pattern, message } => (
             "regex-syntax",
             format!("Invalid regex pattern '{pattern}' in 'trigger-policy-chain': {message}."),
+        ),
+        _ => (
+            "valid-trigger-policy-chain",
+            "Invalid 'trigger-policy-chain' entry.".to_string(),
         ),
     }
 }
@@ -379,5 +458,77 @@ trigger-policy-chain:
 Code MUST stay clean.
 ";
         assert!(warning_titles(canonical_all).is_empty());
+    }
+
+    #[test]
+    fn test_file_type_validation_suggestions_and_occlusion() {
+        let unknown_alias = "\
+---
+trigger-policy-chain:
+  - allow: all
+    file-type: ts
+---
+Code MUST stay clean.
+";
+        let opts = ParseCanonOptions::with_source_ref(".canons/items-must-hold.canon.md");
+        let diags = lint_canon_source(unknown_alias, &opts).diagnostics;
+        assert_eq!(diags.len(), 1);
+        assert_eq!(
+            diags[0].title.as_deref(),
+            Some("valid-trigger-policy-chain")
+        );
+        assert!(diags[0].message.contains("Did you mean 'typescript'?"));
+
+        // Qualified catch-all with file-type is NOT redundant
+        let valid_ft = "\
+---
+trigger-policy-chain:
+  - allow: all
+    file-type: programming
+---
+Code MUST stay clean.
+";
+        assert!(warning_titles(valid_ft).is_empty());
+
+        // Tag hierarchy occlusion: programming before go
+        let occluded_tag = "\
+---
+trigger-policy-chain:
+  - allow: all
+    file-type: programming
+  - allow: all
+    file-type: go
+    match-str: \"//\"
+---
+Code MUST stay clean.
+";
+        assert_eq!(warning_titles(occluded_tag), vec!["no-subsumed-globs"]);
+
+        // Extension-glob occlusion: programming before **/*.rs
+        let occluded_glob = "\
+---
+trigger-policy-chain:
+  - allow: all
+    file-type: programming
+  - allow: \"**/*.rs\"
+---
+Code MUST stay clean.
+";
+        assert_eq!(warning_titles(occluded_glob), vec!["no-subsumed-globs"]);
+
+        // Ordered correctly (go + match-str before programming + match-str) has zero warnings
+        let ordered_ok = "\
+---
+trigger-policy-chain:
+  - allow: all
+    file-type: go
+    match-str: \"//\"
+  - allow: all
+    file-type: programming
+    match-str: [\"///\", \"/**\"]
+---
+Code MUST stay clean.
+";
+        assert!(warning_titles(ordered_ok).is_empty());
     }
 }
