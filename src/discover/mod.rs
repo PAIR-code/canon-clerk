@@ -147,7 +147,7 @@ pub fn execute_discover(
     caseload: Caseload,
     workspace: &WorkspaceSnapshot,
 ) -> Result<Caseload, DiscoverError> {
-    execute_discover_with_root(options, caseload, workspace, None)
+    execute_discover_with_root(options, caseload, workspace, workspace.disk_root.as_deref())
 }
 
 fn execute_discover_with_root(

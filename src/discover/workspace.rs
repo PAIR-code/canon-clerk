@@ -26,7 +26,7 @@ use crate::canon::{
 use crate::policy::is_direct_policy_file_path;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// In-memory snapshot of workspace file paths, optional UTF-8 target file contents, and discovered [`Canon`] definitions.
 ///
@@ -43,6 +43,9 @@ pub struct WorkspaceSnapshot {
     pub policy_files: BTreeMap<String, String>,
     /// Workspace-relative POSIX paths whose `--workspace-state base` diff overlay has already been applied (ensuring idempotency).
     pub applied_base_diffs: BTreeSet<String>,
+    /// On-disk workspace root recorded by [`WorkspaceSnapshot::from_disk`] / [`WorkspaceSnapshot::from_disk_with_builtins`]
+    /// for lazy content-rider scans (`match-str` / `match-regex`), or `None` for purely in-memory hermetic snapshots.
+    pub disk_root: Option<PathBuf>,
 }
 
 impl WorkspaceSnapshot {
@@ -284,6 +287,7 @@ impl WorkspaceSnapshot {
             file_contents: BTreeMap::new(),
             policy_files,
             applied_base_diffs: BTreeSet::new(),
+            disk_root: Some(workspace_root.to_path_buf()),
         })
     }
 }

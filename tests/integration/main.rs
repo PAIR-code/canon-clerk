@@ -16,5 +16,6 @@ mod builtins_cli;
 mod cli;
 mod common;
 mod consistency_bench;
+mod content_riders_cli;
 mod verbose_cli;
 mod vet_cli;
