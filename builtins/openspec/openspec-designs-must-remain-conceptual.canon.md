@@ -1,8 +1,8 @@
 ---
-triggers:
-  - "openspec/changes/**/design.md"
-  - "openspec/changes/**/specs/**"
-  - "openspec/specs/**"
+trigger-policy-chain:
+  - allow: "openspec/changes/**/design.md"
+  - allow: "openspec/changes/**/specs/**"
+  - allow: "openspec/specs/**"
 exists:
   - "openspec/**"
 inspect:

@@ -1,10 +1,10 @@
 ---
-triggers:
-  - "**/*.test.*"
-  - "**/*.spec.*"
-  - "**/*_test.*"
-  - "**/test_*.py"
-  - ".github/workflows/**"
+trigger-policy-chain:
+  - allow: "**/*.test.*"
+  - allow: "**/*.spec.*"
+  - allow: "**/*_test.*"
+  - allow: "**/test_*.py"
+  - allow: ".github/workflows/**"
 inspect:
   - diff
 tags:

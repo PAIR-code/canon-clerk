@@ -543,11 +543,11 @@ mod tests {
         WorkspaceSnapshot::new()
             .with_file("src/cli/mod.rs")
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST support env fallbacks.\n\nRationale: Scriptability.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST support env fallbacks.\n\nRationale: Scriptability.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/flipper.md"),
             )
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ntags:\n  - cli\n---\nCLI errors MUST suggest remediations.\n\nRationale: Recovery.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI errors MUST suggest remediations.\n\nRationale: Recovery.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/stable.md"),
             )
     }

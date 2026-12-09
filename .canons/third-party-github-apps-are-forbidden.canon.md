@@ -1,7 +1,7 @@
 ---
-triggers:
-  - ".github/**"
-  - "docs/**"
+trigger-policy-chain:
+  - allow: ".github/**"
+  - allow: "docs/**"
 tags:
   - internal
   - repo-governance

@@ -1,7 +1,7 @@
 ---
-triggers:
-  - "assets/**"
-  - "**/*.{png,svg,webp}"
+trigger-policy-chain:
+  - allow: "assets/**"
+  - allow: "**/*.{png,svg,webp}"
 inspect:
   - diff
 tags:

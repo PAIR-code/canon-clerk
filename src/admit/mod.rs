@@ -337,11 +337,11 @@ mod tests {
     fn sample_workspace() -> WorkspaceSnapshot {
         WorkspaceSnapshot::new()
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ninspect:\n  - diff\n  - pr_title?\n  - pr_body?\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ninspect:\n  - diff\n  - pr_title?\n  - pr_body?\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/cli-flags-kebab-case.md"),
             )
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"**/*\"\nreferences:\n  - \"README.md\"\ninspect:\n  - diff\n  - pr_title\n  - linked_issues?\n---\n# Feat PRs Must Update README\n\nFeature PRs (`feat`) MUST update `README.md`.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"**/*\"\nreferences:\n  - \"README.md\"\ninspect:\n  - diff\n  - pr_title\n  - linked_issues?\n---\n# Feat PRs Must Update README\n\nFeature PRs (`feat`) MUST update `README.md`.\n",
                 &ParseCanonOptions::with_source_ref(".canons/readme/feat-updates-readme.md"),
             )
             .with_file_content("src/cli/admit.rs", "pub struct AdmitArgs {}\n")

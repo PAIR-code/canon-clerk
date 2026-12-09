@@ -423,7 +423,7 @@ mod tests {
             .with_file_content("src/cli/app.rs", "fn main() {}\n")
             .with_file_content("docs/guide.md", "# Guide\n")
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"**\"\n---\nCLI code MUST validate flags.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"**\"\n---\nCLI code MUST validate flags.\n",
                 &ParseCanonOptions::with_source_ref(canon_ref),
             );
         let caseload = Caseload::new()
@@ -504,7 +504,7 @@ mod tests {
 
         let canon_ref = ".canons/cli/rule.md";
         let mut ws = WorkspaceSnapshot::new().with_canon_markdown(
-            "---\ntriggers:\n  - \"**\"\n---\nCLI code MUST validate flags.\n",
+            "---\ntrigger-policy-chain:\n  - allow: \"**\"\n---\nCLI code MUST validate flags.\n",
             &ParseCanonOptions::with_source_ref(canon_ref),
         );
         let mut files = Vec::new();

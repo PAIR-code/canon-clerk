@@ -1,7 +1,7 @@
 ---
-triggers:
-  - "docs/**/*.md"
-  - "specs/**/*.md"
+trigger-policy-chain:
+  - allow: "docs/**/*.md"
+  - allow: "specs/**/*.md"
 inspect:
   - diff
 tags:

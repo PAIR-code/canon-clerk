@@ -347,8 +347,8 @@ mod tests {
     }
 
     fn fixture_snapshot() -> WorkspaceSnapshot {
-        let cache_canon = "---\ntriggers:\n  - \"src/auth/**\"\n---\nCaching layers MUST configure explicit TTL expiration.\n";
-        let db_canon = "---\ntriggers:\n  - \"src/auth/**\"\n---\nDatabase schema migrations MUST provide rollback scripts.\n";
+        let cache_canon = "---\ntrigger-policy-chain:\n  - allow: \"src/auth/**\"\n---\nCaching layers MUST configure explicit TTL expiration.\n";
+        let db_canon = "---\ntrigger-policy-chain:\n  - allow: \"src/auth/**\"\n---\nDatabase schema migrations MUST provide rollback scripts.\n";
         WorkspaceSnapshot::new()
             .with_file("src/auth/provider.rs")
             .with_canon_markdown(

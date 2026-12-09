@@ -1,7 +1,7 @@
 ---
-triggers:
-  - "SPEC.md"
-  - "docs/architecture.md"
+trigger-policy-chain:
+  - allow: "SPEC.md"
+  - allow: "docs/architecture.md"
 references:
   - "SPEC.md"
   - "docs/architecture.md"

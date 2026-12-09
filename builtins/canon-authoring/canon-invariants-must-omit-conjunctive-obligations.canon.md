@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "**/*.canon.md"
+trigger-policy-chain:
+  - allow: "**/*.canon.md"
 inspect:
   - diff
 tags:

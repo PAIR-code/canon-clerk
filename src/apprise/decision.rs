@@ -77,8 +77,12 @@ fn append_canon_section(out: &mut String, canon_ref: &str, canon: &Canon, matche
     let _ = writeln!(out, "### Canon: `{canon_ref}`");
     let _ = writeln!(out, "- ID: `{}`", canon.id);
     let _ = writeln!(out, "- Title: {}", canon.title);
-    if !canon.triggers.is_empty() {
-        let _ = writeln!(out, "- Triggers: {}", canon.triggers.join(", "));
+    if !canon.trigger_policy_chain.is_empty() {
+        let _ = writeln!(
+            out,
+            "- Trigger Policy Chain: {}",
+            crate::policy::format_path_policy_chain(&canon.trigger_policy_chain)
+        );
     }
     if !canon.exists.is_empty() {
         let _ = writeln!(out, "- Exists: {}", canon.exists.join(", "));
@@ -349,11 +353,11 @@ mod tests {
         let dis_ref = ".canons/cli/dismissed-rule.md";
         let ws = WorkspaceSnapshot::new()
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\n---\nCLI flags MUST support environment fallbacks.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\n---\nCLI flags MUST support environment fallbacks.\n",
                 &ParseCanonOptions::with_source_ref(app_ref),
             )
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\n---\nBrand logos MUST use alpha transparency.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\n---\nBrand logos MUST use alpha transparency.\n",
                 &ParseCanonOptions::with_source_ref(dis_ref),
             );
         let caseload = Caseload::new()

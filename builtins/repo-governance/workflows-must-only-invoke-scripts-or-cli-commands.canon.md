@@ -1,6 +1,6 @@
 ---
-triggers:
-  - ".github/workflows/**"
+trigger-policy-chain:
+  - allow: ".github/workflows/**"
 tags:
   - repo-governance
 ---

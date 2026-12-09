@@ -171,7 +171,7 @@ Grounding AI evaluation in the cognitive and procedural division of labor of a c
 ### The Court Clerkship Taxonomy
 - **The Caseload:** The cumulative lifecycle container for the evaluation run.
 - **Statutory Apprisal (`apprise`):** Procedural notice issued by the clerk apprising parties of governing statutes pertaining to prospective design intent before implementation begins.
-- **Candidate Canons:** Rules whose declared `exists:` state preconditions match the Target File Tree, and whose `triggers:` or `inspect:` planes match in-flight exhibits during `discover` (subject to monorepo Scope Containment).
+- **Candidate Canons:** Rules whose declared `exists:` state preconditions match the Target File Tree, and whose `trigger-policy-chain:` or `inspect:` planes match in-flight exhibits during `discover` (subject to monorepo Scope Containment).
 - **Cases:** Canons that pass macro triage during `docket` and enter the Active Docket.
 - **Exhibits (The Unified Evidence Lifecycle):** *(See [`exhibits.md`](exhibits.md) for cross-cutting exhibit materialization, workspace patch overlay, 1-based line coordinates, span tiling, Strategy D skeletons, and per-stage rendering bounds.)*
   - **Tendered Exhibits (`intake`):** Raw filing inputs, including literal [filing metadata planes](nodes/intake.md#caseload-delta), diff streams (`diff`), prospective design intent (`--intent`), and target file discovery directives.
@@ -195,7 +195,7 @@ All heuristic metrics share an identical polarity convention: **a higher score r
 | Node / Verb | Track | Engine / Capability | Cost Profile | Gate Rule |
 | :--- | :--- | :--- | :--- | :--- |
 | `intake` | Branch A (Filing Track) | Deterministic | 0 tokens, local | Parsed context; fail fast (code 2) on corrupted input |
-| `discover` | Branch A (Filing Track) | Deterministic | 0 tokens, local | Matches > 0; verifies `exists:` & `triggers:`; short-circuits (exit 0) on 0 candidates |
+| `discover` | Branch A (Filing Track) | Deterministic | 0 tokens, local | Matches > 0; verifies `exists:` & `trigger-policy-chain:`; short-circuits (exit 0) on 0 candidates |
 | `validate` | Branch A (Filing Track) | Deterministic | 0 tokens, local | 0 syntax errors; fails fast (code 1) on lint error |
 | `configure` | Branch B (Environment Track) | Deterministic | 0 tokens, local | Valid node config & closure keys; fails fast (code 2) on invalid flags or missing keys |
 | `survey` | Branch C (Repository Context Track) | Deterministic | 0 tokens, local | Bounded `.survey` payload via `survey-context-chain:` / defaults; exits 0 (including 0 matches) |

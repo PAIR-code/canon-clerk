@@ -228,7 +228,8 @@ mod tests {
             canons: CanonSelectionArgs,
         }
 
-        let body = "---\ntriggers:\n  - \"**/*.rs\"\n---\nCode MUST avoid eval().";
+        let body =
+            "---\ntrigger-policy-chain:\n  - allow: \"**/*.rs\"\n---\nCode MUST avoid eval().";
         let parsed = TestCli::try_parse_from([
             "canon-clerk",
             "--canon-name",

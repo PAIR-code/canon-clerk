@@ -18,7 +18,10 @@
 use super::glob_matcher::{GlobPattern, scope_relative_path};
 use crate::canon::{Canon, CanonScope, InspectToken};
 use crate::caseload::CaseloadIntake;
-use crate::policy::WorkspacePolicySet;
+use crate::policy::{
+    CompiledPathPolicyRule, PolicyAction, WorkspacePolicySet, compile_path_policy_entry,
+    evaluate_path_policy_chain,
+};
 use std::collections::BTreeSet;
 
 pub(super) struct EvaluatedCanonMatch {
@@ -98,22 +101,22 @@ fn match_canon_triggers(
     canon_scope: Option<&CanonScope>,
     in_scope_targets: &[&String],
 ) -> Vec<String> {
-    let trigger_globs: Vec<GlobPattern> = canon
-        .triggers
+    let compiled_rules: Vec<CompiledPathPolicyRule> = canon
+        .trigger_policy_chain
         .iter()
-        .filter_map(|t| GlobPattern::parse(t).ok())
+        .filter_map(|entry| compile_path_policy_entry(entry).ok())
         .collect();
+
+    if compiled_rules.is_empty() {
+        return Vec::new();
+    }
 
     let mut matched = Vec::new();
     for &file in in_scope_targets {
         let Some(rel_in_scope) = scope_relative_path(file, canon_scope) else {
             continue;
         };
-        let is_triggered = trigger_globs.is_empty()
-            || trigger_globs
-                .iter()
-                .any(|g| g.is_match(file) || g.is_match(&rel_in_scope));
-        if is_triggered {
+        if evaluate_path_policy_chain(&compiled_rules, &rel_in_scope) == Some(PolicyAction::Allow) {
             matched.push(file.clone());
         }
     }
@@ -139,7 +142,7 @@ fn evaluate_bipartite_inspect(
     let has_explicit_triggers = canon
         .raw_frontmatter
         .as_ref()
-        .is_some_and(|fm| fm.contains_key("triggers"));
+        .is_some_and(|fm| fm.contains_key("trigger-policy-chain"));
 
     if !inspects_diff && has_explicit_triggers && !target_files.is_empty() && !has_diff_match {
         return None;

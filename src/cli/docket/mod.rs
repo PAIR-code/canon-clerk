@@ -557,13 +557,13 @@ mod tests {
             .with_file("src/cli/docket.rs")
             .with_file("README.md")
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\n---\n# CLI Flags Must Support Env Var Fallbacks\n\nCLI flags MUST define an environment variable fallback.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\n---\n# CLI Flags Must Support Env Var Fallbacks\n\nCLI flags MUST define an environment variable fallback.\n",
                 &ParseCanonOptions::with_source_ref(
                     ".canons/cli/cli-flags-must-support-env-var-fallbacks.md",
                 ),
             )
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/**\"\n---\n# Database Migrations Must Include Rollback\n\nDatabase schema migrations MUST define rollback steps.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\n# Database Migrations Must Include Rollback\n\nDatabase schema migrations MUST define rollback steps.\n",
                 &ParseCanonOptions::with_source_ref(".canons/db/migrations-rollback.md"),
             )
     }
@@ -901,7 +901,7 @@ index 0000000..1111111
             let ws = WorkspaceSnapshot::new()
                 .with_file("src/cli/docket.rs")
                 .with_canon_markdown(
-                    "---\nunknown_frontmatter_key: true\ntriggers:\n  - \"src/**\"\n---\n# Bad Canon\n\nRule must hold.\n",
+                    "---\nunknown_frontmatter_key: true\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\n# Bad Canon\n\nRule must hold.\n",
                     &ParseCanonOptions::with_source_ref(".canons/bad-canon.md"),
                 );
             let provider = StubProvider::succeeding(json!({}));
@@ -1406,7 +1406,7 @@ index 0000000..1111111
             for i in 0..60 {
                 let canon_ref = format!(".canons/cli/rule-{i:03}.md");
                 ws = ws.with_canon_markdown(
-                    &format!("---\ntriggers:\n  - \"src/cli/**\"\n---\n# Rule {i}\n\nRule {i} MUST hold.\n"),
+                    &format!("---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\n---\n# Rule {i}\n\nRule {i} MUST hold.\n"),
                     &ParseCanonOptions::with_source_ref(&canon_ref),
                 );
             }

@@ -1,8 +1,8 @@
 ---
-triggers:
-  - "**/package.json"
-  - "**/tsup.config.*"
-  - "**/tsconfig*.json"
+trigger-policy-chain:
+  - allow: "**/package.json"
+  - allow: "**/tsup.config.*"
+  - allow: "**/tsconfig*.json"
 inspect:
   - diff
 tags:

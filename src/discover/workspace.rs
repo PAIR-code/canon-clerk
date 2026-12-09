@@ -20,9 +20,8 @@ use super::glob_matcher::{
 };
 use crate::builtin::{builtin_canons, find_builtin_canon};
 use crate::canon::{
-    CANON_FILE_EXT, Canon, CanonSourceKind, DEFAULT_GLOBAL_TRIGGER_PATTERN, DEFAULT_INSPECT_PLANES,
-    ParseCanonOptions, derive_id, derive_triggers, id_to_title_case, parse_canon,
-    resolve_source_info,
+    CANON_FILE_EXT, Canon, CanonSourceKind, DEFAULT_INSPECT_PLANES, ParseCanonOptions,
+    default_trigger_policy_chain, derive_id, id_to_title_case, parse_canon, resolve_source_info,
 };
 use crate::policy::is_direct_policy_file_path;
 use std::collections::{BTreeMap, BTreeSet};
@@ -431,14 +430,13 @@ pub fn parse_canon_or_fallback(raw_content: &str, options: &ParseCanonOptions) -
     let scope = source_info.as_ref().and_then(|s| s.scope.clone());
     let id = derive_id(None, source_info.as_ref());
     let title = id_to_title_case(&id);
-    let triggers = derive_triggers(None, scope.as_ref())
-        .unwrap_or_else(|_| vec![DEFAULT_GLOBAL_TRIGGER_PATTERN.to_string()]);
+    let trigger_policy_chain = default_trigger_policy_chain();
     let inspect = DEFAULT_INSPECT_PLANES.to_vec();
 
     Canon {
         id,
         title: title.clone(),
-        triggers,
+        trigger_policy_chain,
         exists: Vec::new(),
         inspect,
         tags: Vec::new(),

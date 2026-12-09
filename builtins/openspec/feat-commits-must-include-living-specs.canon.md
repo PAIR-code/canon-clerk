@@ -1,7 +1,7 @@
 ---
-triggers:
-  - "**/src/**"
-  - "openspec/**"
+trigger-policy-chain:
+  - allow: "**/src/**"
+  - allow: "openspec/**"
 exists:
   - "openspec/**"
 inspect:

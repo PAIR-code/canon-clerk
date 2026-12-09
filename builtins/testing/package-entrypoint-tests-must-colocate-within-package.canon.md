@@ -1,12 +1,12 @@
 ---
-triggers:
-  - "packages/**"
-  - "crates/**"
-  - "modules/**"
-  - "**/*.test.*"
-  - "**/*.spec.*"
-  - "**/*_test.*"
-  - "**/test_*.py"
+trigger-policy-chain:
+  - allow: "packages/**"
+  - allow: "crates/**"
+  - allow: "modules/**"
+  - allow: "**/*.test.*"
+  - allow: "**/*.spec.*"
+  - allow: "**/*_test.*"
+  - allow: "**/test_*.py"
 inspect:
   - diff
 tags:

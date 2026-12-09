@@ -351,11 +351,11 @@ mod tests {
     fn sample_workspace() -> WorkspaceSnapshot {
         WorkspaceSnapshot::new()
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/cli-flags-kebab-case.md"),
             )
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/**\"\n---\n# Database Migrations Must Include Rollback\n\nDatabase schema migrations MUST define rollback steps.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\n# Database Migrations Must Include Rollback\n\nDatabase schema migrations MUST define rollback steps.\n",
                 &ParseCanonOptions::with_source_ref(".canons/db/migrations-rollback.md"),
             )
     }

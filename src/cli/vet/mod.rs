@@ -552,7 +552,7 @@ mod tests {
         WorkspaceSnapshot::new()
             .with_file_content("src/cli/app.rs", "pub fn main() {}\n")
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST use kebab-case.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST use kebab-case.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/kebab.md"),
             )
     }

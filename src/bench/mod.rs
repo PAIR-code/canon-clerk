@@ -379,11 +379,11 @@ mod tests {
         let ws = WorkspaceSnapshot::new()
             .with_file("src/cli/mod.rs")
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST use kebab-case.\n\nRationale: POSIX consistency.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST use kebab-case.\n\nRationale: POSIX consistency.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/flipper.md"),
             )
             .with_canon_markdown(
-                "---\ntriggers:\n  - \"src/cli/**\"\ntags:\n  - cli\n---\nCLI errors MUST suggest remediations.\n\nRationale: Actionable recovery.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI errors MUST suggest remediations.\n\nRationale: Actionable recovery.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/steady.md"),
             );
         let intake_opts = IntakeOptions {

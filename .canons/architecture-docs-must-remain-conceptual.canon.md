@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "docs/architecture/**/*.md"
+trigger-policy-chain:
+  - allow: "docs/architecture/**/*.md"
 exists:
   - "docs/architecture/**"
 inspect:

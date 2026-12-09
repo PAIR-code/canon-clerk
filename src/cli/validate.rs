@@ -479,11 +479,11 @@ mod tests {
             let fixture = TempDir::new("all-canons");
             fixture.write_file(
                 ".canons/cli/flags-must-use-positive-polarity.canon.md",
-                "---\ntriggers:\n  - \"src/cli/**/*.rs\"\ntags:\n  - cli\n---\nCLI flags MUST use positive polarity.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**/*.rs\"\ntags:\n  - cli\n---\nCLI flags MUST use positive polarity.\n",
             );
             fixture.write_file(
                 ".canons/rust/modules-must-document-public-items.canon.md",
-                "---\ntriggers:\n  - \"src/**/*.rs\"\ntags:\n  - rust\n---\nPublic items MUST include rustdoc comments.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\ntags:\n  - rust\n---\nPublic items MUST include rustdoc comments.\n",
             );
             fixture.write_file(
                 ".canons/README.md",
@@ -540,7 +540,7 @@ mod tests {
             let fixture = TempDir::new("github-actions");
             fixture.write_file(
                 ".canons/security/tokens-must-expire.canon.md",
-                "---\ntriggers:\n  - \"src/**/*.rs\"\ntags:\n  - security\n---\nTokens must expire within one hour.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\ntags:\n  - security\n---\nTokens must expire within one hour.\n",
             );
             let summary_path = fixture.path().join("step-summary.md");
             let env_map = BTreeMap::from([

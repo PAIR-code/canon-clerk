@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "README.md"
+trigger-policy-chain:
+  - allow: "README.md"
 references:
   - ".github/settings.yml"
 inspect:

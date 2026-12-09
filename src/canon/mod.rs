@@ -22,10 +22,10 @@ mod sourcing;
 
 pub use body::{CanonBody, DirectiveOccurrence, parse_body, parse_body_from_tokens};
 pub use derive::{
-    CanonMetadata, DEFAULT_FALLBACK_ID, DEFAULT_GLOBAL_TRIGGER_PATTERN, DEFAULT_INSPECT_PLANES,
-    InspectPlane, InspectToken, derive_exists, derive_id, derive_inspect, derive_metadata,
-    derive_references, derive_tags, derive_title, derive_triggers, extract_first_heading,
-    extract_first_heading_from_tokens, id_to_title_case, to_kebab_case,
+    CanonMetadata, DEFAULT_FALLBACK_ID, DEFAULT_INSPECT_PLANES, InspectPlane, InspectToken,
+    default_trigger_policy_chain, derive_exists, derive_id, derive_inspect, derive_metadata,
+    derive_references, derive_tags, derive_title, derive_trigger_policy_chain,
+    extract_first_heading, extract_first_heading_from_tokens, id_to_title_case, to_kebab_case,
 };
 pub use frontmatter::{
     ExtractedFrontmatter, FrontmatterKeySpan, RawFrontmatter, extract_frontmatter,
@@ -41,6 +41,7 @@ pub use sourcing::{
     scope_pattern,
 };
 
+use crate::policy::PathPolicyEntry;
 use serde::{Deserialize, Serialize};
 
 /// Normalized, flat in-memory domain entity representing a parsed Canon rule (`SPEC.md` §3–§5).
@@ -50,8 +51,8 @@ pub struct Canon {
     pub id: String,
     /// Human-readable title displayed in check runs and reports (`SPEC.md` §4.1, §4.2.2).
     pub title: String,
-    /// Path globs defining file modifications that activate this canon (`SPEC.md` §4.1, §4.2.3).
-    pub triggers: Vec<String>,
+    /// Ordered first-match-wins `allow`/`deny` path policy chain activating this canon (`SPEC.md` §4.1, §4.2.3).
+    pub trigger_policy_chain: Vec<PathPolicyEntry>,
     /// Path globs that must exist in the Target File Tree for this canon to run (`SPEC.md` §4.1, §4.2.6).
     pub exists: Vec<String>,
     /// Context exhibit planes supplied during rule evaluation (`SPEC.md` §4.1, §4.2.4).
@@ -176,7 +177,7 @@ pub fn assemble_canon_from_tokens(
     Ok(Canon {
         id: metadata.id,
         title: metadata.title,
-        triggers: metadata.triggers,
+        trigger_policy_chain: metadata.trigger_policy_chain,
         exists: metadata.exists,
         inspect: metadata.inspect,
         tags: metadata.tags,
@@ -228,8 +229,8 @@ mod tests {
             let raw = "\
 ---
 id: test-canon
-triggers:
-  - \"**/*.rs\"
+trigger-policy-chain:
+  - allow: \"**/*.rs\"
 ---
 # Test Canon Title
 
@@ -438,9 +439,9 @@ How to fix.";
             let raw = "\
 ---
 id: custom-id
-triggers:
-  - \"src/**/*.rs\"
-  - \"tests/**/*.rs\"
+trigger-policy-chain:
+  - allow: \"src/**/*.rs\"
+  - allow: \"tests/**/*.rs\"
 ---
 # Heading
 
@@ -458,7 +459,7 @@ Body text.";
             assert_eq!(id_span.value_span.start_column, 5);
 
             let triggers_span = &extracted.key_spans[1];
-            assert_eq!(triggers_span.key, "triggers");
+            assert_eq!(triggers_span.key, "trigger-policy-chain");
             assert_eq!(triggers_span.key_span.start_line, 3);
             assert_eq!(triggers_span.item_spans.len(), 2);
             assert_eq!(triggers_span.item_spans[0].start_line, 4);
@@ -644,20 +645,24 @@ Body text.";
         fn test_scoped_pattern_prefixing_and_traversal_rejection() {
             let ui_scope = CanonScope("packages/ui".to_string());
             assert_eq!(
-                derive_triggers(None, Some(&ui_scope)).unwrap(),
-                vec!["packages/ui/**"]
+                derive_trigger_policy_chain(None),
+                vec![PathPolicyEntry::allow("all")]
             );
-            assert_eq!(derive_triggers(None, None).unwrap(), vec!["**/*"]);
 
-            let raw_triggers: serde_yaml::Value =
-                serde_yaml::from_str("[\"**/*.tsx\", \"/src/Button.tsx\"]").unwrap();
+            let raw_chain: serde_yaml::Value = serde_yaml::from_str(
+                "- deny: \"**/test/**\"\n- allow: \"**/*.tsx\"\n- allow: \"/src/Button.tsx\"\n- allow: \"../outside.ts\"",
+            )
+            .unwrap();
+            // Leading '/' and '../' entries are rejected by parse_path_policy_entry; valid entries survive.
             assert_eq!(
-                derive_triggers(Some(&raw_triggers), Some(&ui_scope)).unwrap(),
-                vec!["packages/ui/**/*.tsx", "packages/ui/src/Button.tsx"]
+                derive_trigger_policy_chain(Some(&raw_chain)),
+                vec![
+                    PathPolicyEntry::deny("**/test/**"),
+                    PathPolicyEntry::allow("**/*.tsx"),
+                ]
             );
 
             let traversal: serde_yaml::Value = serde_yaml::from_str("[\"../outside.ts\"]").unwrap();
-            assert!(derive_triggers(Some(&traversal), Some(&ui_scope)).is_err());
             assert!(derive_exists(Some(&traversal), Some(&ui_scope)).is_err());
             assert!(derive_references(Some(&traversal), Some(&ui_scope)).is_err());
         }
@@ -828,8 +833,8 @@ Precedent: Google Style Guides; Effective Java (Item 56).";
 ---
 id: \"   \"
 title: \"   \"
-triggers:
-  - \"   \"
+trigger-policy-chain:
+  - allow: \"   \"
 exists: \"   \"
 inspect:
   - \"   \"
@@ -858,7 +863,7 @@ Rationale:   \t
 
             assert_eq!(canon.id, "tokens-must-expire");
             assert_eq!(canon.title, "Tokens Must Expire");
-            assert_eq!(canon.triggers, vec!["**/*"]);
+            assert!(canon.trigger_policy_chain.is_empty());
             assert!(canon.exists.is_empty());
             assert_eq!(canon.inspect, DEFAULT_INSPECT_PLANES);
             assert!(canon.tags.is_empty());
@@ -933,9 +938,9 @@ Rationale: Second rationale paragraph.
 ---
 id: 12345
 title: true
-triggers:
+trigger-policy-chain:
   - 999
-  - \"src/**/*.rs\"
+  - allow: \"src/**/*.rs\"
 exists: 42
 inspect:
   - \"unknown_plane\"
@@ -957,7 +962,10 @@ Normative invariant MUST hold.";
 
             assert_eq!(canon.id, "fallback-stem");
             assert_eq!(canon.title, "Fallback Stem");
-            assert_eq!(canon.triggers, vec!["src/**/*.rs"]);
+            assert_eq!(
+                canon.trigger_policy_chain,
+                vec![PathPolicyEntry::allow("src/**/*.rs")]
+            );
             assert!(canon.exists.is_empty());
             assert_eq!(
                 canon.inspect,

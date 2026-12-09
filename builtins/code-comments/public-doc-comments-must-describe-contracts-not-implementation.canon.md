@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "**"
+trigger-policy-chain:
+  - allow: "**"
 inspect:
   - diff
 tags:

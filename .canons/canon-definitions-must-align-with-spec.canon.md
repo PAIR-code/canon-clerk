@@ -1,6 +1,6 @@
 ---
-triggers:
-  - "{AGENTS,README,SPEC}.md"
+trigger-policy-chain:
+  - allow: "{AGENTS,README,SPEC}.md"
 references:
   - "{AGENTS,README,SPEC}.md"
 inspect:
