@@ -76,13 +76,23 @@ pub(crate) fn check_trigger_policy_chain(
         return;
     }
 
+    let reachable_entries = check_reachability_and_sentinels(path, entry, &valid_entries, out);
+    check_adjacent_same_polarity_hygiene(path, entry, &reachable_entries, out);
+}
+
+fn check_reachability_and_sentinels<'a>(
+    path: &str,
+    entry: &FrontmatterKeySpan,
+    valid_entries: &'a [(usize, PathPolicyEntry)],
+    out: &mut Vec<CodeAnnotation>,
+) -> Vec<(usize, &'a PathPolicyEntry)> {
     let mut catch_all_seen: Option<&PathPolicyEntry> = None;
     let mut has_reachable_allow = false;
     let mut reachable_entries: Vec<(usize, &PathPolicyEntry)> = Vec::new();
 
-    for &(idx, ref pe) in &valid_entries {
+    for &(idx, ref pe) in valid_entries {
+        let span = item_or_value_span(entry, idx);
         if let Some(broad) = catch_all_seen {
-            let span = item_or_value_span(entry, idx);
             out.push(make_annotation(
                 path,
                 span,
@@ -93,6 +103,32 @@ pub(crate) fn check_trigger_policy_chain(
                 ),
             ));
         } else {
+            let is_redundant_default =
+                idx == 0 && pe.action == PolicyAction::Allow && pe.is_catch_all();
+            if is_redundant_default {
+                out.push(make_annotation(
+                    path,
+                    span,
+                    AnnotationLevel::Warning,
+                    "no-redundant-default-trigger-chain",
+                    format!(
+                        "Leading catch-all '{pe}' in 'trigger-policy-chain' is redundant because omitting 'trigger-policy-chain' already defaults to '[{{ allow: all }}]' (SPEC.md §4.2.3). Remove 'trigger-policy-chain' from frontmatter."
+                    ),
+                ));
+            } else if is_bare_catch_all_glob(&pe.pattern) {
+                out.push(make_annotation(
+                    path,
+                    span,
+                    AnnotationLevel::Warning,
+                    "prefer-all-sentinel",
+                    format!(
+                        "Prefer canonical 'all' sentinel over bare catch-all glob '{}' in 'trigger-policy-chain' (use '{}: all').",
+                        pe.pattern,
+                        pe.action.as_str()
+                    ),
+                ));
+            }
+
             if pe.action == PolicyAction::Allow {
                 has_reachable_allow = true;
             }
@@ -113,7 +149,7 @@ pub(crate) fn check_trigger_policy_chain(
         ));
     }
 
-    check_adjacent_same_polarity_hygiene(path, entry, &reachable_entries, out);
+    reachable_entries
 }
 
 fn check_adjacent_same_polarity_hygiene(
@@ -236,6 +272,13 @@ fn map_entry_error(scope: Option<&str>, err: PathPolicyEntryError) -> (&'static 
     }
 }
 
+/// Returns `true` when `pattern` is a bare catch-all glob (`"**"` or `"**/*"`, with optional
+/// leading `"./"`) that should be written using the canonical `"all"` sentinel.
+pub(crate) fn is_bare_catch_all_glob(pattern: &str) -> bool {
+    let trimmed = pattern.trim().trim_start_matches("./");
+    matches!(trimmed, "**" | "**/*")
+}
+
 fn item_or_value_span(entry: &FrontmatterKeySpan, index: usize) -> SourceSpan {
     entry
         .item_spans
@@ -260,5 +303,81 @@ fn make_annotation(
         annotation_level: level,
         message,
         title: Some(title.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::canon::ParseCanonOptions;
+    use crate::validate::lint_canon_source;
+
+    fn warning_titles(raw: &str) -> Vec<String> {
+        let opts = ParseCanonOptions::with_source_ref(".canons/items-must-hold.canon.md");
+        lint_canon_source(raw, &opts)
+            .diagnostics
+            .into_iter()
+            .filter_map(|d| d.title)
+            .collect()
+    }
+
+    #[test]
+    fn test_leading_unqualified_catch_all_warns_redundant_default_only() {
+        for pat in ["all", "\"**\"", "\"**/*\""] {
+            let raw = format!(
+                "---\ntrigger-policy-chain:\n  - allow: {pat}\n---\nItems MUST stay clean.\n"
+            );
+            let titles = warning_titles(&raw);
+            assert_eq!(
+                titles,
+                vec!["no-redundant-default-trigger-chain"],
+                "pattern={pat}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_qualified_catch_all_not_redundant_and_checks_all_sentinel() {
+        let bare_glob = "\
+---
+trigger-policy-chain:
+  - allow: \"**\"
+    match-str: \"eval(\"
+---
+Code MUST avoid eval.
+";
+        assert_eq!(warning_titles(bare_glob), vec!["prefer-all-sentinel"]);
+
+        let canonical_all = "\
+---
+trigger-policy-chain:
+  - allow: all
+    match-str: \"eval(\"
+---
+Code MUST avoid eval.
+";
+        assert!(warning_titles(canonical_all).is_empty());
+    }
+
+    #[test]
+    fn test_trailing_catch_all_after_deny_prefers_all_sentinel() {
+        let bare_glob = "\
+---
+trigger-policy-chain:
+  - deny: \"vendor/**\"
+  - allow: \"**/*\"
+---
+Code MUST stay clean.
+";
+        assert_eq!(warning_titles(bare_glob), vec!["prefer-all-sentinel"]);
+
+        let canonical_all = "\
+---
+trigger-policy-chain:
+  - deny: \"vendor/**\"
+  - allow: all
+---
+Code MUST stay clean.
+";
+        assert!(warning_titles(canonical_all).is_empty());
     }
 }

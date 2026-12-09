@@ -1,6 +1,4 @@
 ---
-trigger-policy-chain:
-  - allow: "**"
 tags:
   - security
 ---

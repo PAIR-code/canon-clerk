@@ -215,23 +215,31 @@ pub(crate) fn write_validate_provenance(
     }
     let glyph = glyph_for(disp);
     let suffix = fast_forward_suffix(disp);
-    let (total, errors, warnings) = match validation {
-        Some(val) => {
-            let errs: usize = val.results.values().map(|m| m.error_count).sum();
-            let warns: usize = val.results.values().map(|m| m.warning_count).sum();
-            (val.results.len(), errs, warns)
-        }
-        None => (0, 0, 0),
+    let (canons, policies, errors, warnings) = match validation {
+        Some(val) => (
+            val.canon_count(),
+            val.policy_count(),
+            val.total_errors(),
+            val.total_warnings(),
+        ),
+        None => (0, 0, 0, 0),
     };
     let status_word = if disp == StageDisposition::ValidationFailed {
         "failed"
     } else {
         "valid"
     };
-    writeln!(
-        stdout,
-        "  {glyph} validate  : {total} candidate canon(s) {status_word} ({errors} errors, {warnings} warnings){suffix}"
-    )
+    if policies > 0 {
+        writeln!(
+            stdout,
+            "  {glyph} validate  : {canons} candidate canon(s), {policies} policy file(s) {status_word} ({errors} errors, {warnings} warnings){suffix}"
+        )
+    } else {
+        writeln!(
+            stdout,
+            "  {glyph} validate  : {canons} candidate canon(s) {status_word} ({errors} errors, {warnings} warnings){suffix}"
+        )
+    }
 }
 
 /// Formats closure node bindings grouped by shared resolved `<provider>:<model>` in canonical order

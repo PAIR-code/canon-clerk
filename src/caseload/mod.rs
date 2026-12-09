@@ -58,7 +58,8 @@ pub use survey::{
     SurveyOmissionReason,
 };
 pub use validation::{
-    AnnotationLevel, CaseloadValidation, CodeAnnotation, ValidatedCanonMetadata, ValidationOutcome,
+    AnnotationLevel, CaseloadValidation, CodeAnnotation, ValidationOutcome, ValidationResult,
+    ValidationSubjectKind,
 };
 pub use verdict::{
     CanonAdjudication, CaseloadVerdict, VerdictStatus, normalize_compliance_score, sort_annotations,

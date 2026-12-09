@@ -300,7 +300,8 @@ fn append_github_step_summary(
         .create(true)
         .append(true)
         .open(summary_path)?;
-    let (total_errors, total_warnings) = tally_counts(validation);
+    let total_errors = validation.total_errors();
+    let total_warnings = validation.total_warnings();
     let status = if validation.has_errors {
         "Failed"
     } else {
@@ -310,8 +311,12 @@ fn append_github_step_summary(
     writeln!(
         file,
         "- **Candidate Canons Evaluated:** {}",
-        validation.results.len()
+        validation.canon_count()
     )?;
+    let policy_count = validation.policy_count();
+    if policy_count > 0 {
+        writeln!(file, "- **Policy Files Evaluated:** {policy_count}")?;
+    }
     writeln!(file, "- **Errors:** {total_errors}")?;
     writeln!(file, "- **Warnings:** {total_warnings}")?;
     Ok(())
@@ -323,7 +328,8 @@ fn render_stylish_output(
     verbose: bool,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
-    let (total_errors, total_warnings) = tally_counts(validation);
+    let total_errors = validation.total_errors();
+    let total_warnings = validation.total_warnings();
     let status = if validation.has_errors {
         "FAIL"
     } else {
@@ -334,8 +340,12 @@ fn render_stylish_output(
     writeln!(
         stdout,
         "  Canons Evaluated : {} canon(s)",
-        validation.results.len()
+        validation.canon_count()
     )?;
+    let policy_count = validation.policy_count();
+    if policy_count > 0 {
+        writeln!(stdout, "  Policy Files     : {policy_count} file(s)")?;
+    }
     writeln!(stdout, "  Errors           : {total_errors}")?;
     if !quiet {
         writeln!(stdout, "  Warnings         : {total_warnings}")?;
@@ -378,16 +388,6 @@ fn render_stylish_output(
     }
 
     Ok(())
-}
-
-fn tally_counts(validation: &CaseloadValidation) -> (usize, usize) {
-    let mut errors = 0usize;
-    let mut warnings = 0usize;
-    for meta in validation.results.values() {
-        errors += meta.error_count;
-        warnings += meta.warning_count;
-    }
-    (errors, warnings)
 }
 
 #[cfg(test)]
@@ -605,7 +605,9 @@ mod tests {
 
         #[test]
         fn test_stylish_clean_corpus_suppresses_pass_rows_unless_verbose() {
-            use crate::caseload::{CaseloadDiscovery, ValidatedCanonMetadata, ValidationOutcome};
+            use crate::caseload::{
+                CaseloadDiscovery, ValidationOutcome, ValidationResult, ValidationSubjectKind,
+            };
 
             let clean_canon = ".canons/cli/clean-rule.md";
             let all_clean_caseload = Caseload::new()
@@ -617,7 +619,8 @@ mod tests {
                     has_errors: false,
                     results: BTreeMap::from([(
                         clean_canon.to_string(),
-                        ValidatedCanonMetadata {
+                        ValidationResult {
+                            kind: ValidationSubjectKind::Canon,
                             result: ValidationOutcome::Pass,
                             warning_count: 0,
                             error_count: 0,
@@ -670,7 +673,9 @@ mod tests {
         }
 
         fn mixed_validation_caseload_bytes() -> Vec<u8> {
-            use crate::caseload::{CaseloadDiscovery, ValidatedCanonMetadata, ValidationOutcome};
+            use crate::caseload::{
+                CaseloadDiscovery, ValidationOutcome, ValidationResult, ValidationSubjectKind,
+            };
 
             let clean_canon = ".canons/cli/clean-rule.md";
             let warn_canon = ".canons/cli/warn-rule.md";
@@ -690,7 +695,8 @@ mod tests {
                     results: BTreeMap::from([
                         (
                             err_canon.to_string(),
-                            ValidatedCanonMetadata {
+                            ValidationResult {
+                                kind: ValidationSubjectKind::Canon,
                                 result: ValidationOutcome::Fail,
                                 warning_count: 0,
                                 error_count: 1,
@@ -708,7 +714,8 @@ mod tests {
                         ),
                         (
                             clean_canon.to_string(),
-                            ValidatedCanonMetadata {
+                            ValidationResult {
+                                kind: ValidationSubjectKind::Canon,
                                 result: ValidationOutcome::Pass,
                                 warning_count: 0,
                                 error_count: 0,
@@ -717,7 +724,8 @@ mod tests {
                         ),
                         (
                             warn_canon.to_string(),
-                            ValidatedCanonMetadata {
+                            ValidationResult {
+                                kind: ValidationSubjectKind::Canon,
                                 result: ValidationOutcome::Pass,
                                 warning_count: 1,
                                 error_count: 0,
@@ -857,6 +865,50 @@ mod tests {
             let val = resumed.validation.expect("validation");
             assert!(!val.has_errors);
             assert!(val.results.contains_key("inline:avoid-eval"));
+        }
+
+        #[test]
+        fn test_validate_all_canons_lints_policy_chains_yaml_and_reports_counts() {
+            let dir = TempDir::new("policy-chains-lint");
+            dir.write_file(
+                ".canons/items-must-hold.canon.md",
+                "Items MUST stay clean.\n",
+            );
+            dir.write_file(
+                ".canons/policy-chains.yaml",
+                "\
+canon-policy-chain:
+  - deny: \"builtin:**\"
+  - allow: \"builtin:cli/*\"
+  - deny: \"parents:**\"
+survey-context-chain:
+  - allow: \"**\"
+",
+            );
+
+            let args = ValidateArgs {
+                canons: CanonSelectionArgs {
+                    all_canons: true,
+                    no_builtins: true,
+                    ..CanonSelectionArgs::default()
+                },
+                max_warnings: Some(0),
+                ..ValidateArgs::default()
+            };
+            let mut stdout = Vec::new();
+            let err =
+                run_validate_in_workspace(&args, &mut Cursor::new(b""), &mut stdout, dir.path())
+                    .expect_err("policy warnings must trip --max-warnings 0");
+            assert_eq!(err.exit_code(), 1);
+
+            let out = String::from_utf8(stdout).expect("utf8");
+            assert!(out.contains("Canons Evaluated : 1 canon(s)"), "{out}");
+            assert!(out.contains("Policy Files     : 1 file(s)"), "{out}");
+            assert!(out.contains("Warnings         : 3"), "{out}");
+            assert!(out.contains(".canons/policy-chains.yaml:3:"), "{out}");
+            assert!(out.contains("unreachable-policy-entry"), "{out}");
+            assert!(out.contains("root-parents-selector-noop"), "{out}");
+            assert!(out.contains("prefer-all-sentinel"), "{out}");
         }
     }
 }

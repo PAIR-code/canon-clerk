@@ -34,7 +34,7 @@ use crate::canon::{Canon, CanonScope, CanonSourceKind, resolve_source_info};
 use crate::discover::glob_matcher::{
     GlobPattern, is_ignored_path, normalize_workspace_path, scope_relative_path,
 };
-use parse::parse_policy_file;
+pub(crate) use parse::parse_policy_file;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;

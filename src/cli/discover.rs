@@ -521,11 +521,13 @@ mod tests {
                 vec![".canons/rust-modules-must-compile.canon.md".to_string()]
             );
             let val = caseload.validation.expect("validation");
-            assert_eq!(val.results.len(), 1);
+            assert_eq!(val.canon_count(), 1);
+            assert_eq!(val.policy_count(), 1);
             assert!(
                 val.results
                     .contains_key(".canons/rust-modules-must-compile.canon.md")
             );
+            assert!(val.results.contains_key(".canons/policy-chains.yaml"));
         }
     }
 }
