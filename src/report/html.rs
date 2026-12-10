@@ -19,6 +19,7 @@ use super::html_sections::{write_matrix_card, write_trials_card};
 use super::model::ReportModel;
 use super::svg_charts::{escape_xml, format_ms, render_polarization_svg, render_waterfall_svg};
 use super::svg_sankey::render_sankey_svg;
+use super::svg_telemetry_charts::{render_burst_tpm_svg, render_token_volume_svg};
 use crate::caseload::VerdictStatus;
 use std::fmt::Write as _;
 
@@ -46,6 +47,7 @@ pub fn render_html(model: &ReportModel) -> String {
     write_kpi_strip(&mut out, model);
     write_sankey_card(&mut out, model);
     write_middle_charts(&mut out, model);
+    write_telemetry_charts(&mut out, model);
     write_matrix_card(&mut out, model);
     write_trials_card(&mut out, model);
 
@@ -190,4 +192,28 @@ fn write_middle_charts(out: &mut String, model: &ReportModel) {
         );
     }
     out.push_str("</div>\n");
+}
+
+fn write_telemetry_charts(out: &mut String, model: &ReportModel) {
+    let Some(tel) = &model.telemetry else {
+        return;
+    };
+    let tok_svg = render_token_volume_svg(tel);
+    let tpm_svg = render_burst_tpm_svg(tel);
+    let _ = writeln!(
+        out,
+        "<div class=\"two-col\">\
+         <section class=\"card\"><div>\
+         <h2>4. Token Volume by Stage</h2>\
+         <p class=\"sub\">Prompt vs. output &amp; reasoning token volume per stage.</p>\
+         <div class=\"legend\" style=\"margin-top:6px\">\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--chart-1)\"></span>Prompt</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--warning)\"></span>Output / Reasoning</span>\
+         </div></div><div class=\"svg-wrap\">{tok_svg}</div></section>\
+         <section class=\"card\"><div>\
+         <h2>5. Effective Burst Rate (TPM) by Stage</h2>\
+         <p class=\"sub\">Effective tokens-per-minute burst pressure (<code>tokens / duration</code>) and API call count.</p>\
+         </div><div class=\"svg-wrap\">{tpm_svg}</div></section>\
+         </div>"
+    );
 }
