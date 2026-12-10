@@ -12,293 +12,273 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! GitHub Flavored Markdown + Mermaid renderer for `canon-clerk report --format markdown`.
+//! GitHub Flavored Markdown + Mermaid renderer for `canon-clerk report --format markdown`,
+//! GitHub Check Runs (`--publish-github-check`), and `$GITHUB_STEP_SUMMARY`.
 
+use super::markdown_sections::{
+    write_docket_table, write_header, write_kpi_table, write_latency_mermaid, write_sieve_mermaid,
+    write_single_trial_record,
+};
 use super::model::{CanonFate, CanonLifecycle, ReportModel};
-use super::svg_charts::{format_ms, short_path};
-use super::telemetry_join::{TelemetrySummary, extract_diff_context};
-use crate::caseload::{CodeAnnotation, VerdictStatus};
 use std::fmt::Write as _;
+
+/// Options controlling GitHub Flavored Markdown + Mermaid rendering.
+#[derive(Debug, Clone, Default)]
+pub struct MarkdownRenderOptions<'a> {
+    /// Optional 1-click link to an externally hosted interactive HTML report (`--report-url`).
+    /// When `None`, no external interactive report link is rendered in the Markdown header.
+    pub report_url: Option<&'a str>,
+    /// Optional maximum Unicode character budget (e.g., GitHub's 65,535-char Checks API limit).
+    /// When `Some(limit)`, structure-aware progressive truncation guarantees output stays within
+    /// `limit` characters without breaking Mermaid fenced code blocks or `<details>` tags.
+    /// When `None`, the full Markdown document is rendered without character-budget truncation.
+    pub max_chars: Option<usize>,
+}
+
+/// Partitioned Markdown output for GitHub Check Runs (`output.summary` and `output.text`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckRunMarkdown {
+    /// Executive summary: headline, optional report link, KPI table, Mermaid sieve (and optional latency chart).
+    pub summary: String,
+    /// Detailed forensic body: collapsible `<details>` Trial Records and collapsible Active Docket Summary table.
+    /// `None` when there are neither trial records nor docketed canons.
+    pub text: Option<String>,
+}
 
 /// Renders a [`ReportModel`] as portable GitHub Flavored Markdown with Mermaid diagrams.
 pub fn render_markdown(model: &ReportModel) -> String {
-    let mut out = String::with_capacity(4096);
-    write_header(&mut out, model);
-    write_kpi_table(&mut out, model);
-    write_sieve_mermaid(&mut out, model);
-    if let Some(tel) = &model.telemetry {
-        write_latency_mermaid(&mut out, tel);
+    render_markdown_with_options(model, &MarkdownRenderOptions::default())
+}
+
+/// Renders a combined [`ReportModel`] Markdown document (suitable for `$GITHUB_STEP_SUMMARY`)
+/// with optional interactive report link and structure-aware character-budget truncation.
+pub fn render_markdown_with_options(
+    model: &ReportModel,
+    opts: &MarkdownRenderOptions<'_>,
+) -> String {
+    let mut out = render_summary_section(model, opts.report_url, opts.max_chars);
+    let remaining = opts
+        .max_chars
+        .map(|limit| limit.saturating_sub(char_len(&out)));
+    if let Some(details) = render_details_section(model, remaining) {
+        out.push_str(&details);
     }
-    write_trial_records(&mut out, model);
-    write_docket_table(&mut out, model);
     out
 }
 
-fn write_header(out: &mut String, model: &ReportModel) {
-    let headline = match model.verdict_status {
-        Some(VerdictStatus::Pass) => "Canon Clerk Report — PASS",
-        Some(VerdictStatus::Fail) => "Canon Clerk Report — FAIL",
-        None => "Canon Clerk Report — Partial Caseload",
-    };
-    let _ = writeln!(out, "# {headline}\n");
-    if let Some(title) = &model.pr_title {
-        let _ = writeln!(out, "**Filing:** `{title}`  ");
+/// Renders a [`ReportModel`] partitioned into GitHub Checks API `output.summary` and `output.text`,
+/// each independently honoring `opts.max_chars` via structure-aware progressive truncation.
+pub fn render_check_run_markdown(
+    model: &ReportModel,
+    opts: &MarkdownRenderOptions<'_>,
+) -> CheckRunMarkdown {
+    let summary = render_summary_section(model, opts.report_url, opts.max_chars);
+    let text = render_details_section(model, opts.max_chars);
+    CheckRunMarkdown { summary, text }
+}
+
+fn char_len(text: &str) -> usize {
+    text.chars().count()
+}
+
+fn truncate_plain_text(text: &str, max_chars: usize, notice: &str) -> String {
+    if char_len(text) <= max_chars {
+        return text.to_string();
     }
-    if let Some(summary) = &model.verdict_summary {
-        let _ = writeln!(out, "**Summary:** {summary}  ");
+    let notice_chars = char_len(notice);
+    if max_chars <= notice_chars {
+        return text.chars().take(max_chars).collect();
     }
+    let prefix: String = text.chars().take(max_chars - notice_chars).collect();
+    format!("{prefix}{notice}")
+}
+
+fn render_summary_section(
+    model: &ReportModel,
+    report_url: Option<&str>,
+    max_chars: Option<usize>,
+) -> String {
+    let mut header = String::with_capacity(512);
+    write_header(&mut header, model, report_url);
+
+    let mut kpi = String::with_capacity(512);
+    write_kpi_table(&mut kpi, model);
+
+    let mut sieve = String::new();
+    write_sieve_mermaid(&mut sieve, model);
+
+    let mut latency = String::new();
     if let Some(tel) = &model.telemetry {
-        let _ = writeln!(
-            out,
-            "**Telemetry:** `{}` wall-clock · `{}` total tokens (`{}` output tokens)\n",
-            format_ms(tel.total_duration_ms),
-            tel.total_tokens,
-            tel.total_completion_tokens
-        );
-    } else {
-        out.push('\n');
+        write_latency_mermaid(&mut latency, tel);
     }
+
+    let Some(limit) = max_chars else {
+        let mut out = String::with_capacity(header.len() + kpi.len() + sieve.len() + latency.len());
+        out.push_str(&header);
+        out.push_str(&kpi);
+        out.push_str(&sieve);
+        out.push_str(&latency);
+        return out;
+    };
+
+    let mut out = format!("{header}{kpi}");
+    if char_len(&out) > limit {
+        return truncate_plain_text(&out, limit, "\n\n...(truncated)");
+    }
+
+    if !sieve.is_empty() && char_len(&out) + char_len(&sieve) <= limit {
+        out.push_str(&sieve);
+    }
+    if !latency.is_empty() && char_len(&out) + char_len(&latency) <= limit {
+        out.push_str(&latency);
+    }
+    out
 }
 
-fn write_kpi_table(out: &mut String, model: &ReportModel) {
-    let f = &model.funnel;
-    let _ = writeln!(
-        out,
-        "| `discover` | `docket` | `admit` | `vet` | `audit` |\n\
-         | :---: | :---: | :---: | :---: | :---: |\n\
-         | **{}** candidates | **{}** active (*{}* dismissed) | **{}** cases · **{}** exhibits | **{}** vetted · **{}** contested | **{}** pass · **{}** fail |\n",
-        f.candidates,
-        f.docketed,
-        f.dismissed,
-        f.admitted_cases,
-        f.admitted_exhibits,
-        f.vetted,
-        f.contested,
-        f.audit_passed,
-        f.audit_failed
-    );
-}
-
-fn write_sieve_mermaid(out: &mut String, model: &ReportModel) {
-    let f = &model.funnel;
-    if f.candidates == 0 {
-        return;
-    }
-    let _ = writeln!(out, "## 1. The Caseload Sieve\n\n```mermaid\nflowchart LR");
-    let _ = writeln!(out, "    D[\"discover<br/>{} candidates\"]", f.candidates);
-    if f.docketed > 0 {
-        let _ = writeln!(
-            out,
-            "    D -->|{}| DK[\"docket<br/>{} active\"]",
-            f.docketed, f.docketed
-        );
-    }
-    if f.dismissed > 0 {
-        let _ = writeln!(
-            out,
-            "    D -.->|{}| DM[\"Dismissed<br/><0.50\"]",
-            f.dismissed
-        );
-    }
-    if f.admitted_cases > 0 {
-        let _ = writeln!(
-            out,
-            "    DK -->|{}| AD[\"admit<br/>{} exhibits\"]",
-            f.admitted_cases, f.admitted_exhibits
-        );
-    }
-    if f.excluded_cases > 0 {
-        let _ = writeln!(out, "    DK -.->|{}| EX[\"No Exhibits\"]", f.excluded_cases);
-    }
-    if f.contested > 0 {
-        let _ = writeln!(
-            out,
-            "    AD -->|{}| CT[\"Contested<br/><0.80\"]",
-            f.contested
-        );
-    }
-    if f.vetted > 0 {
-        let _ = writeln!(out, "    AD -->|{}| VT[\"Vetted<br/>0 out tok\"]", f.vetted);
-    }
-    if f.audit_failed > 0 {
-        let _ = writeln!(
-            out,
-            "    CT -->|{}| FL[\"FAIL ({})\"]",
-            f.audit_failed, f.audit_failed
-        );
-    }
-    if f.audit_passed > 0 {
-        let _ = writeln!(
-            out,
-            "    CT -->|{}| PA[\"PASS ({})\"]",
-            f.audit_passed, f.audit_passed
-        );
-    }
-    if f.vetted > 0 {
-        let _ = writeln!(
-            out,
-            "    VT -->|{}| PV[\"PASS on papers ({})\"]",
-            f.vetted, f.vetted
-        );
-    }
-    let _ = writeln!(out, "```\n");
-}
-
-fn write_latency_mermaid(out: &mut String, telemetry: &TelemetrySummary) {
-    let stages: Vec<_> = telemetry
-        .stages
-        .iter()
-        .filter(|s| s.duration_ms > 0)
-        .collect();
-    if stages.is_empty() {
-        return;
-    }
-    let max_ms = stages.iter().map(|s| s.duration_ms).max().unwrap_or(100);
-    let y_max = ((max_ms / 1000) + 1) * 1000;
-    let labels: Vec<&str> = stages.iter().map(|s| s.stage.as_str()).collect();
-    let values: Vec<String> = stages.iter().map(|s| s.duration_ms.to_string()).collect();
-
-    let _ = writeln!(
-        out,
-        "## 2. Stage Latency (`--log-file`)\n\n```mermaid\nxychart-beta"
-    );
-    let _ = writeln!(out, "    title \"Wall-Clock Latency by Stage (ms)\"");
-    let _ = writeln!(out, "    x-axis [{}]", labels.join(", "));
-    let _ = writeln!(out, "    y-axis \"Duration (ms)\" 0 --> {y_max}");
-    let _ = writeln!(out, "    bar [{}]", values.join(", "));
-    let _ = writeln!(out, "```\n");
-}
-
-fn write_trial_records(out: &mut String, model: &ReportModel) {
-    let trials: Vec<&CanonLifecycle> = model
+fn render_details_section(model: &ReportModel, max_chars: Option<usize>) -> Option<String> {
+    let (failing_trials, passing_trials): (Vec<&CanonLifecycle>, Vec<&CanonLifecycle>) = model
         .canons
         .iter()
         .filter(|c| c.audit_summary.is_some())
-        .collect();
-    if trials.is_empty() {
-        return;
-    }
-    let _ = writeln!(out, "## Forensic Trial Records ({})\n", trials.len());
-    for c in trials {
-        let open = if c.fate == CanonFate::Fail {
-            " open"
-        } else {
-            ""
-        };
-        let status_lbl = match c.audit_status {
-            Some(VerdictStatus::Fail) => "FAIL",
-            Some(VerdictStatus::Pass) => "PASS",
-            None => "AUDIT",
-        };
-        let score = c.audit_score.map(|s| format!("{s:.2}")).unwrap_or_default();
-        let _ = writeln!(
-            out,
-            "<details{open}>\n<summary><strong>{status_lbl} ({score})</strong> — <code>{}</code></summary>\n",
-            c.canon_path
-        );
-        let admitted: Vec<&str> = c
-            .exhibits
-            .iter()
-            .filter(|e| e.admitted)
-            .map(|e| e.exhibit_path.as_str())
-            .collect();
-        if !admitted.is_empty() {
-            let _ = writeln!(out, "**Admitted exhibits:** `{}`\n", admitted.join("`, `"));
-        }
-        if let Some(summary) = &c.audit_summary {
-            let _ = writeln!(out, "{summary}\n");
-        }
-        for ann in &c.annotations {
-            write_markdown_annotation(
-                out,
-                ann,
-                model.diff_patches.get(&ann.path).map(String::as_str),
-            );
-        }
-        let _ = writeln!(out, "</details>\n");
-    }
-}
+        .partition(|c| c.fate == CanonFate::Fail);
 
-fn write_markdown_annotation(out: &mut String, ann: &CodeAnnotation, patch: Option<&str>) {
-    let span = if ann.start_line == ann.end_line {
-        format!("L{}", ann.start_line)
-    } else {
-        format!("L{}-L{}", ann.start_line, ann.end_line)
-    };
-    let _ = writeln!(
-        out,
-        "**`{}:{span}`** (`{}`)\n",
-        ann.path,
-        ann.annotation_level.as_str()
-    );
-    if let Some(raw_patch) = patch {
-        let lines = extract_diff_context(raw_patch, ann.start_line..=ann.end_line, 2);
-        if !lines.is_empty() {
-            let _ = writeln!(out, "```diff");
-            for l in lines {
-                let _ = writeln!(out, "{} {}", l.prefix, l.text);
+    let mut docket_table = String::new();
+    write_docket_table(&mut docket_table, model);
+
+    if failing_trials.is_empty() && passing_trials.is_empty() && docket_table.is_empty() {
+        return None;
+    }
+
+    let total_trials = failing_trials.len() + passing_trials.len();
+
+    let Some(limit) = max_chars else {
+        let mut out = String::with_capacity(2048);
+        if total_trials > 0 {
+            let _ = writeln!(out, "## Forensic Trial Records ({total_trials})\n");
+            for c in failing_trials.iter().chain(passing_trials.iter()) {
+                write_single_trial_record(&mut out, c, model);
             }
-            let _ = writeln!(out, "```\n");
+        }
+        out.push_str(&docket_table);
+        return Some(out);
+    };
+
+    let mut out = String::with_capacity(2048.min(limit));
+    let mut omitted_failing = 0usize;
+    let mut omitted_passing = 0usize;
+    let mut docket_omitted = false;
+    let has_docket = !docket_table.is_empty();
+
+    if total_trials > 0 {
+        let heading = format!("## Forensic Trial Records ({total_trials})\n\n");
+        let all_omitted_notice =
+            format_omission_notice(failing_trials.len(), passing_trials.len(), has_docket);
+        if char_len(&heading) + char_len(&all_omitted_notice) <= limit {
+            out.push_str(&heading);
+
+            for (idx, c) in failing_trials.iter().enumerate() {
+                let mut block = String::new();
+                write_single_trial_record(&mut block, c, model);
+                let rem_fail = failing_trials.len() - idx - 1;
+                let reserve = char_len(&format_omission_notice(
+                    rem_fail,
+                    passing_trials.len(),
+                    has_docket,
+                ));
+                if char_len(&out) + char_len(&block) + reserve <= limit {
+                    out.push_str(&block);
+                } else {
+                    let avail = limit.saturating_sub(char_len(&out) + reserve);
+                    if let Some(compact) = render_compact_failing_trial(c, avail) {
+                        out.push_str(&compact);
+                    } else {
+                        omitted_failing = failing_trials.len() - idx;
+                        break;
+                    }
+                }
+            }
+
+            if omitted_failing == 0 {
+                for (idx, c) in passing_trials.iter().enumerate() {
+                    let mut block = String::new();
+                    write_single_trial_record(&mut block, c, model);
+                    let rem_pass = passing_trials.len() - idx - 1;
+                    let reserve = char_len(&format_omission_notice(0, rem_pass, has_docket));
+                    if char_len(&out) + char_len(&block) + reserve <= limit {
+                        out.push_str(&block);
+                    } else {
+                        omitted_passing = passing_trials.len() - idx;
+                        break;
+                    }
+                }
+            } else {
+                omitted_passing = passing_trials.len();
+            }
+        } else {
+            omitted_failing = failing_trials.len();
+            omitted_passing = passing_trials.len();
         }
     }
-    let _ = writeln!(out, "> {}\n", ann.message);
+
+    if has_docket {
+        if omitted_failing == 0
+            && omitted_passing == 0
+            && char_len(&out) + char_len(&docket_table) <= limit
+        {
+            out.push_str(&docket_table);
+        } else {
+            docket_omitted = true;
+        }
+    }
+
+    let notice = format_omission_notice(omitted_failing, omitted_passing, docket_omitted);
+    if !notice.is_empty() && char_len(&out) + char_len(&notice) <= limit {
+        out.push_str(&notice);
+    }
+
+    if out.is_empty() { None } else { Some(out) }
 }
 
-fn write_docket_table(out: &mut String, model: &ReportModel) {
-    let docketed: Vec<&CanonLifecycle> = model.canons.iter().filter(|c| c.docketed).collect();
-    if docketed.is_empty() {
-        return;
+fn format_omission_notice(
+    omitted_failing: usize,
+    omitted_passing: usize,
+    docket_omitted: bool,
+) -> String {
+    let mut parts = Vec::new();
+    if omitted_failing > 0 {
+        parts.push(format!("{omitted_failing} failing trial record(s)"));
     }
-    let _ = writeln!(
-        out,
-        "## Active Docket Summary ({})\n\n<details>\n<summary>Expand {} docketed canon(s)</summary>\n",
-        docketed.len(),
-        docketed.len()
-    );
-    let _ = writeln!(
-        out,
-        "| Canon | `docket` | Admitted Exhibits | `vet` | Outcome |"
-    );
-    let _ = writeln!(out, "| :--- | :---: | :--- | :---: | :---: |");
-    for c in docketed {
-        let dk = c
-            .docket_score
-            .map(|s| format!("`{s:.2}`"))
-            .unwrap_or_else(|| "—".to_string());
-        let vt = c
-            .vet_score
-            .map(|s| format!("`{s:.2}`"))
-            .unwrap_or_else(|| "—".to_string());
-        let admitted: Vec<String> = c
-            .exhibits
-            .iter()
-            .filter(|e| e.admitted)
-            .map(|e| {
-                format!(
-                    "`{}` ({:.2})",
-                    short_path(&e.exhibit_path),
-                    e.admissibility_score
-                )
-            })
-            .collect();
-        let ex_cell = if admitted.is_empty() {
-            "*none*".to_string()
-        } else {
-            admitted.join(", ")
-        };
-        let outcome = match c.fate {
-            CanonFate::Fail => format!("**FAIL** `{:.2}`", c.audit_score.unwrap_or(0.0)),
-            CanonFate::AuditPass => format!("**PASS** `{:.2}`", c.audit_score.unwrap_or(1.0)),
-            CanonFate::Vetted => "vetted".to_string(),
-            CanonFate::AdmitExcluded => "0 exhibits".to_string(),
-            CanonFate::DocketDismissed => "dismissed".to_string(),
-            CanonFate::Pending => "pending".to_string(),
-        };
-        let _ = writeln!(
-            out,
-            "| `{}` | {dk} | {ex_cell} | {vt} | {outcome} |",
-            c.canon_path
-        );
+    if omitted_passing > 0 {
+        parts.push(format!("{omitted_passing} passing trial record(s)"));
     }
-    let _ = writeln!(out, "\n</details>");
+    if docket_omitted {
+        parts.push("the Active Docket Summary table".to_string());
+    }
+    if parts.is_empty() {
+        return String::new();
+    }
+    let joined = match parts.as_slice() {
+        [only] => only.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [first, second, third] => format!("{first}, {second}, and {third}"),
+        _ => parts.join(", "),
+    };
+    format!("> *Note: {joined} omitted to fit GitHub's 65,535-character limit.*\n")
+}
+
+fn render_compact_failing_trial(c: &CanonLifecycle, max_chars: usize) -> Option<String> {
+    let score = c.audit_score.map(|s| format!("{s:.2}")).unwrap_or_default();
+    let prefix = format!(
+        "<details open>\n<summary><strong>FAIL ({score})</strong> — <code>{}</code></summary>\n\n",
+        c.canon_path
+    );
+    let suffix = "\n\n</details>\n\n";
+    let wrapper_chars = char_len(&prefix) + char_len(suffix);
+    if max_chars <= wrapper_chars + 16 {
+        return None;
+    }
+    let body_budget = max_chars - wrapper_chars;
+    let raw_summary = c.audit_summary.as_deref().unwrap_or_default();
+    let truncated_body = truncate_plain_text(raw_summary, body_budget, "… *(truncated)*");
+    Some(format!("{prefix}{truncated_body}{suffix}"))
 }

@@ -51,6 +51,9 @@ pub const DEFAULT_GITHUB_BYPASS_LABEL: &str = "skip-audit";
 /// Environment variable supplying a fallback GitHub PR bypass label name when `--github-bypass-label` is omitted.
 pub const ENV_CANON_CLERK_GITHUB_BYPASS_LABEL: &str = "CANON_CLERK_GITHUB_BYPASS_LABEL";
 
+/// Environment variable supplying a fallback URL to an externally hosted interactive HTML report when `--report-url` is omitted.
+pub const ENV_CANON_CLERK_REPORT_URL: &str = "CANON_CLERK_REPORT_URL";
+
 /// Environment variable overriding the GitHub REST API base URL.
 pub const ENV_GITHUB_API_URL: &str = "GITHUB_API_URL";
 

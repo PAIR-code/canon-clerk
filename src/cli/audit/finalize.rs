@@ -38,6 +38,7 @@ pub(super) struct AuditOutputContext<'a> {
     pub(super) env: &'a BTreeMap<String, String>,
     pub(super) stdout: &'a mut dyn Write,
     pub(super) github_target: Option<&'a GithubCheckTarget>,
+    pub(super) report_url: Option<&'a str>,
 }
 
 pub(super) fn finalize_verdict_and_exit_code(
@@ -47,8 +48,20 @@ pub(super) fn finalize_verdict_and_exit_code(
     output_ctx: &mut AuditOutputContext<'_>,
 ) -> Result<Caseload, CliError> {
     args.io.write_output_caseload(&caseload)?;
-    render_audit_output(args, &caseload, wm, output_ctx.env, output_ctx.stdout)?;
-    publish_github_check_if_enabled(args, &caseload, wm, output_ctx.github_target)?;
+    render_audit_output(
+        args,
+        &caseload,
+        wm,
+        output_ctx.report_url,
+        output_ctx.env,
+        output_ctx.stdout,
+    )?;
+    publish_github_check_if_enabled(
+        args,
+        &caseload,
+        output_ctx.github_target,
+        output_ctx.report_url,
+    )?;
     if caseload
         .verdict
         .as_ref()
@@ -77,10 +90,16 @@ pub(super) fn finish_zero_candidate_audit(
         args,
         &short_circuited,
         &wm,
+        output_ctx.report_url,
         output_ctx.env,
         output_ctx.stdout,
     )?;
-    publish_github_check_if_enabled(args, &short_circuited, &wm, output_ctx.github_target)?;
+    publish_github_check_if_enabled(
+        args,
+        &short_circuited,
+        output_ctx.github_target,
+        output_ctx.report_url,
+    )?;
     Ok(short_circuited)
 }
 
@@ -101,9 +120,21 @@ pub(super) fn handle_validation_failure(
         thresholds,
     );
     if resolve_effective_format(args, output_ctx.env) != AuditFormat::Compact {
-        render_audit_output(args, caseload, &wm, output_ctx.env, output_ctx.stdout)?;
+        render_audit_output(
+            args,
+            caseload,
+            &wm,
+            output_ctx.report_url,
+            output_ctx.env,
+            output_ctx.stdout,
+        )?;
     }
-    publish_github_check_if_enabled(args, caseload, &wm, output_ctx.github_target)?;
+    publish_github_check_if_enabled(
+        args,
+        caseload,
+        output_ctx.github_target,
+        output_ctx.report_url,
+    )?;
 
     let total_errors: usize = caseload.validation.as_ref().map_or(1, |v| v.total_errors());
     Err(CliError::runtime(format!(
