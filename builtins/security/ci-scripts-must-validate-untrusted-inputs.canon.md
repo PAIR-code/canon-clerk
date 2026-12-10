@@ -18,7 +18,7 @@ tags:
   - security
   - ci
 ---
-CI scripts and workflow steps consuming untrusted external inputs MUST validate them against an explicit allowlist before interpolating them into filesystem paths, version-control references, or shell commands.
+Untrusted external inputs consumed by CI scripts or workflow steps MUST be validated against an explicit allowlist before interpolation into filesystem paths, version-control references, or shell commands.
 
 Precedent: GitHub Actions Security Hardening (Untrusted Input); OWASP Input Validation Cheat Sheet.
 

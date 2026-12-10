@@ -18,7 +18,7 @@ tags:
   - security
   - ci
 ---
-CI scripts and workflow steps handling authentication tokens or secrets MUST NOT expose those credentials to command logs, execution traces, or persistent workspace files.
+Authentication tokens and secrets handled in CI scripts or workflow steps MUST NOT be exposed to command logs, execution traces, or persistent workspace files.
 
 Precedent: GitHub Actions Security Hardening (Using Secrets); OWASP Secrets Management Cheat Sheet.
 
