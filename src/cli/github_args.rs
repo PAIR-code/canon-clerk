@@ -396,6 +396,9 @@ impl GithubCheckArgs {
 
     /// Resolves and validates the optional interactive HTML report URL (`--report-url` > `CANON_CLERK_REPORT_URL`).
     ///
+    /// Returns `Ok(None)` when `--report-url` is omitted and `CANON_CLERK_REPORT_URL` is unset or
+    /// blank, meaning no interactive HTML report link will be rendered.
+    ///
     /// Fails fast with exit code `2` if an explicitly supplied URL is empty, contains whitespace,
     /// or does not use an `http://` or `https://` scheme with a non-empty host.
     pub fn resolve_report_url(
