@@ -43,6 +43,11 @@ Options:
   --allow-missing-shellcheck  Warn instead of failing when shellcheck is not installed
                               (fallback env: CANON_CLERK_ALLOW_MISSING_SHELLCHECK=1)
   -h, --help                  Show this help message and exit
+
+Examples:
+  ./scripts/check-scripts.sh
+  ./scripts/check-scripts.sh --allow-missing-shellcheck
+  CANON_CLERK_ALLOW_MISSING_SHELLCHECK=1 ./scripts/check.sh
 EOF
             exit 0
             ;;

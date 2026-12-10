@@ -6,9 +6,9 @@ trigger-policy-chain:
   - allow: ".circleci/**"
   - allow: "azure-pipelines.yml"
   - allow: "Jenkinsfile"
-  - allow: ".github/**"
+  - allow: "{.github,.gitlab,.buildkite}/**"
     file-type: programming
-  - allow: "{scripts,bin,tools,ci,hack}/**"
+  - allow: "**/{scripts,bin,tools,ci,hack}/**"
     file-type: programming
   - allow: all
     file-type: shell
