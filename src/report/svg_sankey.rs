@@ -38,7 +38,7 @@ struct SankeyLink {
     tip: String,
 }
 
-const COL_TOP_Y: [f64; 5] = [44.0, 42.0, 42.0, 42.0, 36.0];
+const TOP_RAIL_Y: f64 = 42.0;
 const MIN_NODE_GAP: f64 = 20.0;
 const BASE_VIEWBOX_H: f64 = 292.0;
 const BOTTOM_PADDING: f64 = 24.0;
@@ -73,7 +73,7 @@ fn layout_sankey_columns<F>(nodes: &mut [SankeyNode], bh: F) -> f64
 where
     F: Fn(usize) -> f64,
 {
-    let mut next_y = COL_TOP_Y;
+    let mut next_y = [TOP_RAIL_Y; 5];
     let mut max_bottom = 0.0_f64;
     for node in nodes.iter_mut() {
         if node.val == 0 {
@@ -481,8 +481,8 @@ mod tests {
             "only PASS audited should appear in col 4"
         );
         assert!(
-            (col4_rects[0].1 - 36.0).abs() < 0.1,
-            "PASS audited should align to top rail y=36.0, got {}",
+            (col4_rects[0].1 - TOP_RAIL_Y).abs() < 0.1,
+            "PASS audited should align to top rail y={TOP_RAIL_Y}, got {}",
             col4_rects[0].1
         );
         assert!(
@@ -513,7 +513,7 @@ mod tests {
             .filter(|(x, _, _)| (*x - 706.0).abs() < 0.5)
             .collect();
         assert_eq!(col4_rects.len(), 2);
-        assert!((col4_rects[0].1 - 36.0).abs() < 0.1);
+        assert!((col4_rects[0].1 - TOP_RAIL_Y).abs() < 0.1);
         assert!(
             col4_rects[1].1 >= col4_rects[0].1 + col4_rects[0].2 + MIN_NODE_GAP - 0.2,
             "PASS audited must stack cleanly below FAIL without overlap"
