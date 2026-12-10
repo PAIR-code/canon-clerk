@@ -194,7 +194,7 @@ BASE_COMMIT="$(git merge-base "$BASE_REF" HEAD)"
 CHANGED_FILES="$(git diff --name-only "$BASE_COMMIT")"
 
 # 4. Conditional checks based on modified paths
-if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^\.github/(settings\.yml|scripts/repo_settings\.py|workflows/repo-metadata-check\.yml)$'; then
+if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^\.github/(settings\.json|scripts/repo_settings\.py|workflows/repo-metadata-check\.yml)$'; then
   python3 .github/scripts/repo_settings.py check
 fi
 

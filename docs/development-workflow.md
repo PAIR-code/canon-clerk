@@ -181,7 +181,7 @@ Prompt your assistant:
 > *"Run pre-flight checks with title `feat(cli): add new flag (#123)`"*  
 > *"Verify my changes before opening a PR"*
 
-**What happens:** Your assistant activates the `pr-preflight` skill in `.agents/skills/pr-preflight/`, validates the proposed PR title against `.github/workflows/pr-title-lint.yml`, runs `./scripts/check.sh`, runs conditional checks when `.github/settings.yml` or `.github/workflows/` are touched, and executes live `canon-clerk audit` against the `upstream/main` merge-base with `--pr-title` and optional `--pr-body-file` forwarded.
+**What happens:** Your assistant activates the `pr-preflight` skill in `.agents/skills/pr-preflight/`, validates the proposed PR title against `.github/workflows/pr-title-lint.yml`, runs `./scripts/check.sh`, runs conditional checks when `.github/settings.json` or `.github/workflows/` are touched, and executes live `canon-clerk audit` against the `upstream/main` merge-base with `--pr-title` and optional `--pr-body-file` forwarded.
 
 #### Under the Hood & Manual Fallback
 Under the hood, the assistant runs the composite script in `.agents/skills/pr-preflight/scripts/`:

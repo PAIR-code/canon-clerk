@@ -19,7 +19,6 @@ Sequestered in .github/scripts to avoid toolchain dependencies in the core proje
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -27,61 +26,37 @@ from pathlib import Path
 
 
 def load_settings(file_path: Path) -> dict:
-    """Loads and validates repository settings YAML."""
+    """Loads and validates repository settings JSON.
+
+    Raises:
+        FileNotFoundError: If ``file_path`` does not exist or is not a file.
+        json.JSONDecodeError: If the file contains invalid JSON syntax.
+        ValueError: If the root object, ``repository`` field, or
+            ``repository.topics`` field does not match the expected type.
+    """
     if not file_path.is_file():
         raise FileNotFoundError(f"Settings file not found: {file_path}")
 
-    content = file_path.read_text(encoding="utf-8")
+    with file_path.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
 
-    try:
-        import yaml
-        data = yaml.safe_load(content)
-        repo_data = data.get("repository", {}) if isinstance(data, dict) else {}
-        return {
-            "name": repo_data.get("name", ""),
-            "description": repo_data.get("description", ""),
-            "homepage": repo_data.get("homepage", ""),
-            "topics": [str(t).lower() for t in repo_data.get("topics", []) if t],
-        }
-    except ImportError:
-        # Graceful fallback when PyYAML is not installed locally
-        desc = ""
-        homepage = ""
-        name = ""
-        topics = []
-        in_topics = False
+    if not isinstance(data, dict):
+        raise ValueError("Settings JSON root must be an object.")
 
-        for raw_line in content.splitlines():
-            line = raw_line.strip()
-            if not line or line.startswith("#"):
-                continue
+    repo_data = data.get("repository", {})
+    if not isinstance(repo_data, dict):
+        raise ValueError("Settings JSON 'repository' field must be an object.")
 
-            if line.startswith("name:"):
-                name = line.split(":", 1)[1].strip().strip("\"'")
-                in_topics = False
-            elif line.startswith("description:"):
-                desc = line.split(":", 1)[1].strip().strip("\"'")
-                in_topics = False
-            elif line.startswith("homepage:"):
-                homepage = line.split(":", 1)[1].strip().strip("\"'")
-                in_topics = False
-            elif line.startswith("topics:"):
-                in_topics = True
-            elif in_topics:
-                if line.startswith("-"):
-                    # Strip comments on the same line
-                    topic_val = line.lstrip("-").strip().split("#")[0].strip().strip("\"'")
-                    if topic_val:
-                        topics.append(topic_val.lower())
-                elif ":" in line:
-                    in_topics = False
+    raw_topics = repo_data.get("topics", [])
+    if not isinstance(raw_topics, list):
+        raise ValueError("Settings JSON 'repository.topics' field must be a list.")
 
-        return {
-            "name": name,
-            "description": desc,
-            "homepage": homepage,
-            "topics": topics,
-        }
+    return {
+        "name": repo_data.get("name", ""),
+        "description": repo_data.get("description", ""),
+        "homepage": repo_data.get("homepage", ""),
+        "topics": [str(t).lower() for t in raw_topics if t],
+    }
 
 
 def resolve_target_repo(specified_repo: str | None) -> str:
@@ -97,6 +72,8 @@ def resolve_target_repo(specified_repo: str | None) -> str:
                 text=True,
                 check=False,
             )
+            if res.returncode != 0:
+                continue
             url = res.stdout.strip()
             match = re.search(r"(?:github\.com[:/])([^/]+)/([^/.]+?)(?:\.git)?$", url)
             if match:
@@ -218,7 +195,7 @@ def apply_settings(repo: str, diff: dict, desired: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Declarative GitHub repository metadata manager")
     parser.add_argument("command", choices=["check", "sync"], help="Action: 'check' (validate & diff) or 'sync' (apply)")
-    parser.add_argument("--file", default=".github/settings.yml", help="Path to settings YAML file")
+    parser.add_argument("--file", default=".github/settings.json", help="Path to settings JSON file")
     parser.add_argument("--repo", default=None, help="Target GitHub repository")
     parser.add_argument("--dry-run", action="store_true", help="Show diff without applying changes")
     args = parser.parse_args()
@@ -228,7 +205,7 @@ def main() -> int:
 
     try:
         settings = load_settings(file_path)
-        print("✓ Settings YAML syntax and schema validated successfully.")
+        print("✓ Settings JSON syntax and schema validated successfully.")
     except Exception as err:
         print(f"Error: {err}", file=sys.stderr)
         return 1

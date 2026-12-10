@@ -34,26 +34,29 @@ if [ -z "${RUSTFLAGS+set}" ] && command -v mold >/dev/null 2>&1; then
     export RUSTFLAGS="-C link-arg=-fuse-ld=mold"
 fi
 
-echo "=== 1/7: Checking License Headers ==="
+echo "=== 1/8: Checking License Headers ==="
 ./scripts/check-license.sh
 
-echo "=== 2/7: Checking File Size Bounds ==="
+echo "=== 2/8: Checking File Size Bounds ==="
 ./scripts/check-file-size.sh
 
-echo "=== 3/7: Checking Canon Corpus Taxonomy ==="
+echo "=== 3/8: Checking Canon Corpus Taxonomy ==="
 ./scripts/check-canons.sh
 
-echo "=== 4/7: Checking Code Formatting ==="
+echo "=== 4/8: Checking Repo & CI Scripts ==="
+./scripts/check-scripts.sh
+
+echo "=== 5/8: Checking Code Formatting ==="
 cargo fmt --check
 
-echo "=== 5/7: Running Clippy Lints ==="
+echo "=== 6/8: Running Clippy Lints ==="
 cargo clippy --all-targets --all-features -- -D warnings
 
-echo "=== 6/7: Running Test Suite (CI-env canary) ==="
+echo "=== 7/8: Running Test Suite (CI-env canary) ==="
 # Canary: inject GITHUB_ACTIONS=true so any test leaking ambient CI env fails locally.
 GITHUB_ACTIONS=true cargo test
 
-echo "=== 7/7: Validating Repository Canons ==="
+echo "=== 8/8: Validating Repository Canons ==="
 cargo run --locked -- validate --all-canons --max-warnings 0
 
 echo ""

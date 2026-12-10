@@ -139,7 +139,7 @@ Canon Clerk embeds a production-grade corpus of **modular, domain-scoped `builti
 | 🧪 **Testing** | [`builtins/testing/`](builtins/testing/) | Single-purpose test inputs, behavioral contract assertions, topical sub-suite structure, live-service test segregation, and change-detector prohibition. |
 | 🔖 **Versioning** | [`builtins/versioning/`](builtins/versioning/) | Omission of speculative backwards-compatibility shims during pre-`1.0` (`0.y.z`) refactors. |
 | 🎨 **Visual Identity** | [`builtins/visual-identity/`](builtins/visual-identity/) | Standalone brand iconography isolation, transparent canvas defaults, and defringed alpha perimeter standards. |
-| 🏛️ **Repo-Local Dogfooding** | [`.canons/`](.canons/) | Repository-specific dogfood policies: conceptual architecture docs, curated `llms.txt` indexing, spec alignment, `.github/settings.yml` metadata parity, third-party GitHub App restrictions, and portable built-in standards. |
+| 🏛️ **Repo-Local Dogfooding** | [`.canons/`](.canons/) | Repository-specific dogfood policies: conceptual architecture docs, curated `llms.txt` indexing, spec alignment, `.github/settings.json` metadata parity, third-party GitHub App restrictions, and portable built-in standards. |
 
 ### Adopting Canons Alongside the CLI
 
