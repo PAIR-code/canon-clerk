@@ -12,27 +12,26 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::common::{self, bin_path};
+use crate::common::{self, hermetic_command};
 use canon_clerk::Caseload;
-use std::process::Command;
 
 #[test]
 fn test_cli_vet_guards_and_zero_candidate_short_circuit() {
     // 1. Case-or-Controversy guard exits 2
-    let vet_all_canons_no_filing = Command::new(bin_path())
+    let vet_all_canons_no_filing = hermetic_command()
         .args(["vet", "--all-canons"])
         .output()
         .expect("execute canon-clerk vet --all-canons");
     assert_eq!(vet_all_canons_no_filing.status.code(), Some(2));
 
     // 2. Invalid --vet-concurrency 0 and out-of-closure --audit-threshold exit 2
-    let vet_zero_conc = Command::new(bin_path())
+    let vet_zero_conc = hermetic_command()
         .args(["vet", "src/lib.rs", "--vet-concurrency", "0"])
         .output()
         .expect("execute canon-clerk vet --vet-concurrency 0");
     assert_eq!(vet_zero_conc.status.code(), Some(2));
 
-    let vet_out_of_closure = Command::new(bin_path())
+    let vet_out_of_closure = hermetic_command()
         .args(["vet", "src/lib.rs", "--audit-threshold", "0.5"])
         .output()
         .expect("execute canon-clerk vet --audit-threshold 0.5");
@@ -40,7 +39,7 @@ fn test_cli_vet_guards_and_zero_candidate_short_circuit() {
 
     // 3. Zero-candidate short-circuit exits 0 without API keys and attaches empty .vetting
     let ws = common::TempCanonWorkspace::new("vet");
-    let vet_zero_cand = Command::new(bin_path())
+    let vet_zero_cand = hermetic_command()
         .current_dir(ws.path())
         .args([
             "vet",
@@ -49,9 +48,6 @@ fn test_cli_vet_guards_and_zero_candidate_short_circuit() {
             "src/lib.rs",
             "--json",
         ])
-        .env_remove("GEMINI_API_KEY")
-        .env_remove("TYPESAFE_API_KEY")
-        .env("XDG_CONFIG_HOME", "/nonexistent-canon-clerk-xdg-dir")
         .output()
         .expect("execute canon-clerk vet zero-candidate run");
     assert_eq!(vet_zero_cand.status.code(), Some(0));

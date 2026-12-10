@@ -12,15 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::common::{self, bin_path};
+use crate::common::{self, hermetic_command};
 use canon_clerk::{Caseload, PipelineStage, TelemetryEvent};
 use std::fs;
-use std::process::Command;
 use std::time::Instant;
 
 #[test]
 fn test_cli_version_flag() {
-    let output = Command::new(bin_path())
+    let output = hermetic_command()
         .arg("--version")
         .output()
         .expect("failed to execute canon-clerk");
@@ -35,7 +34,7 @@ fn test_cli_version_flag() {
 
 #[test]
 fn test_cli_version_short_flag() {
-    let output = Command::new(bin_path())
+    let output = hermetic_command()
         .arg("-V")
         .output()
         .expect("failed to execute canon-clerk");
@@ -50,7 +49,7 @@ fn test_cli_version_short_flag() {
 
 #[test]
 fn test_cli_help_flag() {
-    let output = Command::new(bin_path())
+    let output = hermetic_command()
         .arg("--help")
         .output()
         .expect("failed to execute canon-clerk");
@@ -77,7 +76,7 @@ fn test_cli_help_flag() {
 
 #[test]
 fn test_cli_help_short_flag() {
-    let output = Command::new(bin_path())
+    let output = hermetic_command()
         .arg("-h")
         .output()
         .expect("failed to execute canon-clerk");
@@ -89,7 +88,7 @@ fn test_cli_help_short_flag() {
 
 #[test]
 fn test_cli_no_args_displays_help() {
-    let output = Command::new(bin_path())
+    let output = hermetic_command()
         .output()
         .expect("failed to execute canon-clerk");
 
@@ -103,7 +102,7 @@ fn test_cli_no_args_displays_help() {
 
 #[test]
 fn test_cli_invalid_flag_exits_with_code_2() {
-    let output = Command::new(bin_path())
+    let output = hermetic_command()
         .arg("--nonexistent-flag")
         .output()
         .expect("failed to execute canon-clerk");
@@ -122,7 +121,7 @@ fn test_cli_invalid_flag_exits_with_code_2() {
 
 #[test]
 fn test_cli_targets_positional_execution() {
-    let output = Command::new(bin_path())
+    let output = hermetic_command()
         .arg("src/lib.rs")
         .arg("README.md")
         .output()
@@ -133,7 +132,7 @@ fn test_cli_targets_positional_execution() {
 
 #[test]
 fn test_cli_verbose_diagnostic_emits_to_stderr() {
-    let output = Command::new(bin_path())
+    let output = hermetic_command()
         .arg("-v")
         .arg("src/lib.rs")
         .output()
@@ -150,21 +149,21 @@ fn test_cli_verbose_diagnostic_emits_to_stderr() {
 #[test]
 fn test_cli_subcommand_dispatch_routes_exit_codes() {
     // Verify top-level binary routes subcommand usage errors to exit code 2
-    let fail_out = Command::new(bin_path())
+    let fail_out = hermetic_command()
         .arg("intake")
         .output()
         .expect("failed to execute canon-clerk intake");
     assert_eq!(fail_out.status.code(), Some(2));
 
     // Verify top-level binary routes subcommand success to exit code 0
-    let ok_out = Command::new(bin_path())
+    let ok_out = hermetic_command()
         .args(["intake", "src/lib.rs", "--json"])
         .output()
         .expect("failed to execute canon-clerk intake src/lib.rs --json");
     assert_eq!(ok_out.status.code(), Some(0));
 
     // Verify discover naked invocation exits 2, predicate -q zero-match exits 1, and --all-canons exits 0
-    let disc_naked = Command::new(bin_path())
+    let disc_naked = hermetic_command()
         .arg("discover")
         .output()
         .expect("failed to execute canon-clerk discover");
@@ -172,7 +171,7 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
 
     let val_ws = common::TempCanonWorkspace::new("dispatch");
 
-    let disc_quiet_miss = Command::new(bin_path())
+    let disc_quiet_miss = hermetic_command()
         .current_dir(val_ws.path())
         .args([
             "discover",
@@ -185,7 +184,7 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
         .expect("failed to execute canon-clerk discover -q");
     assert_eq!(disc_quiet_miss.status.code(), Some(1));
 
-    let disc_all = Command::new(bin_path())
+    let disc_all = hermetic_command()
         .current_dir(val_ws.path())
         .args(["discover", "--all-canons", "--json"])
         .output()
@@ -193,13 +192,13 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
     assert_eq!(disc_all.status.code(), Some(0));
 
     // Verify validate naked invocation exits 2 and --all-canons exits 0 against hermetic fixture
-    let val_naked = Command::new(bin_path())
+    let val_naked = hermetic_command()
         .arg("validate")
         .output()
         .expect("failed to execute canon-clerk validate");
     assert_eq!(val_naked.status.code(), Some(2));
 
-    let val_all = Command::new(bin_path())
+    let val_all = hermetic_command()
         .current_dir(val_ws.path())
         .args(["validate", "--all-canons", "--max-warnings", "0", "--json"])
         .output()
@@ -207,15 +206,13 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
     assert_eq!(val_all.status.code(), Some(0));
 
     // Verify configure missing GEMINI_API_KEY exits 2 and valid key exits 0
-    let cfg_no_key = Command::new(bin_path())
+    let cfg_no_key = hermetic_command()
         .arg("configure")
-        .env_remove("GEMINI_API_KEY")
-        .env("XDG_CONFIG_HOME", "/nonexistent-canon-clerk-xdg-dir")
         .output()
         .expect("failed to execute canon-clerk configure without key");
     assert_eq!(cfg_no_key.status.code(), Some(2));
 
-    let cfg_ok = Command::new(bin_path())
+    let cfg_ok = hermetic_command()
         .args(["configure", "--json"])
         .env("GEMINI_API_KEY", "test-key-from-integration-runner")
         .output()
@@ -223,22 +220,20 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
     assert_eq!(cfg_ok.status.code(), Some(0));
 
     // Verify probe missing GEMINI_API_KEY exits 2 and pre-populated caseload fast-forwards hermetically
-    let probe_no_key = Command::new(bin_path())
+    let probe_no_key = hermetic_command()
         .arg("probe")
-        .env_remove("GEMINI_API_KEY")
-        .env("XDG_CONFIG_HOME", "/nonexistent-canon-clerk-xdg-dir")
         .output()
         .expect("failed to execute canon-clerk probe without key");
     assert_eq!(probe_no_key.status.code(), Some(2));
 
-    // Verify apprise dual-input guard exits 2 and zero-candidate short-circuit exits 0 without GEMINI_API_KEY
-    let apprise_intent_only = Command::new(bin_path())
+    // Verify apprise fails fast with exit 2 without credentials and zero-candidate short-circuit exits 0
+    let apprise_intent_only = hermetic_command()
         .args(["apprise", "--intent", "Add new feature"])
         .output()
         .expect("failed to execute canon-clerk apprise --intent");
     assert_eq!(apprise_intent_only.status.code(), Some(2));
 
-    let apprise_zero_batch = Command::new(bin_path())
+    let apprise_zero_batch = hermetic_command()
         .args([
             "apprise",
             "--intent",
@@ -251,7 +246,7 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
         .expect("failed to execute canon-clerk apprise --apprise-batch-size 0");
     assert_eq!(apprise_zero_batch.status.code(), Some(2));
 
-    let apprise_zero_cand = Command::new(bin_path())
+    let apprise_zero_cand = hermetic_command()
         .current_dir(val_ws.path())
         .args([
             "apprise",
@@ -262,8 +257,6 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
             "src/lib.rs",
             "--json",
         ])
-        .env_remove("GEMINI_API_KEY")
-        .env("XDG_CONFIG_HOME", "/nonexistent-canon-clerk-xdg-dir")
         .output()
         .expect("failed to execute canon-clerk apprise zero-candidate run");
     assert_eq!(apprise_zero_cand.status.code(), Some(0));
@@ -272,13 +265,12 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
 #[test]
 fn test_cli_cold_start_latency() {
     // Benchmark repeated executions of --version to measure process cold start latency
-    let bin = bin_path();
     let mut total_duration = std::time::Duration::ZERO;
     let iterations = 5;
 
     for _ in 0..iterations {
         let start = Instant::now();
-        let status = Command::new(bin)
+        let status = hermetic_command()
             .arg("--version")
             .status()
             .expect("execution failed");
@@ -304,7 +296,7 @@ fn test_cli_log_file_and_env_fallback_emit_jsonl_without_polluting_stdout() {
     let env_log = ws.path().join("env-events.jsonl");
 
     // Baseline stdout without --log-file
-    let baseline = Command::new(bin_path())
+    let baseline = hermetic_command()
         .current_dir(ws.path())
         .args(["validate", "src/lib.rs", "--json"])
         .output()
@@ -312,7 +304,7 @@ fn test_cli_log_file_and_env_fallback_emit_jsonl_without_polluting_stdout() {
     assert_eq!(baseline.status.code(), Some(0));
 
     // 1. Explicit --log-file overrides CANON_CLERK_LOG_FILE and creates parent dirs
-    let instrumented = Command::new(bin_path())
+    let instrumented = hermetic_command()
         .current_dir(ws.path())
         .args(["validate", "src/lib.rs", "--json", "--log-file"])
         .arg(&flag_log)
@@ -368,7 +360,7 @@ fn test_cli_log_file_and_env_fallback_emit_jsonl_without_polluting_stdout() {
     ));
 
     // 2. CANON_CLERK_LOG_FILE fallback combined with -q quiet mode suppresses stderr
-    let env_run = Command::new(bin_path())
+    let env_run = hermetic_command()
         .current_dir(ws.path())
         .args(["discover", "-q", "--all-canons"])
         .env("CANON_CLERK_LOG_FILE", &env_log)

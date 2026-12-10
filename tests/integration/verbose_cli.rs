@@ -12,18 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::common::bin_path;
-use std::process::Command;
+use crate::common::hermetic_command;
 
 #[test]
 fn test_cli_verbose_suppresses_reqwest_and_hyper_debug_unless_rust_log_set() {
     // 1. Without `RUST_LOG`, `-v` scopes debug tracing to `canon_clerk` and omits
     //    `reqwest::connect` / `hyper_util::client` socket spam on stderr.
-    let scoped = Command::new(bin_path())
+    let scoped = hermetic_command()
         .args(["probe", "-v", "--timeout", "150", "--json"])
         .env("GEMINI_API_KEY", "test-dummy-key")
-        .env("XDG_CONFIG_HOME", "/nonexistent-canon-clerk-xdg-dir")
-        .env_remove("RUST_LOG")
         .env("NO_COLOR", "1")
         .output()
         .expect("execute canon-clerk probe -v");
@@ -44,10 +41,9 @@ fn test_cli_verbose_suppresses_reqwest_and_hyper_debug_unless_rust_log_set() {
     );
 
     // 2. Explicit `RUST_LOG=reqwest=debug` opt-in surfaces `reqwest::connect` debug output.
-    let explicit = Command::new(bin_path())
+    let explicit = hermetic_command()
         .args(["probe", "-v", "--timeout", "150", "--json"])
         .env("GEMINI_API_KEY", "test-dummy-key")
-        .env("XDG_CONFIG_HOME", "/nonexistent-canon-clerk-xdg-dir")
         .env("RUST_LOG", "reqwest=debug")
         .env("NO_COLOR", "1")
         .output()

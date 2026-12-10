@@ -12,16 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::common::{self, bin_path};
+use crate::common::{self, hermetic_command};
 use canon_clerk::Caseload;
-use std::process::Command;
 
 #[test]
 fn test_cli_builtins_toggle_filtering_and_caseload_roundtrip() {
     let ws = common::TempCanonWorkspace::new("builtins-roundtrip");
 
     // 1. Default discovery includes both local workspace canons and embedded builtin:* canons
-    let with_builtins = Command::new(bin_path())
+    let with_builtins = hermetic_command()
         .current_dir(ws.path())
         .args(["discover", "--all-canons", "--json"])
         .output()
@@ -49,7 +48,7 @@ fn test_cli_builtins_toggle_filtering_and_caseload_roundtrip() {
     );
 
     // 2. --no-builtins excludes all embedded builtin:* canons
-    let without_builtins = Command::new(bin_path())
+    let without_builtins = hermetic_command()
         .current_dir(ws.path())
         .args(["discover", "--all-canons", "--no-builtins", "--json"])
         .output()
@@ -66,7 +65,7 @@ fn test_cli_builtins_toggle_filtering_and_caseload_roundtrip() {
 
     // 3. --canon builtin:cli filters strictly to builtin:cli/* and round-trips through validate --caseload
     let caseload_file = ws.path().join("builtin-discovery.json");
-    let filtered = Command::new(bin_path())
+    let filtered = hermetic_command()
         .current_dir(ws.path())
         .args([
             "discover",
@@ -85,7 +84,7 @@ fn test_cli_builtins_toggle_filtering_and_caseload_roundtrip() {
     assert!(!cli_cands.is_empty());
     assert!(cli_cands.iter().all(|c| c.starts_with("builtin:cli/")));
 
-    let validated = Command::new(bin_path())
+    let validated = hermetic_command()
         .current_dir(ws.path())
         .args([
             "validate",

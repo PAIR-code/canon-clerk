@@ -14,10 +14,28 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub(crate) fn bin_path() -> &'static str {
+fn bin_path() -> &'static str {
     env!("CARGO_BIN_EXE_canon-clerk")
+}
+
+/// Returns a [`Command`] for the `canon-clerk` binary with an isolated environment,
+/// clearing ambient provider API keys, GitHub Actions variables, `RUST_LOG`, and host
+/// config directories so subprocess integration tests are hermetic across local and CI runs.
+pub(crate) fn hermetic_command() -> Command {
+    let mut cmd = Command::new(bin_path());
+    cmd.env_clear();
+    if let Ok(path) = std::env::var("PATH") {
+        cmd.env("PATH", path);
+    }
+    if let Ok(tmpdir) = std::env::var("TMPDIR") {
+        cmd.env("TMPDIR", tmpdir);
+    }
+    cmd.env("XDG_CONFIG_HOME", "/nonexistent-canon-clerk-xdg-dir");
+    cmd.env("HOME", "/nonexistent-canon-clerk-home-dir");
+    cmd
 }
 
 /// Self-contained temporary workspace populated with hermetic `.canons/` and `src/` fixtures.
