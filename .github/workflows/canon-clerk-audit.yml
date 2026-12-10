@@ -60,15 +60,7 @@ jobs:
         if: always()
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          if [ -f caseload.json ]; then
-            if [ -f telemetry.jsonl ]; then
-              ./target/debug/canon-clerk report caseload.json --telemetry telemetry.jsonl -o report.html
-            else
-              ./target/debug/canon-clerk report caseload.json -o report.html
-            fi
-            printf '%s\n' "${PR_NUMBER}" > pr-number.txt
-          fi
+        run: ./.github/scripts/render-audit-report.sh
 
       - name: Upload audit forensics artifact
         if: always()

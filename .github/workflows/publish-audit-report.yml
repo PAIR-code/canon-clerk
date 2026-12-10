@@ -1,6 +1,6 @@
 name: "Publish Audit Report"
 
-on:
+on: # zizmor: ignore[dangerous-triggers] -- checks out only the trusted publisher script from main and copies static report.html after strict numeric validation of pr-number.txt; never executes untrusted PR code
   workflow_run:
     workflows:
       - "PR Audit"
@@ -25,6 +25,13 @@ jobs:
       actions: read
       contents: write
     steps:
+      - name: Checkout trusted publisher script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/publish-audit-report.sh
+
       - name: Download audit report artifact
         id: download
         continue-on-error: true
@@ -35,80 +42,9 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ github.event.workflow_run.id }}
 
-      - name: Validate downloaded report artifact
-        id: validate
-        run: |
-          set -euo pipefail
-          if [ ! -f audit-artifact/report.html ] || [ ! -f audit-artifact/pr-number.txt ]; then
-            echo "No report.html or pr-number.txt in artifact; skipping publication."
-            echo "should_publish=false" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-
-          PR_NUMBER="$(tr -d '[:space:]' < audit-artifact/pr-number.txt)"
-          if [[ ! "${PR_NUMBER}" =~ ^[1-9][0-9]*$ ]]; then
-            echo "Error: invalid PR number in pr-number.txt." >&2
-            exit 1
-          fi
-
-          echo "pr_number=${PR_NUMBER}" >> "${GITHUB_OUTPUT}"
-          echo "should_publish=true" >> "${GITHUB_OUTPUT}"
-
       - name: Publish report to gh-pages and prune stale reports
-        if: steps.validate.outputs.should_publish == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ steps.validate.outputs.pr_number }}
           MAX_REPORTS: "50"
-        run: |
-          set -euo pipefail
-
-          mkdir -p pages-repo
-          cd pages-repo
-          git init --initial-branch=gh-pages
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          AUTH_HEADER="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\n')"
-          GIT_AUTH=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}")
-
-          if git "${GIT_AUTH[@]}" ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
-            git "${GIT_AUTH[@]}" fetch --depth=1 origin gh-pages
-            git checkout -B gh-pages FETCH_HEAD
-          else
-            LS_STATUS=0
-            git "${GIT_AUTH[@]}" ls-remote --exit-code --heads origin gh-pages >/dev/null || LS_STATUS=$?
-            if [ "${LS_STATUS}" -ne 2 ]; then
-              echo "Error: failed to query remote gh-pages branch (exit ${LS_STATUS})." >&2
-              exit "${LS_STATUS}"
-            fi
-            git checkout --orphan gh-pages
-          fi
-
-          touch .nojekyll
-          mkdir -p "reports/pr-${PR_NUMBER}"
-          cp ../audit-artifact/report.html "reports/pr-${PR_NUMBER}/index.html"
-
-          # Retain the most recent MAX_REPORTS PR reports (by numeric PR number),
-          # always preserving the report just published.
-          if [ -d reports ]; then
-            find reports -mindepth 1 -maxdepth 1 -type d -name 'pr-*' -printf '%f\n' \
-              | sed -n 's/^pr-\([0-9][0-9]*\)$/\1/p' \
-              | sort -rn \
-              | tail -n +$((MAX_REPORTS + 1)) \
-              | while read -r old_pr; do
-                  if [ "${old_pr}" != "${PR_NUMBER}" ]; then
-                    rm -rf "reports/pr-${old_pr}"
-                  fi
-                done
-          fi
-
-          git add -A .nojekyll reports
-          if git diff --cached --quiet; then
-            echo "No report changes to publish for PR #${PR_NUMBER}."
-          else
-            git commit -m "chore(pages): publish PR #${PR_NUMBER} audit report"
-            git "${GIT_AUTH[@]}" push origin gh-pages
-          fi
+        run: ./.github/scripts/publish-audit-report.sh
