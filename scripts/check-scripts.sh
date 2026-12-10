@@ -23,6 +23,35 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 MAX_SCRIPT_LINES=500
 FAILED=0
 CHECKED=0
+ALLOW_MISSING_SHELLCHECK="${CANON_CLERK_ALLOW_MISSING_SHELLCHECK:-0}"
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --allow-missing-shellcheck)
+            ALLOW_MISSING_SHELLCHECK=1
+            shift
+            ;;
+        -h|--help)
+            cat <<EOF
+Usage: $0 [--allow-missing-shellcheck]
+
+Validates language allowlist, canonical script placement, shebangs, executable
+bits, Apache-2.0 headers, line-count bounds, shell syntax/shellcheck, and
+stdlib-only Python imports across scripts/ and .github/scripts/.
+
+Options:
+  --allow-missing-shellcheck  Warn instead of failing when shellcheck is not installed
+                              (fallback env: CANON_CLERK_ALLOW_MISSING_SHELLCHECK=1)
+  -h, --help                  Show this help message and exit
+EOF
+            exit 0
+            ;;
+        *)
+            echo "Error: Unknown argument '$1'. Run '$0 --help' for valid options." >&2
+            exit 2
+            ;;
+    esac
+done
 
 # 1. Canonical script placement across the repository
 if command -v git >/dev/null 2>&1 && [ -e "$REPO_ROOT/.git" ]; then
@@ -56,6 +85,13 @@ fi
 HAS_SHELLCHECK=0
 if command -v shellcheck >/dev/null 2>&1; then
     HAS_SHELLCHECK=1
+elif [ "$ALLOW_MISSING_SHELLCHECK" = "1" ] || [ "$ALLOW_MISSING_SHELLCHECK" = "true" ]; then
+    echo "Warning: shellcheck not found on PATH; skipping shellcheck lint (CANON_CLERK_ALLOW_MISSING_SHELLCHECK / --allow-missing-shellcheck)." >&2
+else
+    echo "FAIL: shellcheck is required for CI parity but was not found on PATH." >&2
+    echo "  Install via 'sudo apt-get install shellcheck', 'brew install shellcheck', or 'conda install -c conda-forge shellcheck'." >&2
+    echo "  To opt out explicitly, pass '--allow-missing-shellcheck' or set CANON_CLERK_ALLOW_MISSING_SHELLCHECK=1." >&2
+    exit 1
 fi
 
 for file in $GOVERNED_FILES; do

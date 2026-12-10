@@ -65,7 +65,7 @@ flush_shunted() {
 
 print_help() {
   cat <<EOF
-Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [--audit | --no-audit] [-- <extra audit args>]
+Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [--audit | --no-audit] [--allow-missing-zizmor] [-- <extra audit args>]
 
 Runs Canon Clerk shift-left pre-flight checks in fail-fast order: PR title
 validation, offline CI parity checks, conditional metadata/workflow checks,
@@ -77,6 +77,8 @@ Options:
   --pr-body-file <path | ->   Forward PR body file path (or '-' for stdin) to canon-clerk audit
   --audit                     Run live canon-clerk audit after deterministic checks (default)
   --no-audit                  Disable live canon-clerk audit (run deterministic checks only)
+  --allow-missing-zizmor      Warn instead of failing when zizmor is not installed and workflows changed
+                              (fallback env: CANON_CLERK_ALLOW_MISSING_ZIZMOR=1)
   -h, --help                  Show this help message and exit
 
 Examples:
@@ -98,6 +100,7 @@ PR_TITLE=""
 PR_BODY=""
 PR_BODY_FILE=""
 RUN_AUDIT=true
+ALLOW_MISSING_ZIZMOR="${CANON_CLERK_ALLOW_MISSING_ZIZMOR:-0}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -131,6 +134,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --no-audit)
       RUN_AUDIT=false
+      shift
+      ;;
+    --allow-missing-zizmor)
+      ALLOW_MISSING_ZIZMOR=1
       shift
       ;;
     --)
@@ -199,16 +206,26 @@ if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^\.github/(settings\.json|scripts/
 fi
 
 WORKFLOW_FILES="$(printf '%s\n' "$CHANGED_FILES" | grep -E '^\.github/workflows/.*\.ya?ml$' || true)"
-if [ -n "$WORKFLOW_FILES" ] && command -v zizmor >/dev/null 2>&1; then
-  ACTIVE_TMP="$(mktemp /tmp/pr-preflight-zizmor.XXXXXX)"
-  set +e
-  # shellcheck disable=SC2086
-  zizmor --no-progress $WORKFLOW_FILES > "$ACTIVE_TMP" 2>&1
-  RC=$?
-  set -e
-  flush_shunted "$ACTIVE_TMP" zizmor
-  if [ "$RC" -ne 0 ]; then
-    exit "$RC"
+if [ -n "$WORKFLOW_FILES" ]; then
+  if command -v zizmor >/dev/null 2>&1; then
+    ACTIVE_TMP="$(mktemp /tmp/pr-preflight-zizmor.XXXXXX)"
+    set +e
+    # .github/workflows/*.yml paths are space-free and POSIX sh lacks arrays.
+    # shellcheck disable=SC2086
+    zizmor --no-progress $WORKFLOW_FILES > "$ACTIVE_TMP" 2>&1
+    RC=$?
+    set -e
+    flush_shunted "$ACTIVE_TMP" zizmor
+    if [ "$RC" -ne 0 ]; then
+      exit "$RC"
+    fi
+  elif [ "$ALLOW_MISSING_ZIZMOR" = "1" ] || [ "$ALLOW_MISSING_ZIZMOR" = "true" ]; then
+    echo "Warning: zizmor not found on PATH; skipping workflow security scan (--allow-missing-zizmor / CANON_CLERK_ALLOW_MISSING_ZIZMOR=1)." >&2
+  else
+    echo "Error: Workflow files changed, and zizmor is required for CI parity but was not found on PATH." >&2
+    echo "  Install via 'cargo install --locked zizmor' or 'brew install zizmor'." >&2
+    echo "  To opt out explicitly, pass '--allow-missing-zizmor' or set CANON_CLERK_ALLOW_MISSING_ZIZMOR=1." >&2
+    exit 1
   fi
 fi
 
