@@ -30,6 +30,8 @@ globset = "0.4"
 regex = "1"
 httpdate = "1.0"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+base64 = "0.22"
+ring = "0.17"
 
 [profile.dev]
 debug = 0

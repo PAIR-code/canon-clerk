@@ -14,6 +14,7 @@
 
 //! Self-contained, zero-external-asset HTML report renderer (`canon-clerk report --format html`).
 
+use super::csp::build_report_csp;
 use super::html_sections::{write_matrix_card, write_trials_card};
 use super::model::ReportModel;
 use super::svg_charts::{escape_xml, format_ms, render_polarization_svg, render_waterfall_svg};
@@ -31,10 +32,12 @@ pub fn render_html(model: &ReportModel) -> String {
         .pr_title
         .as_deref()
         .unwrap_or("Canon Clerk — Pipeline Report");
+    let csp = build_report_csp(REPORT_JS);
     let _ = write!(
         out,
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\" />\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n\
+         <meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\" />\n\
          <title>{}</title>\n<style>\n{REPORT_CSS}\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n",
         escape_xml(title)
     );
@@ -48,7 +51,7 @@ pub fn render_html(model: &ReportModel) -> String {
 
     let _ = write!(
         out,
-        "</div>\n<div id=\"svg-tip\" class=\"svg-tip\"></div>\n<script>\n{REPORT_JS}\n</script>\n</body>\n</html>\n"
+        "</div>\n<div id=\"svg-tip\" class=\"svg-tip\"></div>\n<script>{REPORT_JS}</script>\n</body>\n</html>\n"
     );
     out
 }
