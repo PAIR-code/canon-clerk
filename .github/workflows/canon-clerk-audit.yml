@@ -53,7 +53,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: ./target/debug/canon-clerk audit --github-pr --publish-github-check --github-check-name "PR Audit Report" --github-bypass-label skip-audit --on-missing-credentials skip --verbose --output-caseload caseload.json --log-file telemetry.jsonl
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: ./target/debug/canon-clerk audit --github-pr --publish-github-check --github-check-name "PR Audit Report" --github-bypass-label skip-audit --on-missing-credentials skip --verbose --report-url "https://pair-code.github.io/canon-clerk/reports/pr-${PR_NUMBER}/" --output-caseload caseload.json --log-file telemetry.jsonl
+
+      - name: Render interactive HTML report
+        if: always()
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -f caseload.json ]; then
+            if [ -f telemetry.jsonl ]; then
+              ./target/debug/canon-clerk report caseload.json --telemetry telemetry.jsonl -o report.html
+            else
+              ./target/debug/canon-clerk report caseload.json -o report.html
+            fi
+            printf '%s\n' "${PR_NUMBER}" > pr-number.txt
+          fi
 
       - name: Upload audit forensics artifact
         if: always()
@@ -63,4 +78,6 @@ jobs:
           path: |
             caseload.json
             telemetry.jsonl
+            report.html
+            pr-number.txt
           if-no-files-found: ignore
