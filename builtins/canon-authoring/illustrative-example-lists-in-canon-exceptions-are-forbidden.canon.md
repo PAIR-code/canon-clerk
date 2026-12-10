@@ -6,8 +6,6 @@ inspect:
 tags:
   - canon-authoring
 ---
-Canon `Exception` clauses MUST state verifiable exemption criteria without illustrative example lists.
-
 Exception: An `Exception` clause MAY enumerate concrete tokens IFF those tokens constitute a closed or canonical syntactic set governed directly by the exemption.
 
 Precedent: Canon Format Specification (§5).
