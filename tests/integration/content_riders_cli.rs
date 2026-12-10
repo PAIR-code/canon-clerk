@@ -12,10 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::common::{self, bin_path};
+use crate::common::{self, hermetic_command};
 use canon_clerk::Caseload;
 use std::fs;
-use std::process::Command;
 
 #[test]
 fn test_cli_live_disk_discover_and_audit_match_identical_content_rider_canons() {
@@ -93,7 +92,7 @@ diff --git a/scripts/helper b/scripts/helper
     .expect("write diff file");
 
     let run_stage = |args: &[&str]| -> Caseload {
-        let out = Command::new(bin_path())
+        let out = hermetic_command()
             .current_dir(root)
             .args(args)
             .env_remove("GEMINI_API_KEY")
