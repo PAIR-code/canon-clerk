@@ -93,7 +93,7 @@ fn write_header(out: &mut String, model: &ReportModel) {
         let _ = write!(
             out,
             "<div class=\"stat-box\"><div class=\"stat-lbl\">Wall-Clock</div><div class=\"stat-val\">{}</div></div>\
-             <div class=\"stat-box\"><div class=\"stat-lbl\">Output Tokens</div><div class=\"stat-val\" style=\"color:var(--primary)\">{}</div></div>",
+             <div class=\"stat-box\"><div class=\"stat-lbl\">Output Tokens</div><div class=\"stat-val\">{}</div></div>",
             format_ms(tel.total_duration_ms),
             tel.total_completion_tokens
         );
@@ -104,7 +104,7 @@ fn write_header(out: &mut String, model: &ReportModel) {
             / (model.funnel.candidates as f64);
         let _ = write!(
             out,
-            "<div class=\"stat-box\"><div class=\"stat-lbl\">Sieve Pruned</div><div class=\"stat-val\" style=\"color:var(--success)\">{pruned_pct:.1}%</div></div>"
+            "<div class=\"stat-box\"><div class=\"stat-lbl\">Sieve Pruned</div><div class=\"stat-val\">{pruned_pct:.1}%</div></div>"
         );
     }
     out.push_str("</div></header>\n");
