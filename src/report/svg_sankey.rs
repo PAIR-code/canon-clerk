@@ -109,7 +109,7 @@ fn build_sankey_nodes(model: &ReportModel) -> Vec<SankeyNode> {
             f.docketed,
             f.docketed.to_string(),
             "docketed",
-            "var(--chart-2)",
+            "var(--chart-1)",
             false,
         ),
         sankey_node(
@@ -125,7 +125,7 @@ fn build_sankey_nodes(model: &ReportModel) -> Vec<SankeyNode> {
             f.admitted_cases,
             f.admitted_cases.to_string(),
             &format!("{} exhibits", f.admitted_exhibits),
-            "var(--chart-3)",
+            "var(--chart-1)",
             false,
         ),
         sankey_node(
@@ -141,7 +141,7 @@ fn build_sankey_nodes(model: &ReportModel) -> Vec<SankeyNode> {
             f.contested,
             f.contested.to_string(),
             "contested",
-            "var(--warning)",
+            "var(--chart-1)",
             false,
         ),
         sankey_node(
@@ -178,7 +178,7 @@ fn build_sankey_links(model: &ReportModel) -> Vec<SankeyLink> {
             0,
             1,
             f.docketed,
-            "var(--chart-2)",
+            "var(--chart-1)",
             false,
             format!("{} case(s) opened in docket (>= 0.50)", f.docketed),
         ),
@@ -194,7 +194,7 @@ fn build_sankey_links(model: &ReportModel) -> Vec<SankeyLink> {
             1,
             3,
             f.admitted_cases,
-            "var(--chart-3)",
+            "var(--chart-1)",
             false,
             format!(
                 "{} active case(s) with {} admitted exhibit(s)",
@@ -216,7 +216,7 @@ fn build_sankey_links(model: &ReportModel) -> Vec<SankeyLink> {
             3,
             5,
             f.contested,
-            "var(--warning)",
+            "var(--chart-1)",
             false,
             format!("{} case(s) contested in vet (< 0.80) -> audit", f.contested),
         ),

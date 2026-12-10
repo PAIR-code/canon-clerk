@@ -190,7 +190,7 @@ fn push_docket_admit_rows(
                 sort_key: (c.canon_path.clone(), String::new()),
                 score: s,
                 color: if c.docketed {
-                    "var(--success)"
+                    "var(--chart-1)"
                 } else {
                     "var(--muted)"
                 },
@@ -218,7 +218,7 @@ fn push_docket_admit_rows(
                 sort_key: (c.canon_path.clone(), e.exhibit_path.clone()),
                 score: e.admissibility_score,
                 color: if e.admitted {
-                    "var(--success)"
+                    "var(--chart-1)"
                 } else {
                     "var(--muted)"
                 },
@@ -255,7 +255,7 @@ fn push_vet_audit_rows(
                 color: if is_vetted {
                     "var(--success)"
                 } else {
-                    "var(--warning)"
+                    "var(--chart-1)"
                 },
                 opacity: "0.9",
                 radius: 4.5,
@@ -344,7 +344,6 @@ pub(crate) fn render_waterfall_svg(telemetry: &TelemetrySummary) -> String {
         let bh = row_h - 10.0;
         let x = sx(st.start_offset_ms);
         let w = (sx(st.start_offset_ms.saturating_add(st.duration_ms)) - x).max(4.0);
-        let color = stage_color(st.stage);
         let tip = escape_xml(&format!(
             "{}: {} · {} call(s) · prompt {} · output {}",
             st.stage.as_str(),
@@ -362,7 +361,7 @@ pub(crate) fn render_waterfall_svg(telemetry: &TelemetrySummary) -> String {
         );
         let _ = write!(
             svg,
-            "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{bh:.1}\" rx=\"4\" fill=\"{color}\" opacity=\"0.85\" class=\"wf-bar\" data-tip=\"{tip}\" />"
+            "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{bh:.1}\" rx=\"4\" fill=\"var(--muted)\" opacity=\"0.65\" class=\"wf-bar\" data-tip=\"{tip}\" />"
         );
         let tok = if st.total_tokens > 0 {
             format!("{:.1}k tok", st.total_tokens as f64 / 1000.0)
@@ -380,17 +379,6 @@ pub(crate) fn render_waterfall_svg(telemetry: &TelemetrySummary) -> String {
 
     svg.push_str("</svg>");
     svg
-}
-
-pub(crate) const fn stage_color(stage: PipelineStage) -> &'static str {
-    match stage {
-        PipelineStage::Intake | PipelineStage::Configure | PipelineStage::Survey => "var(--muted)",
-        PipelineStage::Discover | PipelineStage::Validate => "var(--chart-1)",
-        PipelineStage::Docket | PipelineStage::Classify => "var(--chart-2)",
-        PipelineStage::Admit | PipelineStage::Apprise | PipelineStage::Probe => "var(--chart-3)",
-        PipelineStage::Vet => "var(--success)",
-        PipelineStage::Audit => "var(--error)",
-    }
 }
 
 #[cfg(test)]

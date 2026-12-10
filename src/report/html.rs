@@ -159,9 +159,9 @@ fn write_sankey_card(out: &mut String, model: &ReportModel) {
          <p class=\"sub\">Candidate canons flowing through <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>.</p>\
          </div><div class=\"legend\">\
          <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--chart-1)\"></span>Active</span>\
-         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--success)\"></span>Pass / Vet</span>\
-         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--error)\"></span>Violation</span>\
-         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--muted);opacity:0.45\"></span>Pruned</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--muted);opacity:0.45\"></span>Dismissed</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--success)\"></span>Pass</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--error)\"></span>Fail</span>\
          </div></div><div class=\"svg-wrap\">{svg}</div></section>"
     );
 }
@@ -175,10 +175,10 @@ fn write_middle_charts(out: &mut String, model: &ReportModel) {
          <h2>2. Score Polarization &amp; Gate Margins</h2>\
          <p class=\"sub\">Heuristic scores vs. decision thresholds (dashed). Shaded band marks &plusmn;0.08 borderline scores.</p>\
          <div class=\"legend\" style=\"margin-top:6px\">\
-         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Below gate</span>\
-         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--success)\"></span>Above / Pass</span>\
-         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--warning)\"></span>Contested</span>\
-         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--error)\"></span>Violation</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--chart-1)\"></span>Active</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Dismissed</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--success)\"></span>Pass</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--error)\"></span>Fail</span>\
          </div></div><div class=\"svg-wrap\">{pol_svg}</div></section>"
     );
     if let Some(tel) = &model.telemetry {
@@ -207,8 +207,8 @@ fn write_telemetry_charts(out: &mut String, model: &ReportModel) {
          <h2>4. Token Volume by Stage</h2>\
          <p class=\"sub\">Prompt vs. output &amp; reasoning token volume per stage.</p>\
          <div class=\"legend\" style=\"margin-top:6px\">\
-         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--chart-1)\"></span>Prompt</span>\
-         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--warning)\"></span>Output / Reasoning</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--muted);opacity:0.65\"></span>Prompt</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--chart-2)\"></span>Output / Reasoning</span>\
          </div></div><div class=\"svg-wrap\">{tok_svg}</div></section>\
          <section class=\"card\"><div>\
          <h2>5. Effective Burst Rate (TPM) by Stage</h2>\

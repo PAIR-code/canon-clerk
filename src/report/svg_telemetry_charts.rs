@@ -14,7 +14,7 @@
 
 //! Pure Rust inline SVG emitters for Token Volume by Stage and Effective Burst Rate (TPM).
 
-use super::svg_charts::{escape_xml, format_ms, stage_color};
+use super::svg_charts::{escape_xml, format_ms};
 use super::telemetry_join::{StageTiming, TelemetrySummary};
 use crate::telemetry::PipelineStage;
 use std::fmt::Write as _;
@@ -124,14 +124,14 @@ pub(crate) fn render_token_volume_svg(telemetry: &TelemetrySummary) -> String {
         if prompt_w > 0.0 {
             let _ = write!(
                 svg,
-                "<rect x=\"{PAD_L:.1}\" y=\"{y:.1}\" width=\"{prompt_w:.1}\" height=\"{bh:.1}\" rx=\"3\" fill=\"var(--chart-1)\" opacity=\"0.85\" class=\"wf-bar\" data-tip=\"{tip}\" />"
+                "<rect x=\"{PAD_L:.1}\" y=\"{y:.1}\" width=\"{prompt_w:.1}\" height=\"{bh:.1}\" rx=\"3\" fill=\"var(--muted)\" opacity=\"0.65\" class=\"wf-bar\" data-tip=\"{tip}\" />"
             );
         }
         if out_w > 0.0 {
             let out_x = PAD_L + prompt_w;
             let _ = write!(
                 svg,
-                "<rect x=\"{out_x:.1}\" y=\"{y:.1}\" width=\"{out_w:.1}\" height=\"{bh:.1}\" rx=\"3\" fill=\"var(--warning)\" opacity=\"0.92\" class=\"wf-bar\" data-tip=\"{tip}\" />"
+                "<rect x=\"{out_x:.1}\" y=\"{y:.1}\" width=\"{out_w:.1}\" height=\"{bh:.1}\" rx=\"3\" fill=\"var(--chart-2)\" opacity=\"0.9\" class=\"wf-bar\" data-tip=\"{tip}\" />"
             );
         }
 
@@ -188,10 +188,9 @@ pub(crate) fn render_burst_tpm_svg(telemetry: &TelemetrySummary) -> String {
 
         if tpm > 0.0 {
             let w = ((tpm / max_tpm) * plot_w).max(4.0).min(plot_w);
-            let color = stage_color(st.stage);
             let _ = write!(
                 svg,
-                "<rect x=\"{PAD_L:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{bh:.1}\" rx=\"4\" fill=\"{color}\" opacity=\"0.85\" class=\"wf-bar\" data-tip=\"{tip}\" />"
+                "<rect x=\"{PAD_L:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{bh:.1}\" rx=\"4\" fill=\"var(--muted)\" opacity=\"0.65\" class=\"wf-bar\" data-tip=\"{tip}\" />"
             );
         }
 
@@ -301,9 +300,9 @@ mod tests {
         assert!(svg.contains(">0 tok<"), "zero-token stage shows 0 tok");
         assert!(svg.contains(">100.0k tok<"));
         assert!(svg.contains(">25.0k tok<"));
-        // Audit stage has both prompt (chart-1) and output+reasoning (warning) segments
-        assert!(svg.contains("fill=\"var(--chart-1)\""));
-        assert!(svg.contains("fill=\"var(--warning)\""));
+        // Audit stage has both prompt (muted) and output+reasoning (chart-2) segments
+        assert!(svg.contains("fill=\"var(--muted)\""));
+        assert!(svg.contains("fill=\"var(--chart-2)\""));
         assert!(
             svg.contains("audit: 25000 tok (prompt 20000 · completion 3000 · reasoning 2000)"),
             "tooltip breaks down prompt, completion, and reasoning tokens"
