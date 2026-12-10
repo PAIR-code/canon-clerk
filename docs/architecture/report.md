@@ -1,0 +1,105 @@
+# Caseload Reporting & Pipeline Visualization (`report`)
+
+**Status:** Authoritative Architectural Standard  
+**Domain Concept:** Read-Only Caseload Projection, Telemetry Join & Self-Contained Visual Reporting  
+**Driving Adapter:** CLI (`report`)
+
+---
+
+## 1. Domain Concept & Architectural Role
+
+Canon Clerk's evaluation pipeline performs multi-stage filtering and adjudication across `discover`, `docket`, `admit`, `vet`, and `audit`. Because the cumulative `Caseload` envelope preserves every executed stage's substantive decisions—including dismissed canons, excluded exhibits, prima facie vetting outcomes, and structured line annotations—an entire run can be projected offline into diagnostic and persuasive visual reports.
+
+Unlike Canon Clerk's DAG stage verbs (`intake` through `audit`, `classify`, `apprise`, `survey`, and `probe`), **`report` is a read-only projection command outside the Caseload DAG**:
+
+- **No Upstream Execution:** `report` never triggers DAG stages, never reads workspace canons, never requires provider credentials, and expends 0 tokens.
+- **No Caseload Mutation:** `report` adds no namespace to `Caseload` and never modifies the input envelope.
+- **Partial & Complete Compatibility:** Gracefully projects any valid `Caseload` envelope—whether stopped early (e.g., at `discover`, `docket`, `admit`, or `vet`) or completed through `audit`.
+
+```mermaid
+flowchart LR
+    Caseload["Caseload JSON<br/>(&lt;CASELOAD|-&gt;)"] --> Model["ReportModel<br/>(Pure Deterministic Projection)"]
+    Log["Telemetry JSONL<br/>(optional --telemetry &lt;PATH&gt;)"] -.-> Model
+    Model --> Html["Self-Contained HTML<br/>(--format html · Inline SVG + CSS/JS)"]
+    Model --> Md["GFM + Mermaid<br/>(--format markdown)"]
+    Model --> Json["Structured JSON<br/>(--json)"]
+```
+
+---
+
+## 2. Pure View-Model Projection (`ReportModel`)
+
+Reporting strictly abides by Hexagonal Architecture: domain projection is decoupled from output formatting and filesystem/CLI I/O.
+
+1. **Deterministic Input Projection:**  
+   `ReportModel` projects a borrowed `Caseload` (RFC 8259 JSON) plus an optional slice of out-of-band `TelemetryEvent` records (JSON Lines / NDJSON) into a normalized, canonically ordered view-model capturing:
+   - **Filing Summary:** PR title (when present), modified file manifest and line stats, and terminal verdict status.
+   - **Caseload Sieve Funnel:** Stage-by-stage canon and exhibit attrition counts (`candidates` → `docketed`/`dismissed` → `admitted`/`excluded` → `vetted`/`contested` → `pass`/`fail`), plus sieve pruning percentage.
+   - **Score Distributions & Gate Margins:** Per-stage numeric score collections paired with their governing stage thresholds (delegated to [`overview.md` §4](overview.md#4-the-clerkship-sequence-colorability--admissibility--vetting--compliance)) so borderline / flipper-prone scores are immediately visible.
+   - **Per-Canon Lifecycle Records:** Unified view of each candidate canon across `docket`, per-exhibit `admit`, `vet`, and `audit` (including `compliance_summary` and `annotations[]`), sorted deterministically by terminal severity (`fail` → `audit_pass` → `vetted` → `admit_excluded` → `docket_dismissed`) and score.
+   - **Optional Operational Telemetry Join:** When `--telemetry <PATH>` is supplied, joins out-of-band telemetry lifecycle events (defined in [`overview.md` §8](overview.md#8-observability--the-telemetry-event-stream)) onto the view-model without polluting `Caseload`'s deterministic schema. When omitted, `report` renders the `Caseload` projection alone without timing or token overlays.
+2. **Honest Schema Fidelity:**  
+   Structural UI blocks map strictly 1-to-1 to typed fields in `Caseload` (such as `compliance_summary` and `annotations[]`) rather than inferring fake structure via heuristics on free-form model prose.
+
+---
+
+## 3. Output Renderers & Governing Standards
+
+### Self-Contained HTML (`--format html`, default)
+Conforms to the **WHATWG HTML Living Standard**, **W3C SVG 2**, and **W3C CSS Media Queries Level 5** (`prefers-color-scheme`), producing a single zero-external-asset HTML document that opens cleanly offline (including from downloaded CI artifact archives) with no CDN or third-party script dependencies:
+
+1. **Pure Inline SVG Visualizations (W3C SVG 2):**
+   - **The Caseload Sieve:** Responsive horizontal Sankey attrition funnel scaling cleanly to narrow viewports without horizontal overflow.
+   - **Score Polarization & Gate Margins:** Multi-row strip plot showing all heuristic scores relative to their decision thresholds with a ±0.08 borderline margin band and inline legend.
+   - **Execution Waterfall & Token Profile:** Wall-clock stage timeline and prompt/output token breakdown (rendered whenever `--telemetry` is provided).
+2. **Responsive Canon × Exhibit Lifecycle Matrix:**
+   - Defaults to a compact layout (`Canon`, `docket`, inline `admit` exhibit score pills, `vet` / `Outcome`) that scales to narrow screens and large pull requests without horizontal scrolling, paired with a `Compact` / `Full Grid` toggle for wide monitors.
+   - Filterable by lifecycle cohort (`Docketed`, `Active`, `Contested`, `Failed`, `Dismissed`).
+3. **Forensic Trial Records:**
+   - Native HTML `<details>`/`<summary>` accordions (WHATWG HTML Living Standard; functional with JavaScript disabled).
+   - Safe CommonMark / GitHub Flavored Markdown rendering of `compliance_summary` prose.
+   - Structured `CodeAnnotation` blocks anchored onto unified diff context hunks extracted from `intake.diffs[path].patch` (with graceful header-and-message fallback when a patch is absent or out of range).
+4. **Security & Theming:**
+   - All untrusted text (PR titles, file paths, canon identifiers, diffs, and model prose) is strictly HTML-escaped.
+   - Supports automatic dark and light themes via CSS Media Queries Level 5 (`prefers-color-scheme`) custom properties, with embedded CSS and minimal progressive-enhancement vanilla JavaScript.
+
+### GitHub Flavored Markdown + Mermaid (`--format markdown`)
+Conforms to the **GitHub Flavored Markdown (GFM) Specification** and **Mermaid** diagram syntax (`flowchart LR` and `xychart-beta`), producing portable Markdown suitable for `$GITHUB_STEP_SUMMARY`, pull request comments, and documentation:
+
+- Headline verdict banner and stage-by-stage KPI table.
+- Mermaid `flowchart LR` Caseload Sieve diagram.
+- Mermaid `xychart-beta` wall-clock latency chart (when `--telemetry` is provided).
+- Collapsible `<details>` Forensic Trial records with syntax-highlighted `diff` snippets for `CodeAnnotation` findings.
+- Collapsible active docket summary table.
+
+### Structured JSON Projection (`--json`)
+Conforms to **RFC 8259 (JSON)**, emitting unadorned serialized `ReportModel` JSON to `stdout` (or `-o/--output`) for machine consumption and downstream tooling.
+
+---
+
+## 4. Driving Adapter: CLI (`report`)
+
+Follows Canon Clerk's cross-cutting CLI driving-adapter conventions ([`overview.md` §3](overview.md#3-hexagonal-architecture-the-cli-driving-adapter-vs-core-domain-processing)) and **POSIX.1-2017 Utility Conventions** / **GNU CLI Standards** for positional operands, `-` stdin streaming, `-o/--output`, `--json` stdout purity, and exit code `2` usage diagnostics.
+
+```bash
+# Render self-contained HTML from an archived Caseload and telemetry log
+canon-clerk report caseload.json --telemetry telemetry.jsonl -o report.html
+
+# Pipe directly from an evaluation stage into Markdown on stdout
+canon-clerk audit --diff - --json | canon-clerk report - --format markdown
+
+# Emit structured ReportModel JSON
+canon-clerk report caseload.json --json
+```
+
+### CLI Operands, Options & `report`-Specific Exit Override
+
+| Operand / Flag | Description | Default |
+| :--- | :--- | :--- |
+| `<CASELOAD\|->` | Primary positional operand: `Caseload` JSON (RFC 8259) file path, or `-` for `stdin`. | *(required)* |
+| `--telemetry <PATH>` | Optional JSON Lines (NDJSON) telemetry log file (see [`overview.md` §8](overview.md#8-observability--the-telemetry-event-stream)). When omitted, renders `Caseload` data without timing/token overlays. | *(none)* |
+| `--format <html\|markdown>` | Output report format (`html` or `markdown`). | `html` |
+| `--json` | Emit unadorned `ReportModel` JSON (RFC 8259) instead of HTML/Markdown. | `false` |
+| `-o, --output <PATH>` | Write rendered report to file instead of `stdout`. | `stdout` |
+
+- **Component-Specific Exit Code `0` Override:** Unlike adjudication gates in [`overview.md` §5](overview.md#5-the-caseload-pipeline-nodes), `report` exits `0` whenever rendering succeeds—even when the underlying `Caseload` verdict is `"fail"`—because `report` is a read-only viewer, not a review gate. Standard usage/input errors still follow [`overview.md` §3](overview.md#3-hexagonal-architecture-the-cli-driving-adapter-vs-core-domain-processing) (exit code `2`).
