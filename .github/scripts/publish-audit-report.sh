@@ -16,6 +16,13 @@
 # Validates a downloaded PR Audit artifact (report.html + pr-number.txt),
 # publishes it to reports/pr-<number>/index.html on the gh-pages branch,
 # and prunes stale PR reports beyond MAX_REPORTS (default: 50).
+#
+# Architectural rationale for native git over standard Pages actions:
+# - Third-party deploy actions are forbidden by .canons/third-party-github-apps-are-forbidden.canon.md.
+# - First-party actions/deploy-pages deploys a stateless whole-site tarball and cannot
+#   incrementally retain multiple concurrent PR report directories across runs.
+# - Passing GITHUB_TOKEN via ephemeral git -c http.extraheader avoids writing credentials
+#   to .git/config (satisfying zizmor artipacked).
 
 set -euo pipefail
 

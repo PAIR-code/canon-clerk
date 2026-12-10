@@ -14,6 +14,7 @@
 
 //! Read-only Caseload reporting and pipeline visualization engine (`docs/architecture/report.md`).
 
+mod csp;
 mod html;
 mod html_sections;
 mod markdown;
@@ -207,6 +208,32 @@ mod tests {
             assert!(html.contains("&lt;b&gt;raw&lt;/b&gt;"));
             assert!(html.contains("Execution Waterfall"));
             assert!(html.contains("src/app.rs"));
+        }
+
+        #[test]
+        fn test_html_report_emits_strict_csp_matching_inline_script_hash() {
+            use base64::Engine as _;
+
+            let caseload = sample_caseload();
+            let model = build_report_model(&caseload, None);
+            let html = render_html(&model);
+
+            let script_start =
+                html.find("<script>").expect("inline script start") + "<script>".len();
+            let script_end = html[script_start..]
+                .find("</script>")
+                .expect("inline script end")
+                + script_start;
+            let script_body = &html[script_start..script_end];
+            let digest = ring::digest::digest(&ring::digest::SHA256, script_body.as_bytes());
+            let expected_hash = base64::engine::general_purpose::STANDARD.encode(digest.as_ref());
+            let expected_meta = format!(
+                "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-{expected_hash}'; base-uri 'none'; form-action 'none'\" />"
+            );
+            assert!(
+                html.contains(&expected_meta),
+                "expected CSP meta tag matching embedded script bytes"
+            );
         }
     }
 
