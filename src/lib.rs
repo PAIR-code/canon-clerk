@@ -32,6 +32,7 @@ pub mod intake;
 pub mod policy;
 pub mod probe;
 pub mod provider;
+pub mod report;
 pub(crate) mod spans;
 pub mod survey;
 pub mod telemetry;

@@ -1,0 +1,190 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Self-contained, zero-external-asset HTML report renderer (`canon-clerk report --format html`).
+
+use super::html_sections::{write_matrix_card, write_trials_card};
+use super::model::ReportModel;
+use super::svg_charts::{escape_xml, format_ms, render_polarization_svg, render_waterfall_svg};
+use super::svg_sankey::render_sankey_svg;
+use crate::caseload::VerdictStatus;
+use std::fmt::Write as _;
+
+const REPORT_CSS: &str = include_str!("assets/report.css");
+const REPORT_JS: &str = include_str!("assets/report.js");
+
+/// Renders a [`ReportModel`] into a self-contained HTML document with inline SVG charts.
+pub fn render_html(model: &ReportModel) -> String {
+    let mut out = String::with_capacity(16 * 1024);
+    let title = model
+        .pr_title
+        .as_deref()
+        .unwrap_or("Canon Clerk — Pipeline Report");
+    let _ = write!(
+        out,
+        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"UTF-8\" />\n\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\" />\n\
+         <title>{}</title>\n<style>\n{REPORT_CSS}\n</style>\n</head>\n<body>\n<div class=\"wrap\">\n",
+        escape_xml(title)
+    );
+
+    write_header(&mut out, model);
+    write_kpi_strip(&mut out, model);
+    write_sankey_card(&mut out, model);
+    write_middle_charts(&mut out, model);
+    write_matrix_card(&mut out, model);
+    write_trials_card(&mut out, model);
+
+    let _ = write!(
+        out,
+        "</div>\n<div id=\"svg-tip\" class=\"svg-tip\"></div>\n<script>\n{REPORT_JS}\n</script>\n</body>\n</html>\n"
+    );
+    out
+}
+
+fn write_header(out: &mut String, model: &ReportModel) {
+    let (badge_cls, badge_txt) = match model.verdict_status {
+        Some(VerdictStatus::Pass) => ("badge badge-pass mono", "VERDICT: PASS"),
+        Some(VerdictStatus::Fail) => ("badge badge-fail mono", "VERDICT: FAIL"),
+        None => ("badge badge-muted mono", "PARTIAL CASELOAD"),
+    };
+    let title = model
+        .pr_title
+        .as_deref()
+        .unwrap_or("Canon Clerk Pipeline Report");
+    let sub = model
+        .verdict_summary
+        .as_deref()
+        .unwrap_or("Offline projection of Caseload evaluation state.");
+
+    let _ = write!(
+        out,
+        "<header class=\"hdr\"><div class=\"hdr-left\"><div class=\"hdr-badges\">\
+         <span class=\"badge mono\">Caseload v1.0</span>\
+         <span class=\"{badge_cls}\">{badge_txt}</span>"
+    );
+    if model.telemetry.is_some() {
+        out.push_str("<span class=\"badge mono\">+ Telemetry</span>");
+    }
+    let _ = write!(
+        out,
+        "</div><h1>{}</h1><p class=\"sub\">{}</p></div><div class=\"hdr-stats mono\">",
+        escape_xml(title),
+        escape_xml(sub)
+    );
+
+    if let Some(tel) = &model.telemetry {
+        let _ = write!(
+            out,
+            "<div class=\"stat-box\"><div class=\"stat-lbl\">Wall-Clock</div><div class=\"stat-val\">{}</div></div>\
+             <div class=\"stat-box\"><div class=\"stat-lbl\">Output Tokens</div><div class=\"stat-val\" style=\"color:var(--primary)\">{}</div></div>",
+            format_ms(tel.total_duration_ms),
+            tel.total_completion_tokens
+        );
+    }
+    if model.funnel.candidates > 0 {
+        let trials = model.funnel.audit_passed + model.funnel.audit_failed;
+        let pruned_pct = 100.0 * (model.funnel.candidates.saturating_sub(trials) as f64)
+            / (model.funnel.candidates as f64);
+        let _ = write!(
+            out,
+            "<div class=\"stat-box\"><div class=\"stat-lbl\">Sieve Pruned</div><div class=\"stat-val\" style=\"color:var(--success)\">{pruned_pct:.1}%</div></div>"
+        );
+    }
+    out.push_str("</div></header>\n");
+}
+
+fn write_kpi_strip(out: &mut String, model: &ReportModel) {
+    let f = &model.funnel;
+    let items = [
+        (
+            "Candidates",
+            f.candidates.to_string(),
+            format!("{} modified file(s)", model.modified_files),
+        ),
+        (
+            "Docketed",
+            f.docketed.to_string(),
+            format!("{} dismissed", f.dismissed),
+        ),
+        (
+            "Admitted Exhibits",
+            f.admitted_exhibits.to_string(),
+            format!("{} cases ({} excl)", f.admitted_cases, f.excluded_exhibits),
+        ),
+        (
+            "Vetted (0 out tok)",
+            f.vetted.to_string(),
+            format!("{} contested", f.contested),
+        ),
+        (
+            "Audit Trials",
+            (f.audit_passed + f.audit_failed).to_string(),
+            format!("{} pass · {} fail", f.audit_passed, f.audit_failed),
+        ),
+    ];
+    out.push_str("<section class=\"kpi-grid\">");
+    for (lbl, val, sub) in items {
+        let _ = write!(
+            out,
+            "<div class=\"kpi\"><div class=\"sub\">{lbl}</div><div class=\"kpi-val mono\">{val}</div><div class=\"sub\">{}</div></div>",
+            escape_xml(&sub)
+        );
+    }
+    out.push_str("</section>\n");
+}
+
+fn write_sankey_card(out: &mut String, model: &ReportModel) {
+    let svg = render_sankey_svg(model);
+    let _ = writeln!(
+        out,
+        "<section class=\"card\"><div class=\"card-hdr\"><div>\
+         <h2>1. The Caseload Sieve — Canon Attrition Funnel</h2>\
+         <p class=\"sub\">Candidate canons flowing through <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>.</p>\
+         </div><div class=\"legend\">\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--chart-1)\"></span>Active</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--success)\"></span>Pass / Vet</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--error)\"></span>Violation</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--muted);opacity:0.45\"></span>Pruned</span>\
+         </div></div><div class=\"svg-wrap\">{svg}</div></section>"
+    );
+}
+
+fn write_middle_charts(out: &mut String, model: &ReportModel) {
+    let pol_svg = render_polarization_svg(model);
+    out.push_str("<div class=\"two-col\">");
+    let _ = write!(
+        out,
+        "<section class=\"card\"><div>\
+         <h2>2. Score Polarization &amp; Gate Margins</h2>\
+         <p class=\"sub\">Heuristic scores vs. decision thresholds (dashed). Shaded band marks &plusmn;0.08 borderline scores.</p>\
+         <div class=\"legend\" style=\"margin-top:6px\">\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Below gate</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--success)\"></span>Above / Pass</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--warning)\"></span>Contested</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--error)\"></span>Violation</span>\
+         </div></div><div class=\"svg-wrap\">{pol_svg}</div></section>"
+    );
+    if let Some(tel) = &model.telemetry {
+        let wf_svg = render_waterfall_svg(tel);
+        let _ = write!(
+            out,
+            "<section class=\"card\"><div>\
+             <h2>3. Execution Waterfall &amp; Token Profile</h2>\
+             <p class=\"sub\">Stage wall-clock latency and token accounting joined from <code>--telemetry</code>.</p>\
+             </div><div class=\"svg-wrap\">{wf_svg}</div></section>"
+        );
+    }
+    out.push_str("</div>\n");
+}

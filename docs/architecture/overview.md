@@ -32,6 +32,8 @@ $$
 
 When invoked, a subcommand executes only the **transitive dependency closure** required for its stage, pruning unneeded branches. Downstream commands fast-forward without re-running upstream stages when supplied an accumulated `Caseload` via `--caseload <path|->`.
 
+Alongside the DAG stage verbs, Canon Clerk exposes read-only **projection commands** outside the DAG—starting with [`report`](report.md)—that consume an accumulated `Caseload` (and optional `--telemetry` JSONL logs) to render human-facing visual reports or structured JSON projections without executing upstream stages or mutating `Caseload`.
+
 ---
 
 ## 2. DAG Topology: Feeder Branches $\to$ Adjudication Track & Apprisal Track

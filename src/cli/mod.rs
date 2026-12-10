@@ -36,6 +36,7 @@ mod linked_issues;
 pub mod node_args;
 pub mod probe;
 mod provenance;
+pub mod report;
 pub mod runners;
 pub mod survey;
 pub mod telemetry;
@@ -91,6 +92,7 @@ pub use probe::{
     run_probe_with_env_and_prober, run_probe_with_telemetry,
 };
 pub use provenance::StageDisposition;
+pub use report::{ReportArgs, ReportCliFormat, run_report};
 pub(crate) use runners::build_live_model_provider;
 pub use runners::{
     map_discover_error, resolve_branch_b_options, resolve_gemini_api_key, run_branch_a_discover,
@@ -206,6 +208,8 @@ pub enum Commands {
     Vet(VetArgs),
     /// Judicial adjudication: evaluate admitted exhibits against canon statutes and render verdicts.
     Audit(AuditArgs),
+    /// Read-only projection: render an accumulated Caseload into an HTML or Markdown pipeline report.
+    Report(ReportArgs),
 }
 
 impl Commands {
@@ -222,7 +226,8 @@ impl Commands {
             | Self::Docket(_)
             | Self::Admit(_)
             | Self::Vet(_)
-            | Self::Audit(_) => false,
+            | Self::Audit(_)
+            | Self::Report(_) => false,
         }
     }
 
@@ -239,7 +244,8 @@ impl Commands {
             | Self::Classify(_)
             | Self::Apprise(_)
             | Self::Docket(_)
-            | Self::Admit(_) => {}
+            | Self::Admit(_)
+            | Self::Report(_) => {}
         }
     }
 }
@@ -428,6 +434,9 @@ fn dispatch_subcommand(
         Commands::Audit(args) => {
             run_audit_live_with_telemetry(args, stdin, stdout, session)?;
         }
+        Commands::Report(args) => {
+            run_report(args, stdin, stdout)?;
+        }
     }
     Ok(())
 }
@@ -514,7 +523,8 @@ mod tests {
                     | Commands::Docket(_)
                     | Commands::Admit(_)
                     | Commands::Vet(_)
-                    | Commands::Audit(_),
+                    | Commands::Audit(_)
+                    | Commands::Report(_),
                 )
                 | None => {
                     panic!("expected Intake subcommand")

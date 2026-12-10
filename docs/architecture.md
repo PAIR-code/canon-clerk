@@ -46,6 +46,7 @@ The complete architectural specification is partitioned across the following ded
 - **[Workspace Policy Chains & Evaluation](architecture/policy.md):** Cross-cutting declarative `<scope>/.canons/policy-chains.yaml` discovery, repo-policy vs. clerk-runtime isolation, trusted-checkout boundaries (`--workspace-state base`), fail-fast schema validation, and nearest-scope-first `allow`/`deny` lexical cascading.
 - **[GitHub Platform Adapter & Checks Publication](architecture/github.md):** Stage-agnostic GitHub Checks REST API outbound adapter (`POST` + 50-annotation `PATCH` batching), target/credential resolution (`GITHUB_TOKEN`/`GH_TOKEN`, `GITHUB_EVENT_PATH` $\to$ `GITHUB_SHA`), annotation span sanitization, 65,535-character output guards, duplicate workflow-command suppression, and forensics-first `--caseload` replay.
 - **[Consistency & Flipper Benchmarking](architecture/benchmarking.md):** Multi-trial stage stability evaluation, out-of-band developer harness boundary, upstream closure reuse with downstream namespace stripping, polymorphic 1D/2D subject keys, and flipper dispersion metrics.
+- **[Caseload Reporting & Pipeline Visualization (`report`)](architecture/report.md):** Read-only projection command outside the Caseload DAG transforming archived or piped `Caseload` envelopes (and optional `--telemetry` JSONL logs) into zero-dependency inline-SVG HTML reports, GFM + Mermaid summaries, or JSON projections.
 
 ### Node-by-Node Stage Specifications (`docs/architecture/nodes/`)
 Comprehensive specifications for each imperative verb stage:
