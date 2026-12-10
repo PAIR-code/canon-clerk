@@ -14,11 +14,11 @@
 
 //! Terminal 8-stage Funnel Provenance receipt and `stylish`/`compact`/`json`/`github` output formatters for `canon-clerk audit`.
 
+use super::github_check::collect_validation_findings;
 use super::stages::AuditCascadeThresholds;
 use super::{AuditArgs, AuditFormat};
 use crate::caseload::{
-    AnnotationLevel, CanonAdjudication, Caseload, CaseloadVerdict, CodeAnnotation, HeuristicNode,
-    VerdictStatus,
+    AnnotationLevel, Caseload, CaseloadVerdict, CodeAnnotation, HeuristicNode, VerdictStatus,
 };
 use crate::cli::CliError;
 use crate::cli::provenance::{
@@ -27,6 +27,8 @@ use crate::cli::provenance::{
     write_filing_intake_provenance, write_validate_provenance, write_vet_provenance,
 };
 use crate::cli::telemetry::resolve_verbose_flag;
+use crate::github::GITHUB_CHECKS_MAX_OUTPUT_CHARS;
+use crate::report::{MarkdownRenderOptions, build_report_model, render_markdown_with_options};
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -146,6 +148,7 @@ pub(super) fn render_audit_output(
     args: &AuditArgs,
     caseload: &Caseload,
     watermarks: &AuditWatermarks,
+    report_url: Option<&str>,
     env: &BTreeMap<String, String>,
     stdout: &mut dyn Write,
 ) -> Result<(), CliError> {
@@ -187,7 +190,7 @@ pub(super) fn render_audit_output(
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
     {
-        let _ = append_github_step_summary(Path::new(summary_path), caseload, watermarks);
+        let _ = append_github_step_summary(Path::new(summary_path), caseload, report_url);
     }
 
     Ok(())
@@ -282,7 +285,7 @@ fn escape_workflow_property(text: &str) -> String {
 fn append_github_step_summary(
     summary_path: &Path,
     caseload: &Caseload,
-    wm: &AuditWatermarks,
+    report_url: Option<&str>,
 ) -> std::io::Result<()> {
     if let Some(parent) = summary_path.parent()
         && !parent.as_os_str().is_empty()
@@ -294,76 +297,36 @@ fn append_github_step_summary(
         .append(true)
         .open(summary_path)?;
 
-    write_github_markdown_summary(caseload, wm, &mut file)
+    write_github_markdown_summary(caseload, report_url, &mut file)
 }
 
 pub(super) fn write_github_markdown_summary(
     caseload: &Caseload,
-    wm: &AuditWatermarks,
+    report_url: Option<&str>,
     out: &mut dyn Write,
 ) -> std::io::Result<()> {
-    let mut provenance_buf = Vec::new();
-    write_seven_stage_provenance(caseload, wm, &mut provenance_buf)?;
-    let provenance_text = String::from_utf8_lossy(&provenance_buf);
-
-    let (status_badge, summary_line) = match &caseload.verdict {
-        Some(v) if v.status == VerdictStatus::Fail => ("FAIL", v.summary.as_str()),
-        Some(v) => ("PASS", v.summary.as_str()),
-        None => (
-            "FAIL",
-            "Candidate canon static validation failed prior to audit.",
-        ),
-    };
-
-    writeln!(out, "### Canon Clerk Audit Gate: {status_badge}\n")?;
-    writeln!(out, "{summary_line}\n")?;
-    writeln!(out, "```text\n{provenance_text}```\n")?;
-
-    if let Some(verdict) = &caseload.verdict
-        && !verdict.adjudications.is_empty()
+    let model = build_report_model(caseload, None);
+    let mut rendered = render_markdown_with_options(
+        &model,
+        &MarkdownRenderOptions {
+            report_url,
+            max_chars: Some(GITHUB_CHECKS_MAX_OUTPUT_CHARS),
+        },
+    );
+    if caseload.verdict.is_none()
+        && let (_, Some(validation_md)) = collect_validation_findings(caseload)
     {
-        let (failing, passing): (Vec<&CanonAdjudication>, Vec<&CanonAdjudication>) = verdict
-            .adjudications
-            .iter()
-            .partition(|adj| adj.status == VerdictStatus::Fail);
-
-        if !failing.is_empty() {
-            write_markdown_decree_table(&failing, out)?;
-            if !passing.is_empty() {
-                writeln!(out)?;
+        let remaining = GITHUB_CHECKS_MAX_OUTPUT_CHARS.saturating_sub(rendered.chars().count());
+        if remaining > 0 {
+            if validation_md.chars().count() <= remaining {
+                rendered.push_str(&validation_md);
+            } else {
+                let prefix: String = validation_md.chars().take(remaining).collect();
+                rendered.push_str(&prefix);
             }
         }
-        if !passing.is_empty() {
-            writeln!(
-                out,
-                "<details>\n<summary>Passing cases ({})</summary>\n",
-                passing.len()
-            )?;
-            write_markdown_decree_table(&passing, out)?;
-            writeln!(out, "\n</details>")?;
-        }
     }
-    Ok(())
-}
-
-fn write_markdown_decree_table(
-    adjudications: &[&CanonAdjudication],
-    out: &mut dyn Write,
-) -> std::io::Result<()> {
-    writeln!(out, "| Case (`canon_path`) | Status | Score | Decree |")?;
-    writeln!(out, "| :--- | :--- | ---: | :--- |")?;
-    for adj in adjudications {
-        let decree = collapse_whitespace(&adj.compliance_summary).replace('|', "\\|");
-        writeln!(
-            out,
-            "| `{}` | `{}` | `{:.2}` | {} |",
-            adj.canon_path,
-            adj.status.as_str(),
-            adj.compliance_score,
-            decree
-        )?;
-    }
-    Ok(())
+    out.write_all(rendered.as_bytes())
 }
 
 fn write_seven_stage_provenance(

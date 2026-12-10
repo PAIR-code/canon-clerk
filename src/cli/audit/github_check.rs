@@ -15,26 +15,30 @@
 //! GitHub Checks API report construction and publication adapter for `canon-clerk audit`.
 
 use super::AuditArgs;
-use super::render::{AuditWatermarks, collapse_whitespace, write_github_markdown_summary};
+use super::render::collapse_whitespace;
 use crate::caseload::{Caseload, CaseloadVerdict, CodeAnnotation, VerdictStatus};
 use crate::cli::CliError;
 use crate::github::{
-    CheckRunConclusion, CheckRunPublisher, CheckRunReport, GithubBypassMatch, GithubCheckTarget,
-    GithubChecksClient,
+    CheckRunConclusion, CheckRunPublisher, CheckRunReport, GITHUB_CHECKS_MAX_OUTPUT_CHARS,
+    GithubBypassMatch, GithubCheckTarget, GithubChecksClient,
 };
+use crate::report::{MarkdownRenderOptions, build_report_model, render_check_run_markdown};
 use std::fmt::Write as _;
 
 pub(super) fn publish_github_check_if_enabled(
     args: &AuditArgs,
     caseload: &Caseload,
-    wm: &AuditWatermarks,
     github_target: Option<&GithubCheckTarget>,
+    report_url: Option<&str>,
 ) -> Result<(), CliError> {
     let Some(target) = github_target else {
         return Ok(());
     };
-    let report =
-        build_audit_check_run_report(args.github_check.resolved_check_name(), caseload, wm);
+    let report = build_audit_check_run_report(
+        args.github_check.resolved_check_name(),
+        caseload,
+        report_url,
+    );
     publish_check_run_report(args, target, &report)
 }
 
@@ -128,11 +132,16 @@ fn publish_check_run_report(
 pub(super) fn build_audit_check_run_report(
     check_name: String,
     caseload: &Caseload,
-    wm: &AuditWatermarks,
+    report_url: Option<&str>,
 ) -> CheckRunReport {
-    let mut summary_buf = Vec::new();
-    let _ = write_github_markdown_summary(caseload, wm, &mut summary_buf);
-    let summary = String::from_utf8_lossy(&summary_buf).into_owned();
+    let model = build_report_model(caseload, None);
+    let md = render_check_run_markdown(
+        &model,
+        &MarkdownRenderOptions {
+            report_url,
+            max_chars: Some(GITHUB_CHECKS_MAX_OUTPUT_CHARS),
+        },
+    );
 
     if let Some(verdict) = &caseload.verdict {
         let conclusion = if verdict.status == VerdictStatus::Fail {
@@ -142,13 +151,13 @@ pub(super) fn build_audit_check_run_report(
         };
         let badge = if verdict.is_pass() { "PASS" } else { "FAIL" };
         let title = format!("{check_name}: {badge} ({})", verdict.summary);
-        let (annotations, text) = collect_verdict_findings(verdict);
+        let annotations = collect_verdict_annotations(verdict);
         return CheckRunReport {
             name: check_name,
             conclusion,
             title,
-            summary,
-            text,
+            summary: md.summary,
+            text: md.text,
             annotations,
         };
     }
@@ -159,25 +168,15 @@ pub(super) fn build_audit_check_run_report(
         name: check_name,
         conclusion: CheckRunConclusion::Failure,
         title,
-        summary,
+        summary: md.summary,
         text,
         annotations,
     }
 }
 
-fn collect_verdict_findings(verdict: &CaseloadVerdict) -> (Vec<CodeAnnotation>, Option<String>) {
+fn collect_verdict_annotations(verdict: &CaseloadVerdict) -> Vec<CodeAnnotation> {
     let mut annotations = Vec::new();
-    let mut text = String::new();
-
     for adj in &verdict.adjudications {
-        if adj.status == VerdictStatus::Fail && adj.annotations.is_empty() {
-            let _ = writeln!(
-                text,
-                "- **`{}`** (`[failure]`): {}",
-                adj.canon_path,
-                collapse_whitespace(&adj.compliance_summary)
-            );
-        }
         for ann in &adj.annotations {
             let mut enriched = ann.clone();
             if enriched
@@ -187,28 +186,15 @@ fn collect_verdict_findings(verdict: &CaseloadVerdict) -> (Vec<CodeAnnotation>, 
             {
                 enriched.title = Some(adj.canon_path.clone());
             }
-            let _ = writeln!(
-                text,
-                "- **`{}`** (`{}:{}` · `{}`): {}",
-                adj.canon_path,
-                enriched.path,
-                enriched.start_line,
-                enriched.annotation_level.as_str(),
-                collapse_whitespace(&enriched.message)
-            );
             annotations.push(enriched);
         }
     }
-
-    let text_opt = if text.is_empty() {
-        None
-    } else {
-        Some(format!("### Findings\n\n{text}"))
-    };
-    (annotations, text_opt)
+    annotations
 }
 
-fn collect_validation_findings(caseload: &Caseload) -> (Vec<CodeAnnotation>, Option<String>) {
+pub(super) fn collect_validation_findings(
+    caseload: &Caseload,
+) -> (Vec<CodeAnnotation>, Option<String>) {
     let mut annotations = Vec::new();
     let mut text = String::new();
 

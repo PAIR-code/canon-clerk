@@ -393,6 +393,7 @@ fn run_audit_core(
     ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
     let (thresholds, stored_config) = resolve_and_validate_audit_cli_params(args, env)?;
     let bypass_label = args.github_check.resolve_bypass_label(env)?;
+    let report_url = args.github_check.resolve_report_url(env)?;
     let mut incoming = args.io.read_caseload(stdin)?;
     let resolved_filing = args.filing.resolve_intake_options_with_env(stdin, env)?;
     let github_target = args.github_check.resolve_target(
@@ -404,6 +405,7 @@ fn run_audit_core(
         env,
         stdout,
         github_target: github_target.as_ref(),
+        report_url: report_url.as_deref(),
     };
 
     if let Some(res) = try_preflight_short_circuits(
@@ -1109,16 +1111,13 @@ mod tests {
             .expect_err("mixed verdict must exit 1");
 
             let summary_md = fs::read_to_string(&step_summary).expect("read GITHUB_STEP_SUMMARY");
-            let details_idx = summary_md
-                .find("<details>\n<summary>Passing cases (1)</summary>")
-                .expect("collapses passing cases behind <details>");
             let fail_idx = summary_md
-                .find("| `.canons/cli/cli-flags-kebab-case.md` | `fail` | `0.08` |")
-                .expect("renders failing decree row");
+                .find("<details open>\n<summary><strong>FAIL (0.08)</strong> — <code>.canons/cli/cli-flags-kebab-case.md</code></summary>")
+                .expect("renders failing trial expanded with <details open>");
             let pass_idx = summary_md
-                .find("| `.canons/cli/cli-help-grouping.md` | `pass` | `0.96` |")
-                .expect("renders passing decree inside <details>");
-            assert!(fail_idx < details_idx && details_idx < pass_idx);
+                .find("<details>\n<summary><strong>PASS (0.96)</strong> — <code>.canons/cli/cli-help-grouping.md</code></summary>")
+                .expect("collapses passing trial behind <details>");
+            assert!(fail_idx < pass_idx);
             let _ = fs::remove_dir_all(&tmp_dir);
         }
 
@@ -1202,11 +1201,12 @@ mod tests {
 
             // 2. Step Summary Markdown report written to $GITHUB_STEP_SUMMARY
             let summary_md = fs::read_to_string(&step_summary).expect("read GITHUB_STEP_SUMMARY");
-            assert!(summary_md.contains("### Canon Clerk Audit Gate: FAIL"));
-            assert!(summary_md.contains("✗ audit     : 0 passed, 1 failed across 1 trial(s)"));
-            assert!(
-                summary_md.contains("| `.canons/cli/cli-flags-kebab-case.md` | `fail` | `0.08` |")
-            );
+            assert!(summary_md.contains("# Canon Clerk Report — FAIL"));
+            assert!(summary_md.contains("| **0** pass · **1** fail |"));
+            assert!(summary_md.contains("```mermaid\nflowchart LR"));
+            assert!(summary_md.contains(
+                "<details open>\n<summary><strong>FAIL (0.08)</strong> — <code>.canons/cli/cli-flags-kebab-case.md</code></summary>"
+            ));
 
             // 3. Full Caseload JSON archived to --output-caseload despite exit code 1
             let archived_raw =
@@ -2274,9 +2274,130 @@ diff --git a/.github/settings.yml b/.github/settings.yml
         fn assert_step_summary_contains_fail_report(path: &std::path::Path) {
             let step_summary =
                 fs::read_to_string(path).expect("step summary written alongside check");
-            assert!(step_summary.contains("### Canon Clerk Audit Gate: FAIL"));
-            assert!(step_summary.contains("Pipeline Provenance:"));
+            assert!(step_summary.contains("# Canon Clerk Report — FAIL"));
+            assert!(step_summary.contains("## Forensic Trial Records"));
             let _ = fs::remove_file(path);
+        }
+
+        #[test]
+        fn test_invalid_report_url_fails_fast_before_model_spend() {
+            let ws = sample_workspace();
+            let provider = FullCascadeProvider::new(json!({}), json!({}), json!({}));
+
+            let bad_args = parse_audit(&[
+                "canon-clerk",
+                "audit",
+                "src/cli/audit.rs",
+                "--report-url",
+                "javascript:alert(1)",
+            ]);
+            let mut bad_stdout = Vec::new();
+            let err = run_audit_with_snapshot_and_provider(
+                &bad_args,
+                &mut Cursor::new(b""),
+                &mut bad_stdout,
+                &ws,
+                &BTreeMap::new(),
+                &provider,
+            )
+            .expect_err("invalid --report-url must fail fast");
+            assert_eq!(err.exit_code(), 2);
+            assert_eq!(provider.call_count(), 0);
+        }
+
+        #[test]
+        fn test_report_url_links_check_run_and_step_summary() {
+            let ws = sample_workspace();
+            let provider = FullCascadeProvider::new(json!({}), json!({}), json!({}));
+
+            let caseload = Caseload::new()
+                .with_intake(crate::caseload::CaseloadIntake {
+                    pr_title: Some("feat(github): report url replay".to_string()),
+                    ..crate::caseload::CaseloadIntake::default()
+                })
+                .with_discovery(crate::caseload::CaseloadDiscovery {
+                    target_files: vec!["src/cli/audit.rs".to_string()],
+                    candidate_canons: vec![".canons/cli/cli-flags-kebab-case.md".to_string()],
+                    ..crate::caseload::CaseloadDiscovery::default()
+                })
+                .with_verdict(CaseloadVerdict::from_adjudications(vec![
+                    CanonAdjudication {
+                        canon_path: ".canons/cli/cli-flags-kebab-case.md".to_string(),
+                        compliance_summary: "All flags are kebab-case.".to_string(),
+                        compliance_score: 0.99,
+                        status: VerdictStatus::Pass,
+                        annotations: Vec::new(),
+                    },
+                ]));
+            let payload = serde_json::to_vec(&caseload).expect("serialize caseload");
+
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            let addr = listener.local_addr().expect("local addr");
+            let captured = Arc::new(Mutex::new(Vec::<(String, Value)>::new()));
+            let captured_ref = Arc::clone(&captured);
+            let server = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().expect("accept request");
+                let req = read_mock_github_request(&mut stream);
+                captured_ref.lock().expect("lock").push(req);
+                write_mock_github_response(&mut stream, "201 Created", r#"{"id":777}"#);
+            });
+
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let summary_path =
+                std::env::temp_dir().join(format!("canon-clerk-report-url-summary-{nanos}.md"));
+
+            let env = BTreeMap::from([
+                ("GITHUB_ACTIONS".to_string(), "true".to_string()),
+                ("GITHUB_TOKEN".to_string(), "ghp_test".to_string()),
+                (
+                    "GITHUB_REPOSITORY".to_string(),
+                    "PAIR-code/canon-clerk".to_string(),
+                ),
+                ("GITHUB_SHA".to_string(), "deadbeef".to_string()),
+                ("GITHUB_API_URL".to_string(), format!("http://{addr}")),
+                (
+                    "GITHUB_STEP_SUMMARY".to_string(),
+                    summary_path.display().to_string(),
+                ),
+            ]);
+            let report_url = "https://pair-code.github.io/canon-clerk/pr-502/report.html";
+            let args = parse_audit(&[
+                "canon-clerk",
+                "audit",
+                "--caseload",
+                "-",
+                "--publish-github-check",
+                "--report-url",
+                report_url,
+            ]);
+            let mut stdout = Vec::new();
+            run_audit_with_snapshot_and_provider(
+                &args,
+                &mut Cursor::new(&payload),
+                &mut stdout,
+                &ws,
+                &env,
+                &provider,
+            )
+            .expect("passing replay succeeds");
+            server.join().expect("server thread joined");
+
+            let expected_link = format!("[View interactive HTML report →](<{report_url}>)");
+            let step_md = fs::read_to_string(&summary_path).expect("read step summary");
+            assert!(step_md.contains(&expected_link));
+            assert!(step_md.contains("```mermaid\nflowchart LR"));
+            let _ = fs::remove_file(&summary_path);
+
+            let reqs = captured.lock().expect("lock");
+            assert_eq!(reqs.len(), 1);
+            let check_summary = reqs[0].1["output"]["summary"].as_str().expect("summary");
+            assert!(check_summary.contains(&expected_link));
+            assert!(check_summary.contains("```mermaid\nflowchart LR"));
+            let check_text = reqs[0].1["output"]["text"].as_str().expect("text");
+            assert!(check_text.contains("## Forensic Trial Records (1)"));
         }
 
         #[test]

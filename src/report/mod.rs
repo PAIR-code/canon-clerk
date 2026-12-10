@@ -17,13 +17,17 @@
 mod html;
 mod html_sections;
 mod markdown;
+mod markdown_sections;
 mod model;
 mod svg_charts;
 mod svg_sankey;
 mod telemetry_join;
 
 pub use html::render_html;
-pub use markdown::render_markdown;
+pub use markdown::{
+    CheckRunMarkdown, MarkdownRenderOptions, render_check_run_markdown, render_markdown,
+    render_markdown_with_options,
+};
 pub use model::{
     CanonFate, CanonLifecycle, ExhibitEntry, FunnelCounts, ReportFormat, ReportModel,
     build_report_model,
@@ -218,6 +222,117 @@ mod tests {
             assert!(md.contains("FAIL (0.10)"));
             assert!(md.contains("```diff"));
             assert!(md.contains("src/app.rs:L3"));
+        }
+
+        #[test]
+        fn test_check_run_markdown_splits_summary_and_text_with_report_url() {
+            let caseload = sample_caseload();
+            let model = build_report_model(&caseload, None);
+            let md = render_check_run_markdown(
+                &model,
+                &MarkdownRenderOptions {
+                    report_url: Some("https://example.github.io/canon-clerk/pr-502/report.html"),
+                    max_chars: Some(65_535),
+                },
+            );
+            assert!(
+                md.summary.contains(
+                    "[View interactive HTML report →](<https://example.github.io/canon-clerk/pr-502/report.html>)"
+                )
+            );
+            assert!(md.summary.contains("```mermaid\nflowchart LR"));
+            assert!(!md.summary.contains("## Forensic Trial Records"));
+
+            let text = md.text.expect("detail text present");
+            assert!(text.contains("## Forensic Trial Records (1)"));
+            assert!(text.contains("<details open>"));
+            assert!(text.contains("## Active Docket Summary (1)"));
+            assert_eq!(
+                text.matches("<details").count(),
+                text.matches("</details>").count()
+            );
+        }
+
+        #[test]
+        fn test_progressive_truncation_preserves_failing_trials_and_never_breaks_tags() {
+            let mut caseload = sample_caseload();
+            caseload.vetting = None;
+            let mut adjudications = vec![CanonAdjudication {
+                canon_path: "builtin:test/rule-fail".to_string(),
+                compliance_summary: "Critical violation that must remain visible.".to_string(),
+                compliance_score: 0.05,
+                status: VerdictStatus::Fail,
+                annotations: Vec::new(),
+            }];
+            for i in 0..20 {
+                adjudications.push(CanonAdjudication {
+                    canon_path: format!("builtin:test/rule-pass-{i:02}"),
+                    compliance_summary: "P".repeat(250),
+                    compliance_score: 0.99,
+                    status: VerdictStatus::Pass,
+                    annotations: Vec::new(),
+                });
+            }
+            caseload.verdict = Some(CaseloadVerdict::from_adjudications(adjudications));
+            let model = build_report_model(&caseload, None);
+
+            // Tight budget: enough for summary + failing trial, not enough for all 20 passing trials + docket.
+            let budget = 1_600;
+            let combined = render_markdown_with_options(
+                &model,
+                &MarkdownRenderOptions {
+                    report_url: Some("https://example.com/report.html"),
+                    max_chars: Some(budget),
+                },
+            );
+            assert!(combined.chars().count() <= budget);
+            assert!(
+                combined.contains(
+                    "[View interactive HTML report →](<https://example.com/report.html>)"
+                )
+            );
+            assert!(combined.contains("```mermaid\nflowchart LR"));
+            assert!(combined.contains("builtin:test/rule-fail"));
+            assert!(combined.contains("omitted to fit GitHub's 65,535-character limit"));
+            // Mermaid fences and <details> tags remain strictly balanced.
+            assert_eq!(combined.matches("```").count() % 2, 0);
+            assert_eq!(
+                combined.matches("<details").count(),
+                combined.matches("</details>").count()
+            );
+        }
+
+        #[test]
+        fn test_progressive_truncation_compacts_giant_failing_trial_with_valid_closure() {
+            let mut caseload = sample_caseload();
+            caseload.vetting = None;
+            caseload.verdict = Some(CaseloadVerdict::from_adjudications(vec![
+                CanonAdjudication {
+                    canon_path: "builtin:test/giant-fail".to_string(),
+                    compliance_summary: "X".repeat(4_000),
+                    compliance_score: 0.01,
+                    status: VerdictStatus::Fail,
+                    annotations: Vec::new(),
+                },
+            ]));
+            let model = build_report_model(&caseload, None);
+
+            let md = render_check_run_markdown(
+                &model,
+                &MarkdownRenderOptions {
+                    report_url: None,
+                    max_chars: Some(600),
+                },
+            );
+            let text = md.text.expect("compact failing trial rendered");
+            assert!(text.chars().count() <= 600);
+            assert!(text.contains("builtin:test/giant-fail"));
+            assert!(text.contains("*(truncated)*"));
+            assert_eq!(
+                text.matches("<details").count(),
+                text.matches("</details>").count()
+            );
+            assert_eq!(text.matches("```").count() % 2, 0);
         }
     }
 

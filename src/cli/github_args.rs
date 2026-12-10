@@ -23,8 +23,8 @@ use crate::cli::io::{read_operand_source, resolve_target_operands};
 use crate::cli::linked_issues::resolve_linked_issue_operands;
 use crate::github::{
     DEFAULT_GITHUB_BYPASS_LABEL, DEFAULT_GITHUB_CHECK_NAME, ENV_CANON_CLERK_GITHUB_BYPASS_LABEL,
-    GithubCheckTarget, GithubChecksClient, GithubIssueFetcher, GithubPullRequestFetcher,
-    fetch_linked_issues_for_pr_body, is_pull_request_target_event,
+    ENV_CANON_CLERK_REPORT_URL, GithubCheckTarget, GithubChecksClient, GithubIssueFetcher,
+    GithubPullRequestFetcher, fetch_linked_issues_for_pr_body, is_pull_request_target_event,
     resolve_github_check_target_with_fallback_sha, resolve_github_issue_inquiry,
     resolve_github_pr_filing,
 };
@@ -328,6 +328,15 @@ pub struct GithubCheckArgs {
         help = "PR label that bypasses audit and publishes a skipped Check Run (bare flag defaults to 'skip-audit'; fallback env: CANON_CLERK_GITHUB_BYPASS_LABEL)"
     )]
     pub github_bypass_label: Option<String>,
+
+    /// Optional URL to an externally hosted interactive HTML report linked at the top of Check Run and Step Summary reports (fallback env: `CANON_CLERK_REPORT_URL`). When both `--report-url` and `CANON_CLERK_REPORT_URL` are omitted, no interactive HTML report link is rendered.
+    #[arg(
+        long = "report-url",
+        value_name = "URL",
+        help_heading = "GitHub Checks Publication",
+        help = "URL to an interactive HTML report linked in Check Run and Step Summary output (fallback env: CANON_CLERK_REPORT_URL)"
+    )]
+    pub report_url: Option<String>,
 }
 
 impl GithubCheckArgs {
@@ -384,6 +393,61 @@ impl GithubCheckArgs {
             .map(ToOwned::to_owned);
         Ok(from_env)
     }
+
+    /// Resolves and validates the optional interactive HTML report URL (`--report-url` > `CANON_CLERK_REPORT_URL`).
+    ///
+    /// Fails fast with exit code `2` if an explicitly supplied URL is empty, contains whitespace,
+    /// or does not use an `http://` or `https://` scheme with a non-empty host.
+    pub fn resolve_report_url(
+        &self,
+        env: &BTreeMap<String, String>,
+    ) -> Result<Option<String>, CliError> {
+        if let Some(raw) = &self.report_url {
+            return validate_report_url(raw, "`--report-url`").map(Some);
+        }
+
+        let Some(raw) = env
+            .get(ENV_CANON_CLERK_REPORT_URL)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        else {
+            return Ok(None);
+        };
+        validate_report_url(raw, "`CANON_CLERK_REPORT_URL`").map(Some)
+    }
+}
+
+fn validate_report_url(raw: &str, source_label: &str) -> Result<String, CliError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(CliError::usage(format!(
+            "Invalid empty value for {source_label}.\n  \
+             Hint: Pass a valid `http://` or `https://` URL (e.g., `--report-url https://example.github.io/repo/report.html`) or omit the flag."
+        )));
+    }
+    if trimmed.chars().any(char::is_whitespace) {
+        return Err(CliError::usage(format!(
+            "Invalid URL for {source_label}: `{trimmed}` contains whitespace.\n  \
+             Hint: Pass a valid `http://` or `https://` URL without spaces (percent-encode any spaces as `%20`)."
+        )));
+    }
+    let rest = if trimmed.len() >= 8 && trimmed[..8].eq_ignore_ascii_case("https://") {
+        &trimmed[8..]
+    } else if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("http://") {
+        &trimmed[7..]
+    } else {
+        return Err(CliError::usage(format!(
+            "Invalid URL scheme for {source_label}: `{trimmed}`.\n  \
+             Hint: `--report-url` must begin with `http://` or `https://`."
+        )));
+    };
+    if rest.is_empty() || rest.starts_with('/') {
+        return Err(CliError::usage(format!(
+            "Invalid URL for {source_label}: `{trimmed}` is missing a host.\n  \
+             Hint: Pass a complete `http://` or `https://` URL (e.g., `https://example.github.io/repo/report.html`)."
+        )));
+    }
+    Ok(trimmed.to_string())
 }
 
 #[cfg(test)]
@@ -885,6 +949,70 @@ mod tests {
                 ..FilingSourceArgs::default()
             };
             assert!(ensure_single_stdin_source(&conflict_stdin, None).is_err());
+        }
+
+        #[test]
+        fn test_report_url_flag_env_precedence_and_validation() {
+            // 1. Unset flag and env -> None
+            let empty_env = BTreeMap::new();
+            let default_args = GithubCheckArgs::default();
+            assert_eq!(
+                default_args.resolve_report_url(&empty_env).expect("none"),
+                None
+            );
+
+            // 2. Env fallback works when flag is omitted
+            let env_with_url = BTreeMap::from([(
+                ENV_CANON_CLERK_REPORT_URL.to_string(),
+                "https://example.github.io/repo/report.html".to_string(),
+            )]);
+            assert_eq!(
+                default_args
+                    .resolve_report_url(&env_with_url)
+                    .expect("env url")
+                    .as_deref(),
+                Some("https://example.github.io/repo/report.html")
+            );
+
+            // 3. CLI flag overrides env var
+            let cli = Cli::try_parse_from([
+                "canon-clerk",
+                "audit",
+                "--report-url",
+                "http://localhost:8080/report.html",
+            ])
+            .expect("parse --report-url");
+            let Some(Commands::Audit(audit_args)) = cli.command else {
+                panic!("expected audit subcommand");
+            };
+            assert_eq!(
+                audit_args
+                    .github_check
+                    .resolve_report_url(&env_with_url)
+                    .expect("cli overrides env")
+                    .as_deref(),
+                Some("http://localhost:8080/report.html")
+            );
+
+            // 4. Rejects non-HTTP(S) schemes, whitespace, empty values, and missing hosts with exit 2
+            for bad in [
+                "",
+                "   ",
+                "javascript:alert(1)",
+                "file:///tmp/report.html",
+                "https://example.com/my report.html",
+                "https://",
+                "https:///no-host",
+            ] {
+                let bad_args = GithubCheckArgs {
+                    report_url: Some(bad.to_string()),
+                    ..GithubCheckArgs::default()
+                };
+                let err = bad_args
+                    .resolve_report_url(&empty_env)
+                    .expect_err(&format!("expected `{bad}` to fail validation"));
+                assert_eq!(err.exit_code(), 2);
+            }
         }
     }
 }
