@@ -25,7 +25,7 @@ The composite runner resides in `.agents/skills/pr-preflight/scripts/preflight.s
 Executes in fail-fast order:
 1. Validates `--pr-title` (when provided) via `./scripts/check-pr-title.sh` against `.github/workflows/pr-title-lint.yml`.
 2. Runs `./scripts/check.sh` (license headers, file-size bounds, canon taxonomy, `cargo fmt --check`, `cargo clippy`, `cargo test`, `validate --all-canons --max-warnings 0`).
-3. Runs conditional checks when matching paths appear in the diff (`python3 .github/scripts/repo_settings.py check` for `.github/settings.yml`; `zizmor` for `.github/workflows/*.yml` when installed).
+3. Runs conditional checks when matching paths appear in the diff (`python3 .github/scripts/repo_settings.py check` for `.github/settings.json`; `zizmor` for `.github/workflows/*.yml`, failing closed if `zizmor` is missing unless `--allow-missing-zizmor` / `CANON_CLERK_ALLOW_MISSING_ZIZMOR=1` is set).
 4. Runs live `canon-clerk audit --diff -` against the `upstream/main` merge-base with `--pr-title` and `--pr-body` / `--pr-body-file` forwarded.
 
 ```bash

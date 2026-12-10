@@ -1,0 +1,22 @@
+{
+  "repository": {
+    "name": "canon-clerk",
+    "description": "Semantic linter, standard rulepack catalog, and open specification for project canons.",
+    "homepage": "https://github.com/PAIR-code/canon-clerk",
+    "topics": [
+      "canon",
+      "spec",
+      "markdown",
+      "semantic-linter",
+      "rule-packs",
+      "architectural-linter",
+      "code-review",
+      "ai-governance",
+      "linters",
+      "developer-tools",
+      "github-actions",
+      "cli",
+      "llm"
+    ]
+  }
+}

@@ -48,6 +48,9 @@ jobs:
       - name: Check canon corpus taxonomy
         run: ./scripts/check-canons.sh
 
+      - name: Check repo and CI scripts
+        run: ./scripts/check-scripts.sh
+
       - name: Check code formatting
         run: cargo fmt --check
 

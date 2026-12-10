@@ -328,5 +328,5 @@ if [ "$FAILED" -ne 0 ]; then
     exit 1
 fi
 
-echo "Canon corpus taxonomy check passed: $CHECKED canon(s) across $(printf '%s\n' $ALLOWED_DOMAINS | wc -l | tr -d ' ') builtin domain(s) and .canons/."
+echo "Canon corpus taxonomy check passed: $CHECKED canon(s) across $(printf '%s\n' "$ALLOWED_DOMAINS" | grep -c '[^[:space:]]') builtin domain(s) and .canons/."
 exit 0
