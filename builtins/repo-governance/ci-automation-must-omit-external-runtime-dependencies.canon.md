@@ -22,6 +22,8 @@ Repository automation scripts and CI workflows MUST execute solely against prein
 
 Exception: CI workflows MAY install or cache dependencies declared in the project's primary build manifest IFF the workflow step executes product builds, tests, or lints against that manifest.
 
+Precedent: SLSA Build Track (Hermetic Builds); CIS Software Supply Chain Security Guide.
+
 Rationale: Self-contained automation guarantees zero-install local execution, eliminates CI supply-chain drift, and forces complex parsing or protocol logic to be simplified or promoted to the project's primary codebase.
 
 **Remediation:** Replace third-party script packages with standard-library formats (such as JSON), replace inline workflow scripting actions with standalone repository scripts, or move the capability into the project's compiled tooling.
