@@ -6,8 +6,6 @@ on: # zizmor: ignore[dangerous-triggers] -- checks out only the trusted publishe
       - "PR Audit"
     types:
       - completed
-    branches:
-      - main
 
 permissions:
   contents: read
