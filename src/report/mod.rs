@@ -22,6 +22,7 @@ mod markdown_sections;
 mod model;
 mod svg_charts;
 mod svg_sankey;
+mod svg_telemetry_charts;
 mod telemetry_join;
 
 pub use html::render_html;
@@ -208,6 +209,28 @@ mod tests {
             assert!(html.contains("&lt;b&gt;raw&lt;/b&gt;"));
             assert!(html.contains("Execution Waterfall"));
             assert!(html.contains("src/app.rs"));
+        }
+
+        #[test]
+        fn test_html_report_toggles_telemetry_token_and_tpm_charts() {
+            let caseload = sample_caseload();
+            let events = vec![TelemetryEvent::StageFinish {
+                stage: PipelineStage::Docket,
+                duration_ms: 420,
+                usage: Some(TokenUsage {
+                    prompt_tokens: 1200,
+                    completion_tokens: 0,
+                    reasoning_tokens: 0,
+                    total_tokens: 1200,
+                }),
+            }];
+            let with_tel = render_html(&build_report_model(&caseload, Some(&events)));
+            assert!(with_tel.contains("4. Token Volume by Stage"));
+            assert!(with_tel.contains("5. Effective Burst Rate (TPM) by Stage"));
+
+            let without_tel = render_html(&build_report_model(&caseload, None));
+            assert!(!without_tel.contains("Token Volume by Stage"));
+            assert!(!without_tel.contains("Effective Burst Rate (TPM) by Stage"));
         }
 
         #[test]

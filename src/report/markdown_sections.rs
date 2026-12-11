@@ -108,7 +108,11 @@ pub(super) fn write_sieve_mermaid(out: &mut String, model: &ReportModel) {
         );
     }
     if f.vetted > 0 {
-        let _ = writeln!(out, "    AD -->|{}| VT[\"Vetted<br/>0 out tok\"]", f.vetted);
+        let _ = writeln!(
+            out,
+            "    AD -->|{}| VT[\"Vetted (PASS)<br/>0 out tok\"]",
+            f.vetted
+        );
     }
     if f.audit_failed > 0 {
         let _ = writeln!(
@@ -122,13 +126,6 @@ pub(super) fn write_sieve_mermaid(out: &mut String, model: &ReportModel) {
             out,
             "    CT -->|{}| PA[\"PASS ({})\"]",
             f.audit_passed, f.audit_passed
-        );
-    }
-    if f.vetted > 0 {
-        let _ = writeln!(
-            out,
-            "    VT -->|{}| PV[\"PASS on papers ({})\"]",
-            f.vetted, f.vetted
         );
     }
     let _ = writeln!(out, "```\n");

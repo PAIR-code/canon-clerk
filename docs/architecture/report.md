@@ -52,6 +52,7 @@ Conforms to the **WHATWG HTML Living Standard**, **W3C SVG 2**, and **W3C CSS Me
    - **The Caseload Sieve:** Responsive horizontal Sankey attrition funnel scaling cleanly to narrow viewports without horizontal overflow.
    - **Score Polarization & Gate Margins:** Multi-row strip plot showing all heuristic scores relative to their decision thresholds with a ±0.08 borderline margin band and inline legend.
    - **Execution Waterfall & Token Profile:** Wall-clock stage timeline and prompt/output token breakdown (rendered whenever `--telemetry` is provided).
+   - **Token Volume & Effective Burst Rate (TPM):** Paired horizontal bar charts contrasting per-stage prompt vs. output/reasoning token volume and effective burst throughput (`tokens / duration`) alongside API call counts (rendered whenever `--telemetry` is provided).
 2. **Responsive Canon × Exhibit Lifecycle Matrix:**
    - Defaults to a compact layout (`Canon`, `docket`, inline `admit` exhibit score pills, `vet` / `Outcome`) that scales to narrow screens and large pull requests without horizontal scrolling, paired with a `Compact` / `Full Grid` toggle for wide monitors.
    - Filterable by lifecycle cohort (`Docketed`, `Active`, `Contested`, `Failed`, `Dismissed`).

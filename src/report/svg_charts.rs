@@ -48,7 +48,11 @@ pub(crate) fn short_path(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
+const TRACK_INSET_X: f64 = 8.0;
+const MAX_DOT_JITTER_Y: f64 = 14.0;
+
 struct ScoreDot {
+    sort_key: (String, String),
     score: f64,
     color: &'static str,
     opacity: &'static str,
@@ -72,7 +76,7 @@ pub(crate) fn render_polarization_svg(model: &ReportModel) -> String {
     let row_h = 56.0_f64;
     let height = pad_t + pad_b + (rows.len() as f64) * row_h;
     let plot_w = width - pad_l - pad_r;
-    let sx = |v: f64| pad_l + v.clamp(0.0, 1.0) * plot_w;
+    let sx = |v: f64| (pad_l + TRACK_INSET_X) + v.clamp(0.0, 1.0) * (plot_w - 2.0 * TRACK_INSET_X);
 
     let mut svg = format!(
         "<svg viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"Score Polarization\">"
@@ -134,8 +138,13 @@ pub(crate) fn render_polarization_svg(model: &ReportModel) -> String {
             cy + 11.0
         );
 
+        let n = dots.len();
         for (pi, dot) in dots.iter().enumerate() {
-            let jitter = ((((pi * 37) % 19) as f64) - 9.0) * 1.45;
+            let jitter = if n <= 1 {
+                0.0
+            } else {
+                -MAX_DOT_JITTER_Y + (pi as f64 / (n - 1) as f64) * (2.0 * MAX_DOT_JITTER_Y)
+            };
             let x = sx(dot.score);
             let y = cy + jitter;
             let tip = escape_xml(&dot.tip);
@@ -162,6 +171,9 @@ fn collect_polarization_rows(
     let mut rows = Vec::new();
     push_docket_admit_rows(model, &mut rows);
     push_vet_audit_rows(model, &mut rows);
+    for (_, _, _, dots) in &mut rows {
+        dots.sort_by(|a, b| a.sort_key.cmp(&b.sort_key));
+    }
     rows
 }
 
@@ -175,9 +187,10 @@ fn push_docket_admit_rows(
         .filter_map(|c| {
             let s = c.docket_score?;
             Some(ScoreDot {
+                sort_key: (c.canon_path.clone(), String::new()),
                 score: s,
                 color: if c.docketed {
-                    "var(--success)"
+                    "var(--chart-1)"
                 } else {
                     "var(--muted)"
                 },
@@ -202,9 +215,10 @@ fn push_docket_admit_rows(
         .iter()
         .flat_map(|c| {
             c.exhibits.iter().map(move |e| ScoreDot {
+                sort_key: (c.canon_path.clone(), e.exhibit_path.clone()),
                 score: e.admissibility_score,
                 color: if e.admitted {
-                    "var(--success)"
+                    "var(--chart-1)"
                 } else {
                     "var(--muted)"
                 },
@@ -236,11 +250,12 @@ fn push_vet_audit_rows(
             let s = c.vet_score?;
             let is_vetted = c.vetted == Some(true);
             Some(ScoreDot {
+                sort_key: (c.canon_path.clone(), String::new()),
                 score: s,
                 color: if is_vetted {
                     "var(--success)"
                 } else {
-                    "var(--warning)"
+                    "var(--chart-1)"
                 },
                 opacity: "0.9",
                 radius: 4.5,
@@ -260,6 +275,7 @@ fn push_vet_audit_rows(
             let s = c.audit_score?;
             let is_fail = c.audit_status == Some(VerdictStatus::Fail);
             Some(ScoreDot {
+                sort_key: (c.canon_path.clone(), String::new()),
                 score: s,
                 color: if is_fail {
                     "var(--error)"
@@ -328,7 +344,6 @@ pub(crate) fn render_waterfall_svg(telemetry: &TelemetrySummary) -> String {
         let bh = row_h - 10.0;
         let x = sx(st.start_offset_ms);
         let w = (sx(st.start_offset_ms.saturating_add(st.duration_ms)) - x).max(4.0);
-        let color = stage_color(st.stage);
         let tip = escape_xml(&format!(
             "{}: {} · {} call(s) · prompt {} · output {}",
             st.stage.as_str(),
@@ -346,7 +361,7 @@ pub(crate) fn render_waterfall_svg(telemetry: &TelemetrySummary) -> String {
         );
         let _ = write!(
             svg,
-            "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{bh:.1}\" rx=\"4\" fill=\"{color}\" opacity=\"0.85\" class=\"wf-bar\" data-tip=\"{tip}\" />"
+            "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{bh:.1}\" rx=\"4\" fill=\"var(--muted)\" opacity=\"0.65\" class=\"wf-bar\" data-tip=\"{tip}\" />"
         );
         let tok = if st.total_tokens > 0 {
             format!("{:.1}k tok", st.total_tokens as f64 / 1000.0)
@@ -366,13 +381,128 @@ pub(crate) fn render_waterfall_svg(telemetry: &TelemetrySummary) -> String {
     svg
 }
 
-const fn stage_color(stage: PipelineStage) -> &'static str {
-    match stage {
-        PipelineStage::Intake | PipelineStage::Configure | PipelineStage::Survey => "var(--muted)",
-        PipelineStage::Discover | PipelineStage::Validate => "var(--chart-1)",
-        PipelineStage::Docket | PipelineStage::Classify => "var(--chart-2)",
-        PipelineStage::Admit | PipelineStage::Apprise | PipelineStage::Probe => "var(--chart-3)",
-        PipelineStage::Vet => "var(--success)",
-        PipelineStage::Audit => "var(--error)",
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::report::model::{CanonFate, CanonLifecycle, ExhibitEntry, FunnelCounts};
+    use std::collections::BTreeMap;
+
+    fn sample_canon(
+        path: &str,
+        short: &str,
+        docket_score: f64,
+        exhibits: Vec<ExhibitEntry>,
+    ) -> CanonLifecycle {
+        CanonLifecycle {
+            canon_path: path.to_string(),
+            short_name: short.to_string(),
+            pack: "test".to_string(),
+            anchor_id: short.to_string(),
+            fate: CanonFate::DocketDismissed,
+            docket_score: Some(docket_score),
+            docketed: docket_score >= 0.50,
+            exhibits,
+            vet_score: None,
+            vet_exception_score: None,
+            vetted: None,
+            audit_score: None,
+            audit_status: None,
+            audit_summary: None,
+            annotations: Vec::new(),
+            audit_latency_ms: None,
+            audit_total_tokens: None,
+        }
+    }
+
+    fn extract_circles(svg: &str) -> Vec<(f64, f64, f64, String)> {
+        let mut out = Vec::new();
+        let mut rest = svg;
+        while let Some(idx) = rest.find("<circle ") {
+            rest = &rest[idx + 8..];
+            let end = rest.find("/>").expect("closing circle");
+            let tag = &rest[..end];
+            let attr_str = |name: &str| -> String {
+                let needle = format!("{name}=\"");
+                let start = tag.find(&needle).expect("circle attr") + needle.len();
+                let val_end = tag[start..].find('"').expect("closing quote") + start;
+                tag[start..val_end].to_string()
+            };
+            out.push((
+                attr_str("cx").parse::<f64>().expect("cx"),
+                attr_str("cy").parse::<f64>().expect("cy"),
+                attr_str("r").parse::<f64>().expect("r"),
+                attr_str("data-tip"),
+            ));
+            rest = &rest[end + 2..];
+        }
+        out
+    }
+
+    fn sample_polarization_model() -> ReportModel {
+        ReportModel {
+            pr_title: None,
+            verdict_status: None,
+            verdict_summary: None,
+            exhibit_columns: vec!["src/a.rs".to_string(), "src/b.rs".to_string()],
+            diff_patches: BTreeMap::new(),
+            modified_files: 2,
+            funnel: FunnelCounts::default(),
+            canons: vec![
+                // Intentionally unsorted by canon_path (descending score order)
+                sample_canon(
+                    "builtin:z/rule-z",
+                    "rule-z",
+                    1.0,
+                    vec![
+                        ExhibitEntry {
+                            exhibit_path: "src/b.rs".to_string(),
+                            admissibility_score: 1.0,
+                            admitted: true,
+                        },
+                        ExhibitEntry {
+                            exhibit_path: "src/a.rs".to_string(),
+                            admissibility_score: 0.0,
+                            admitted: false,
+                        },
+                    ],
+                ),
+                sample_canon("builtin:m/rule-m", "rule-m", 0.5, Vec::new()),
+                sample_canon("builtin:a/rule-a", "rule-a", 0.0, Vec::new()),
+            ],
+            telemetry: None,
+        }
+    }
+
+    #[test]
+    fn test_polarization_uses_deterministic_alphabetical_y() {
+        let svg = render_polarization_svg(&sample_polarization_model());
+        let circles = extract_circles(&svg);
+        assert_eq!(circles.len(), 5);
+
+        let docket = &circles[0..3];
+        assert!(docket[0].3.starts_with("rule-a"));
+        assert!(docket[1].3.starts_with("rule-m"));
+        assert!(docket[2].3.starts_with("rule-z"));
+        assert!(docket[0].1 < docket[1].1 && docket[1].1 < docket[2].1);
+
+        let admit = &circles[3..5];
+        assert!(admit[0].3.contains("a.rs"));
+        assert!(admit[1].3.contains("b.rs"));
+        assert!(admit[0].1 < admit[1].1);
+    }
+
+    #[test]
+    fn test_polarization_insets_track_bounds_for_extreme_scores() {
+        let svg = render_polarization_svg(&sample_polarization_model());
+        let circles = extract_circles(&svg);
+
+        // Track bounds: pad_l = 78.0, plot_w = 540 - 78 - 18 = 444.0 => [78.0, 522.0]
+        // Inset sx(0.0) = 86.0, sx(1.0) = 514.0
+        assert!((circles[0].0 - 86.0).abs() < 0.1);
+        assert!((circles[2].0 - 514.0).abs() < 0.1);
+        for (cx, _, r, _) in &circles {
+            assert!(cx - r > 78.0 && cx + r < 522.0);
+        }
+        assert!(svg.contains("x1=\"86.0\"") && svg.contains("x1=\"514.0\""));
     }
 }

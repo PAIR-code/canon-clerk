@@ -19,6 +19,7 @@ use super::html_sections::{write_matrix_card, write_trials_card};
 use super::model::ReportModel;
 use super::svg_charts::{escape_xml, format_ms, render_polarization_svg, render_waterfall_svg};
 use super::svg_sankey::render_sankey_svg;
+use super::svg_telemetry_charts::{render_burst_tpm_svg, render_token_volume_svg};
 use crate::caseload::VerdictStatus;
 use std::fmt::Write as _;
 
@@ -46,6 +47,7 @@ pub fn render_html(model: &ReportModel) -> String {
     write_kpi_strip(&mut out, model);
     write_sankey_card(&mut out, model);
     write_middle_charts(&mut out, model);
+    write_telemetry_charts(&mut out, model);
     write_matrix_card(&mut out, model);
     write_trials_card(&mut out, model);
 
@@ -91,7 +93,7 @@ fn write_header(out: &mut String, model: &ReportModel) {
         let _ = write!(
             out,
             "<div class=\"stat-box\"><div class=\"stat-lbl\">Wall-Clock</div><div class=\"stat-val\">{}</div></div>\
-             <div class=\"stat-box\"><div class=\"stat-lbl\">Output Tokens</div><div class=\"stat-val\" style=\"color:var(--primary)\">{}</div></div>",
+             <div class=\"stat-box\"><div class=\"stat-lbl\">Output Tokens</div><div class=\"stat-val\">{}</div></div>",
             format_ms(tel.total_duration_ms),
             tel.total_completion_tokens
         );
@@ -102,7 +104,7 @@ fn write_header(out: &mut String, model: &ReportModel) {
             / (model.funnel.candidates as f64);
         let _ = write!(
             out,
-            "<div class=\"stat-box\"><div class=\"stat-lbl\">Sieve Pruned</div><div class=\"stat-val\" style=\"color:var(--success)\">{pruned_pct:.1}%</div></div>"
+            "<div class=\"stat-box\"><div class=\"stat-lbl\">Sieve Pruned</div><div class=\"stat-val\">{pruned_pct:.1}%</div></div>"
         );
     }
     out.push_str("</div></header>\n");
@@ -157,9 +159,9 @@ fn write_sankey_card(out: &mut String, model: &ReportModel) {
          <p class=\"sub\">Candidate canons flowing through <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>.</p>\
          </div><div class=\"legend\">\
          <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--chart-1)\"></span>Active</span>\
-         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--success)\"></span>Pass / Vet</span>\
-         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--error)\"></span>Violation</span>\
-         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--muted);opacity:0.45\"></span>Pruned</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--muted);opacity:0.45\"></span>Dismissed</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--success)\"></span>Pass</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--error)\"></span>Fail</span>\
          </div></div><div class=\"svg-wrap\">{svg}</div></section>"
     );
 }
@@ -173,10 +175,10 @@ fn write_middle_charts(out: &mut String, model: &ReportModel) {
          <h2>2. Score Polarization &amp; Gate Margins</h2>\
          <p class=\"sub\">Heuristic scores vs. decision thresholds (dashed). Shaded band marks &plusmn;0.08 borderline scores.</p>\
          <div class=\"legend\" style=\"margin-top:6px\">\
-         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Below gate</span>\
-         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--success)\"></span>Above / Pass</span>\
-         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--warning)\"></span>Contested</span>\
-         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--error)\"></span>Violation</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--chart-1)\"></span>Active</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Dismissed</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--success)\"></span>Pass</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--error)\"></span>Fail</span>\
          </div></div><div class=\"svg-wrap\">{pol_svg}</div></section>"
     );
     if let Some(tel) = &model.telemetry {
@@ -190,4 +192,28 @@ fn write_middle_charts(out: &mut String, model: &ReportModel) {
         );
     }
     out.push_str("</div>\n");
+}
+
+fn write_telemetry_charts(out: &mut String, model: &ReportModel) {
+    let Some(tel) = &model.telemetry else {
+        return;
+    };
+    let tok_svg = render_token_volume_svg(tel);
+    let tpm_svg = render_burst_tpm_svg(tel);
+    let _ = writeln!(
+        out,
+        "<div class=\"two-col\">\
+         <section class=\"card\"><div>\
+         <h2>4. Token Volume by Stage</h2>\
+         <p class=\"sub\">Prompt vs. output &amp; reasoning token volume per stage.</p>\
+         <div class=\"legend\" style=\"margin-top:6px\">\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--muted);opacity:0.65\"></span>Prompt</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--chart-2)\"></span>Output / Reasoning</span>\
+         </div></div><div class=\"svg-wrap\">{tok_svg}</div></section>\
+         <section class=\"card\"><div>\
+         <h2>5. Effective Burst Rate (TPM) by Stage</h2>\
+         <p class=\"sub\">Effective tokens-per-minute burst pressure (<code>tokens / duration</code>) and API call count.</p>\
+         </div><div class=\"svg-wrap\">{tpm_svg}</div></section>\
+         </div>"
+    );
 }
