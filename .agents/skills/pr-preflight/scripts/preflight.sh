@@ -37,8 +37,10 @@ fi
 
 ACTIVE_TMP=""
 DIFF_FILE=""
+CASELOAD_FILE=""
+TELEMETRY_FILE=""
 cleanup_tmp() {
-  rm -f "$ACTIVE_TMP" "$DIFF_FILE"
+  rm -f "$ACTIVE_TMP" "$DIFF_FILE" "$CASELOAD_FILE" "$TELEMETRY_FILE"
 }
 trap cleanup_tmp EXIT
 trap 'cleanup_tmp; exit 130' INT
@@ -69,7 +71,8 @@ Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [-
 
 Runs Canon Clerk shift-left pre-flight checks in fail-fast order: PR title
 validation, offline CI parity checks, conditional metadata/workflow checks,
-and live canon-clerk audit against the upstream/main merge-base.
+and live canon-clerk audit against the upstream/main merge-base (rendering
+an interactive HTML report to /tmp/pr-preflight-report-<timestamp>.html).
 
 Options:
   --pr-title <title>          Validate PR title against pr-title-lint.yml and forward to audit
@@ -243,8 +246,26 @@ if [ ! -s "$DIFF_FILE" ]; then
   exit 0
 fi
 
-# Preserve any extra args passed after `--` while prepending PR metadata flags
+# Preserve any extra args passed after `--` while prepending PR metadata and
+# caseload/telemetry capture flags
+HAS_OUTPUT_CASELOAD=false
+HAS_LOG_FILE=false
+for ARG in "$@"; do
+  case "$ARG" in
+    --output-caseload|--output-caseload=*) HAS_OUTPUT_CASELOAD=true ;;
+    --log-file|--log-file=*) HAS_LOG_FILE=true ;;
+  esac
+done
+
 set -- --diff - "$@"
+if [ "$HAS_OUTPUT_CASELOAD" = false ]; then
+  CASELOAD_FILE="$(mktemp /tmp/pr-preflight-caseload.XXXXXX)"
+  set -- --output-caseload "$CASELOAD_FILE" "$@"
+fi
+if [ "$HAS_LOG_FILE" = false ]; then
+  TELEMETRY_FILE="$(mktemp /tmp/pr-preflight-telemetry.XXXXXX)"
+  set -- --log-file "$TELEMETRY_FILE" "$@"
+fi
 if [ -n "$PR_TITLE" ]; then
   set -- --pr-title "$PR_TITLE" "$@"
 fi
@@ -265,4 +286,31 @@ else
 fi
 set -e
 flush_shunted "$ACTIVE_TMP" audit
+
+if [ -n "$CASELOAD_FILE" ] && [ -s "$CASELOAD_FILE" ]; then
+  REPORT_HTML="/tmp/pr-preflight-report-$(date +%s).html"
+  if [ -n "$TELEMETRY_FILE" ] && [ -s "$TELEMETRY_FILE" ]; then
+    set -- "$CASELOAD_FILE" --telemetry "$TELEMETRY_FILE" -o "$REPORT_HTML"
+  else
+    set -- "$CASELOAD_FILE" -o "$REPORT_HTML"
+  fi
+  ACTIVE_TMP="$(mktemp /tmp/pr-preflight-report-log.XXXXXX)"
+  set -x
+  set +e
+  if [ -n "${CANON_CLERK_BIN:-}" ]; then
+    "$CANON_CLERK_BIN" report "$@" > "$ACTIVE_TMP" 2>&1
+    REPORT_RC=$?
+  else
+    cargo run --locked -- report "$@" > "$ACTIVE_TMP" 2>&1
+    REPORT_RC=$?
+  fi
+  set -e
+  flush_shunted "$ACTIVE_TMP" report
+  if [ "$REPORT_RC" -eq 0 ]; then
+    echo "Interactive HTML audit report written to: ${REPORT_HTML}"
+  else
+    echo "Warning: canon-clerk report failed (exit ${REPORT_RC}); continuing with audit exit code ${RC}." >&2
+  fi
+fi
+
 exit "$RC"
