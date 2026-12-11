@@ -65,7 +65,7 @@ flowchart LR
 `apprise` populates the `.apprisal` namespace on the cumulative `Caseload` envelope with prospective statutory notice records:
 
 - **Per-Canon Apprisal Assessments (`assessments`):** A deterministic map keyed by candidate canon identifier. Each assessment captures the model's `apprisal_summary` (rationale explaining why the canon does or does not govern the planned design intent and target scope), continuous `apprisal_score` in `[0.0, 1.0]`, and deterministically derived `apprisal_status` (`"applicable"` when `apprisal_score >= threshold`, otherwise `"dismissed"`).
-- **Effective Threshold (`threshold`):** Optional normalized `[0.0, 1.0]` decision threshold (`--apprise-threshold`, default `0.5`) applied during statutory apprisal, persisted so offline consumers can inspect the exact gate used (omitted on legacy caseloads).
+- **Effective Threshold (`threshold`):** Optional normalized `[0.0, 1.0]` decision threshold (`--apprise-threshold`) applied during statutory apprisal, persisted so offline consumers can inspect the exact gate used (omitted on legacy caseloads).
 
 ### Data Plane & Domain Short-Circuit Invariants
 1. **Deterministic Status Derivation:** The `apprise` model emits only `apprisal_summary` and `apprisal_score`; the domain engine deterministically evaluates the score against `--apprise-threshold` (default `0.5`) to assign `apprisal_status` (`"applicable"` vs. `"dismissed"`).

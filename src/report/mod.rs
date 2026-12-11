@@ -551,7 +551,9 @@ mod tests {
 
             caseload.docket = caseload.docket.map(|d| d.with_threshold(0.40));
             caseload.evidence = caseload.evidence.map(|e| e.with_threshold(0.65));
-            caseload.vetting = caseload.vetting.map(|v| v.with_thresholds(0.72, 0.35));
+            caseload.vetting = caseload
+                .vetting
+                .map(|v| v.with_threshold(0.72).with_exception_threshold(0.35));
             caseload.verdict = caseload.verdict.map(|v| v.with_threshold(0.60));
 
             let custom_model = build_report_model(&caseload, None);

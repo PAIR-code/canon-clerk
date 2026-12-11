@@ -276,6 +276,8 @@ impl CaseloadVerdict {
     }
 
     /// Attaches the effective compliance threshold applied during `audit`.
+    ///
+    /// `threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
     pub fn with_threshold(mut self, threshold: f64) -> Self {
         self.threshold = Some(if threshold == 0.0 { 0.0 } else { threshold });
         self

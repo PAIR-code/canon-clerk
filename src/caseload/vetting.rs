@@ -362,9 +362,18 @@ impl CaseloadVetting {
         }
     }
 
-    /// Attaches the effective direct-compliance and exception-claim thresholds applied during `vet`.
-    pub fn with_thresholds(mut self, threshold: f64, exception_threshold: f64) -> Self {
+    /// Attaches the effective direct-compliance threshold applied during `vet`.
+    ///
+    /// `threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_threshold(mut self, threshold: f64) -> Self {
         self.threshold = Some(if threshold == 0.0 { 0.0 } else { threshold });
+        self
+    }
+
+    /// Attaches the effective discriminative exception-claim escalation threshold applied during `vet`.
+    ///
+    /// `exception_threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_exception_threshold(mut self, exception_threshold: f64) -> Self {
         self.exception_threshold = Some(if exception_threshold == 0.0 {
             0.0
         } else {
@@ -624,7 +633,9 @@ mod tests {
 
         #[test]
         fn test_vetting_thresholds_round_trip_legacy_fallback_and_validation() {
-            let vetting = CaseloadVetting::default().with_thresholds(0.70, 0.45);
+            let vetting = CaseloadVetting::default()
+                .with_threshold(0.70)
+                .with_exception_threshold(0.45);
             let encoded = serde_json::to_string(&vetting).expect("serialize thresholds");
             assert!(encoded.contains(r#""threshold":0.7"#));
             assert!(encoded.contains(r#""exception_threshold":0.45"#));

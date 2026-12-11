@@ -223,7 +223,9 @@ pub fn execute_vet(
         .ok_or(VetError::MissingEvidence)?;
     if evidence.active_cases.is_empty() {
         return Ok(caseload.with_vetting(
-            CaseloadVetting::default().with_thresholds(threshold, exception_threshold),
+            CaseloadVetting::default()
+                .with_threshold(threshold)
+                .with_exception_threshold(exception_threshold),
         ));
     }
 
@@ -244,7 +246,9 @@ pub fn execute_vet(
 
     if active_entries.is_empty() {
         return Ok(caseload.with_vetting(
-            CaseloadVetting::default().with_thresholds(threshold, exception_threshold),
+            CaseloadVetting::default()
+                .with_threshold(threshold)
+                .with_exception_threshold(exception_threshold),
         ));
     }
 
@@ -284,7 +288,9 @@ pub fn execute_vet(
     )?;
 
     Ok(caseload.with_vetting(
-        CaseloadVetting::from_cases(cases).with_thresholds(threshold, exception_threshold),
+        CaseloadVetting::from_cases(cases)
+            .with_threshold(threshold)
+            .with_exception_threshold(exception_threshold),
     ))
 }
 
