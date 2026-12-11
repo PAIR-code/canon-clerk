@@ -570,11 +570,8 @@ mod tests {
         }
 
         #[test]
-        fn test_html_report_renders_exception_legend_only_when_exception_escalated() {
+        fn test_html_report_renders_exception_legend_and_dual_vet_rows() {
             let mut caseload = sample_caseload();
-            let base_html = render_html(&build_report_model(&caseload, None));
-            assert!(!base_html.contains("></span>Exception</span>"));
-
             if let Some(vetting) = caseload.vetting.as_mut()
                 && let Some(case) = vetting.cases.get_mut("builtin:test/rule-a")
             {

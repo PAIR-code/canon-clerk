@@ -109,13 +109,6 @@ fn classify_vet_outcome(canon: &CanonLifecycle, model: &ReportModel) -> VetJoint
     VetJointOutcome::Active
 }
 
-/// Returns `true` when at least one vetted case was escalated solely on an exception claim.
-pub(crate) fn has_vet_exception_escalation(model: &ReportModel) -> bool {
-    model.canons.iter().any(|c| {
-        c.vet_score.is_some() && classify_vet_outcome(c, model) == VetJointOutcome::Exception
-    })
-}
-
 /// Emits a pure inline `<svg>` multi-stage score polarization strip plot with threshold lines and polarity labels.
 pub(crate) fn render_polarization_svg(model: &ReportModel) -> String {
     let rows = collect_polarization_rows(model);
@@ -358,11 +351,16 @@ fn push_vet_audit_rows(model: &ReportModel, rows: &mut Vec<PolarizationRow>) {
             trial_anchor: trial_anchor.clone(),
         });
         if let Some(exc) = c.vet_exception_score {
+            let exc_flagged = exc >= model.thresholds.vet_exception;
             vet_exc_dots.push(ScoreDot {
                 sort_key: (c.canon_path.clone(), String::new()),
                 score: exc,
-                color: outcome.color(),
-                opacity: "0.9",
+                color: if exc_flagged {
+                    "var(--warning)"
+                } else {
+                    "var(--muted)"
+                },
+                opacity: if exc_flagged { "0.9" } else { "0.45" },
                 radius: 4.5,
                 tip,
                 trial_anchor,
@@ -613,9 +611,7 @@ mod tests {
 
     #[test]
     fn test_polarization_renders_dual_vet_rows_and_polarity_labels() {
-        let model = dual_vet_sample_model();
-        assert!(has_vet_exception_escalation(&model));
-        let svg = render_polarization_svg(&model);
+        let svg = render_polarization_svg(&dual_vet_sample_model());
 
         assert!(svg.contains(">vet (direct)</text>"));
         assert!(svg.contains(">vet (exc)</text>"));
@@ -634,7 +630,7 @@ mod tests {
     }
 
     #[test]
-    fn test_polarization_unifies_joint_vet_dot_colors_and_dual_tooltips() {
+    fn test_polarization_colors_vet_direct_and_vet_exc_with_dual_tooltips() {
         let svg = render_polarization_svg(&dual_vet_sample_model());
         let circles = extract_circles(&svg);
         assert_eq!(circles.len(), 11);
@@ -649,9 +645,14 @@ mod tests {
                 &"var(--chart-1)".to_string()
             ]
         );
+        // vet (exc) uses muted gray below threshold (< 0.50) and amber at/above threshold (>= 0.50).
         assert_eq!(
             [&vet_exc[0].4, &vet_exc[1].4, &vet_exc[2].4],
-            [&vet_direct[0].4, &vet_direct[1].4, &vet_direct[2].4]
+            [
+                &"var(--muted)".to_string(),
+                &"var(--warning)".to_string(),
+                &"var(--warning)".to_string()
+            ]
         );
         assert_eq!(
             vet_direct[1].3,
@@ -680,7 +681,6 @@ mod tests {
             telemetry: None,
         };
 
-        assert!(!has_vet_exception_escalation(&model));
         let svg = render_polarization_svg(&model);
         assert!(svg.contains(">vet</text>"));
         assert!(!svg.contains("vet (direct)"));
