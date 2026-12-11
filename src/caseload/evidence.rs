@@ -75,6 +75,35 @@ where
     normalize_admissibility_score(raw).map_err(serde::de::Error::custom)
 }
 
+fn serialize_optional_admissibility_score<S>(
+    score: &Option<f64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    match score {
+        Some(value) => {
+            let normalized =
+                normalize_admissibility_score(*value).map_err(serde::ser::Error::custom)?;
+            serializer.serialize_some(&normalized)
+        }
+        None => serializer.serialize_none(),
+    }
+}
+
+fn deserialize_optional_admissibility_score<'de, D>(
+    deserializer: D,
+) -> Result<Option<f64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<f64>::deserialize(deserializer)?;
+    raw.map(normalize_admissibility_score)
+        .transpose()
+        .map_err(serde::de::Error::custom)
+}
+
 fn deserialize_sorted_active_cases<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: Deserializer<'de>,
@@ -141,7 +170,7 @@ impl PartialEq for ExhibitAssessment {
 impl Eq for ExhibitAssessment {}
 
 /// Micro evidentiary relevance assessments and trial-ready active cases captured during `admit` (`docs/architecture/nodes/admit.md` §3).
-#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct CaseloadEvidence {
     /// Deterministic per-case exhibit assessments keyed by active canon identifier (`canon_path`),
     /// with each case's exhibit list stably sorted by `file_path`.
@@ -153,7 +182,26 @@ pub struct CaseloadEvidence {
     /// Optional diagnostic manifest recording non-fatal screening anomalies encountered during micro triage.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub anomalies: Vec<String>,
+    /// Optional effective decision threshold in `[0.0, 1.0]` applied during `admit`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_admissibility_score",
+        deserialize_with = "deserialize_optional_admissibility_score"
+    )]
+    pub threshold: Option<f64>,
 }
+
+impl PartialEq for CaseloadEvidence {
+    fn eq(&self, other: &Self) -> bool {
+        self.exhibits == other.exhibits
+            && self.active_cases == other.active_cases
+            && self.anomalies == other.anomalies
+            && self.threshold.map(canonical_score_bits) == other.threshold.map(canonical_score_bits)
+    }
+}
+
+impl Eq for CaseloadEvidence {}
 
 impl CaseloadEvidence {
     /// Constructs a [`CaseloadEvidence`] from per-case exhibit assessments, sorting each case's
@@ -174,7 +222,14 @@ impl CaseloadEvidence {
             exhibits,
             active_cases,
             anomalies: Vec::new(),
+            threshold: None,
         }
+    }
+
+    /// Attaches the effective decision threshold applied during `admit`.
+    pub fn with_threshold(mut self, threshold: f64) -> Self {
+        self.threshold = Some(if threshold == 0.0 { 0.0 } else { threshold });
+        self
     }
 
     /// Returns strictly the [`AdmissibilityStatus::Admitted`] exhibits for `canon_path` in

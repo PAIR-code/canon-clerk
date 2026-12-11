@@ -205,7 +205,13 @@ pub(super) fn execute_apprise_decisions(
         provider,
     )?;
 
-    Ok(caseload.with_apprisal(CaseloadApprisal { assessments }))
+    Ok(caseload.with_apprisal(
+        CaseloadApprisal {
+            assessments,
+            threshold: None,
+        }
+        .with_threshold(threshold),
+    ))
 }
 
 type BatchResult = Result<BTreeMap<String, CanonApprisalAssessment>, AppriseError>;

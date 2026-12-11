@@ -135,7 +135,8 @@ pub(super) fn execute_admit_decisions(
         items.sort_by(|a, b| a.file_path.cmp(&b.file_path));
     }
 
-    Ok(caseload.with_evidence(CaseloadEvidence::from_exhibits(all_exhibits)))
+    Ok(caseload
+        .with_evidence(CaseloadEvidence::from_exhibits(all_exhibits).with_threshold(threshold)))
 }
 
 fn pack_exhibit_grouped_batches(

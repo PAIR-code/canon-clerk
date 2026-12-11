@@ -755,6 +755,7 @@ mod tests {
                 .with_verdict(CaseloadVerdict {
                     status: VerdictStatus::Fail,
                     summary: "1 passed, 2 failed across 3 active case(s)".to_string(),
+                    threshold: None,
                     adjudications: vec![
                         CanonAdjudication {
                             canon_path: ".canons/cli/cli-flags-kebab-case.md".to_string(),
@@ -2051,6 +2052,7 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                 .with_verdict(CaseloadVerdict {
                     status: VerdictStatus::Fail,
                     summary: "0 passed, 1 failed across 1 active case(s)".to_string(),
+                    threshold: None,
                     adjudications: vec![CanonAdjudication {
                         canon_path: ".canons/demo/rule.md".to_string(),
                         compliance_summary: format!("{count} violations found."),

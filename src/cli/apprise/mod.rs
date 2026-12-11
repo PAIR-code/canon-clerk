@@ -1055,7 +1055,8 @@ mod tests {
             assert_eq!(
                 caseload.apprisal,
                 Some(CaseloadApprisal {
-                    assessments: BTreeMap::new()
+                    assessments: BTreeMap::new(),
+                    threshold: None,
                 })
             );
 
@@ -1254,7 +1255,10 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_config(CaseloadConfig::default())
-                .with_apprisal(CaseloadApprisal { assessments });
+                .with_apprisal(CaseloadApprisal {
+                    assessments,
+                    threshold: None,
+                });
             let raw_completed =
                 serde_json::to_vec(&completed_upstream).expect("serialize upstream");
 

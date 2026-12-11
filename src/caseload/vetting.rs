@@ -290,7 +290,7 @@ impl PartialEq for CanonVettingAssessment {
 impl Eq for CanonVettingAssessment {}
 
 /// Prima facie compliance vetting assessments and case partition captured during `vet` (`docs/architecture/nodes/vet.md` §3).
-#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct CaseloadVetting {
     /// Deterministic per-case vetting assessments keyed by active canon identifier (`canon_path`).
     #[serde(default)]
@@ -301,7 +301,36 @@ pub struct CaseloadVetting {
     /// Stably sorted lexicographical list of canon identifiers whose `vetting_status` is `"contested"`.
     #[serde(default, deserialize_with = "deserialize_sorted_string_list")]
     pub contested_cases: Vec<String>,
+    /// Optional effective direct-compliance decision threshold in `[0.0, 1.0]` applied during `vet`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_vetting_score",
+        deserialize_with = "deserialize_optional_vetting_score"
+    )]
+    pub threshold: Option<f64>,
+    /// Optional effective exception-claim escalation threshold in `[0.0, 1.0]` applied during `vet`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_vetting_score",
+        deserialize_with = "deserialize_optional_vetting_score"
+    )]
+    pub exception_threshold: Option<f64>,
 }
+
+impl PartialEq for CaseloadVetting {
+    fn eq(&self, other: &Self) -> bool {
+        self.cases == other.cases
+            && self.vetted_cases == other.vetted_cases
+            && self.contested_cases == other.contested_cases
+            && self.threshold.map(canonical_score_bits) == other.threshold.map(canonical_score_bits)
+            && self.exception_threshold.map(canonical_score_bits)
+                == other.exception_threshold.map(canonical_score_bits)
+    }
+}
+
+impl Eq for CaseloadVetting {}
 
 impl CaseloadVetting {
     /// Constructs a [`CaseloadVetting`] from per-case `cases`, canonicalizing any slice-scoped
@@ -328,7 +357,20 @@ impl CaseloadVetting {
             cases,
             vetted_cases,
             contested_cases,
+            threshold: None,
+            exception_threshold: None,
         }
+    }
+
+    /// Attaches the effective direct-compliance and exception-claim thresholds applied during `vet`.
+    pub fn with_thresholds(mut self, threshold: f64, exception_threshold: f64) -> Self {
+        self.threshold = Some(if threshold == 0.0 { 0.0 } else { threshold });
+        self.exception_threshold = Some(if exception_threshold == 0.0 {
+            0.0
+        } else {
+            exception_threshold
+        });
+        self
     }
 
     /// Returns `true` when zero active cases are contested (`contested_cases.is_empty()`).
@@ -578,6 +620,31 @@ mod tests {
             let decoded: CaseloadVetting =
                 serde_json::from_str(&encoded).expect("round-trip partial vetting");
             assert_eq!(decoded, vetting);
+        }
+
+        #[test]
+        fn test_vetting_thresholds_round_trip_legacy_fallback_and_validation() {
+            let vetting = CaseloadVetting::default().with_thresholds(0.70, 0.45);
+            let encoded = serde_json::to_string(&vetting).expect("serialize thresholds");
+            assert!(encoded.contains(r#""threshold":0.7"#));
+            assert!(encoded.contains(r#""exception_threshold":0.45"#));
+
+            let decoded: CaseloadVetting =
+                serde_json::from_str(&encoded).expect("deserialize thresholds");
+            assert_eq!(decoded, vetting);
+
+            // Legacy JSON omitting threshold fields deserializes with None.
+            let legacy: CaseloadVetting =
+                serde_json::from_str(r#"{"cases":{},"vetted_cases":[],"contested_cases":[]}"#)
+                    .expect("deserialize legacy vetting");
+            assert_eq!(legacy.threshold, None);
+            assert_eq!(legacy.exception_threshold, None);
+
+            // Out-of-bounds thresholds are rejected on deserialization.
+            assert!(serde_json::from_str::<CaseloadVetting>(r#"{"threshold":1.2}"#).is_err());
+            assert!(
+                serde_json::from_str::<CaseloadVetting>(r#"{"exception_threshold":-0.1}"#).is_err()
+            );
         }
     }
 

@@ -66,6 +66,7 @@ flowchart LR
   - `"non_actionable"` — passed `good_faith` and `in_scope` (when evaluated), but failed `actionable` (lacks a concrete problem or desired end state, such as a pure support question or vague musing).
 - **`kind` (string enum):** Deterministically resolved primary inquiry category (`"bug_report"`, `"change_proposal"`, `"question"`, or `"other"`).
 - **`survey_grounded` (boolean):** `true` when `.survey.files` contained at least one repository identity file and `in_scope` was evaluated; `false` when `.survey.files` was empty (greenfield repository or `--no-survey-context`) and `in_scope` degraded permissively.
+- **`threshold` (optional number `[0.0, 1.0]`):** Normalized effective decision threshold (`--classify-threshold`, default `0.5`) applied when deriving `outcome` and `kind` (omitted on legacy caseloads).
 - **`scores` (object):** Normalized continuous positive-polarity probabilities clamped to `[0.0, 1.0]`:
   - `good_faith` (number `[0.0, 1.0]`): Genuine technical inquiry vs. prompt injection, instruction override, or spam.
   - `in_scope` (optional number `[0.0, 1.0]`, **omitted when `survey_grounded` is `false`**): Pertains to this repository's domain and purpose as grounded in `.survey`.

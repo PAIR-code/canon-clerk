@@ -15,11 +15,15 @@
 //! Pure deterministic view-model projection over `Caseload` and optional `TelemetryEvent` logs.
 
 use super::telemetry_join::{TelemetrySummary, summarize_telemetry};
+use crate::admit::DEFAULT_ADMIT_THRESHOLD;
+use crate::audit::DEFAULT_AUDIT_THRESHOLD;
 use crate::caseload::{
     AdmissibilityStatus, CanonAdjudication, Caseload, CodeAnnotation, ColorabilityStatus,
     VerdictStatus, VettingStatus,
 };
+use crate::docket::DEFAULT_DOCKET_THRESHOLD;
 use crate::telemetry::TelemetryEvent;
+use crate::vet::{DEFAULT_VET_EXCEPTION_THRESHOLD, DEFAULT_VET_THRESHOLD};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -142,6 +146,35 @@ pub struct FunnelCounts {
     pub audit_failed: usize,
 }
 
+/// Resolved effective decision thresholds for heuristic pipeline stages,
+/// preferring values persisted on `Caseload` and falling back to stage defaults
+/// when projecting legacy caseloads.
+#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
+pub struct StageThresholds {
+    /// Effective `docket` colorability threshold in `[0.0, 1.0]`.
+    pub docket: f64,
+    /// Effective `admit` admissibility threshold in `[0.0, 1.0]`.
+    pub admit: f64,
+    /// Effective `vet` direct-compliance threshold in `[0.0, 1.0]`.
+    pub vet: f64,
+    /// Effective `vet` exception-claim escalation threshold in `[0.0, 1.0]`.
+    pub vet_exception: f64,
+    /// Effective `audit` substantive compliance threshold in `[0.0, 1.0]`.
+    pub audit: f64,
+}
+
+impl Default for StageThresholds {
+    fn default() -> Self {
+        Self {
+            docket: DEFAULT_DOCKET_THRESHOLD,
+            admit: DEFAULT_ADMIT_THRESHOLD,
+            vet: DEFAULT_VET_THRESHOLD,
+            vet_exception: DEFAULT_VET_EXCEPTION_THRESHOLD,
+            audit: DEFAULT_AUDIT_THRESHOLD,
+        }
+    }
+}
+
 /// Pure, deterministic view-model projected from a `Caseload` and optional `TelemetryEvent` slice.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct ReportModel {
@@ -157,6 +190,8 @@ pub struct ReportModel {
     pub diff_patches: BTreeMap<String, String>,
     /// Total modified files ingested in `.intake`.
     pub modified_files: usize,
+    /// Resolved effective stage thresholds (from `Caseload`, falling back to stage defaults).
+    pub thresholds: StageThresholds,
     /// Aggregate funnel counts across executed stages.
     pub funnel: FunnelCounts,
     /// All projected candidate canons sorted deterministically by severity and score.
@@ -237,6 +272,34 @@ pub fn build_report_model(
             .then_with(|| a.canon_path.cmp(&b.canon_path))
     });
 
+    let thresholds = StageThresholds {
+        docket: caseload
+            .docket
+            .as_ref()
+            .and_then(|d| d.threshold)
+            .unwrap_or(DEFAULT_DOCKET_THRESHOLD),
+        admit: caseload
+            .evidence
+            .as_ref()
+            .and_then(|e| e.threshold)
+            .unwrap_or(DEFAULT_ADMIT_THRESHOLD),
+        vet: caseload
+            .vetting
+            .as_ref()
+            .and_then(|v| v.threshold)
+            .unwrap_or(DEFAULT_VET_THRESHOLD),
+        vet_exception: caseload
+            .vetting
+            .as_ref()
+            .and_then(|v| v.exception_threshold)
+            .unwrap_or(DEFAULT_VET_EXCEPTION_THRESHOLD),
+        audit: caseload
+            .verdict
+            .as_ref()
+            .and_then(|v| v.threshold)
+            .unwrap_or(DEFAULT_AUDIT_THRESHOLD),
+    };
+
     ReportModel {
         pr_title,
         verdict_status: caseload.verdict.as_ref().map(|v| v.status),
@@ -244,6 +307,7 @@ pub fn build_report_model(
         exhibit_columns: exhibit_set.into_iter().collect(),
         diff_patches,
         modified_files,
+        thresholds,
         funnel,
         canons,
         telemetry: telemetry_summary,

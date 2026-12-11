@@ -242,7 +242,7 @@ pub fn execute_apprise(
         .ok_or(AppriseError::MissingDiscovery)?;
 
     if discovery.candidate_canons.is_empty() {
-        return Ok(caseload.with_apprisal(CaseloadApprisal::default()));
+        return Ok(caseload.with_apprisal(CaseloadApprisal::default().with_threshold(threshold)));
     }
 
     if caseload
@@ -410,7 +410,8 @@ mod tests {
         assert_eq!(
             enriched.apprisal,
             Some(CaseloadApprisal {
-                assessments: BTreeMap::new()
+                assessments: BTreeMap::new(),
+                threshold: Some(DEFAULT_APPRISE_THRESHOLD),
             })
         );
     }

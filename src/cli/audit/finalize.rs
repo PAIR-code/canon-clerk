@@ -358,7 +358,7 @@ pub(super) fn fold_vetted_to_verdict(
                 })
         })
         .collect();
-    CaseloadVerdict::from_adjudications(adjudications)
+    CaseloadVerdict::from_adjudications(adjudications).with_threshold(audit_threshold)
 }
 
 pub(super) fn try_pre_populated_short_circuit(

@@ -196,7 +196,7 @@ pub fn execute_admit(
 
     let docket = caseload.docket.as_ref().ok_or(AdmitError::MissingDocket)?;
     if docket.active_docket.is_empty() {
-        return Ok(caseload.with_evidence(CaseloadEvidence::default()));
+        return Ok(caseload.with_evidence(CaseloadEvidence::default().with_threshold(threshold)));
     }
 
     let mut empty_cases: BTreeMap<String, Vec<ExhibitAssessment>> = BTreeMap::new();
@@ -219,7 +219,9 @@ pub fn execute_admit(
     }
 
     if non_empty_cases.is_empty() {
-        return Ok(caseload.with_evidence(CaseloadEvidence::from_exhibits(empty_cases)));
+        return Ok(caseload.with_evidence(
+            CaseloadEvidence::from_exhibits(empty_cases).with_threshold(threshold),
+        ));
     }
 
     let node_cfg = caseload

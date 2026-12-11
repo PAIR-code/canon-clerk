@@ -231,7 +231,7 @@ pub fn execute_docket(
         .ok_or(DocketError::MissingDiscovery)?;
 
     if discovery.candidate_canons.is_empty() {
-        return Ok(caseload.with_docket(CaseloadDocket::default()));
+        return Ok(caseload.with_docket(CaseloadDocket::default().with_threshold(threshold)));
     }
 
     if caseload

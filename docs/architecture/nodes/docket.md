@@ -57,6 +57,7 @@ flowchart LR
 `docket` populates the `.docket` namespace on the cumulative `Caseload` envelope with macro subject-matter jurisdiction assessments:
 
 - **Per-Canon Colorability Assessments (`cases`):** A deterministic map keyed by candidate canon identifier. Each assessment records the model's `colorability_summary` (rationale justifying whether jurisdiction applies to the filing), continuous `colorability_score` in `[0.0, 1.0]`, and deterministically derived `colorability_status` (`"docketed"` when `colorability_score >= threshold`, otherwise `"dismissed"`).
+- **Effective Threshold (`threshold`):** Optional normalized `[0.0, 1.0]` decision threshold (`--docket-threshold`, default `0.5`) applied during macro triage, persisted so offline consumers such as `report` faithfully render the actual gate (omitted on legacy caseloads).
 - **Active Docket (`active_docket`):** Stably sorted list of canon identifiers whose `colorability_status` is `"docketed"`, establishing the active cases that proceed to micro evidentiary screening (`admit`).
 - **Diagnostic Anomalies (`anomalies`):** Optional manifest recording any non-fatal screening anomalies encountered during macro triage (omitted when empty).
 

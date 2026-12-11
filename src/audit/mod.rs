@@ -204,7 +204,7 @@ pub fn execute_audit(
         .as_ref()
         .ok_or(AuditError::MissingEvidence)?;
     if evidence.active_cases.is_empty() {
-        return Ok(caseload.with_verdict(CaseloadVerdict::default()));
+        return Ok(caseload.with_verdict(CaseloadVerdict::default().with_threshold(threshold)));
     }
 
     let (mut adjudications, trial_canon_refs) =
@@ -235,7 +235,9 @@ pub fn execute_audit(
     }
 
     if active_trials.is_empty() {
-        return Ok(caseload.with_verdict(CaseloadVerdict::from_adjudications(adjudications)));
+        return Ok(caseload.with_verdict(
+            CaseloadVerdict::from_adjudications(adjudications).with_threshold(threshold),
+        ));
     }
 
     let node_cfg = caseload
@@ -281,7 +283,8 @@ pub fn execute_audit(
         ));
     }
 
-    Ok(caseload.with_verdict(CaseloadVerdict::from_adjudications(adjudications)))
+    Ok(caseload
+        .with_verdict(CaseloadVerdict::from_adjudications(adjudications).with_threshold(threshold)))
 }
 
 type ActiveTrialEntry<'a> = (
