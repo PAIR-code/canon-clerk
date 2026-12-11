@@ -75,6 +75,33 @@ where
     normalize_colorability_score(raw).map_err(serde::de::Error::custom)
 }
 
+fn serialize_optional_colorability_score<S>(
+    score: &Option<f64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    match score {
+        Some(value) => {
+            let normalized =
+                normalize_colorability_score(*value).map_err(serde::ser::Error::custom)?;
+            serializer.serialize_some(&normalized)
+        }
+        None => serializer.serialize_none(),
+    }
+}
+
+fn deserialize_optional_colorability_score<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<f64>::deserialize(deserializer)?;
+    raw.map(normalize_colorability_score)
+        .transpose()
+        .map_err(serde::de::Error::custom)
+}
+
 fn deserialize_sorted_active_docket<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
 where
     D: Deserializer<'de>,
@@ -120,7 +147,7 @@ impl PartialEq for CanonDocketAssessment {
 impl Eq for CanonDocketAssessment {}
 
 /// Macro subject-matter jurisdiction assessments and active cases captured during the `docket` stage (`docs/architecture/nodes/docket.md` §3).
-#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct CaseloadDocket {
     /// Deterministic per-canon colorability assessments keyed by candidate canon identifier.
     #[serde(default)]
@@ -131,7 +158,26 @@ pub struct CaseloadDocket {
     /// Optional diagnostic manifest recording non-fatal screening anomalies encountered during macro triage.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub anomalies: Vec<String>,
+    /// Optional effective decision threshold in `[0.0, 1.0]` applied during `docket`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_colorability_score",
+        deserialize_with = "deserialize_optional_colorability_score"
+    )]
+    pub threshold: Option<f64>,
 }
+
+impl PartialEq for CaseloadDocket {
+    fn eq(&self, other: &Self) -> bool {
+        self.cases == other.cases
+            && self.active_docket == other.active_docket
+            && self.anomalies == other.anomalies
+            && self.threshold.map(canonical_score_bits) == other.threshold.map(canonical_score_bits)
+    }
+}
+
+impl Eq for CaseloadDocket {}
 
 impl CaseloadDocket {
     /// Constructs a [`CaseloadDocket`] from per-canon `cases`, deriving `active_docket` in deterministic lexicographical order.
@@ -147,7 +193,16 @@ impl CaseloadDocket {
             cases,
             active_docket,
             anomalies: Vec::new(),
+            threshold: None,
         }
+    }
+
+    /// Attaches the effective decision threshold applied during `docket`.
+    ///
+    /// `threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_threshold(mut self, threshold: f64) -> Self {
+        self.threshold = Some(if threshold == 0.0 { 0.0 } else { threshold });
+        self
     }
 
     /// Returns the count of candidate canons marked [`ColorabilityStatus::Docketed`].

@@ -75,6 +75,29 @@ where
     normalize_unit_score(raw).map_err(serde::de::Error::custom)
 }
 
+fn serialize_optional_unit_score<S>(score: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    match score {
+        Some(value) => {
+            let normalized = normalize_unit_score(*value).map_err(serde::ser::Error::custom)?;
+            serializer.serialize_some(&normalized)
+        }
+        None => serializer.serialize_none(),
+    }
+}
+
+fn deserialize_optional_unit_score<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<f64>::deserialize(deserializer)?;
+    raw.map(normalize_unit_score)
+        .transpose()
+        .map_err(serde::de::Error::custom)
+}
+
 fn canonical_score_bits(score: f64) -> u64 {
     if score == 0.0 {
         0.0_f64.to_bits()
@@ -110,14 +133,38 @@ impl PartialEq for CanonApprisalAssessment {
 impl Eq for CanonApprisalAssessment {}
 
 /// Prospective statutory notice assessments captured during the `apprise` stage (`docs/architecture/nodes/apprise.md` §3).
-#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct CaseloadApprisal {
     /// Deterministic per-canon apprisal assessments keyed by candidate canon identifier.
     #[serde(default)]
     pub assessments: BTreeMap<String, CanonApprisalAssessment>,
+    /// Optional effective decision threshold in `[0.0, 1.0]` applied during `apprise`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_unit_score",
+        deserialize_with = "deserialize_optional_unit_score"
+    )]
+    pub threshold: Option<f64>,
 }
 
+impl PartialEq for CaseloadApprisal {
+    fn eq(&self, other: &Self) -> bool {
+        self.assessments == other.assessments
+            && self.threshold.map(canonical_score_bits) == other.threshold.map(canonical_score_bits)
+    }
+}
+
+impl Eq for CaseloadApprisal {}
+
 impl CaseloadApprisal {
+    /// Attaches the effective decision threshold applied during `apprise`.
+    ///
+    /// `threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_threshold(mut self, threshold: f64) -> Self {
+        self.threshold = Some(if threshold == 0.0 { 0.0 } else { threshold });
+        self
+    }
     /// Returns the count of candidate canons marked [`ApprisalStatus::Applicable`].
     pub fn applicable_count(&self) -> usize {
         self.assessments
@@ -163,7 +210,10 @@ mod tests {
                 },
             );
 
-            let apprisal = CaseloadApprisal { assessments };
+            let apprisal = CaseloadApprisal {
+                assessments,
+                threshold: None,
+            };
             assert_eq!(apprisal.applicable_count(), 1);
             assert_eq!(apprisal.dismissed_count(), 1);
             assert_eq!(ApprisalStatus::Applicable.as_str(), "applicable");

@@ -274,6 +274,7 @@ mod tests {
             );
             let apprise_caseload = Caseload::new().with_apprisal(CaseloadApprisal {
                 assessments: apprisal_map,
+                threshold: None,
             });
             let extracted_apprise = extract_stage_assessments(
                 BenchmarkStage::Apprise,

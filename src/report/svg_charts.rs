@@ -205,7 +205,7 @@ fn push_docket_admit_rows(
         rows.push((
             "docket",
             format!("n={}", docket_dots.len()),
-            0.50,
+            model.thresholds.docket,
             docket_dots,
         ));
     }
@@ -235,7 +235,12 @@ fn push_docket_admit_rows(
         })
         .collect();
     if !admit_dots.is_empty() {
-        rows.push(("admit", format!("n={}", admit_dots.len()), 0.50, admit_dots));
+        rows.push((
+            "admit",
+            format!("n={}", admit_dots.len()),
+            model.thresholds.admit,
+            admit_dots,
+        ));
     }
 }
 
@@ -265,7 +270,12 @@ fn push_vet_audit_rows(
         })
         .collect();
     if !vet_dots.is_empty() {
-        rows.push(("vet", format!("n={}", vet_dots.len()), 0.80, vet_dots));
+        rows.push((
+            "vet",
+            format!("n={}", vet_dots.len()),
+            model.thresholds.vet,
+            vet_dots,
+        ));
     }
 
     let audit_dots: Vec<ScoreDot> = model
@@ -290,7 +300,12 @@ fn push_vet_audit_rows(
         })
         .collect();
     if !audit_dots.is_empty() {
-        rows.push(("audit", format!("n={}", audit_dots.len()), 0.50, audit_dots));
+        rows.push((
+            "audit",
+            format!("n={}", audit_dots.len()),
+            model.thresholds.audit,
+            audit_dots,
+        ));
     }
 }
 
@@ -384,7 +399,9 @@ pub(crate) fn render_waterfall_svg(telemetry: &TelemetrySummary) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::report::model::{CanonFate, CanonLifecycle, ExhibitEntry, FunnelCounts};
+    use crate::report::model::{
+        CanonFate, CanonLifecycle, ExhibitEntry, FunnelCounts, StageThresholds,
+    };
     use std::collections::BTreeMap;
 
     fn sample_canon(
@@ -446,6 +463,7 @@ mod tests {
             exhibit_columns: vec!["src/a.rs".to_string(), "src/b.rs".to_string()],
             diff_patches: BTreeMap::new(),
             modified_files: 2,
+            thresholds: StageThresholds::default(),
             funnel: FunnelCounts::default(),
             canons: vec![
                 // Intentionally unsorted by canon_path (descending score order)
@@ -504,5 +522,28 @@ mod tests {
             assert!(cx - r > 78.0 && cx + r < 522.0);
         }
         assert!(svg.contains("x1=\"86.0\"") && svg.contains("x1=\"514.0\""));
+    }
+
+    #[test]
+    fn test_polarization_uses_model_stage_thresholds() {
+        let mut model = sample_polarization_model();
+        model.thresholds = StageThresholds {
+            docket: 0.25,
+            admit: 0.75,
+            vet: 0.70,
+            vet_exception: 0.40,
+            audit: 0.60,
+        };
+        let svg = render_polarization_svg(&model);
+
+        // sx(0.25) = 86.0 + 0.25 * 428.0 = 193.0; sx(0.75) = 86.0 + 0.75 * 428.0 = 407.0
+        assert!(
+            svg.contains("x1=\"193.0\" y1=\"19.0\" x2=\"193.0\""),
+            "docket threshold line should reflect model.thresholds.docket (0.25)"
+        );
+        assert!(
+            svg.contains("x1=\"407.0\" y1=\"75.0\" x2=\"407.0\""),
+            "admit threshold line should reflect model.thresholds.admit (0.75)"
+        );
     }
 }

@@ -129,7 +129,7 @@ pub(super) fn execute_docket_decisions(
         provider,
     )?;
 
-    Ok(caseload.with_docket(CaseloadDocket::from_cases(cases)))
+    Ok(caseload.with_docket(CaseloadDocket::from_cases(cases).with_threshold(threshold)))
 }
 
 type BatchResult = Result<BTreeMap<String, CanonDocketAssessment>, DocketError>;

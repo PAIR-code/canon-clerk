@@ -223,7 +223,7 @@ impl PartialEq for ClassificationScores {
 impl Eq for ClassificationScores {}
 
 /// Prospective inquiry classification results captured during `classify` (`docs/architecture/nodes/classify.md` §3).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CaseloadClassification {
     /// Deterministically derived eligibility gate outcome.
     pub outcome: ClassificationOutcome,
@@ -233,7 +233,27 @@ pub struct CaseloadClassification {
     pub survey_grounded: bool,
     /// Normalized positive-polarity scores across evaluated dimensions.
     pub scores: ClassificationScores,
+    /// Optional effective decision threshold in `[0.0, 1.0]` applied during `classify`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_opt_score",
+        deserialize_with = "deserialize_opt_score"
+    )]
+    pub threshold: Option<f64>,
 }
+
+impl PartialEq for CaseloadClassification {
+    fn eq(&self, other: &Self) -> bool {
+        self.outcome == other.outcome
+            && self.kind == other.kind
+            && self.survey_grounded == other.survey_grounded
+            && self.scores == other.scores
+            && canonical_opt_score_bits(self.threshold) == canonical_opt_score_bits(other.threshold)
+    }
+}
+
+impl Eq for CaseloadClassification {}
 
 impl CaseloadClassification {
     /// Derives [`ClassificationOutcome`] deterministically from `scores` against `threshold`
@@ -292,6 +312,7 @@ impl CaseloadClassification {
             kind,
             survey_grounded,
             scores,
+            threshold: Some(if threshold == 0.0 { 0.0 } else { threshold }),
         }
     }
 }

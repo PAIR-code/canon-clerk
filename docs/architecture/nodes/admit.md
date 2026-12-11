@@ -55,6 +55,7 @@ flowchart LR
 `admit` populates the `.evidence` namespace on the cumulative `Caseload` envelope with micro evidentiary relevance assessments across all docketed cases:
 
 - **Per-Case Exhibit Assessments (`exhibits`):** A deterministic map keyed by active canon identifier (`canon_path`). Each active case maps to a stably sorted list of exhibit assessments (`file_path`, `admissibility_summary`, continuous `admissibility_score` in `[0.0, 1.0]`, and deterministically derived `admissibility_status` of `"admitted"` when `admissibility_score >= threshold` or `"excluded"` when below threshold). Here `file_path` identifies either a repository-relative POSIX file path or an inspected [filing metadata plane](intake.md#caseload-delta).
+- **Effective Threshold (`threshold`):** Optional normalized `[0.0, 1.0]` decision threshold (`--admit-threshold`) applied during micro triage, persisted so offline consumers such as `report` faithfully render the actual gate (omitted on legacy caseloads).
 - **Trial-Ready Active Cases (`active_cases`):** Stably sorted list of canon identifiers from `.docket.active_docket` that retain at least one `"admitted"` exhibit after threshold gating, establishing the exact cases that proceed to prima facie vetting (`vet`) and substantive adjudication (`audit`).
 - **Diagnostic Anomalies (`anomalies`):** Optional manifest recording any non-fatal evidentiary screening anomalies encountered during micro triage (omitted when empty).
 

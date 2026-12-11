@@ -77,6 +77,33 @@ where
     normalize_compliance_score(raw).map_err(serde::de::Error::custom)
 }
 
+fn serialize_optional_compliance_score<S>(
+    score: &Option<f64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    match score {
+        Some(value) => {
+            let normalized =
+                normalize_compliance_score(*value).map_err(serde::ser::Error::custom)?;
+            serializer.serialize_some(&normalized)
+        }
+        None => serializer.serialize_none(),
+    }
+}
+
+fn deserialize_optional_compliance_score<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let raw = Option::<f64>::deserialize(deserializer)?;
+    raw.map(normalize_compliance_score)
+        .transpose()
+        .map_err(serde::de::Error::custom)
+}
+
 fn compare_annotations(a: &CodeAnnotation, b: &CodeAnnotation) -> Ordering {
     a.path
         .cmp(&b.path)
@@ -188,7 +215,7 @@ fn synthesize_verdict_summary(adjudications: &[CanonAdjudication]) -> String {
 }
 
 /// Final review gate decree and per-case trial outcomes captured during `audit` (`docs/architecture/nodes/audit.md` §3).
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct CaseloadVerdict {
     /// Overall review gate outcome (`"pass"` if and only if zero cases have `status == "fail"`).
     #[serde(default)]
@@ -199,7 +226,26 @@ pub struct CaseloadVerdict {
     /// Stably sorted per-case trial decrees ordered lexicographically by `canon_path`.
     #[serde(default, deserialize_with = "deserialize_sorted_adjudications")]
     pub adjudications: Vec<CanonAdjudication>,
+    /// Optional effective compliance decision threshold in `[0.0, 1.0]` applied during `audit`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_compliance_score",
+        deserialize_with = "deserialize_optional_compliance_score"
+    )]
+    pub threshold: Option<f64>,
 }
+
+impl PartialEq for CaseloadVerdict {
+    fn eq(&self, other: &Self) -> bool {
+        self.status == other.status
+            && self.summary == other.summary
+            && self.adjudications == other.adjudications
+            && self.threshold.map(canonical_score_bits) == other.threshold.map(canonical_score_bits)
+    }
+}
+
+impl Eq for CaseloadVerdict {}
 
 impl Default for CaseloadVerdict {
     fn default() -> Self {
@@ -225,7 +271,16 @@ impl CaseloadVerdict {
             status,
             summary,
             adjudications,
+            threshold: None,
         }
+    }
+
+    /// Attaches the effective compliance threshold applied during `audit`.
+    ///
+    /// `threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_threshold(mut self, threshold: f64) -> Self {
+        self.threshold = Some(if threshold == 0.0 { 0.0 } else { threshold });
+        self
     }
 
     /// Returns `true` when the overall review gate passed (`status == VerdictStatus::Pass`).

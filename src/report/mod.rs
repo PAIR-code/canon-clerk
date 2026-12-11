@@ -32,7 +32,7 @@ pub use markdown::{
 };
 pub use model::{
     CanonFate, CanonLifecycle, ExhibitEntry, FunnelCounts, ReportFormat, ReportModel,
-    build_report_model,
+    StageThresholds, build_report_model,
 };
 pub use telemetry_join::{StageTiming, TelemetrySummary, parse_telemetry_jsonl};
 
@@ -139,20 +139,25 @@ mod tests {
                 cases: docket_cases,
                 active_docket: vec!["builtin:test/rule-a".to_string()],
                 anomalies: Vec::new(),
+                threshold: None,
             }),
             evidence: Some(CaseloadEvidence {
                 exhibits,
                 active_cases: vec!["builtin:test/rule-a".to_string()],
                 anomalies: Vec::new(),
+                threshold: None,
             }),
             vetting: Some(CaseloadVetting {
                 cases: vet_cases,
                 vetted_cases: vec![],
                 contested_cases: vec!["builtin:test/rule-a".to_string()],
+                threshold: None,
+                exception_threshold: None,
             }),
             verdict: Some(CaseloadVerdict {
                 status: VerdictStatus::Fail,
                 summary: "1 of 1 adjudicated case(s) failed.".to_string(),
+                threshold: None,
                 adjudications: vec![CanonAdjudication {
                     canon_path: "builtin:test/rule-a".to_string(),
                     compliance_summary: "Violates `rule-a` with <b>raw</b>.".to_string(),
@@ -531,10 +536,37 @@ mod tests {
             let caseload = Caseload::default();
             let model = build_report_model(&caseload, None);
             assert_eq!(model.verdict_status, None);
+            assert_eq!(model.thresholds, StageThresholds::default());
             let html = render_html(&model);
             assert!(html.contains("PARTIAL CASELOAD"));
             let md = render_markdown(&model);
             assert!(md.contains("Partial Caseload"));
+        }
+
+        #[test]
+        fn test_report_model_projects_persisted_stage_thresholds_and_falls_back_for_legacy() {
+            let mut caseload = sample_caseload();
+            let legacy_model = build_report_model(&caseload, None);
+            assert_eq!(legacy_model.thresholds, StageThresholds::default());
+
+            caseload.docket = caseload.docket.map(|d| d.with_threshold(0.40));
+            caseload.evidence = caseload.evidence.map(|e| e.with_threshold(0.65));
+            caseload.vetting = caseload
+                .vetting
+                .map(|v| v.with_threshold(0.72).with_exception_threshold(0.35));
+            caseload.verdict = caseload.verdict.map(|v| v.with_threshold(0.60));
+
+            let custom_model = build_report_model(&caseload, None);
+            assert_eq!(
+                custom_model.thresholds,
+                StageThresholds {
+                    docket: 0.40,
+                    admit: 0.65,
+                    vet: 0.72,
+                    vet_exception: 0.35,
+                    audit: 0.60,
+                }
+            );
         }
     }
 

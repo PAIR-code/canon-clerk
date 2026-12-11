@@ -222,7 +222,11 @@ pub fn execute_vet(
         .as_ref()
         .ok_or(VetError::MissingEvidence)?;
     if evidence.active_cases.is_empty() {
-        return Ok(caseload.with_vetting(CaseloadVetting::default()));
+        return Ok(caseload.with_vetting(
+            CaseloadVetting::default()
+                .with_threshold(threshold)
+                .with_exception_threshold(exception_threshold),
+        ));
     }
 
     let mut active_entries = Vec::new();
@@ -241,7 +245,11 @@ pub fn execute_vet(
     }
 
     if active_entries.is_empty() {
-        return Ok(caseload.with_vetting(CaseloadVetting::default()));
+        return Ok(caseload.with_vetting(
+            CaseloadVetting::default()
+                .with_threshold(threshold)
+                .with_exception_threshold(exception_threshold),
+        ));
     }
 
     let node_cfg = caseload
@@ -279,7 +287,11 @@ pub fn execute_vet(
         provider,
     )?;
 
-    Ok(caseload.with_vetting(CaseloadVetting::from_cases(cases)))
+    Ok(caseload.with_vetting(
+        CaseloadVetting::from_cases(cases)
+            .with_threshold(threshold)
+            .with_exception_threshold(exception_threshold),
+    ))
 }
 
 fn prepare_vetting_cases<'a>(

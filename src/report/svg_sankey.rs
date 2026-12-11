@@ -412,7 +412,7 @@ fn write_sankey_nodes<F>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::report::model::{FunnelCounts, ReportModel};
+    use crate::report::model::{FunnelCounts, ReportModel, StageThresholds};
     use std::collections::BTreeMap;
 
     fn model_with_funnel(funnel: FunnelCounts) -> ReportModel {
@@ -423,6 +423,7 @@ mod tests {
             exhibit_columns: Vec::new(),
             diff_patches: BTreeMap::new(),
             modified_files: 1,
+            thresholds: StageThresholds::default(),
             funnel,
             canons: Vec::new(),
             telemetry: None,
