@@ -23,11 +23,13 @@ use crate::github::{
     GithubBypassMatch, GithubCheckTarget, GithubChecksClient,
 };
 use crate::report::{MarkdownRenderOptions, build_report_model, render_check_run_markdown};
+use crate::telemetry::TelemetryEvent;
 use std::fmt::Write as _;
 
 pub(super) fn publish_github_check_if_enabled(
     args: &AuditArgs,
     caseload: &Caseload,
+    telemetry_events: Option<&[TelemetryEvent]>,
     github_target: Option<&GithubCheckTarget>,
     report_url: Option<&str>,
 ) -> Result<(), CliError> {
@@ -37,6 +39,7 @@ pub(super) fn publish_github_check_if_enabled(
     let report = build_audit_check_run_report(
         args.github_check.resolved_check_name(),
         caseload,
+        telemetry_events,
         report_url,
     );
     publish_check_run_report(args, target, &report)
@@ -132,9 +135,10 @@ fn publish_check_run_report(
 pub(super) fn build_audit_check_run_report(
     check_name: String,
     caseload: &Caseload,
+    telemetry_events: Option<&[TelemetryEvent]>,
     report_url: Option<&str>,
 ) -> CheckRunReport {
-    let model = build_report_model(caseload, None);
+    let model = build_report_model(caseload, telemetry_events);
     let md = render_check_run_markdown(
         &model,
         &MarkdownRenderOptions {

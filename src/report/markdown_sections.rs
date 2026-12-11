@@ -17,6 +17,7 @@
 
 use super::model::{CanonFate, CanonLifecycle, ReportModel};
 use super::svg_charts::{format_ms, short_path};
+use super::svg_telemetry_charts::stage_burst_tpm;
 use super::telemetry_join::{TelemetrySummary, extract_diff_context};
 use crate::caseload::{CodeAnnotation, VerdictStatus};
 use std::fmt::Write as _;
@@ -131,6 +132,18 @@ pub(super) fn write_sieve_mermaid(out: &mut String, model: &ReportModel) {
     let _ = writeln!(out, "```\n");
 }
 
+fn nice_axis_max(max_val: u64) -> u64 {
+    if max_val == 0 {
+        return 100;
+    }
+    let mut mag = 1_u64;
+    while mag.saturating_mul(10) <= max_val {
+        mag = mag.saturating_mul(10);
+    }
+    let step = (mag / 10).max(10);
+    ((max_val / step) + 1).saturating_mul(step)
+}
+
 pub(super) fn write_latency_mermaid(out: &mut String, telemetry: &TelemetrySummary) {
     let stages: Vec<_> = telemetry
         .stages
@@ -141,17 +154,77 @@ pub(super) fn write_latency_mermaid(out: &mut String, telemetry: &TelemetrySumma
         return;
     }
     let max_ms = stages.iter().map(|s| s.duration_ms).max().unwrap_or(100);
-    let y_max = ((max_ms / 1000) + 1) * 1000;
+    let y_max = nice_axis_max(max_ms);
     let labels: Vec<&str> = stages.iter().map(|s| s.stage.as_str()).collect();
     let values: Vec<String> = stages.iter().map(|s| s.duration_ms.to_string()).collect();
 
     let _ = writeln!(
         out,
-        "## 2. Stage Latency (`--telemetry`)\n\n```mermaid\nxychart-beta"
+        "## 2. Stage Latency\n\n```mermaid\nxychart-beta horizontal"
     );
     let _ = writeln!(out, "    title \"Wall-Clock Latency by Stage (ms)\"");
     let _ = writeln!(out, "    x-axis [{}]", labels.join(", "));
     let _ = writeln!(out, "    y-axis \"Duration (ms)\" 0 --> {y_max}");
+    let _ = writeln!(out, "    bar [{}]", values.join(", "));
+    let _ = writeln!(out, "```\n");
+}
+
+pub(super) fn write_token_volume_mermaid(out: &mut String, telemetry: &TelemetrySummary) {
+    let stages: Vec<(&str, u64)> = telemetry
+        .stages
+        .iter()
+        .filter_map(|s| {
+            let output_reasoning = s.completion_tokens.saturating_add(s.reasoning_tokens);
+            let total = s
+                .prompt_tokens
+                .saturating_add(output_reasoning)
+                .max(s.total_tokens);
+            (total > 0).then_some((s.stage.as_str(), total))
+        })
+        .collect();
+    if stages.is_empty() {
+        return;
+    }
+    let max_tok = stages.iter().map(|&(_, v)| v).max().unwrap_or(100);
+    let y_max = nice_axis_max(max_tok);
+    let labels: Vec<&str> = stages.iter().map(|&(lbl, _)| lbl).collect();
+    let values: Vec<String> = stages.iter().map(|&(_, v)| v.to_string()).collect();
+
+    let _ = writeln!(
+        out,
+        "## 3. Token Volume by Stage\n\n```mermaid\nxychart-beta horizontal"
+    );
+    let _ = writeln!(out, "    title \"Total Tokens by Stage\"");
+    let _ = writeln!(out, "    x-axis [{}]", labels.join(", "));
+    let _ = writeln!(out, "    y-axis \"Tokens\" 0 --> {y_max}");
+    let _ = writeln!(out, "    bar [{}]", values.join(", "));
+    let _ = writeln!(out, "```\n");
+}
+
+pub(super) fn write_burst_tpm_mermaid(out: &mut String, telemetry: &TelemetrySummary) {
+    let stages: Vec<(&str, u64)> = telemetry
+        .stages
+        .iter()
+        .filter_map(|s| {
+            let tpm = stage_burst_tpm(s.total_tokens, s.duration_ms).round() as u64;
+            (tpm > 0).then_some((s.stage.as_str(), tpm))
+        })
+        .collect();
+    if stages.is_empty() {
+        return;
+    }
+    let max_tpm = stages.iter().map(|&(_, v)| v).max().unwrap_or(100);
+    let y_max = nice_axis_max(max_tpm);
+    let labels: Vec<&str> = stages.iter().map(|&(lbl, _)| lbl).collect();
+    let values: Vec<String> = stages.iter().map(|&(_, v)| v.to_string()).collect();
+
+    let _ = writeln!(
+        out,
+        "## 4. Effective Burst Rate (TPM)\n\n```mermaid\nxychart-beta horizontal"
+    );
+    let _ = writeln!(out, "    title \"Effective Burst Rate by Stage (TPM)\"");
+    let _ = writeln!(out, "    x-axis [{}]", labels.join(", "));
+    let _ = writeln!(out, "    y-axis \"Tokens / min\" 0 --> {y_max}");
     let _ = writeln!(out, "    bar [{}]", values.join(", "));
     let _ = writeln!(out, "```\n");
 }

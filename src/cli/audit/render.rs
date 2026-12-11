@@ -29,6 +29,7 @@ use crate::cli::provenance::{
 use crate::cli::telemetry::resolve_verbose_flag;
 use crate::github::GITHUB_CHECKS_MAX_OUTPUT_CHARS;
 use crate::report::{MarkdownRenderOptions, build_report_model, render_markdown_with_options};
+use crate::telemetry::TelemetryEvent;
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -148,6 +149,7 @@ pub(super) fn render_audit_output(
     args: &AuditArgs,
     caseload: &Caseload,
     watermarks: &AuditWatermarks,
+    telemetry_events: Option<&[TelemetryEvent]>,
     report_url: Option<&str>,
     env: &BTreeMap<String, String>,
     stdout: &mut dyn Write,
@@ -190,7 +192,12 @@ pub(super) fn render_audit_output(
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
     {
-        let _ = append_github_step_summary(Path::new(summary_path), caseload, report_url);
+        let _ = append_github_step_summary(
+            Path::new(summary_path),
+            caseload,
+            telemetry_events,
+            report_url,
+        );
     }
 
     Ok(())
@@ -285,6 +292,7 @@ fn escape_workflow_property(text: &str) -> String {
 fn append_github_step_summary(
     summary_path: &Path,
     caseload: &Caseload,
+    telemetry_events: Option<&[TelemetryEvent]>,
     report_url: Option<&str>,
 ) -> std::io::Result<()> {
     if let Some(parent) = summary_path.parent()
@@ -297,15 +305,16 @@ fn append_github_step_summary(
         .append(true)
         .open(summary_path)?;
 
-    write_github_markdown_summary(caseload, report_url, &mut file)
+    write_github_markdown_summary(caseload, telemetry_events, report_url, &mut file)
 }
 
 pub(super) fn write_github_markdown_summary(
     caseload: &Caseload,
+    telemetry_events: Option<&[TelemetryEvent]>,
     report_url: Option<&str>,
     out: &mut dyn Write,
 ) -> std::io::Result<()> {
-    let model = build_report_model(caseload, None);
+    let model = build_report_model(caseload, telemetry_events);
     let mut rendered = render_markdown_with_options(
         &model,
         &MarkdownRenderOptions {

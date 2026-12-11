@@ -280,6 +280,34 @@ impl TelemetrySink for CompositeTelemetrySink {
     }
 }
 
+/// Borrowed multiplexing [`TelemetrySink`] forwarding events to two borrowed child sinks.
+pub struct TeeTelemetrySink<'a> {
+    primary: &'a dyn TelemetrySink,
+    secondary: &'a dyn TelemetrySink,
+}
+
+impl<'a> TeeTelemetrySink<'a> {
+    /// Constructs a tee sink forwarding emitted events to both `primary` and `secondary`.
+    pub fn new(primary: &'a dyn TelemetrySink, secondary: &'a dyn TelemetrySink) -> Self {
+        Self { primary, secondary }
+    }
+}
+
+impl TelemetrySink for TeeTelemetrySink<'_> {
+    fn is_enabled(&self) -> bool {
+        self.primary.is_enabled() || self.secondary.is_enabled()
+    }
+
+    fn emit(&self, event: &TelemetryEvent) {
+        if self.primary.is_enabled() {
+            self.primary.emit(event);
+        }
+        if self.secondary.is_enabled() {
+            self.secondary.emit(event);
+        }
+    }
+}
+
 /// Streaming JSON Lines (`JSONL`) [`TelemetrySink`] writing one serialized JSON object per line.
 pub struct JsonlWriterSink<W: Write + Send> {
     writer: Mutex<W>,

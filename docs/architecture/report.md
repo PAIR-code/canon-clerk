@@ -65,11 +65,11 @@ Conforms to the **WHATWG HTML Living Standard**, **W3C SVG 2**, and **W3C CSS Me
    - Supports automatic dark and light themes via CSS Media Queries Level 5 (`prefers-color-scheme`) custom properties, with embedded CSS and minimal progressive-enhancement vanilla JavaScript.
 
 ### GitHub Flavored Markdown + Mermaid (`--format markdown`)
-Conforms to the **GitHub Flavored Markdown (GFM) Specification** and **Mermaid** diagram syntax (`flowchart LR` and `xychart-beta`), producing portable Markdown suitable for `$GITHUB_STEP_SUMMARY`, pull request comments, and documentation:
+Conforms to the **GitHub Flavored Markdown (GFM) Specification** and **Mermaid** diagram syntax (`flowchart LR` and `xychart-beta`), producing portable Markdown suitable for GitHub Check Runs (`--publish-github-check`), `$GITHUB_STEP_SUMMARY`, pull request comments, and documentation:
 
-- Headline verdict banner and stage-by-stage KPI table.
+- Headline verdict banner (with wall-clock and token telemetry summary when telemetry is available) and stage-by-stage KPI table.
 - Mermaid `flowchart LR` Caseload Sieve diagram.
-- Mermaid `xychart-beta` wall-clock latency chart (when `--telemetry` is provided).
+- Horizontal Mermaid `xychart-beta` telemetry charts when telemetry data are present: Stage Latency (wall-clock `ms`), Total Tokens by Stage, and Effective Burst Rate (`TPM`, guarding `duration_ms == 0` and zero-token stages).
 - Collapsible `<details>` Forensic Trial records with syntax-highlighted `diff` snippets for `CodeAnnotation` findings.
 - Collapsible active docket summary table.
 

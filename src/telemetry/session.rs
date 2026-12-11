@@ -56,6 +56,16 @@ impl<'a> TelemetrySession<'a> {
         self.sink.is_enabled()
     }
 
+    /// Returns the underlying [`TelemetrySink`] bound to this session.
+    pub fn sink(&self) -> &'a dyn TelemetrySink {
+        self.sink
+    }
+
+    /// Returns the underlying [`TelemetryClock`] bound to this session.
+    pub fn clock(&self) -> &'a dyn TelemetryClock {
+        self.clock
+    }
+
     /// Executes a single pipeline stage closure, emitting `StageStart` prior to `f` and
     /// `StageFinish` (with accumulated [`TokenUsage`]) upon successful completion.
     pub fn run_stage<T, E>(

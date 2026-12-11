@@ -17,6 +17,7 @@
 mod finalize;
 mod github_check;
 pub mod guards;
+mod pipeline;
 mod render;
 mod stage_options;
 mod stages;
@@ -27,27 +28,19 @@ use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, DiffContextArgs, FilingSourceArgs, GithubCheckArgs,
     ProviderConfigArgs, ProviderTransportArgs, RejectedGithubIssueArgs,
 };
-use crate::cli::closure::{
-    ClosureBackend, materialize_closure_snapshot, resolve_cascade_discover, resolve_cascade_intake,
-    resolve_closure_validate,
-};
+use crate::cli::closure::ClosureBackend;
 use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::{AuditNodeModelArgs, RejectedUnqualifiedTuningArgs};
 use crate::discover::WorkspaceSnapshot;
-use crate::github::detect_github_bypass_label;
 use crate::provider::StructuredModelProvider;
-use crate::telemetry::TelemetrySession;
+use crate::telemetry::{RecordingTelemetrySink, TeeTelemetrySink, TelemetrySession};
 use clap::{Args, ValueEnum};
-use finalize::{
-    AuditOutputContext, finalize_cascade_result, finalize_verdict_and_exit_code,
-    finish_bypassed_github_label, finish_zero_candidate_audit, handle_validation_failure,
-};
+use finalize::{AuditOutputContext, should_capture_audit_telemetry, try_preflight_short_circuits};
 use guards::{
-    can_fast_forward_completed_audit, enforce_filing_and_case_guard,
-    ensure_stage_prefixed_threshold_flags, resolve_and_validate_audit_cli_params,
+    enforce_filing_and_case_guard, ensure_stage_prefixed_threshold_flags,
+    resolve_and_validate_audit_cli_params,
 };
-use render::AuditWatermarks;
-use stages::execute_jit_configure_docket_admit_and_audit;
+use pipeline::execute_audit_pipeline;
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{Read, Write};
@@ -337,49 +330,6 @@ pub fn run_audit(
     run_audit_live_with_telemetry(args, stdin, stdout, &TelemetrySession::noop())
 }
 
-fn try_preflight_short_circuits(
-    args: &AuditArgs,
-    resolved_filing: &crate::cli::github_args::ResolvedFilingSource,
-    bypass_label: Option<&str>,
-    incoming: &mut Option<Caseload>,
-    thresholds: stages::AuditCascadeThresholds,
-    output_ctx: &mut AuditOutputContext<'_>,
-    telemetry: &TelemetrySession<'_>,
-) -> Option<Result<Caseload, CliError>> {
-    if can_fast_forward_completed_audit(args, &resolved_filing.intake, incoming.as_ref())
-        && let Some(completed) = incoming.take()
-    {
-        telemetry.finish_pipeline();
-        let wm = AuditWatermarks::pre_populated(
-            thresholds.docket_threshold,
-            thresholds.admit_threshold,
-            thresholds.vet_threshold,
-            thresholds.audit_threshold,
-            completed.vetting.is_some(),
-        );
-        return Some(finalize_verdict_and_exit_code(
-            args, completed, &wm, output_ctx,
-        ));
-    }
-
-    if let Some(bypass) = detect_github_bypass_label(
-        bypass_label,
-        resolved_filing.fetched_pr_labels.as_deref(),
-        resolved_filing.fetched_pr_actor.as_deref(),
-        output_ctx.env,
-    ) {
-        telemetry.finish_pipeline();
-        return Some(finish_bypassed_github_label(
-            args,
-            incoming.take().unwrap_or_default(),
-            &bypass,
-            output_ctx,
-        ));
-    }
-
-    None
-}
-
 fn run_audit_core(
     args: &AuditArgs,
     stdin: &mut dyn Read,
@@ -401,11 +351,22 @@ fn run_audit_core(
         resolved_filing.fetched_pr_head_sha.as_deref(),
         env,
     )?;
+    let should_capture_telemetry =
+        should_capture_audit_telemetry(args, env, github_target.as_ref());
+    let recorded_sink = RecordingTelemetrySink::new();
+    let tee_sink = TeeTelemetrySink::new(telemetry.sink(), &recorded_sink);
+    let tee_session = TelemetrySession::new(&tee_sink, telemetry.clock());
+    let active_telemetry = if should_capture_telemetry {
+        &tee_session
+    } else {
+        telemetry
+    };
     let mut output_ctx = AuditOutputContext {
         env,
         stdout,
         github_target: github_target.as_ref(),
         report_url: report_url.as_deref(),
+        telemetry_events: None,
     };
 
     if let Some(res) = try_preflight_short_circuits(
@@ -415,85 +376,25 @@ fn run_audit_core(
         &mut incoming,
         thresholds,
         &mut output_ctx,
-        telemetry,
+        active_telemetry,
     ) {
         return res;
     }
 
     let intake_opts = resolved_filing.intake;
-
     enforce_filing_and_case_guard(&intake_opts, &args.canons, incoming.as_ref())?;
 
-    let (caseload_after_intake, intake_disp, intake_changed) =
-        resolve_cascade_intake("audit", &intake_opts, incoming, telemetry)?;
-
-    let (mut snapshot, inline_canons) =
-        materialize_closure_snapshot(&backend, &args.canons, stdin, &caseload_after_intake)?;
-    let total_workspace_canons = Some(snapshot.canons.len());
-
-    let (caseload_after_discover, discover_disp) = resolve_cascade_discover(
-        &args.canons,
-        &inline_canons,
-        caseload_after_intake,
-        &snapshot,
-        intake_changed,
-        telemetry,
-    )?;
-
-    if caseload_after_discover
-        .discovery
-        .as_ref()
-        .is_some_and(|d| d.candidate_canons.is_empty())
-    {
-        telemetry.finish_pipeline();
-        return finish_zero_candidate_audit(
-            args,
-            caseload_after_discover,
-            intake_disp,
-            total_workspace_canons,
-            thresholds,
-            &mut output_ctx,
-        );
-    }
-
-    let (caseload_after_validate, validate_disp) =
-        resolve_closure_validate(caseload_after_discover, &snapshot, telemetry)?;
-
-    if caseload_after_validate
-        .validation
-        .as_ref()
-        .is_some_and(|v| v.has_errors)
-    {
-        telemetry.finish_pipeline();
-        return handle_validation_failure(
-            args,
-            &caseload_after_validate,
-            intake_disp,
-            discover_disp,
-            total_workspace_canons,
-            thresholds,
-            &mut output_ctx,
-        );
-    }
-
-    let cascade_result = execute_jit_configure_docket_admit_and_audit(
+    execute_audit_pipeline(
         args,
+        stdin,
         env,
+        &backend,
+        &intake_opts,
+        incoming,
         stored_config,
         thresholds,
-        caseload_after_validate,
-        &mut snapshot,
-        &backend,
-        telemetry,
-    )?;
-    telemetry.finish_pipeline();
-
-    finalize_cascade_result(
-        args,
-        cascade_result,
-        (intake_disp, discover_disp, validate_disp),
-        total_workspace_canons,
-        thresholds,
+        active_telemetry,
+        should_capture_telemetry.then_some(&recorded_sink),
         &mut output_ctx,
     )
 }
@@ -3073,6 +2974,115 @@ diff --git a/.github/settings.yml b/.github/settings.yml
             let _ = fs::remove_file(&no_label_event);
             assert_eq!(err.exit_code(), 2);
             assert_eq!(provider.call_count(), 0);
+        }
+
+        #[test]
+        fn test_check_run_and_step_summary_include_in_process_telemetry_when_primary_sink_disabled()
+        {
+            let (addr, captured_posts, server) = spawn_mock_github_server(vec![(
+                "201 Created",
+                "application/json",
+                r#"{"id":999}"#.to_string(),
+            )]);
+
+            let unique = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let summary_path =
+                std::env::temp_dir().join(format!("cc-telemetry-step-summary-{unique}.md"));
+
+            let mut env = BTreeMap::new();
+            env.insert(ENV_GEMINI_API_KEY.to_string(), "test-key".to_string());
+            env.insert(ENV_GITHUB_API_URL.to_string(), format!("http://{addr}"));
+            env.insert(ENV_GITHUB_TOKEN.to_string(), "ghs_test".to_string());
+            env.insert(
+                "GITHUB_STEP_SUMMARY".to_string(),
+                summary_path.display().to_string(),
+            );
+
+            let ws = sample_workspace();
+            let provider = FullCascadeProvider::new(
+                json!({
+                    "cases": [{
+                        "canon_path": ".canons/cli/cli-flags-kebab-case.md",
+                        "colorability_score": 0.92
+                    }]
+                }),
+                json!({
+                    "exhibits": [{
+                        "file_path": "src/cli/audit.rs",
+                        "admissibility_score": 0.88
+                    }]
+                }),
+                json!({
+                    "compliance_summary": "CLI flag adheres to kebab-case.",
+                    "compliance_score": 0.95,
+                    "annotations": []
+                }),
+            );
+
+            let args = parse_audit(&[
+                "canon-clerk",
+                "audit",
+                "src/cli/audit.rs",
+                "--github-repo",
+                "PAIR-code/canon-clerk",
+                "--github-head-sha",
+                "telemetry-head-sha-520",
+                "--publish-github-check",
+            ]);
+
+            // Simulate CI without --log-file or -v: primary sink is disabled, clock is active.
+            let noop_sink = crate::telemetry::NoopTelemetrySink;
+            let clock = SteppingTelemetryClock::new(1_700_000_000_000, 250);
+            let session = TelemetrySession::new(&noop_sink, &clock);
+
+            let mut stdout = Vec::new();
+            run_audit_with_telemetry(
+                &args,
+                &mut Cursor::new(b""),
+                &mut stdout,
+                &ws,
+                &env,
+                &provider,
+                &session,
+            )
+            .expect("audit with check run + telemetry must pass");
+            server.join().expect("mock server joined");
+
+            let posts = captured_posts.lock().unwrap();
+            assert_eq!(posts.len(), 1);
+            let check_summary = posts[0]["output"]["summary"].as_str().unwrap_or("");
+            let step_summary = fs::read_to_string(&summary_path).expect("step summary written");
+            let _ = fs::remove_file(&summary_path);
+
+            for (label, md) in [
+                ("check_run_summary", check_summary),
+                ("step_summary", step_summary.as_str()),
+            ] {
+                assert!(
+                    md.contains("**Telemetry:**"),
+                    "{label} missing telemetry header:\n{md}"
+                );
+                assert!(
+                    md.contains("## 2. Stage Latency"),
+                    "{label} missing Stage Latency chart:\n{md}"
+                );
+                assert!(
+                    md.contains("## 3. Token Volume by Stage"),
+                    "{label} missing Token Volume chart:\n{md}"
+                );
+                assert!(
+                    md.contains("## 4. Effective Burst Rate (TPM)"),
+                    "{label} missing Burst TPM chart:\n{md}"
+                );
+                assert_eq!(
+                    md.matches("```").count() % 2,
+                    0,
+                    "{label} has unbalanced code fences:\n{md}"
+                );
+            }
         }
     }
 }
