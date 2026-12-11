@@ -17,9 +17,11 @@
 use super::csp::build_report_csp;
 use super::html_sections::{write_matrix_card, write_trials_card};
 use super::model::ReportModel;
-use super::svg_charts::{escape_xml, format_ms, render_polarization_svg, render_waterfall_svg};
+use super::svg_charts::{escape_xml, format_ms, render_polarization_svg};
 use super::svg_sankey::render_sankey_svg;
-use super::svg_telemetry_charts::{render_burst_tpm_svg, render_token_volume_svg};
+use super::svg_telemetry_charts::{
+    render_burst_tpm_svg, render_token_volume_svg, render_waterfall_svg,
+};
 use crate::caseload::VerdictStatus;
 use std::fmt::Write as _;
 
@@ -177,6 +179,7 @@ fn write_middle_charts(out: &mut String, model: &ReportModel) {
          <div class=\"legend\" style=\"margin-top:6px\">\
          <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--chart-1)\"></span>Active</span>\
          <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Dismissed</span>\
+         <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--warning)\"></span>Exception</span>\
          <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--success)\"></span>Pass</span>\
          <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--error)\"></span>Fail</span>\
          </div></div><div class=\"svg-wrap\">{pol_svg}</div></section>"

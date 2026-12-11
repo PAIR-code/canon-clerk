@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Pure Rust inline SVG emitters for Token Volume by Stage and Effective Burst Rate (TPM).
+//! Pure Rust inline SVG emitters for Execution Waterfall, Token Volume by Stage, and Effective Burst Rate (TPM).
 
 use super::svg_charts::{escape_xml, format_ms};
 use super::telemetry_join::{StageTiming, TelemetrySummary};
@@ -31,6 +31,84 @@ fn visible_stages(telemetry: &TelemetrySummary) -> Vec<&StageTiming> {
         .iter()
         .filter(|s| s.stage != PipelineStage::Configure || s.duration_ms > 0)
         .collect()
+}
+
+/// Emits a pure inline `<svg>` stage execution latency & token waterfall from `--telemetry`.
+pub(crate) fn render_waterfall_svg(telemetry: &TelemetrySummary) -> String {
+    let stages = visible_stages(telemetry);
+    if stages.is_empty() {
+        return "<p class=\"sub\">No stage timings recorded in telemetry log.</p>".to_string();
+    }
+    let pad_r = 98.0_f64;
+    let height = PAD_T + PAD_B + (stages.len() as f64) * ROW_H;
+    let plot_w = CHART_WIDTH - PAD_L - pad_r;
+    let total_ms = telemetry.total_duration_ms.max(1) as f64;
+    let sx = |ms: u64| PAD_L + (ms as f64 / total_ms).min(1.0) * plot_w;
+
+    let mut svg = format!(
+        "<svg viewBox=\"0 0 {CHART_WIDTH:.0} {height:.0}\" role=\"img\" aria-label=\"Execution Waterfall\">"
+    );
+    for frac in [0.0_f64, 0.25, 0.50, 0.75, 1.0] {
+        let x = PAD_L + frac * plot_w;
+        let dash = if frac == 0.0 {
+            ""
+        } else {
+            " stroke-dasharray=\"2,3\""
+        };
+        let _ = write!(
+            svg,
+            "<line x1=\"{x:.1}\" y1=\"{PAD_T:.1}\" x2=\"{x:.1}\" y2=\"{:.1}\" stroke=\"var(--border)\" stroke-width=\"1\"{dash} />",
+            height - PAD_B
+        );
+        let tick_ms = (frac * total_ms) as u64;
+        let _ = write!(
+            svg,
+            "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"var(--muted)\" font-size=\"10.5\" font-family=\"ui-monospace,monospace\">{}</text>",
+            height - 11.0,
+            format_ms(tick_ms)
+        );
+    }
+
+    for (idx, st) in stages.iter().enumerate() {
+        let y = PAD_T + (idx as f64) * ROW_H + 5.0;
+        let bh = ROW_H - 10.0;
+        let x = sx(st.start_offset_ms);
+        let w = (sx(st.start_offset_ms.saturating_add(st.duration_ms)) - x).max(4.0);
+        let tip = escape_xml(&format!(
+            "{}: {} · {} call(s) · prompt {} · output {}",
+            st.stage.as_str(),
+            format_ms(st.duration_ms),
+            st.call_count,
+            st.prompt_tokens,
+            st.completion_tokens
+        ));
+        let _ = write!(
+            svg,
+            "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--fg)\" font-size=\"11.5\" font-weight=\"600\" font-family=\"ui-monospace,monospace\">{}</text>",
+            PAD_L - 8.0,
+            y + bh / 2.0 + 4.0,
+            st.stage.as_str()
+        );
+        let _ = write!(
+            svg,
+            "<rect x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{bh:.1}\" rx=\"4\" fill=\"var(--muted)\" opacity=\"0.65\" class=\"wf-bar\" data-tip=\"{tip}\" />"
+        );
+        let tok = if st.total_tokens > 0 {
+            format!("{:.1}k tok", st.total_tokens as f64 / 1000.0)
+        } else {
+            "0 tok".to_string()
+        };
+        let _ = write!(
+            svg,
+            "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--muted)\" font-size=\"10.5\" font-family=\"ui-monospace,monospace\">{} · {tok}</text>",
+            CHART_WIDTH - 6.0,
+            y + bh / 2.0 + 4.0,
+            format_ms(st.duration_ms)
+        );
+    }
+
+    svg.push_str("</svg>");
+    svg
 }
 
 /// Computes effective burst throughput in tokens per minute, guarding against zero duration.
