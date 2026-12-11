@@ -16,8 +16,9 @@
 //! GitHub Check Runs (`--publish-github-check`), and `$GITHUB_STEP_SUMMARY`.
 
 use super::markdown_sections::{
-    write_docket_table, write_header, write_kpi_table, write_latency_mermaid, write_sieve_mermaid,
-    write_single_trial_record,
+    write_burst_tpm_mermaid, write_docket_table, write_header, write_kpi_table,
+    write_latency_mermaid, write_sieve_mermaid, write_single_trial_record,
+    write_token_volume_mermaid,
 };
 use super::model::{CanonFate, CanonLifecycle, ReportModel};
 use std::fmt::Write as _;
@@ -38,7 +39,7 @@ pub struct MarkdownRenderOptions<'a> {
 /// Partitioned Markdown output for GitHub Check Runs (`output.summary` and `output.text`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckRunMarkdown {
-    /// Executive summary: headline, optional report link, KPI table, Mermaid sieve (and optional latency chart).
+    /// Executive summary: headline, optional report link, KPI table, Mermaid sieve, and optional Mermaid telemetry charts.
     pub summary: String,
     /// Detailed forensic body: collapsible `<details>` Trial Records and collapsible Active Docket Summary table.
     /// `None` when there are neither trial records nor docketed canons.
@@ -108,16 +109,29 @@ fn render_summary_section(
     write_sieve_mermaid(&mut sieve, model);
 
     let mut latency = String::new();
+    let mut token_volume = String::new();
+    let mut burst_tpm = String::new();
     if let Some(tel) = &model.telemetry {
         write_latency_mermaid(&mut latency, tel);
+        write_token_volume_mermaid(&mut token_volume, tel);
+        write_burst_tpm_mermaid(&mut burst_tpm, tel);
     }
 
     let Some(limit) = max_chars else {
-        let mut out = String::with_capacity(header.len() + kpi.len() + sieve.len() + latency.len());
+        let mut out = String::with_capacity(
+            header.len()
+                + kpi.len()
+                + sieve.len()
+                + latency.len()
+                + token_volume.len()
+                + burst_tpm.len(),
+        );
         out.push_str(&header);
         out.push_str(&kpi);
         out.push_str(&sieve);
         out.push_str(&latency);
+        out.push_str(&token_volume);
+        out.push_str(&burst_tpm);
         return out;
     };
 
@@ -126,11 +140,10 @@ fn render_summary_section(
         return truncate_plain_text(&out, limit, "\n\n...(truncated)");
     }
 
-    if !sieve.is_empty() && char_len(&out) + char_len(&sieve) <= limit {
-        out.push_str(&sieve);
-    }
-    if !latency.is_empty() && char_len(&out) + char_len(&latency) <= limit {
-        out.push_str(&latency);
+    for section in [&sieve, &latency, &token_volume, &burst_tpm] {
+        if !section.is_empty() && char_len(&out) + char_len(section) <= limit {
+            out.push_str(section);
+        }
     }
     out
 }

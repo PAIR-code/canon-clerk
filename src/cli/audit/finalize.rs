@@ -19,6 +19,7 @@ use super::github_check::{
     publish_bypassed_github_check_if_enabled, publish_github_check_if_enabled,
     publish_skipped_github_check_if_enabled,
 };
+use super::guards::can_fast_forward_completed_audit;
 use super::render::{AuditWatermarks, render_audit_output, resolve_effective_format};
 use super::stages::{AuditCascadeOutcome, AuditCascadeResult, AuditCascadeThresholds};
 use super::{AuditArgs, AuditFormat};
@@ -27,8 +28,10 @@ use crate::caseload::{
     CaseloadVetting, VerdictStatus,
 };
 use crate::cli::CliError;
+use crate::cli::github_args::ResolvedFilingSource;
 use crate::cli::provenance::StageDisposition;
-use crate::github::{GithubBypassMatch, GithubCheckTarget};
+use crate::github::{GithubBypassMatch, GithubCheckTarget, detect_github_bypass_label};
+use crate::telemetry::{TelemetryEvent, TelemetrySession};
 use std::collections::BTreeMap;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -39,6 +42,64 @@ pub(super) struct AuditOutputContext<'a> {
     pub(super) stdout: &'a mut dyn Write,
     pub(super) github_target: Option<&'a GithubCheckTarget>,
     pub(super) report_url: Option<&'a str>,
+    pub(super) telemetry_events: Option<Vec<TelemetryEvent>>,
+}
+
+pub(super) fn should_capture_audit_telemetry(
+    args: &AuditArgs,
+    env: &BTreeMap<String, String>,
+    github_target: Option<&GithubCheckTarget>,
+) -> bool {
+    github_target.is_some()
+        || ((resolve_effective_format(args, env) == AuditFormat::Github
+            || args.github_check.publish_github_check)
+            && env
+                .get("GITHUB_STEP_SUMMARY")
+                .map(|s| s.trim())
+                .is_some_and(|s| !s.is_empty()))
+}
+
+pub(super) fn try_preflight_short_circuits(
+    args: &AuditArgs,
+    resolved_filing: &ResolvedFilingSource,
+    bypass_label: Option<&str>,
+    incoming: &mut Option<Caseload>,
+    thresholds: AuditCascadeThresholds,
+    output_ctx: &mut AuditOutputContext<'_>,
+    telemetry: &TelemetrySession<'_>,
+) -> Option<Result<Caseload, CliError>> {
+    if can_fast_forward_completed_audit(args, &resolved_filing.intake, incoming.as_ref())
+        && let Some(completed) = incoming.take()
+    {
+        telemetry.finish_pipeline();
+        let wm = AuditWatermarks::pre_populated(
+            thresholds.docket_threshold,
+            thresholds.admit_threshold,
+            thresholds.vet_threshold,
+            thresholds.audit_threshold,
+            completed.vetting.is_some(),
+        );
+        return Some(finalize_verdict_and_exit_code(
+            args, completed, &wm, output_ctx,
+        ));
+    }
+
+    if let Some(bypass) = detect_github_bypass_label(
+        bypass_label,
+        resolved_filing.fetched_pr_labels.as_deref(),
+        resolved_filing.fetched_pr_actor.as_deref(),
+        output_ctx.env,
+    ) {
+        telemetry.finish_pipeline();
+        return Some(finish_bypassed_github_label(
+            args,
+            incoming.take().unwrap_or_default(),
+            &bypass,
+            output_ctx,
+        ));
+    }
+
+    None
 }
 
 pub(super) fn finalize_verdict_and_exit_code(
@@ -52,6 +113,7 @@ pub(super) fn finalize_verdict_and_exit_code(
         args,
         &caseload,
         wm,
+        output_ctx.telemetry_events.as_deref(),
         output_ctx.report_url,
         output_ctx.env,
         output_ctx.stdout,
@@ -59,6 +121,7 @@ pub(super) fn finalize_verdict_and_exit_code(
     publish_github_check_if_enabled(
         args,
         &caseload,
+        output_ctx.telemetry_events.as_deref(),
         output_ctx.github_target,
         output_ctx.report_url,
     )?;
@@ -90,6 +153,7 @@ pub(super) fn finish_zero_candidate_audit(
         args,
         &short_circuited,
         &wm,
+        output_ctx.telemetry_events.as_deref(),
         output_ctx.report_url,
         output_ctx.env,
         output_ctx.stdout,
@@ -97,6 +161,7 @@ pub(super) fn finish_zero_candidate_audit(
     publish_github_check_if_enabled(
         args,
         &short_circuited,
+        output_ctx.telemetry_events.as_deref(),
         output_ctx.github_target,
         output_ctx.report_url,
     )?;
@@ -124,6 +189,7 @@ pub(super) fn handle_validation_failure(
             args,
             caseload,
             &wm,
+            output_ctx.telemetry_events.as_deref(),
             output_ctx.report_url,
             output_ctx.env,
             output_ctx.stdout,
@@ -132,6 +198,7 @@ pub(super) fn handle_validation_failure(
     publish_github_check_if_enabled(
         args,
         caseload,
+        output_ctx.telemetry_events.as_deref(),
         output_ctx.github_target,
         output_ctx.report_url,
     )?;

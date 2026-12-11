@@ -384,6 +384,143 @@ mod tests {
             );
             assert_eq!(text.matches("```").count() % 2, 0);
         }
+
+        #[test]
+        fn test_markdown_report_emits_telemetry_xychart_blocks_when_present() {
+            let caseload = sample_caseload();
+            let events = vec![
+                TelemetryEvent::StageFinish {
+                    stage: PipelineStage::Discover,
+                    duration_ms: 120,
+                    usage: None,
+                },
+                TelemetryEvent::StageFinish {
+                    stage: PipelineStage::Docket,
+                    duration_ms: 600,
+                    usage: Some(TokenUsage {
+                        prompt_tokens: 1_200,
+                        completion_tokens: 0,
+                        reasoning_tokens: 0,
+                        total_tokens: 1_200,
+                    }),
+                },
+                TelemetryEvent::StageFinish {
+                    stage: PipelineStage::Audit,
+                    duration_ms: 3_000,
+                    usage: Some(TokenUsage {
+                        prompt_tokens: 2_000,
+                        completion_tokens: 400,
+                        reasoning_tokens: 100,
+                        total_tokens: 2_500,
+                    }),
+                },
+                TelemetryEvent::PipelineFinish {
+                    total_duration_ms: 3_720,
+                    total_tokens: 3_700,
+                },
+            ];
+            let model = build_report_model(&caseload, Some(&events));
+            let md = render_markdown(&model);
+
+            assert!(md.contains(
+                "**Telemetry:** `3.72s` wall-clock · `3700` total tokens (`400` output tokens)"
+            ));
+            assert!(md.contains("## 2. Stage Latency\n\n```mermaid\nxychart-beta horizontal"));
+            assert!(md.contains("x-axis [discover, docket, audit]"));
+            assert!(md.contains("bar [120, 600, 3000]"));
+
+            assert!(
+                md.contains("## 3. Token Volume by Stage\n\n```mermaid\nxychart-beta horizontal")
+            );
+            assert!(md.contains("title \"Total Tokens by Stage\""));
+            assert!(md.contains("x-axis [docket, audit]"));
+            assert!(md.contains("bar [1200, 2500]"));
+
+            assert!(md.contains(
+                "## 4. Effective Burst Rate (TPM)\n\n```mermaid\nxychart-beta horizontal"
+            ));
+            assert!(md.contains("title \"Effective Burst Rate by Stage (TPM)\""));
+            assert!(md.contains("bar [120000, 50000]"));
+            assert_eq!(md.matches("```").count() % 2, 0);
+        }
+
+        #[test]
+        fn test_markdown_telemetry_charts_guard_zero_duration_and_zero_tokens() {
+            let caseload = sample_caseload();
+
+            // Zero-duration stage with tokens: Token Volume renders, Latency & Burst TPM omit cleanly.
+            let zero_dur_events = vec![TelemetryEvent::StageFinish {
+                stage: PipelineStage::Docket,
+                duration_ms: 0,
+                usage: Some(TokenUsage {
+                    prompt_tokens: 500,
+                    completion_tokens: 0,
+                    reasoning_tokens: 0,
+                    total_tokens: 500,
+                }),
+            }];
+            let md_zero_dur =
+                render_markdown(&build_report_model(&caseload, Some(&zero_dur_events)));
+            assert!(md_zero_dur.contains("## 3. Token Volume by Stage"));
+            assert!(!md_zero_dur.contains("## 2. Stage Latency"));
+            assert!(!md_zero_dur.contains("## 4. Effective Burst Rate (TPM)"));
+            assert_eq!(md_zero_dur.matches("```").count() % 2, 0);
+
+            // Zero-token stages only: Latency renders, Token Volume & Burst TPM omit cleanly.
+            let zero_tok_events = vec![TelemetryEvent::StageFinish {
+                stage: PipelineStage::Discover,
+                duration_ms: 250,
+                usage: None,
+            }];
+            let md_zero_tok =
+                render_markdown(&build_report_model(&caseload, Some(&zero_tok_events)));
+            assert!(md_zero_tok.contains("## 2. Stage Latency"));
+            assert!(!md_zero_tok.contains("## 3. Token Volume by Stage"));
+            assert!(!md_zero_tok.contains("## 4. Effective Burst Rate (TPM)"));
+            assert_eq!(md_zero_tok.matches("```").count() % 2, 0);
+        }
+
+        #[test]
+        fn test_check_run_truncation_drops_telemetry_charts_progressively_without_breaking_fences()
+        {
+            let caseload = sample_caseload();
+            let events = vec![
+                TelemetryEvent::StageFinish {
+                    stage: PipelineStage::Docket,
+                    duration_ms: 600,
+                    usage: Some(TokenUsage {
+                        prompt_tokens: 1_200,
+                        completion_tokens: 0,
+                        reasoning_tokens: 0,
+                        total_tokens: 1_200,
+                    }),
+                },
+                TelemetryEvent::StageFinish {
+                    stage: PipelineStage::Audit,
+                    duration_ms: 3_000,
+                    usage: Some(TokenUsage {
+                        prompt_tokens: 2_000,
+                        completion_tokens: 400,
+                        reasoning_tokens: 100,
+                        total_tokens: 2_500,
+                    }),
+                },
+            ];
+            let model = build_report_model(&caseload, Some(&events));
+
+            // Budget large enough for header + KPI + sieve + latency, but not all three telemetry charts.
+            let limit = 1_100;
+            let md = render_check_run_markdown(
+                &model,
+                &MarkdownRenderOptions {
+                    report_url: None,
+                    max_chars: Some(limit),
+                },
+            );
+            assert!(md.summary.chars().count() <= limit);
+            assert!(md.summary.contains("```mermaid\nflowchart LR"));
+            assert_eq!(md.summary.matches("```").count() % 2, 0);
+        }
     }
 
     mod partial_caseloads {
