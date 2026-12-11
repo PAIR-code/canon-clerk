@@ -26,7 +26,7 @@ Executes in fail-fast order:
 1. Validates `--pr-title` (when provided) via `./scripts/check-pr-title.sh` against `.github/workflows/pr-title-lint.yml`.
 2. Runs `./scripts/check.sh` (license headers, file-size bounds, canon taxonomy, `cargo fmt --check`, `cargo clippy`, `cargo test`, `validate --all-canons --max-warnings 0`).
 3. Runs conditional checks when matching paths appear in the diff (`python3 .github/scripts/repo_settings.py check` for `.github/settings.json`; `zizmor` for `.github/workflows/*.yml`, failing closed if `zizmor` is missing unless `--allow-missing-zizmor` / `CANON_CLERK_ALLOW_MISSING_ZIZMOR=1` is set).
-4. Runs live `canon-clerk audit --diff -` against the `upstream/main` merge-base with `--pr-title` and `--pr-body` / `--pr-body-file` forwarded.
+4. Runs live `canon-clerk audit --diff -` against the `upstream/main` merge-base with `--pr-title` and `--pr-body` / `--pr-body-file` forwarded, capturing Caseload (`--output-caseload`) and telemetry (`--log-file`) outputs to render a self-contained interactive HTML report at `/tmp/pr-preflight-report-<timestamp>.html` via `canon-clerk report` on both pass and fail verdicts.
 
 ```bash
 # Full pre-flight with PR title validation and live audit:
@@ -64,5 +64,6 @@ To validate a candidate PR title alone before calling `gh pr create` or `gh pr e
 1. **Run the Full Pre-Flight (Including Live Audit) Before Pushing or Opening a PR:** Always execute `preflight.sh` *without* `--no-audit` before pushing or creating a pull request so semantic canon violations are caught locally rather than in CI. Reserve `--no-audit` strictly for fast inner-loop iteration on deterministic checks.
 2. **Stage or Commit New Files First:** `preflight.sh` diffs tracked files against the `upstream/main` merge-base (`git diff <merge-base>`). Stage new files with `git add` (or commit them) before running `preflight.sh` so they are included in the audit diff.
 3. **Always Pass `--pr-title` Before Opening a PR:** Passing `--pr-title` catches invalid Conventional Commit types/scopes locally and prevents PR-title canons from being pruned during `canon-clerk audit`.
-4. **Inspect Shunted Logs on Failure:** Output exceeding 8KB is automatically shunted to `/tmp/pr-preflight-<timestamp>.log`; inspect the full file rather than re-running individual commands blindly.
-5. **PR Body Hygiene:** Before running `gh pr create`, ensure the PR body omits CI checklists and file-by-file diff narration.
+4. **Inspect Shunted Logs on Failure:** Output exceeding 8KB is automatically shunted to `/tmp/pr-preflight-<step>-<timestamp>.log`; inspect the full file rather than re-running individual commands blindly.
+5. **Surface Interactive HTML Audit Reports:** After a live audit completes (pass or fail), `preflight.sh` writes a self-contained HTML report to `/tmp/pr-preflight-report-<timestamp>.html` and prints its path. When the host coding agent supports rendered HTML artifacts or previews, surface the generated HTML report as a rendered artifact for the user; otherwise, share the file path for direct inspection.
+6. **PR Body Hygiene:** Before running `gh pr create`, ensure the PR body omits CI checklists and file-by-file diff narration.
