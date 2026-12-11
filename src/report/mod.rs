@@ -568,6 +568,25 @@ mod tests {
                 }
             );
         }
+
+        #[test]
+        fn test_html_report_renders_exception_legend_only_when_exception_escalated() {
+            let mut caseload = sample_caseload();
+            let base_html = render_html(&build_report_model(&caseload, None));
+            assert!(!base_html.contains("></span>Exception</span>"));
+
+            if let Some(vetting) = caseload.vetting.as_mut()
+                && let Some(case) = vetting.cases.get_mut("builtin:test/rule-a")
+            {
+                case.vetting_score = 0.92;
+                case.exception_claim_score = Some(0.88);
+                case.vetting_status = VettingStatus::Contested;
+            }
+            let exc_html = render_html(&build_report_model(&caseload, None));
+            assert!(exc_html.contains("></span>Exception</span>"));
+            assert!(exc_html.contains(">vet (direct)</text>"));
+            assert!(exc_html.contains(">vet (exc)</text>"));
+        }
     }
 
     mod telemetry_parsing {

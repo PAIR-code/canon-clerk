@@ -50,7 +50,7 @@ Conforms to the **WHATWG HTML Living Standard**, **W3C SVG 2**, and **W3C CSS Me
 
 1. **Pure Inline SVG Visualizations (W3C SVG 2):**
    - **The Caseload Sieve:** Responsive horizontal Sankey attrition funnel scaling cleanly to narrow viewports without horizontal overflow.
-   - **Score Polarization & Gate Margins:** Multi-row strip plot showing all heuristic scores relative to their decision thresholds with a ±0.08 borderline margin band and inline legend.
+   - **Score Polarization & Gate Margins:** Multi-row strip plot showing all heuristic scores (splitting `vet` into direct-compliance and exception-claim rows with unified joint-outcome dot colors when exception scores are present) relative to their decision thresholds, with per-row left/right polarity labels, a borderline margin band, and an inline legend.
    - **Execution Waterfall & Token Profile:** Wall-clock stage timeline and prompt/output token breakdown (rendered whenever `--telemetry` is provided).
    - **Token Volume & Effective Burst Rate (TPM):** Paired horizontal bar charts contrasting per-stage prompt vs. output/reasoning token volume and effective burst throughput (`tokens / duration`) alongside API call counts (rendered whenever `--telemetry` is provided).
 2. **Responsive Canon × Exhibit Lifecycle Matrix:**
