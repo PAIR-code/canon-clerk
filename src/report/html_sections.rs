@@ -265,6 +265,14 @@ pub(crate) fn write_trials_card(out: &mut String, model: &ReportModel) {
                 render_safe_markdown(summary)
             );
         }
+        if let Some(remediation) = &c.audit_remediation {
+            let _ = write!(
+                out,
+                "<div class=\"remediation-card\"><div class=\"remediation-hdr\">Remediation</div>\
+                 <div class=\"prose\">{}</div></div>",
+                render_safe_markdown(remediation)
+            );
+        }
         for ann in &c.annotations {
             write_html_annotation(
                 out,

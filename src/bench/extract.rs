@@ -352,6 +352,7 @@ mod tests {
                         compliance_summary: "Missing env fallback.".to_string(),
                         compliance_score: 0.2,
                         status: VerdictStatus::Fail,
+                        remediation: None,
                         annotations: Vec::new(),
                     },
                 ]));

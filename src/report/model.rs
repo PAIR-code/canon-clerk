@@ -14,18 +14,14 @@
 
 //! Pure deterministic view-model projection over `Caseload` and optional `TelemetryEvent` logs.
 
-use super::telemetry_join::{TelemetrySummary, summarize_telemetry};
+use super::telemetry_join::TelemetrySummary;
 use crate::admit::DEFAULT_ADMIT_THRESHOLD;
 use crate::audit::DEFAULT_AUDIT_THRESHOLD;
-use crate::caseload::{
-    AdmissibilityStatus, CanonAdjudication, Caseload, CodeAnnotation, ColorabilityStatus,
-    VerdictStatus, VettingStatus,
-};
+use crate::caseload::{Caseload, CodeAnnotation, VerdictStatus};
 use crate::docket::DEFAULT_DOCKET_THRESHOLD;
-use crate::telemetry::TelemetryEvent;
 use crate::vet::{DEFAULT_VET_EXCEPTION_THRESHOLD, DEFAULT_VET_THRESHOLD};
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// Output format supported by `canon-clerk report`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -111,6 +107,9 @@ pub struct CanonLifecycle {
     pub audit_status: Option<VerdictStatus>,
     /// Substantive `audit` compliance summary prose.
     pub audit_summary: Option<String>,
+    /// Optional concise, actionable contributor remediation guidance from `audit`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audit_remediation: Option<String>,
     /// Structured source-line annotations from `audit`.
     pub annotations: Vec<CodeAnnotation>,
     /// Per-canon `audit` call latency in milliseconds from `--telemetry`, if joined.
@@ -170,7 +169,7 @@ pub struct StageThresholds {
 }
 
 impl StageThresholds {
-    fn from_caseload(caseload: &Caseload) -> Self {
+    pub(super) fn from_caseload(caseload: &Caseload) -> Self {
         Self {
             docket: caseload
                 .docket
@@ -230,266 +229,4 @@ pub struct ReportModel {
     pub canons: Vec<CanonLifecycle>,
     /// Optional operational telemetry summary joined from `--telemetry`.
     pub telemetry: Option<TelemetrySummary>,
-}
-
-/// Projects a borrowed `Caseload` and optional `TelemetryEvent` log into a deterministic [`ReportModel`].
-///
-/// When `telemetry` is `None`, the returned model omits stage timings, token totals, and per-canon
-/// call latencies (`model.telemetry` is `None`).
-pub fn build_report_model(
-    caseload: &Caseload,
-    telemetry: Option<&[TelemetryEvent]>,
-) -> ReportModel {
-    let pr_title = caseload.intake.as_ref().and_then(|i| i.pr_title.clone());
-    let mut diff_patches = BTreeMap::new();
-    let mut modified_files = 0usize;
-    if let Some(intake) = &caseload.intake {
-        modified_files = intake.diffs.len();
-        for (path, art) in &intake.diffs {
-            if let Some(patch) = &art.patch {
-                diff_patches.insert(path.clone(), patch.clone());
-            }
-        }
-    }
-
-    let (telemetry_summary, audit_calls) = telemetry
-        .map(summarize_telemetry)
-        .unwrap_or_else(|| (None, BTreeMap::new()));
-
-    let adjudications: BTreeMap<&str, &CanonAdjudication> = caseload
-        .verdict
-        .as_ref()
-        .map(|v| {
-            v.adjudications
-                .iter()
-                .map(|a| (a.canon_path.as_str(), a))
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let candidate_ids = collect_canon_ids(caseload);
-    let mut exhibit_set = BTreeSet::new();
-    if let Some(disc) = &caseload.discovery {
-        for f in &disc.target_files {
-            exhibit_set.insert(f.clone());
-        }
-    }
-
-    let mut canons = Vec::with_capacity(candidate_ids.len());
-    let corpus_count = caseload
-        .discovery
-        .as_ref()
-        .and_then(|d| d.corpus_count)
-        .map(|c| c.max(candidate_ids.len()));
-    let untriggered = corpus_count.map(|c| c.saturating_sub(candidate_ids.len()));
-    let mut funnel = FunnelCounts {
-        corpus_count,
-        untriggered,
-        candidates: candidate_ids.len(),
-        ..FunnelCounts::default()
-    };
-
-    for id in candidate_ids {
-        let lc = project_canon(
-            &id,
-            caseload,
-            &adjudications,
-            &audit_calls,
-            &mut exhibit_set,
-        );
-        accumulate_funnel(&lc, &mut funnel);
-        canons.push(lc);
-    }
-
-    canons.sort_by(|a, b| {
-        a.fate
-            .cmp(&b.fate)
-            .then_with(|| {
-                b.docket_score
-                    .unwrap_or(-1.0)
-                    .total_cmp(&a.docket_score.unwrap_or(-1.0))
-            })
-            .then_with(|| a.canon_path.cmp(&b.canon_path))
-    });
-
-    let thresholds = StageThresholds::from_caseload(caseload);
-
-    ReportModel {
-        pr_title,
-        verdict_status: caseload.verdict.as_ref().map(|v| v.status),
-        verdict_summary: caseload.verdict.as_ref().map(|v| v.summary.clone()),
-        exhibit_columns: exhibit_set.into_iter().collect(),
-        diff_patches,
-        modified_files,
-        thresholds,
-        funnel,
-        canons,
-        telemetry: telemetry_summary,
-    }
-}
-
-fn collect_canon_ids(caseload: &Caseload) -> Vec<String> {
-    let mut ids = BTreeSet::new();
-    if let Some(disc) = &caseload.discovery {
-        ids.extend(disc.candidate_canons.iter().cloned());
-    }
-    if let Some(dock) = &caseload.docket {
-        ids.extend(dock.cases.keys().cloned());
-    }
-    if let Some(verd) = &caseload.verdict {
-        ids.extend(verd.adjudications.iter().map(|a| a.canon_path.clone()));
-    }
-    ids.into_iter().collect()
-}
-
-fn project_canon(
-    id: &str,
-    caseload: &Caseload,
-    adjudications: &BTreeMap<&str, &CanonAdjudication>,
-    audit_calls: &BTreeMap<String, (u64, u64)>,
-    exhibit_set: &mut BTreeSet<String>,
-) -> CanonLifecycle {
-    let dk = caseload.docket.as_ref().and_then(|d| d.cases.get(id));
-    let docket_score = dk.map(|x| x.colorability_score);
-    let docketed = dk.is_some_and(|x| x.colorability_status == ColorabilityStatus::Docketed);
-
-    let exhibits: Vec<ExhibitEntry> = caseload
-        .evidence
-        .as_ref()
-        .and_then(|ev| ev.exhibits.get(id))
-        .map(|list| {
-            list.iter()
-                .map(|e| {
-                    exhibit_set.insert(e.file_path.clone());
-                    ExhibitEntry {
-                        exhibit_path: e.file_path.clone(),
-                        admissibility_score: e.admissibility_score,
-                        admitted: e.admissibility_status == AdmissibilityStatus::Admitted,
-                    }
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let vt = caseload.vetting.as_ref().and_then(|v| v.cases.get(id));
-    let vet_score = vt.map(|x| x.vetting_score);
-    let vet_exception_score = vt.and_then(|x| x.exception_claim_score);
-    let vetted = vt.map(|x| x.vetting_status == VettingStatus::Vetted);
-
-    let adj = adjudications.get(id).copied();
-    let is_contested_audit = adj.is_some() && (vetted == Some(false) || caseload.vetting.is_none());
-    let audit_score = is_contested_audit
-        .then(|| adj.map(|a| a.compliance_score))
-        .flatten();
-    let audit_status = is_contested_audit.then(|| adj.map(|a| a.status)).flatten();
-    let audit_summary = is_contested_audit
-        .then(|| adj.map(|a| a.compliance_summary.clone()))
-        .flatten();
-    let annotations = adj.map(|a| a.annotations.clone()).unwrap_or_default();
-
-    let fate = derive_fate(caseload, docketed, &exhibits, vetted, audit_status);
-    let (audit_latency_ms, audit_total_tokens) = audit_calls
-        .get(id)
-        .map(|&(ms, tok)| (Some(ms), Some(tok)))
-        .unwrap_or((None, None));
-
-    CanonLifecycle {
-        canon_path: id.to_string(),
-        short_name: short_canon_name(id),
-        pack: canon_pack_name(id),
-        anchor_id: slugify_anchor(id),
-        fate,
-        docket_score,
-        docketed,
-        exhibits,
-        vet_score,
-        vet_exception_score,
-        vetted,
-        audit_score,
-        audit_status,
-        audit_summary,
-        annotations,
-        audit_latency_ms,
-        audit_total_tokens,
-    }
-}
-
-fn derive_fate(
-    caseload: &Caseload,
-    docketed: bool,
-    exhibits: &[ExhibitEntry],
-    vetted: Option<bool>,
-    audit_status: Option<VerdictStatus>,
-) -> CanonFate {
-    if let Some(status) = audit_status {
-        return match status {
-            VerdictStatus::Fail => CanonFate::Fail,
-            VerdictStatus::Pass => CanonFate::AuditPass,
-        };
-    }
-    if vetted == Some(true) {
-        return CanonFate::Vetted;
-    }
-    if vetted == Some(false) {
-        return CanonFate::Pending;
-    }
-    if caseload.evidence.is_some() && docketed && !exhibits.iter().any(|e| e.admitted) {
-        return CanonFate::AdmitExcluded;
-    }
-    if caseload.docket.is_some() && !docketed {
-        return CanonFate::DocketDismissed;
-    }
-    CanonFate::Pending
-}
-
-fn accumulate_funnel(lc: &CanonLifecycle, funnel: &mut FunnelCounts) {
-    if lc.docketed {
-        funnel.docketed += 1;
-    } else if lc.docket_score.is_some() {
-        funnel.dismissed += 1;
-    }
-    let admitted_n = lc.exhibits.iter().filter(|e| e.admitted).count();
-    let excluded_n = lc.exhibits.len().saturating_sub(admitted_n);
-    funnel.admitted_exhibits += admitted_n;
-    funnel.excluded_exhibits += excluded_n;
-    if !lc.exhibits.is_empty() {
-        if admitted_n > 0 {
-            funnel.admitted_cases += 1;
-        } else {
-            funnel.excluded_cases += 1;
-        }
-    }
-    match lc.vetted {
-        Some(true) => funnel.vetted += 1,
-        Some(false) => funnel.contested += 1,
-        None => {}
-    }
-    match lc.audit_status {
-        Some(VerdictStatus::Pass) => funnel.audit_passed += 1,
-        Some(VerdictStatus::Fail) => funnel.audit_failed += 1,
-        None => {}
-    }
-}
-
-fn short_canon_name(id: &str) -> String {
-    id.rsplit('/')
-        .next()
-        .unwrap_or(id)
-        .trim_end_matches(".canon.md")
-        .to_string()
-}
-
-fn canon_pack_name(id: &str) -> String {
-    id.strip_prefix("builtin:")
-        .unwrap_or(id)
-        .split('/')
-        .next()
-        .unwrap_or("workspace")
-        .to_string()
-}
-
-fn slugify_anchor(id: &str) -> String {
-    id.chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect()
 }

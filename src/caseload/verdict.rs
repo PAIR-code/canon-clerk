@@ -163,7 +163,7 @@ fn canonical_score_bits(score: f64) -> u64 {
 pub struct CanonAdjudication {
     /// Repository-relative canon path or identifier (`canon_path`).
     pub canon_path: String,
-    /// Substantive decree explaining compliance, matched `Exception` criteria, or actionable remediation.
+    /// Substantive decree explaining compliance, matched `Exception` criteria, or violation diagnosis.
     pub compliance_summary: String,
     /// Continuous compliance score in `[0.0, 1.0]`.
     #[serde(
@@ -173,6 +173,10 @@ pub struct CanonAdjudication {
     pub compliance_score: f64,
     /// Deterministically derived case compliance status (`"pass"` or `"fail"`).
     pub status: VerdictStatus,
+    /// Optional concise, actionable contributor remediation guidance populated on violations
+    /// (normalized to `None` on passing/vetted adjudications and omitted on wire when `None`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remediation: Option<String>,
     /// Stably sorted source line annotations pinpointing violations on admitted file exhibits.
     #[serde(default, deserialize_with = "deserialize_sorted_annotations")]
     pub annotations: Vec<CodeAnnotation>,
@@ -185,6 +189,7 @@ impl PartialEq for CanonAdjudication {
             && canonical_score_bits(self.compliance_score)
                 == canonical_score_bits(other.compliance_score)
             && self.status == other.status
+            && self.remediation == other.remediation
             && self.annotations == other.annotations
     }
 }
@@ -326,6 +331,7 @@ mod tests {
                     compliance_summary: "Flag `--fooBar` violates kebab-case.".to_string(),
                     compliance_score: 0.12,
                     status: VerdictStatus::Fail,
+                    remediation: Some("Rename `--fooBar` to `--foo-bar`.".to_string()),
                     annotations: vec![
                         CodeAnnotation {
                             path: "src/cli/z.rs".to_string(),
@@ -354,6 +360,7 @@ mod tests {
                     compliance_summary: "All error messages include Remediation hints.".to_string(),
                     compliance_score: 0.95,
                     status: VerdictStatus::Pass,
+                    remediation: None,
                     annotations: Vec::new(),
                 },
             ]);
@@ -392,11 +399,30 @@ mod tests {
                 compliance_summary: "Unexcused violation.".to_string(),
                 compliance_score: -0.0,
                 status: VerdictStatus::Fail,
+                remediation: None,
                 annotations: Vec::new(),
             }]);
             let encoded = serde_json::to_string(&neg_zero_fail).expect("serialize -0.0");
             assert!(!encoded.contains("-0.0"));
             assert!(encoded.contains("\"compliance_score\":0.0"));
+            assert!(!encoded.contains("\"remediation\""));
+        }
+
+        #[test]
+        fn test_legacy_adjudication_without_remediation_deserializes_as_none() {
+            let legacy_json = r#"{
+                "canon_path": ".canons/pr-title.canon.md",
+                "compliance_summary": "PR title missing conventional commit prefix.",
+                "compliance_score": 0.1,
+                "status": "fail",
+                "annotations": []
+            }"#;
+            let decoded: CanonAdjudication =
+                serde_json::from_str(legacy_json).expect("deserialize legacy adjudication");
+            assert_eq!(decoded.remediation, None);
+            assert_eq!(decoded.status, VerdictStatus::Fail);
+            let reencoded = serde_json::to_string(&decoded).expect("re-serialize");
+            assert!(!reencoded.contains("\"remediation\""));
         }
     }
 

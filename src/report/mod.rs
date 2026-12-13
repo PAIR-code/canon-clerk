@@ -20,6 +20,7 @@ mod html_sections;
 mod markdown;
 mod markdown_sections;
 mod model;
+mod project;
 mod svg_charts;
 mod svg_sankey;
 mod svg_telemetry_charts;
@@ -32,8 +33,9 @@ pub use markdown::{
 };
 pub use model::{
     CanonFate, CanonLifecycle, ExhibitEntry, FunnelCounts, ReportFormat, ReportModel,
-    StageThresholds, build_report_model,
+    StageThresholds,
 };
+pub use project::build_report_model;
 pub use telemetry_join::{StageTiming, TelemetrySummary, parse_telemetry_jsonl};
 
 #[cfg(test)]
@@ -163,6 +165,10 @@ mod tests {
                     compliance_summary: "Violates `rule-a` with <b>raw</b>.".to_string(),
                     compliance_score: 0.1,
                     status: VerdictStatus::Fail,
+                    remediation: Some(
+                        "Replace `line 3` with a compliant call and escape <i>tags</i>."
+                            .to_string(),
+                    ),
                     annotations: vec![CodeAnnotation {
                         path: "src/app.rs".to_string(),
                         start_line: 3,
@@ -212,6 +218,9 @@ mod tests {
             assert!(html.contains("&lt;script&gt;xss&lt;/script&gt;"));
             assert!(html.contains("<code>rule-a</code>"));
             assert!(html.contains("&lt;b&gt;raw&lt;/b&gt;"));
+            assert!(html.contains("remediation-card"));
+            assert!(html.contains("<code>line 3</code>"));
+            assert!(html.contains("&lt;i&gt;tags&lt;/i&gt;"));
             assert!(html.contains("Execution Waterfall"));
             assert!(html.contains("src/app.rs"));
         }
@@ -275,6 +284,7 @@ mod tests {
             let md = render_markdown(&model);
             assert!(md.contains("```mermaid\nflowchart LR"));
             assert!(md.contains("FAIL (0.10)"));
+            assert!(md.contains("**Remediation:** Replace `line 3` with a compliant call"));
             assert!(md.contains("```diff"));
             assert!(md.contains("src/app.rs:L3"));
         }
@@ -301,6 +311,7 @@ mod tests {
             let text = md.text.expect("detail text present");
             assert!(text.contains("## Forensic Trial Records (1)"));
             assert!(text.contains("<details open>"));
+            assert!(text.contains("**Remediation:** Replace `line 3` with a compliant call"));
             assert!(text.contains("## Active Docket Summary (1)"));
             assert_eq!(
                 text.matches("<details").count(),
@@ -317,6 +328,7 @@ mod tests {
                 compliance_summary: "Critical violation that must remain visible.".to_string(),
                 compliance_score: 0.05,
                 status: VerdictStatus::Fail,
+                remediation: None,
                 annotations: Vec::new(),
             }];
             for i in 0..20 {
@@ -325,6 +337,7 @@ mod tests {
                     compliance_summary: "P".repeat(250),
                     compliance_score: 0.99,
                     status: VerdictStatus::Pass,
+                    remediation: None,
                     annotations: Vec::new(),
                 });
             }
@@ -367,6 +380,7 @@ mod tests {
                     compliance_summary: "X".repeat(4_000),
                     compliance_score: 0.01,
                     status: VerdictStatus::Fail,
+                    remediation: None,
                     annotations: Vec::new(),
                 },
             ]));

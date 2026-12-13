@@ -282,6 +282,13 @@ pub(super) fn write_single_trial_record(out: &mut String, c: &CanonLifecycle, mo
     if let Some(summary) = &c.audit_summary {
         let _ = writeln!(out, "{summary}\n");
     }
+    if let Some(remediation) = &c.audit_remediation {
+        if remediation.contains('\n') {
+            let _ = writeln!(out, "**Remediation:**\n\n{remediation}\n");
+        } else {
+            let _ = writeln!(out, "**Remediation:** {remediation}\n");
+        }
+    }
     for ann in &c.annotations {
         write_markdown_annotation(
             out,

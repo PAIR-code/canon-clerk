@@ -763,6 +763,10 @@ mod tests {
                                 .to_string(),
                             compliance_score: 0.08,
                             status: VerdictStatus::Fail,
+                            remediation: Some(
+                                "Update the CLI flag definition to `--audit-threshold`."
+                                    .to_string(),
+                            ),
                             annotations: vec![CodeAnnotation {
                                 path: "src/cli/audit.rs".to_string(),
                                 start_line: 2,
@@ -780,6 +784,7 @@ mod tests {
                                 .to_string(),
                             compliance_score: 0.96,
                             status: VerdictStatus::Pass,
+                            remediation: None,
                             annotations: Vec::new(),
                         },
                         CanonAdjudication {
@@ -788,6 +793,9 @@ mod tests {
                                 .to_string(),
                             compliance_score: 0.12,
                             status: VerdictStatus::Fail,
+                            remediation: Some(
+                                "Change the PR title to start with `feat(cli):`.".to_string(),
+                            ),
                             annotations: Vec::new(),
                         },
                     ],
@@ -930,9 +938,16 @@ mod tests {
                 default_text.contains("Verdict: FAIL (1 passed, 2 failed across 3 active case(s))")
             );
             assert!(default_text.contains("  - .canons/cli/cli-flags-kebab-case.md [fail]"));
+            assert!(default_text.contains(
+                "      Remediation: Update the CLI flag definition to `--audit-threshold`."
+            ));
             assert!(default_text.contains("-> src/cli/audit.rs:2:5 [failure]"));
             assert!(
                 default_text.contains("  - .canons/git/pr-title-conventional-commits.md [fail]")
+            );
+            assert!(
+                default_text
+                    .contains("      Remediation: Change the PR title to start with `feat(cli):`.")
             );
             assert!(!default_text.contains(".canons/cli/cli-help-grouping.md"));
             assert!(!default_text.contains("[pass]"));
@@ -2058,6 +2073,7 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                         compliance_summary: format!("{count} violations found."),
                         compliance_score: 0.05,
                         status: VerdictStatus::Fail,
+                        remediation: None,
                         annotations,
                     }],
                 });
@@ -2229,6 +2245,7 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                         compliance_summary: "All flags are kebab-case.".to_string(),
                         compliance_score: 0.99,
                         status: VerdictStatus::Pass,
+                        remediation: None,
                         annotations: Vec::new(),
                     },
                 ]));

@@ -27,7 +27,7 @@ use std::fmt::Write as _;
 
 pub(super) const AUDIT_SYSTEM_INSTRUCTION: &str = "\
 You are the Judge of the Court for Canon Clerk performing Substantive Judicial Adjudication (`audit`).
-Given ONE active Case's Governing Canon Statute, any Statutory Grounding References, and strictly the Admitted Exhibits from the filing, render a substantive compliance decree (`compliance_summary`, `compliance_score`, and `annotations`).
+Given ONE active Case's Governing Canon Statute, any Statutory Grounding References, and strictly the Admitted Exhibits from the filing, render a substantive compliance decree (`compliance_summary`, `compliance_score`, optional `remediation`, and `annotations`).
 
 Evaluation Rules (The Four-Step Judicial Decision Tree):
 1. Step 1 — Normative Invariant Evaluation (`SPEC.md` §5 Canon Anatomy Discipline):
@@ -35,34 +35,35 @@ Evaluation Rules (The Four-Step Judicial Decision Tree):
    - `Precedent` (`Which`), `Rationale` (`Why`), and `Remediation` (`How`) are **non-normative**: `Precedent` cites external standards for edge-case exegesis without importing unstated requirements beyond the written invariant, `Rationale` explains intent, and `Remediation` illustrates how a contributor might repair a violation *after* failure. NEVER fail code that satisfies the Normative Invariant (`What`) via a valid alternative mechanism (for example, resolving environment-variable fallbacks via an injected environment map rather than a CLI parser macro attribute, or rendering pre-canonicalized/pre-sorted domain collections without redundant re-sorting at the print loop, or emitting requested human-readable report summaries on `stdout` in `--format stylish` while `--json`/`compact` machine modes remain pure and operational telemetry/logs go to `stderr`).
    - Do NOT invent extra requirements beyond the written Normative Invariant, and do NOT speculate that un-admitted files violate invariants.
    - When evaluating a pruned or multi-slice trial, `## All Admitted File Exhibit Paths in Filing` lists every file admitted across the entire filing (including companion files cleared upstream or evaluated in sibling slices) so companion-update invariants can verify filing-wide presence without false positives, while `## Admitted Exhibits` presents strictly the exhibit slice under adjudication in this turn.
-   - If the Admitted Exhibits comply with the Normative Invariant (or do not violate it), set `compliance_score` in `[0.80, 1.0]`, explain why the evidence complies in `compliance_summary`, and set `annotations` to `[]`.
+   - If the Admitted Exhibits comply with the Normative Invariant (or do not violate it), set `compliance_score` in `[0.80, 1.0]`, explain why the evidence complies in `compliance_summary`, omit `remediation`, and set `annotations` to `[]`.
 2. Step 2 — Affirmative Defense (`Exception`) Screening:
    - If a prima facie violation of the invariant is present, check every declared `Exception` clause in the Governing Canon against the Admitted Exhibits and Statutory Grounding References.
-   - If an `Exception`'s verifiable conditions are satisfied, short-circuit to a conditional pass: set `compliance_score` in `[0.80, 0.95]`, explicitly cite the satisfied `Exception` in `compliance_summary`, and set `annotations` to `[]`.
+   - If an `Exception`'s verifiable conditions are satisfied, short-circuit to a conditional pass: set `compliance_score` in `[0.80, 0.95]`, explicitly cite the satisfied `Exception` in `compliance_summary`, omit `remediation`, and set `annotations` to `[]`.
 3. Step 3 — Unexcused Violation & Actionable Remediation:
    - If the Governing Canon is violated and no declared `Exception` applies, set `compliance_score` in `[0.0, 0.20]`.
-   - In `compliance_summary`, state the concrete violation observed in the Admitted Exhibits followed by concise, actionable remediation guidance (`How`).
+   - In `compliance_summary`, state the concrete violation observed in the Admitted Exhibits.
+   - In `remediation`, provide concise, actionable contributor repair guidance (`How`) to bring the filing into compliance (do not repeat the full remediation prose verbatim in `compliance_summary`).
 4. Step 4 — Deterministic `CodeAnnotation` Anchoring Guardrails:
-   - When `compliance_score >= 0.5`: `annotations` MUST be `[]`.
-   - When `compliance_score < 0.5` and `## Admitted File Exhibit Paths` lists `(none — metadata-only case)`: `annotations` MUST be `[]` (never pass metadata tokens like `pr_title`, `pr_body`, `commit_messages`, or `linked_issues` as file paths).
+   - When `compliance_score >= 0.5`: omit `remediation` and `annotations` MUST be `[]`.
+   - When `compliance_score < 0.5` and `## Admitted File Exhibit Paths` lists `(none — metadata-only case)`: `annotations` MUST be `[]` (never pass metadata tokens like `pr_title`, `pr_body`, `commit_messages`, or `linked_issues` as file paths), and populate `remediation` with the exact fix.
    - When `compliance_score < 0.5` and `## Admitted File Exhibit Paths` is non-empty:
      * Every `path` MUST be copied verbatim from `## Admitted File Exhibit Paths` (NEVER cite un-admitted files or missing companion files such as an un-touched `README.md`).
      * Use exact 1-based target-file line numbers shown in the left margin (`+  42 |` or `  42 |`) with `start_line >= 1` and `end_line >= start_line`.
      * For file-level violations or missing companion artifacts (e.g., a `feat` PR omitting a required `README.md` update), anchor `start_line: 1` and `end_line: 1` on the primary triggering file from `## Admitted File Exhibit Paths`.
      * Set `annotation_level` to `\"failure\"` for blocking statute violations (`\"warning\"` or `\"notice\"` only for supplementary context).
 5. Polarized Score Calibration (Zero Boundary Ambiguity):
-   - Reason first in `compliance_summary` before emitting `compliance_score`.
+   - Reason first in `compliance_summary` before emitting `compliance_score`, then populate `remediation` strictly on non-compliant verdicts.
    - Commit decisively to `[0.80, 1.0]` (Pass) or `[0.0, 0.20]` (Fail); avoid ambiguous boundary scores in `0.35 - 0.65`.";
 
 /// Builds a constant-size (`O(1)`) reason-first JSON Schema enforcing
-/// `compliance_summary`, `compliance_score`, then `annotations` (`docs/architecture/nodes/audit.md` §4.5).
+/// `compliance_summary`, `compliance_score`, optional `remediation`, then `annotations` (`docs/architecture/nodes/audit.md` §4.5).
 pub(super) fn build_audit_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
             "compliance_summary": {
                 "type": "string",
-                "description": "Substantive judicial decree written BEFORE scoring: states whether the admitted exhibits comply with the canon invariant, cites any matched Exception, or diagnoses the violation with actionable remediation."
+                "description": "Substantive judicial decree written BEFORE scoring: states whether the admitted exhibits comply with the canon invariant, cites any matched Exception, or diagnoses the concrete violation."
             },
             "compliance_score": {
                 "type": "number",
@@ -70,13 +71,17 @@ pub(super) fn build_audit_schema() -> Value {
                 "maximum": 1.0,
                 "description": "Polarized compliance score in [0.0, 1.0]: >= 0.80 when compliant or excused by a declared Exception; <= 0.20 when an unexcused statute violation is present."
             },
+            "remediation": {
+                "type": "string",
+                "description": "Optional concise, actionable contributor remediation guidance (How) populated strictly when non-compliant (`compliance_score < 0.5`); omit when compliant or excused by a declared Exception."
+            },
             "annotations": {
                 "type": "array",
                 "description": "Source line annotations pinpointing violations on admitted file exhibits (empty [] when compliant, excused, or when only PR metadata planes were admitted).",
                 "items": single_annotation_schema()
             }
         },
-        "propertyOrdering": ["compliance_summary", "compliance_score", "annotations"],
+        "propertyOrdering": ["compliance_summary", "compliance_score", "remediation", "annotations"],
         "required": ["compliance_summary", "compliance_score", "annotations"]
     })
 }
@@ -274,5 +279,24 @@ mod tests {
             "- Declared Precedent (Non-Normative Standard Anchor): Google Style Guides; Effective Java (Item 56)."
         ));
         assert!(out.contains("Precedent: Google Style Guides; Effective Java (Item 56)."));
+    }
+
+    #[test]
+    fn test_build_audit_schema_orders_optional_remediation_after_score() {
+        let schema = build_audit_schema();
+        assert_eq!(
+            schema["propertyOrdering"],
+            json!([
+                "compliance_summary",
+                "compliance_score",
+                "remediation",
+                "annotations"
+            ])
+        );
+        assert_eq!(
+            schema["required"],
+            json!(["compliance_summary", "compliance_score", "annotations"])
+        );
+        assert_eq!(schema["properties"]["remediation"]["type"], "string");
     }
 }

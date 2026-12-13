@@ -451,6 +451,7 @@ mod tests {
             audit_score: None,
             audit_status: None,
             audit_summary: None,
+            audit_remediation: None,
             annotations: Vec::new(),
             audit_latency_ms: None,
             audit_total_tokens: None,

@@ -64,6 +64,8 @@ pub(super) fn decode_case_adjudication(
     let compliance_score = normalize_compliance_score(raw_score)
         .map_err(|detail| schema_err(model_specifier, canon_ref, &detail))?;
 
+    let raw_remediation = parse_optional_remediation(obj, canon_ref, model_specifier)?;
+
     let raw_annotations = obj
         .get("annotations")
         .and_then(Value::as_array)
@@ -76,6 +78,11 @@ pub(super) fn decode_case_adjudication(
         })?;
 
     let status = VerdictStatus::from_score(compliance_score, threshold);
+    let remediation = if status == VerdictStatus::Pass {
+        None
+    } else {
+        raw_remediation
+    };
     let mut annotations = Vec::new();
 
     let resolved_fallback = primary_fallback_path
@@ -112,8 +119,35 @@ pub(super) fn decode_case_adjudication(
         compliance_summary,
         compliance_score,
         status,
+        remediation,
         annotations,
     })
+}
+
+fn parse_optional_remediation(
+    obj: &serde_json::Map<String, Value>,
+    canon_ref: &str,
+    model_specifier: &str,
+) -> Result<Option<String>, ProviderError> {
+    let Some(val) = obj.get("remediation") else {
+        return Ok(None);
+    };
+    if val.is_null() {
+        return Ok(None);
+    }
+    let raw = val.as_str().ok_or_else(|| {
+        schema_err(
+            model_specifier,
+            canon_ref,
+            "`remediation` must be a string or null when present",
+        )
+    })?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(trimmed.to_string()))
+    }
 }
 
 fn decode_and_normalize_annotation(
@@ -328,5 +362,112 @@ fn schema_err(model_specifier: &str, canon_ref: &str, detail: &str) -> ProviderE
     ProviderError::SchemaDecode {
         model_specifier: model_specifier.to_string(),
         message: format!("case `{canon_ref}`: {detail}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn test_decode_remediation_populated_on_fail_and_normalized_on_pass() {
+        let files = BTreeSet::new();
+
+        let fail_payload = json!({
+            "compliance_summary": "PR title uses uppercase prefix `FEAT:`.",
+            "compliance_score": 0.10,
+            "remediation": "  Rename the PR title to `feat(cli): ...`.  ",
+            "annotations": []
+        });
+        let fail_adj = decode_case_adjudication(
+            &fail_payload,
+            ".canons/pr-title.canon.md",
+            "pr-title",
+            &files,
+            None,
+            0.5,
+            "google:gemini-4-carbon",
+        )
+        .expect("decode failing adjudication");
+        assert_eq!(fail_adj.status, VerdictStatus::Fail);
+        assert_eq!(
+            fail_adj.remediation.as_deref(),
+            Some("Rename the PR title to `feat(cli): ...`.")
+        );
+
+        let pass_payload = json!({
+            "compliance_summary": "PR title conforms to conventional commits.",
+            "compliance_score": 0.96,
+            "remediation": "No action needed.",
+            "annotations": []
+        });
+        let pass_adj = decode_case_adjudication(
+            &pass_payload,
+            ".canons/pr-title.canon.md",
+            "pr-title",
+            &files,
+            None,
+            0.5,
+            "google:gemini-4-carbon",
+        )
+        .expect("decode passing adjudication");
+        assert_eq!(pass_adj.status, VerdictStatus::Pass);
+        assert_eq!(pass_adj.remediation, None);
+    }
+
+    #[test]
+    fn test_decode_remediation_handles_null_blank_and_invalid_type() {
+        let files = BTreeSet::new();
+
+        for payload in [
+            json!({
+                "compliance_summary": "Violation.",
+                "compliance_score": 0.1,
+                "remediation": null,
+                "annotations": []
+            }),
+            json!({
+                "compliance_summary": "Violation.",
+                "compliance_score": 0.1,
+                "remediation": "   ",
+                "annotations": []
+            }),
+            json!({
+                "compliance_summary": "Violation.",
+                "compliance_score": 0.1,
+                "annotations": []
+            }),
+        ] {
+            let adj = decode_case_adjudication(
+                &payload,
+                ".canons/rule.canon.md",
+                "rule",
+                &files,
+                None,
+                0.5,
+                "google:gemini-4-carbon",
+            )
+            .expect("decode optional remediation");
+            assert_eq!(adj.remediation, None);
+        }
+
+        let bad_payload = json!({
+            "compliance_summary": "Violation.",
+            "compliance_score": 0.1,
+            "remediation": 42,
+            "annotations": []
+        });
+        let err = decode_case_adjudication(
+            &bad_payload,
+            ".canons/rule.canon.md",
+            "rule",
+            &files,
+            None,
+            0.5,
+            "google:gemini-4-carbon",
+        )
+        .expect_err("non-string remediation must fail schema decode");
+        assert!(err.to_string().contains("remediation"));
     }
 }

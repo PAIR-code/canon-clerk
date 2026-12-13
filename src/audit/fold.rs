@@ -17,10 +17,11 @@
 use crate::caseload::{CanonAdjudication, VerdictStatus, sort_annotations};
 
 /// Folds one or more canonically ordered slice adjudications into a single [`CanonAdjudication`]:
-/// - **Single slice (`1`):** Returns the decoded adjudication verbatim.
+/// - **Single slice (`1`):** Returns the decoded adjudication with `remediation` normalized (`None` on `Pass`, trimmed non-empty on `Fail`).
 /// - **Multi-slice (`>= 2`):**
 ///   - `compliance_score`: Conjunctive minimum (`min`) across slices.
 ///   - `status`: Derived deterministically from `compliance_score >= threshold`.
+///   - `remediation`: `None` when `Pass`; deterministic deduplicated merge of failing slice remediations in canonical slice order when `Fail`.
 ///   - `annotations`: `[]` when `Pass`; canonical sorted and deduplicated union of failing slice annotations when `Fail`.
 ///   - `compliance_summary`: Deterministic slice-indexed synthesis of failing decrees when `Fail`, or passing/excused slice summaries when `Pass`.
 pub(super) fn fold_case_slice_adjudications(
@@ -34,7 +35,18 @@ pub(super) fn fold_case_slice_adjudications(
     );
 
     if slice_decrees.len() == 1 {
-        return slice_decrees.remove(0);
+        let mut single = slice_decrees.remove(0);
+        single.remediation = if single.status == VerdictStatus::Pass {
+            None
+        } else {
+            single
+                .remediation
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+        };
+        return single;
     }
 
     let total_slices = slice_decrees.len();
@@ -67,12 +79,14 @@ pub(super) fn fold_case_slice_adjudications(
                 ),
                 compliance_score,
                 status: VerdictStatus::Pass,
+                remediation: None,
                 annotations: Vec::new(),
             }
         }
         VerdictStatus::Fail => {
             let mut annotations = Vec::new();
             let mut failing_summaries = Vec::new();
+            let mut failing_remediations: Vec<(usize, String)> = Vec::new();
             for (idx, decree) in slice_decrees.into_iter().enumerate() {
                 if decree.status == VerdictStatus::Fail || decree.compliance_score < threshold {
                     failing_summaries.push(format!(
@@ -81,15 +95,35 @@ pub(super) fn fold_case_slice_adjudications(
                         total_slices,
                         decree.compliance_summary.trim()
                     ));
+                    if let Some(rem) = decree
+                        .remediation
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        && !failing_remediations.iter().any(|(_, seen)| seen == rem)
+                    {
+                        failing_remediations.push((idx + 1, rem.to_string()));
+                    }
                     annotations.extend(decree.annotations);
                 }
             }
             sort_annotations(&mut annotations);
+            let remediation = match failing_remediations.as_slice() {
+                [] => None,
+                [(_, only)] => Some(only.clone()),
+                many => Some(
+                    many.iter()
+                        .map(|(slice_num, rem)| format!("[Slice {slice_num}/{total_slices}] {rem}"))
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                ),
+            };
             CanonAdjudication {
                 canon_path: canon_ref.to_string(),
                 compliance_summary: failing_summaries.join(" | "),
                 compliance_score,
                 status: VerdictStatus::Fail,
+                remediation,
                 annotations,
             }
         }
@@ -111,11 +145,23 @@ mod tests {
                 compliance_summary: "All flags follow kebab-case.".to_string(),
                 compliance_score: 0.94,
                 status: VerdictStatus::Pass,
+                remediation: None,
                 annotations: Vec::new(),
             };
             let folded =
                 fold_case_slice_adjudications(".canons/cli/rule.md", vec![original.clone()], 0.5);
             assert_eq!(folded, original);
+
+            let pass_with_stray_rem = CanonAdjudication {
+                remediation: Some("Should be cleared on pass.".to_string()),
+                ..original
+            };
+            let normalized = fold_case_slice_adjudications(
+                ".canons/cli/rule.md",
+                vec![pass_with_stray_rem],
+                0.5,
+            );
+            assert_eq!(normalized.remediation, None);
         }
 
         #[test]
@@ -128,6 +174,7 @@ mod tests {
                         compliance_summary: "Flags in slice 1 comply.".to_string(),
                         compliance_score: 0.96,
                         status: VerdictStatus::Pass,
+                        remediation: None,
                         annotations: Vec::new(),
                     },
                     CanonAdjudication {
@@ -136,6 +183,7 @@ mod tests {
                             .to_string(),
                         compliance_score: 0.84,
                         status: VerdictStatus::Pass,
+                        remediation: Some("Stray text on passing slice".to_string()),
                         annotations: Vec::new(),
                     },
                 ],
@@ -143,6 +191,7 @@ mod tests {
             );
             assert_eq!(folded.status, VerdictStatus::Pass);
             assert!((folded.compliance_score - 0.84).abs() < 1e-9);
+            assert_eq!(folded.remediation, None);
             assert!(folded.annotations.is_empty());
             assert!(folded.compliance_summary.contains("[Slice 1/2]"));
             assert!(folded.compliance_summary.contains("Legacy Alias Exception"));
@@ -190,6 +239,9 @@ mod tests {
                         compliance_summary: "Violation in z.rs; add Hint line.".to_string(),
                         compliance_score: 0.15,
                         status: VerdictStatus::Fail,
+                        remediation: Some(
+                            "Add a `Hint:` line to the error in `src/z.rs`.".to_string(),
+                        ),
                         annotations: vec![slice1_ann.clone(), dup_ann.clone()],
                     },
                     CanonAdjudication {
@@ -197,6 +249,7 @@ mod tests {
                         compliance_summary: "Slice 2 clean.".to_string(),
                         compliance_score: 0.95,
                         status: VerdictStatus::Pass,
+                        remediation: None,
                         annotations: Vec::new(),
                     },
                     CanonAdjudication {
@@ -204,6 +257,9 @@ mod tests {
                         compliance_summary: "Violation in a.rs; use kebab-case.".to_string(),
                         compliance_score: 0.08,
                         status: VerdictStatus::Fail,
+                        remediation: Some(
+                            "Rename `--badFlag` to `--bad-flag` in `src/a.rs`.".to_string(),
+                        ),
                         annotations: vec![slice3_ann.clone(), dup_ann.clone()],
                     },
                 ],
@@ -216,7 +272,44 @@ mod tests {
                 folded.compliance_summary,
                 "[Slice 1/3] Violation in z.rs; add Hint line. | [Slice 3/3] Violation in a.rs; use kebab-case."
             );
+            assert_eq!(
+                folded.remediation.as_deref(),
+                Some(
+                    "[Slice 1/3] Add a `Hint:` line to the error in `src/z.rs`.\n\
+                     [Slice 3/3] Rename `--badFlag` to `--bad-flag` in `src/a.rs`."
+                )
+            );
             assert_eq!(folded.annotations, vec![dup_ann, slice3_ann, slice1_ann]);
+        }
+
+        #[test]
+        fn test_multi_slice_fail_deduplicates_identical_remediations() {
+            let folded = fold_case_slice_adjudications(
+                ".canons/docs/rule.md",
+                vec![
+                    CanonAdjudication {
+                        canon_path: ".canons/docs/rule.md".to_string(),
+                        compliance_summary: "Slice 1 omits README update.".to_string(),
+                        compliance_score: 0.1,
+                        status: VerdictStatus::Fail,
+                        remediation: Some("  Update README.md with the new flag.  ".to_string()),
+                        annotations: Vec::new(),
+                    },
+                    CanonAdjudication {
+                        canon_path: ".canons/docs/rule.md".to_string(),
+                        compliance_summary: "Slice 2 omits README update.".to_string(),
+                        compliance_score: 0.1,
+                        status: VerdictStatus::Fail,
+                        remediation: Some("Update README.md with the new flag.".to_string()),
+                        annotations: Vec::new(),
+                    },
+                ],
+                0.5,
+            );
+            assert_eq!(
+                folded.remediation.as_deref(),
+                Some("Update README.md with the new flag.")
+            );
         }
     }
 }

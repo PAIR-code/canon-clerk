@@ -354,6 +354,7 @@ pub(super) fn fold_vetted_to_verdict(
                     compliance_summary: assessment.vetting_summary.clone(),
                     compliance_score: assessment.vetting_score,
                     status: VerdictStatus::from_score(assessment.vetting_score, audit_threshold),
+                    remediation: None,
                     annotations: Vec::new(),
                 })
         })

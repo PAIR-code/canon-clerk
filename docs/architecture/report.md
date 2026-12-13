@@ -36,10 +36,10 @@ Reporting strictly abides by Hexagonal Architecture: domain projection is decoup
    - **Filing Summary:** PR title (when present), modified file manifest and line stats, and terminal verdict status.
    - **Caseload Sieve Funnel:** Stage-by-stage canon and exhibit attrition counts (`corpus` → `candidates`/`un-triggered` when `Caseload.discovery.corpus_count` is present, followed by `docketed`/`dismissed` → `admitted`/`excluded` → `vetted`/`contested` → `pass`/`fail`), plus sieve pruning percentage. Falls back cleanly to starting at `candidates` when projecting legacy caseloads that omit `corpus_count`.
    - **Score Distributions & Gate Margins:** Per-stage numeric score collections paired with their effective stage thresholds persisted on `Caseload` (falling back to the governing defaults in [`overview.md` §4](overview.md#4-the-clerkship-sequence-colorability--admissibility--vetting--compliance) when projecting legacy caseloads that omit threshold fields) so borderline / flipper-prone scores are immediately visible.
-   - **Per-Canon Lifecycle Records:** Unified view of each candidate canon across `docket`, per-exhibit `admit`, `vet`, and `audit` (including `compliance_summary` and `annotations[]`), sorted deterministically by terminal severity (`fail` → `audit_pass` → `vetted` → `admit_excluded` → `docket_dismissed`) and score.
+   - **Per-Canon Lifecycle Records:** Unified view of each candidate canon across `docket`, per-exhibit `admit`, `vet`, and `audit` (including `compliance_summary`, optional `remediation`, and `annotations[]`), sorted deterministically by terminal severity (`fail` → `audit_pass` → `vetted` → `admit_excluded` → `docket_dismissed`) and score.
    - **Optional Operational Telemetry Join:** When `--telemetry <PATH>` is supplied, joins out-of-band telemetry lifecycle events (defined in [`overview.md` §8](overview.md#8-observability--the-telemetry-event-stream)) onto the view-model without polluting `Caseload`'s deterministic schema. When omitted, `report` renders the `Caseload` projection alone without timing or token overlays.
 2. **Honest Schema Fidelity:**  
-   Structural UI blocks map strictly 1-to-1 to typed fields in `Caseload` (such as `compliance_summary` and `annotations[]`) rather than inferring fake structure via heuristics on free-form model prose.
+   Structural UI blocks map strictly 1-to-1 to typed fields in `Caseload` (such as `compliance_summary`, optional `remediation`, and `annotations[]`) rather than inferring fake structure via heuristics on free-form model prose.
 
 ---
 
@@ -58,7 +58,7 @@ Conforms to the **WHATWG HTML Living Standard**, **W3C SVG 2**, and **W3C CSS Me
    - Filterable by lifecycle cohort (`Docketed`, `Active`, `Contested`, `Failed`, `Dismissed`).
 3. **Forensic Trial Records:**
    - Native HTML `<details>`/`<summary>` accordions (WHATWG HTML Living Standard; functional with JavaScript disabled).
-   - Safe CommonMark / GitHub Flavored Markdown rendering of `compliance_summary` prose.
+   - Safe CommonMark / GitHub Flavored Markdown rendering of `compliance_summary` prose and, when present on failing trials, a distinct structured `Remediation` callout block.
    - Structured `CodeAnnotation` blocks anchored onto unified diff context hunks extracted from `intake.diffs[path].patch` (with graceful header-and-message fallback when a patch is absent or out of range).
 4. **Security & Theming:**
    - All untrusted text (PR titles, file paths, canon identifiers, diffs, and model prose) is strictly HTML-escaped.
@@ -70,7 +70,7 @@ Conforms to the **GitHub Flavored Markdown (GFM) Specification** and **Mermaid**
 - Headline verdict banner (with wall-clock and token telemetry summary when telemetry is available) and stage-by-stage KPI table.
 - Mermaid `flowchart LR` Caseload Sieve diagram (including the leading `corpus` → `candidates` / `un-triggered` stage when `corpus_count` is present, and falling back cleanly when absent).
 - Horizontal Mermaid `xychart-beta` telemetry charts when telemetry data are present: Stage Latency (wall-clock `ms`), Total Tokens by Stage, and Effective Burst Rate (`TPM`, guarding `duration_ms == 0` and zero-token stages).
-- Collapsible `<details>` Forensic Trial records with syntax-highlighted `diff` snippets for `CodeAnnotation` findings.
+- Collapsible `<details>` Forensic Trial records with distinct `**Remediation:**` guidance (when present) and syntax-highlighted `diff` snippets for `CodeAnnotation` findings.
 - Collapsible active docket summary table.
 
 ### Structured JSON Projection (`--json`)
