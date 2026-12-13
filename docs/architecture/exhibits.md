@@ -23,13 +23,13 @@ This document is the single authoritative specification for how exhibits are mat
 To eliminate **diff-keyhole blind spots** on small files and top-of-file preambles (license headers, YAML frontmatter, imports, `README.md` leads, and living-spec headers) when evaluating unified diffs (`--diff`, `--github-pr`), exhibit-rendering stages (`admit`, `vet`, `audit`) apply a shared, runtime-only **head-context budget** (`N` post-image lines) to `Modified`, `Renamed`, and `Copied` file exhibits:
 
 1. **Configuration Cascade (Runtime-Only, Never Persisted on `Caseload`):**
-   - **Precedence:** CLI `--diff-head-lines <LINES>` $\succ$ environment `CANON_CLERK_DIFF_HEAD_LINES` $\succ$ `~/.config/canon-clerk/config.json` `defaults.diffHeadLines` (alias `diff_head_lines`) $\succ$ built-in default `80`.
+   - **Precedence:** CLI `--diff-head-lines <LINES>` $\succ$ environment `CANON_CLERK_DIFF_HEAD_LINES` $\succ$ `~/.config/canon-clerk/config.json` `defaults.diffHeadLines` (alias `diff_head_lines`) $\succ$ built-in head-context default.
    - **Disable Mode:** Setting `0` disables head-context expansion completely and renders raw unified diff hunks verbatim. Invalid (negative or non-integer) values fail fast with exit code `2` and an actionable `Hint:`.
    - **CLI Surface:** Accepted on `admit`, `vet`, and `audit` (single shared threshold across all three stages).
 2. **Unified Merge & Elision Semantics:**
    - **Small files ($\text{total\_lines} \le N$):** Head lines `1..=total_lines` merge with all diff hunks in the file, producing a complete post-patch annotated diff (`+`/`-` change markers and exact 1-based post-image line numbers preserved, zero duplicated lines).
    - **Large files ($\text{total\_lines} > N$):** Post-image lines `1..=N` are merged with any overlapping diff hunks; when the first hunk below line `N` starts at line $M > N + 1$, a single Strategy D-style elision marker (`// ... [L<N+1>..L<M-1> elided]`, or `<!-- ... [L<N+1>..L<M-1> elided] -->` for Markdown) separates the head prefix from the remaining `@@ ... @@` hunks.
-   - **Minified-Line Safety Cap (`4_096` chars):** An internal `4_096`-character ceiling bounds the injected head-context prefix so minified single-line files never bloat prompts; once adding the next head line would exceed `4_096` characters, head-context injection stops (and if line `1` alone exceeds `4_096` characters, rendering falls back cleanly to the raw unified diff hunk).
+   - **Minified-Line Safety Cap:** An internal character ceiling bounds the injected head-context prefix so minified single-line files never bloat prompts; once adding the next head line would exceed that ceiling, head-context injection stops (and if line `1` alone exceeds it, rendering falls back cleanly to the raw unified diff hunk).
    - **Downstream Compatibility:** Expanded 1-based exhibit line streams feed directly into `vet` topological span tiling (§4) and `audit` Strategy D breadcrumb skeletons (§4) with exact 1-based post-image line coordinates, while each stage continues enforcing its own per-exhibit character ceiling (§5).
 3. **Post-Patch Reconstruction & Graceful Fallback:**
    - **No-op statuses:** `Added`, `Deleted`, binary, and patch-omitted exhibits are rendered unchanged.
@@ -74,16 +74,16 @@ Both unified diff patches (after optional head-context expansion per §2) and fu
 
 ### Pan-Source Topological Span Tiling (`vet`)
 Before packing discriminative `state` slices, `vet` segments each untruncated file exhibit into bounded topological spans:
-- **Target Span Geometry:** Files within the single-span ceiling (`<= 65` lines) remain a single span. Larger files are cut into ~`40`–`65` line spans (targeting ~`52` lines) aligned to natural structural boundaries: blank lines, indentation dedents, Markdown `#` headings, and TOML/configuration `[section]` headers.
+- **Target Span Geometry:** Files within the single-span line ceiling remain a single span. Larger files are cut into bounded multi-line spans aligned to natural structural boundaries: blank lines, indentation dedents, Markdown `#` headings, and TOML/configuration `[section]` headers.
 - **Preamble Glue:** Contiguous declaration preambles (attributes, decorators, and doc comments) stay attached to the declaration immediately below them rather than stranding across a span cut.
-- **Unspaced-Block Fallback:** When a dense block lacks natural structural boundaries within the target window, tiling falls back to fixed-size cuts with a `5`-line overlap so boundary-straddling constructs remain visible.
+- **Unspaced-Block Fallback:** When a dense block lacks natural structural boundaries within the target window, tiling falls back to fixed-size cuts with a small multi-line overlap so boundary-straddling constructs remain visible.
 - **Lexical Span Fences & Adaptive Fallback:** When a multi-span file retains span-level localization within the active model's `DecisionBudgetProfile` ([`providers.md` §4](providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)), its spans are delimited with explicit lexical span fences inside `state`; when a slice falls back to file-level vetting, lexical span fences are omitted so `state` renders clean unfenced file blocks without unused fence overhead.
 
 ### Strategy D Breadcrumb Skeletons (`audit`)
 When `.vetting.cases[canon_path].contested_spans` localizes one or more hot spans for an evaluated file exhibit, `audit` renders that file as a **Strategy D breadcrumb skeleton** purely from the exhibit's 1-based line stream:
 - **Retained Regions:**
   1. **Hot Contested Spans:** Every line inside a localized `contested_spans` range is expanded verbatim.
-  2. **Top-of-File Preamble:** Bounded top-of-file imports/headers (code: up to `40` lines; Markdown frontmatter/lead: up to `30` lines; configuration headers: up to `20` lines).
+  2. **Top-of-File Preamble:** Bounded top-of-file imports/headers (tiered by file kind: largest for source code, moderate for Markdown frontmatter/leads, and compact for configuration headers).
   3. **Structural Ancestor Breadcrumbs:** Enclosing code ancestor scopes (with their attached attributes, decorators, or doc comments), fence-aware Markdown heading stacks, configuration `[section]` headers, and enclosing `@@ ... @@` unified diff hunk headers.
 - **Cold-Region Elision:** Contiguous non-retained cold regions collapse into a single line-range elision marker (`// ... [L<start>..L<end> elided]`, or `<!-- ... [L<start>..L<end> elided] -->` for Markdown) while preserving exact 1-based target-file line numbers for `CodeAnnotation` anchoring.
 - **Ordering & Fallback:** Strategy D elision runs *before* enforcing `audit`'s per-exhibit character ceiling (§5). Files without entries in `contested_spans` fall back to full exhibit rendering.
@@ -97,15 +97,15 @@ Each exhibit-consuming stage enforces deterministic character budgets at valid U
 
 | Stage | Per-Exhibit Ceiling | Grounding Reference Ceiling | Head-Context Prefix Cap | Slice / Batch Budget |
 | :--- | :--- | :--- | :--- | :--- |
-| **`admit`** | `8_192` chars per candidate file or metadata exhibit | *(not injected; `admit` screens filing exhibits only)* | `4_096` chars (§2) | Governed by active model's `DecisionBudgetProfile` ([`providers.md` §4](providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)) |
-| **`vet`** | Bounded by active slice budget (untruncated exhibits feed span tiling first) | Static `<scope>/` `references:` repeated per slice (pinned diffs for admitted referenced companions) | `4_096` chars (§2) | Governed by active model's `DecisionBudgetProfile` ([`providers.md` §4](providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)) |
-| **`audit`** | `24_576` chars per evaluated file or metadata exhibit (`12_288` chars per linked issue body) | `12_288` chars per `<scope>/` `references:` file (pinned diffs for admitted referenced companions) | `4_096` chars (§2) | `60_000` chars per trial slice (oversized single exhibits are admitted as a singleton slice so no contested exhibit is dropped) |
+| **`admit`** | Compact per-exhibit character ceiling per candidate file or metadata exhibit | *(not injected; `admit` screens filing exhibits only)* | Internal minified-line prefix cap (§2) | Governed by active model's `DecisionBudgetProfile` ([`providers.md` §4](providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)) |
+| **`vet`** | Bounded by active slice budget (untruncated exhibits feed span tiling first) | Static `<scope>/` `references:` repeated per slice (pinned diffs for admitted referenced companions) | Internal minified-line prefix cap (§2) | Governed by active model's `DecisionBudgetProfile` ([`providers.md` §4](providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)) |
+| **`audit`** | Expanded per-exhibit character ceiling per evaluated file or metadata exhibit (half-ceiling per linked issue body) | Bounded per-reference character ceiling per `<scope>/` `references:` file (pinned diffs for admitted referenced companions) | Internal minified-line prefix cap (§2) | Bounded trial-slice character ceiling (oversized single exhibits are admitted as a singleton slice so no contested exhibit is dropped) |
 
 ### Filing Metadata Plane Rendering
 When a canon's `inspect:` frontmatter declares a filing metadata plane and the corresponding `.intake` field is non-empty, the plane renders as a first-class exhibit alongside file exhibits (adhering to [`SPEC.md` §4.2](../../SPEC.md#42-deterministic-derivation-rules)):
 - **`pr_title`:** Literal non-blank pull request title text.
 - **`pr_body`:** Non-blank pull request description bounded to the stage's per-exhibit character ceiling.
-- **`commit_messages`:** Chronologically numbered list (`1.`, `2.`, ...) preserving ingestion order (never sorted lexicographically), prefixing each entry with an optional 7-character short SHA (`[<short_sha>]`) and indented continuation lines for multi-line commit bodies. Capped by both item count (up to `50` commits in `vet`/`audit`) and total character ceiling, emitting an explicit omission summary (`... (+N additional commit(s))`) when truncated. Excludes commit diffs/stats, tree/parent hashes, signatures, timestamps, and author/committer emails.
+- **`commit_messages`:** Chronologically numbered list (`1.`, `2.`, ...) preserving ingestion order (never sorted lexicographically), prefixing each entry with an optional short SHA (`[<short_sha>]`) and indented continuation lines for multi-line commit bodies. Capped by both item count (bounded commit count in `vet`/`audit`) and total character ceiling, emitting an explicit omission summary (`... (+N additional commit(s))`) when truncated. Excludes commit diffs/stats, tree/parent hashes, signatures, timestamps, and author/committer emails.
 - **`linked_issues`:** Structured entries recording `#<number>`, title, optional author (`@<login>`) and comma-separated labels, and bounded Markdown body (up to half the stage's per-exhibit ceiling per issue in `vet`/`audit`), excluding issue comments and reaction trails.
 
 ### Filing-Wide Admitted Path Manifest

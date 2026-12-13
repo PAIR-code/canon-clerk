@@ -14,7 +14,7 @@ This document is the single authoritative architectural contract for how `<scope
 - **XDG Base Directory Specification** (`$XDG_CONFIG_HOME`) and **RFC 8259 (JSON)** for workspace-external runtime configuration (`~/.config/canon-clerk/config.json`).
 - **POSIX.1** (and GNU/BSD CLI exit-status conventions) for workspace-relative POSIX paths, owner-only `0600`/`0400` secret file permissions, and exit code `2` usage/schema validation failures.
 - **Ordered ACL / packet-filter chain precedent** (such as `iptables`/netfilter first-match-wins `allow`/`deny` evaluation with scope fall-through) and **`.gitignore` / POSIX glob** precedent for nearest-scope-first path filtering.
-- **RE2 / Rust `regex` linear-time finite-automaton syntax** (with inline `(?i)`/`(?m)`/`(?s)` flags), **UTF-8 (RFC 3629) case-sensitive literal substring matching**, and **GitHub Linguist / `pre-commit`/`identify` composable `file-type:` classification** (table-first with extensionless line-1 `#!` shebang detection and lazy 8 KiB `text`/`binary` sniffing) for optional riders on `trigger-policy-chain:` entries.
+- **RE2 / Rust `regex` linear-time finite-automaton syntax** (with inline `(?i)`/`(?m)`/`(?s)` flags), **UTF-8 (RFC 3629) case-sensitive literal substring matching**, and **GitHub Linguist / `pre-commit`/`identify` composable `file-type:` classification** (table-first with extensionless line-1 `#!` shebang detection and lazy prefix `text`/`binary` sniffing) for optional riders on `trigger-policy-chain:` entries.
 
 Related internal contracts reside in:
 - **[`SPEC.md` §7](../../SPEC.md#7-workspace-policy-chains-canonspolicy-chainsyaml):** Normative file format, `canon-policy-chain:` and `survey-context-chain:` selector grammars, validation rules, and CLI precedence.

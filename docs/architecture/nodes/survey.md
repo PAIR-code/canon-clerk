@@ -52,8 +52,8 @@ flowchart LR
 `survey` populates the `.survey` namespace on the cumulative `Caseload` envelope with the following JSON wire fields:
 
 - **`policy_files` (sorted array of strings, omitted when empty):** Stably sorted workspace-relative POSIX paths of direct `<scope>/.canons/policy-chains.yaml` files loaded from the trusted checkout (empty when none exist or when overridden by `--survey-context` / `--no-survey-context`).
-- **`max_file_chars` (positive integer):** Effective per-file character ceiling applied during materialization (default: `4000`).
-- **`max_total_chars` (positive integer):** Effective aggregate character ceiling across all materialized survey files (default: `12000`).
+- **`max_file_chars` (positive integer):** Effective per-file character ceiling applied during materialization (`--survey-max-file-chars`).
+- **`max_total_chars` (positive integer):** Effective aggregate character ceiling across all materialized survey files (`--survey-max-total-chars`).
 - **`total_chars` (non-negative integer):** Sum of `chars` across all materialized entries in `files` (`<= max_total_chars`).
 - **`files` (lexicographically ordered object keyed by workspace-relative POSIX path):** Materialized UTF-8 repository identity file records, each containing:
   - `content` (string): Materialized UTF-8 text (truncated deterministically on a Unicode scalar boundary if exceeding the per-file or remaining aggregate budget).
@@ -101,7 +101,7 @@ flowchart LR
 # Run naked using <scope>/.canons/policy-chains.yaml + built-in root defaults:
 canon-clerk survey
 
-# Override character ceilings (defaults: 4000 per-file, 12000 total):
+# Override character ceilings:
 canon-clerk survey --survey-max-file-chars 2000 --survey-max-total-chars 8000
 
 # Override policy chains and defaults with explicit workspace-relative globs:
@@ -119,8 +119,8 @@ canon-clerk survey --caseload survey-caseload.json --json
 ```
 
 ### CLI Flags & Environment
-- `--survey-max-file-chars <COUNT>`: Maximum materialized characters per file (fallback env: `CANON_CLERK_SURVEY_MAX_FILE_CHARS`; default: `4000`; positive integer `>= 1`).
-- `--survey-max-total-chars <COUNT>`: Maximum aggregate materialized characters across all surveyed files (fallback env: `CANON_CLERK_SURVEY_MAX_TOTAL_CHARS`; default: `12000`; positive integer `>= 1`).
+- `--survey-max-file-chars <COUNT>`: Maximum materialized characters per file (fallback env: `CANON_CLERK_SURVEY_MAX_FILE_CHARS`; positive integer `>= 1`).
+- `--survey-max-total-chars <COUNT>`: Maximum aggregate materialized characters across all surveyed files (fallback env: `CANON_CLERK_SURVEY_MAX_TOTAL_CHARS`; positive integer `>= 1`).
 - `--survey-context <GLOB>`: Repeatable workspace-relative glob overriding `survey-context-chain:` and built-in defaults (mutually exclusive with `--no-survey-context`).
 - `--no-survey-context`: Explicitly disable repository-identity context collection (mutually exclusive with `--survey-context`).
 - `--caseload <PATH|->`: Ingests existing Caseload JSON. Fast-forwards pre-populated `.survey` without re-reading disk unless explicit `--survey-context`, `--no-survey-context`, `--survey-max-file-chars`, or `--survey-max-total-chars` overrides are passed.
