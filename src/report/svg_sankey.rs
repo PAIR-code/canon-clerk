@@ -137,29 +137,11 @@ fn push_leading_nodes(nodes: &mut Vec<SankeyNode>, model: &ReportModel, has_corp
         let ut = f
             .untriggered
             .unwrap_or_else(|| corpus.saturating_sub(f.candidates));
-        nodes.push(sankey_node(
-            0,
-            corpus,
-            corpus.to_string(),
-            "canons",
-            C_ACTIVE,
-        ));
-        nodes.push(sankey_node(
-            1,
-            f.candidates,
-            f.candidates.to_string(),
-            "candidates",
-            C_ACTIVE,
-        ));
-        nodes.push(sankey_node(1, ut, ut.to_string(), "un-triggered", C_MUTED));
+        nodes.push(count_node(0, corpus, "canons", C_ACTIVE));
+        nodes.push(count_node(1, f.candidates, "candidates", C_ACTIVE));
+        nodes.push(count_node(1, ut, "un-triggered", C_MUTED));
     } else {
-        nodes.push(sankey_node(
-            0,
-            f.candidates,
-            f.candidates.to_string(),
-            "candidates",
-            C_ACTIVE,
-        ));
+        nodes.push(count_node(0, f.candidates, "candidates", C_ACTIVE));
     }
 }
 
@@ -169,67 +151,28 @@ fn build_sankey_nodes(model: &ReportModel, has_corpus: bool) -> Vec<SankeyNode> 
     let mut nodes = Vec::with_capacity(if has_corpus { 11 } else { 9 });
     push_leading_nodes(&mut nodes, model, has_corpus);
     let adm_sub = format!("{} exhibits", f.admitted_exhibits);
-    let specs = [
-        (
-            1 + c,
-            f.docketed,
-            f.docketed.to_string(),
-            "docketed",
-            C_ACTIVE,
-        ),
-        (
-            1 + c,
-            f.dismissed,
-            f.dismissed.to_string(),
-            "dismissed",
-            C_MUTED,
-        ),
-        (
-            2 + c,
-            f.admitted_cases,
-            f.admitted_cases.to_string(),
-            adm_sub.as_str(),
-            C_ACTIVE,
-        ),
-        (
-            2 + c,
-            f.excluded_cases,
-            f.excluded_cases.to_string(),
-            "0 exhibits",
-            C_MUTED,
-        ),
-        (
-            3 + c,
-            f.contested,
-            f.contested.to_string(),
-            "contested",
-            C_ACTIVE,
-        ),
-        (
-            3 + c,
-            f.vetted,
-            f.vetted.to_string(),
-            "vetted (pass)",
-            C_PASS,
-        ),
-        (
+    nodes.extend([
+        count_node(1 + c, f.docketed, "docketed", C_ACTIVE),
+        count_node(1 + c, f.dismissed, "dismissed", C_MUTED),
+        count_node(2 + c, f.admitted_cases, &adm_sub, C_ACTIVE),
+        count_node(2 + c, f.excluded_cases, "0 exhibits", C_MUTED),
+        count_node(3 + c, f.contested, "contested", C_ACTIVE),
+        count_node(3 + c, f.vetted, "vetted (pass)", C_PASS),
+        sankey_node(
             4 + c,
             f.audit_failed,
             format!("{} FAIL", f.audit_failed),
             "violation",
             C_FAIL,
         ),
-        (
+        sankey_node(
             4 + c,
             f.audit_passed,
             format!("{} PASS", f.audit_passed),
             "audited",
             C_PASS,
         ),
-    ];
-    for (col, val, label, sub, color) in specs {
-        nodes.push(sankey_node(col, val, label, sub, color));
-    }
+    ]);
     nodes
 }
 
@@ -347,6 +290,10 @@ fn build_sankey_links(model: &ReportModel, has_corpus: bool) -> Vec<SankeyLink> 
             tip,
         })
         .collect()
+}
+
+fn count_node(col: usize, val: usize, sub: &str, color: &'static str) -> SankeyNode {
+    sankey_node(col, val, val.to_string(), sub, color)
 }
 
 fn sankey_node(
