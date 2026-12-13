@@ -428,6 +428,20 @@ fn write_verdict_report(
             adj.compliance_score
         )?;
         writeln!(stdout, "      {}", adj.compliance_summary)?;
+        if let Some(remediation) = adj
+            .remediation
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let mut lines = remediation.lines();
+            if let Some(first) = lines.next() {
+                writeln!(stdout, "      Remediation: {first}")?;
+                for line in lines {
+                    writeln!(stdout, "                   {line}")?;
+                }
+            }
+        }
         for ann in &adj.annotations {
             let col = ann.start_column.unwrap_or(1);
             let title = ann.title.as_deref().unwrap_or(adj.canon_path.as_str());

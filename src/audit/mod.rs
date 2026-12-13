@@ -132,6 +132,7 @@ fn partition_vetted_and_trial_refs<'a>(
                         compliance_summary: a.vetting_summary.clone(),
                         compliance_score: a.vetting_score,
                         status: VerdictStatus::from_score(a.vetting_score, threshold),
+                        remediation: None,
                         annotations: Vec::new(),
                     })
                 })
