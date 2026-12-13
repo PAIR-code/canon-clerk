@@ -47,7 +47,7 @@ flowchart LR
 3. **Unified Protocol-Driven Multi-Profile Sharing:** Runtime execution and diagnostic probing construct adapters from a single resolved map of provider connections keyed by profile `<slug>`. Each connection binds a reusable wire-protocol driver, normalized `baseUrl`, and authentication scheme while sharing one underlying connection pool and origin cooldown registry:
    - **`gemini` Wire Protocol:** Routes `Generator` models to `POST {baseUrl}/models/{model}:generateContent` and `Discriminator` (`gemini-decision-*`) models to `POST {baseUrl}/decisions`, authenticating with the `x-goog-api-key` header.
    - **`systemone` Wire Protocol:** Normalizes bare origin URLs (`http://127.0.0.1:8080` or `http://127.0.0.1:8080/`) to `POST {origin}/v1/systemone` and explicit path prefixes (`https://api.typesafe.ai/v1` or `http://127.0.0.1:8080/v1`) to `POST {baseUrl}/systemone` (preserving URLs already ending in `/systemone`), sending `Authorization: Bearer <key>` when an API key is configured and omitting authentication headers on keyless custom `systemone` profiles.
-4. **Socket Liveness & Full-Body Timeout Classification:** Pooled connections enforce a fast-fail TCP/TLS connection establishment timeout (`10s`, distinct from the per-attempt generation timeout), a conservative idle pool retention window (`30s`, below common `60s` upstream NAT/load-balancer silent eviction thresholds), proactive OS-level TCP keep-alive probes, and full response-body streaming timeout classification so mid-stream stalls surface accurately as request timeouts rather than malformed payload errors.
+4. **Socket Liveness & Full-Body Timeout Classification:** Pooled connections enforce a fast-fail TCP/TLS connection establishment timeout (distinct from the per-attempt generation timeout), a conservative idle pool retention window (well below common upstream NAT/load-balancer silent eviction windows), proactive OS-level TCP keep-alive probes, and full response-body streaming timeout classification so mid-stream stalls surface accurately as request timeouts rather than malformed payload errors.
 
 ---
 
@@ -82,8 +82,8 @@ sequenceDiagram
 
 1. **Pre-Dispatch Cooldown Gate:** Before dispatching any heuristic stage attempt onto the wire, the worker checks the target origin's active cooldown deadline. If the origin is cooling down, queued work units wait cleanly at the gate *before* spending Attempt 1, preserving their full retry budget.
 2. **Monotonic Coalescing (Zero Multiplicative Stacking):** When multiple already-in-flight workers receive `HTTP 429` (or `HTTP 503` carrying an explicit retry delay) concurrently from the same origin, each worker updates the shared origin deadline monotonically (`cooldown_until = max(cooldown_until, now + advised_delay)`). Consequently, $K$ concurrent workers share a single cooldown window rather than stacking $K \times \text{delay}$.
-3. **Staggered Worker Release:** Workers releasing from an origin cooldown gate reserve staggered wakeup slots spaced by short intervals (`100ms–250ms`), smoothing burst re-entry into the provider's rolling token/request window and preventing wakeup thundering herds.
-4. **Wire-Only Per-Attempt Timeout Isolation:** Waiting on a pre-dispatch origin cooldown gate or inter-attempt retry backoff **never** consumes the request's per-attempt wire timeout budget (`timeout_ms`, default `60,000ms` on cloud profiles and `180,000ms` on built-in `local:*` nodes; overridable via `--timeout <MS>` / `CANON_CLERK_TIMEOUT_MS` / `defaults.timeoutMs`). Each attempt's socket timeout clock starts strictly when the HTTP request dispatches onto the wire.
+3. **Staggered Worker Release:** Workers releasing from an origin cooldown gate reserve staggered wakeup slots spaced by short jittered intervals, smoothing burst re-entry into the provider's rolling token/request window and preventing wakeup thundering herds.
+4. **Wire-Only Per-Attempt Timeout Isolation:** Waiting on a pre-dispatch origin cooldown gate or inter-attempt retry backoff **never** consumes the request's per-attempt wire timeout budget (`timeout_ms`, profile-tiered with a standard ceiling on cloud profiles and an extended ceiling on built-in `local:*` nodes; overridable via `--timeout <MS>` / `CANON_CLERK_TIMEOUT_MS` / `defaults.timeoutMs`). Each attempt's socket timeout clock starts strictly when the HTTP request dispatches onto the wire.
 5. **Cross-Stage Continuity & Cooperative Abort Wakeup:** Within a telescoping CLI cascade ([`scheduling.md` §4](scheduling.md#pattern-a-telescoping-backfill-mode-default-interactive--ci)), the shared requester carries origin cooldown state across stage seams. If an unrecoverable failure triggers cooperative stage abort ([`scheduling.md` §3](scheduling.md#3-the-guarded--lazy-scheduling-invariant)) while sibling workers in that stage are parked on a cooldown or backoff timer, parked workers wake immediately rather than stalling terminal exit for the remainder of the cooldown window.
 
 ---
@@ -111,11 +111,11 @@ When a retryable response is received, the wait duration resolves in strict desc
 1. **HTTP `Retry-After` Header (RFC 9110):** Non-negative integer delta-seconds (e.g., `Retry-After: 56`) or HTTP-date timestamp converted to remaining duration relative to current wall-clock UTC time.
 2. **Structured JSON Retry Metadata:** Upstream RPC details matching `google.rpc.RetryInfo` (`"retryDelay": "56s"` / `"56.125s"`) inside `error.details[]`, or top-level numeric/duration `retry_after` / `retry_after_ms` fields.
 3. **Diagnostic Message Fallback:** Embedded human-readable retry hints in upstream error text (`"Please retry in <N>s"`, `"Please retry in <N>ms"`, `"retry after <N>s"`, supporting integer and decimal seconds).
-4. **Default Jittered Exponential Backoff:** Applied when no explicit upstream retry delay is present (timeouts, socket resets, bare `500`/`502`/`503`/`504`/`429`), stepping exponentially (`1,000ms` base $\to$ `3,000ms` with bounded jitter) capped at `--max-backoff-ms`.
+4. **Default Jittered Exponential Backoff:** Applied when no explicit upstream retry delay is present (timeouts, socket resets, bare `500`/`502`/`503`/`504`/`429`), stepping exponentially with bounded jitter and capped at `--max-backoff-ms`.
 
-### Rolling TPM Window Ceiling (`--max-backoff-ms`, default: `90,000ms`)
+### Rolling TPM Window Ceiling (`--max-backoff-ms`)
 
-Standard provider rate limits enforce 60-second rolling token-per-minute (TPM) and request-per-minute (RPM) windows (typically advising `Retry-After` or `retryDelay` values of `15s–60s`). Honoring upstream delays up to `90,000ms` (`90s`) allows rolling minute windows to clear automatically in a single coordinated pause, whereas any parsed upstream retry delay exceeding `--max-backoff-ms` fails fast immediately with zero sleep and an actionable remediation `Hint:`.
+Standard provider rate limits enforce 60-second rolling token-per-minute (TPM) and request-per-minute (RPM) windows (typically advising `Retry-After` or `retryDelay` values spanning tens of seconds). Honoring upstream delays up to `--max-backoff-ms` (sized by default to absorb a full 60-second rolling minute window with headroom) allows rolling minute windows to clear automatically in a single coordinated pause, whereas any parsed upstream retry delay exceeding `--max-backoff-ms` fails fast immediately with zero sleep and an actionable remediation `Hint:`.
 
 ---
 
@@ -124,7 +124,7 @@ Standard provider rate limits enforce 60-second rolling token-per-minute (TPM) a
 The diagnostic health check leaf ([`nodes/probe.md`](nodes/probe.md)) verifies live endpoint reachability, authentication, and single-roundtrip latency. Accordingly, `probe` is isolated from heuristic retry orchestration:
 
 - **Zero Retries (`0`):** `probe` dispatches exactly one HTTP request per deduplicated target in `.probe.targets`.
-- **Cooldown Gate Bypass:** `probe` never sleeps on pre-dispatch origin cooldown gates and never mutates shared cooldown state, ensuring a throttled endpoint immediately reports its `HTTP 429` status on `.probe` within `--timeout` (`5000ms` default).
+- **Cooldown Gate Bypass:** `probe` never sleeps on pre-dispatch origin cooldown gates and never mutates shared cooldown state, ensuring a throttled endpoint immediately reports its `HTTP 429` status on `.probe` within `--timeout` (configured with a fast fail-fast default for health checks).
 - **Strict CLI Flag Scoping:** Passing `--max-retries` or `--max-backoff-ms` to `canon-clerk probe` (or to offline deterministic stages defined in [`overview.md` §2](overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track)) is rejected with exit code `2`.
 
 ---
@@ -136,23 +136,23 @@ The diagnostic health check leaf ([`nodes/probe.md`](nodes/probe.md)) verifies l
 Before sleeping on any pre-dispatch origin cooldown or inter-attempt retry backoff, heuristic stages emit a structured out-of-band `ProviderRetry` event on the Telemetry Event Stream ([`overview.md` §8](overview.md#8-observability--the-telemetry-event-stream)):
 
 - **Event Attributes:** Active `stage`, optional work-unit `label` (such as `canon_path` or batch/slice identifier), target origin `host`, 1-based retry `attempt` and `max_retries` ceiling (`0` when waiting on a pre-dispatch cooldown prior to Attempt 1), planned `wait_ms`, and concise `reason`.
-- **Interactive TTY Liveness Without `-v`:** When `stderr` is attached to an interactive terminal (and neither `--quiet` nor `CI` is active), multi-second cooldown waits (`wait_ms >= 1000`) render a concise progress notice on `stderr` even without `--verbose` (`-v`) so a 56-second TPM window recovery never resembles a hung process. Under `-v`, all `ProviderRetry` events render on `stderr`, and `--log-file` records every event as structured JSONL.
+- **Interactive TTY Liveness Without `-v`:** When `stderr` is attached to an interactive terminal (and neither `--quiet` nor `CI` is active), multi-second cooldown waits render a concise progress notice on `stderr` even without `--verbose` (`-v`) so a rolling TPM window recovery never resembles a hung process. Under `-v`, all `ProviderRetry` events render on `stderr`, and `--log-file` records every event as structured JSONL.
 - **Substantive Determinism:** Retry waits and attempt counts are strictly operational telemetry; `stdout` and serialized `Caseload` JSON envelopes remain bit-for-bit identical whether an evaluation succeeds on Attempt 1 or recovers after transient retries.
 
 ### Domain-Classified Timeouts & Shared CLI Transport Controls
 
 Canon Clerk partitions network timeouts into orthogonal domains so long-running local CPU evaluations never cause health checks or dead sockets to stall:
 
-1. **TCP/TLS Connect Timeout (`10,000ms`, fixed):** Bounds initial socket/TLS handshake establishment across pooled connections.
-2. **Diagnostic `probe` Timeout (`5,000ms` default):** Controlled exclusively by `probe --timeout <MS>` / `CANON_CLERK_PROBE_TIMEOUT_MS` so `defaults.timeoutMs` or `CANON_CLERK_TIMEOUT_MS` never slows down reachability checks against a stopped local daemon.
-3. **Heuristic Evaluation Wire Timeout (`60,000ms` cloud / `180,000ms` `local:*` default):** Per-attempt wire timeout across all [heuristic evaluation subcommands](overview.md#5-the-caseload-pipeline-nodes).
+1. **TCP/TLS Connect Timeout (fixed):** Fast-fail ceiling bounding initial socket/TLS handshake establishment across pooled connections.
+2. **Diagnostic `probe` Timeout (fast fail-fast default):** Controlled exclusively by `probe --timeout <MS>` / `CANON_CLERK_PROBE_TIMEOUT_MS` so `defaults.timeoutMs` or `CANON_CLERK_TIMEOUT_MS` never slows down reachability checks against a stopped local daemon.
+3. **Heuristic Evaluation Wire Timeout (profile-tiered default):** Per-attempt wire timeout across all [heuristic evaluation subcommands](overview.md#5-the-caseload-pipeline-nodes), using a standard ceiling on cloud profiles and an extended ceiling on built-in `local:*` nodes.
 
 All [heuristic evaluation subcommands](overview.md#5-the-caseload-pipeline-nodes) accept shared transport timeout and retry controls resolved via Canon Clerk's [configuration specificity cascade](nodes/configure.md#4-process--domain-logic-configuration):
 
-| CLI Flag | Environment Variable | `config.json` Key | Default | Domain & Validation Contract |
+| CLI Flag | Environment Variable | `config.json` Key | Default Posture | Domain & Validation Contract |
 | :--- | :--- | :--- | :--- | :--- |
-| `--timeout <MS>` | `CANON_CLERK_TIMEOUT_MS` | `defaults.timeoutMs` | `60000` *(cloud)* / `180000` *(`local:*`)* | Positive integer (`>= 1`) in milliseconds bounding each per-attempt wire call. `0`, negative, or non-integer values fail fast with exit code `2`. |
-| `--max-retries <COUNT>` | `CANON_CLERK_MAX_RETRIES` | `defaults.maxRetries` | `2` | Non-negative integer (`>= 0`) bounding retry attempts after Attempt 1 (`2` $\implies$ up to `3` total attempts; `0` disables retries). Negative or non-integer values fail fast with exit code `2`. |
-| `--max-backoff-ms <MS>` | `CANON_CLERK_MAX_BACKOFF_MS` | `defaults.maxBackoffMs` | `90000` | Non-negative integer (`>= 0`) in milliseconds bounding any single cooldown or retry wait (`0` fails fast immediately on any rate-limit delay). Negative or non-integer values fail fast with exit code `2`. |
+| `--timeout <MS>` | `CANON_CLERK_TIMEOUT_MS` | `defaults.timeoutMs` | Profile-tiered *(standard cloud ceiling; extended on `local:*`)* | Positive integer (`>= 1`) in milliseconds bounding each per-attempt wire call. `0`, negative, or non-integer values fail fast with exit code `2`. |
+| `--max-retries <COUNT>` | `CANON_CLERK_MAX_RETRIES` | `defaults.maxRetries` | Small bounded retry count | Non-negative integer (`>= 0`) bounding retry attempts after Attempt 1 (`0` disables retries). Negative or non-integer values fail fast with exit code `2`. |
+| `--max-backoff-ms <MS>` | `CANON_CLERK_MAX_BACKOFF_MS` | `defaults.maxBackoffMs` | Exceeds a 60-second rolling TPM window | Non-negative integer (`>= 0`) in milliseconds bounding any single cooldown or retry wait (`0` fails fast immediately on any rate-limit delay). Negative or non-integer values fail fast with exit code `2`. |
 
 Like stage concurrency and batch-size settings, `--timeout`, `--max-retries`, and `--max-backoff-ms` govern live HTTP transport execution and are omitted from `Caseload.config`.

@@ -93,9 +93,9 @@ flowchart LR
    - Evaluates the shared inquiry + survey context in a **single discriminative forward pass** (omitting `in_scope` from the `Noul` batch when ungrounded, including `in_scope` when `survey_grounded: true`, zero output tokens) using `caseload.config.nodes.classify`, which strictly requires a `Discriminator` model ([`../providers.md` §2–§3](../providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities)).
    - Executes over the shared pooled provider transport ([`../transport.md`](../transport.md)), emitting `ProviderRetry` and per-call `ModelCall` telemetry alongside `StageStart` / `StageFinish` with `stage: "classify"`.
    - Enforces the active model's `DecisionBudgetProfile` state character ceiling ([`../providers.md` §4](../providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)), truncating oversized inquiry text deterministically on a Unicode scalar boundary when necessary so single-pass classification fits within context bounds.
-3. **Deterministic Threshold Gating (`--classify-threshold`, default: `0.50`):**
+3. **Deterministic Threshold Gating (`--classify-threshold`):**
    - Clamps every returned `Noul` probability to `[0.0, 1.0]`.
-   - Applies the strict `outcome` precedence chain and `kind` tie-breaking rule against `--classify-threshold` (`tau`, default `0.50`) to produce `.classification`.
+   - Applies the strict `outcome` precedence chain and `kind` tie-breaking rule against `--classify-threshold` (`tau`) to produce `.classification`.
 
 ---
 
@@ -121,7 +121,7 @@ canon-clerk classify --caseload intake-and-survey.json --output-caseload classif
 - `--github-issue [<NUMBER>]`: Opt-in native GitHub Issue inquiry source populating `.intake.intent` (mutually exclusive with `--github-pr`; see [`../github.md` §7](../github.md#7-github-issue-inquiry-ingestion---github-issue)).
 - `--github-repo <OWNER/REPO>`: Target GitHub repository slug (fallback env: `GITHUB_REPOSITORY`) for numbered `--github-issue <NUMBER>`.
 - **Transitive Survey Controls (`survey`):** Accepts `--survey-context <GLOB>`, `--no-survey-context`, `--survey-max-file-chars <COUNT>`, and `--survey-max-total-chars <COUNT>` per [`survey.md` §5](survey.md#5-driving-adapter-cli).
-- `--classify-threshold <FLOAT>` (fallback env: `CANON_CLERK_CLASSIFY_THRESHOLD`; config key: `nodes.classify.threshold`): Classification threshold in `[0.0, 1.0]` (default: `0.50`). Out-of-closure stage flags and unqualified `--threshold` are rejected with exit code `2` per the [Stage-Prefixed Flag Scoping Contract](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract).
+- `--classify-threshold <FLOAT>` (fallback env: `CANON_CLERK_CLASSIFY_THRESHOLD`; config key: `nodes.classify.threshold`): Classification threshold in `[0.0, 1.0]` (symmetric screening default). Out-of-closure stage flags and unqualified `--threshold` are rejected with exit code `2` per the [Stage-Prefixed Flag Scoping Contract](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract).
 - **Shared Provider, Model, Credential, Endpoint & Thinking Controls:** Accepts `--classify-model <PROVIDER:MODEL>` (`CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`) and shared provider/credential/endpoint/thinking overrides per [`../providers.md` §5](../providers.md#5-shared-provider-credential-endpoint--thinking-controls).
 - **Shared Transport Controls:** Accepts `--timeout`, `--max-retries`, and `--max-backoff-ms` per [`../transport.md` §6](../transport.md#6-out-of-band-telemetry--cli-transport-controls).
 - `-v` / `--verbose`, `--log-file <PATH>`, `--format <stylish|json|compact>`, `--json`, `--caseload <PATH|->`, `--output-caseload <PATH>`.

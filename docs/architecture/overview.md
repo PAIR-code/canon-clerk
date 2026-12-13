@@ -164,11 +164,11 @@ Grounding AI evaluation in the cognitive and procedural division of labor of a c
 
 | Node / Imperative Verb | Core Concept | Metric Pair | Question Answered | Gate / Verdict Threshold |
 | :--- | :--- | :--- | :--- | :--- |
-| **`apprise`** | **Statutory Apprisal** *(Procedural Notice)* | `apprisal_score`<br/>`apprisal_summary` | *"Given this prospective design intent and target scope, does this canon have a colorable claim of jurisdiction over the planned work?"* | `score >= 0.5` $\implies$ Marked **Applicable** |
-| **`docket`** | **Colorability** *(Subject-Matter Jurisdiction)* | `colorability_score`<br/>`colorability_summary` | *"Does this candidate canon have a colorable claim of jurisdiction over this PR as a whole?"* | `score >= 0.5` $\implies$ Opened as an **Active Case** |
-| **`admit`** | **Admissibility** *(Relevance of Evidence)* | `admissibility_score`<br/>`admissibility_summary` | *"For an active Case, is this specific file/diff hunk admissible as relevant evidence?"* | `score >= 0.5` $\implies$ Admitted as an **Exhibit** |
-| **`vet`** | **Prima Facie Vetting** *(Uncontested Compliance)* | `vetting_score`<br/>`vetting_summary` | *"Given the admitted exhibits and governing statute, does the filing clearly comply on its face without requiring remediation?"* | `score >= 0.8` $\implies$ **Vetted** (`vetted`)<br/>`score < 0.8` $\implies$ **Contested** (`contested`) |
-| **`audit`** | **Compliance** *(Substantive Merits)* | `compliance_score`<br/>`compliance_summary` | *"Given the admitted exhibits and governing invariant/exceptions, does the contested change comply with canon statute?"* | `score >= 0.5` $\implies$ **Compliant** (`pass`) 🟢<br/>`score < 0.5` $\implies$ **Violation** (`fail`) 🔴 |
+| **`apprise`** | **Statutory Apprisal** *(Procedural Notice)* | `apprisal_score`<br/>`apprisal_summary` | *"Given this prospective design intent and target scope, does this canon have a colorable claim of jurisdiction over the planned work?"* | `score >= --apprise-threshold` $\implies$ Marked **Applicable** |
+| **`docket`** | **Colorability** *(Subject-Matter Jurisdiction)* | `colorability_score`<br/>`colorability_summary` | *"Does this candidate canon have a colorable claim of jurisdiction over this PR as a whole?"* | `score >= --docket-threshold` $\implies$ Opened as an **Active Case** |
+| **`admit`** | **Admissibility** *(Relevance of Evidence)* | `admissibility_score`<br/>`admissibility_summary` | *"For an active Case, is this specific file/diff hunk admissible as relevant evidence?"* | `score >= --admit-threshold` $\implies$ Admitted as an **Exhibit** |
+| **`vet`** | **Prima Facie Vetting** *(Uncontested Compliance)* | `vetting_score`<br/>`vetting_summary` | *"Given the admitted exhibits and governing statute, does the filing clearly comply on its face without requiring remediation?"* | `score >= --vet-threshold` *(asymmetric high-confidence bar)* and no exception claim $\implies$ **Vetted** (`vetted`)<br/>otherwise $\implies$ **Contested** (`contested`) |
+| **`audit`** | **Compliance** *(Substantive Merits)* | `compliance_score`<br/>`compliance_summary` | *"Given the admitted exhibits and governing invariant/exceptions, does the contested change comply with canon statute?"* | `score >= --audit-threshold` $\implies$ **Compliant** (`pass`) 🟢<br/>`score < --audit-threshold` $\implies$ **Violation** (`fail`) 🔴 |
 
 ### The Court Clerkship Taxonomy
 - **The Caseload:** The cumulative lifecycle container for the evaluation run.
@@ -178,17 +178,17 @@ Grounding AI evaluation in the cognitive and procedural division of labor of a c
 - **Exhibits (The Unified Evidence Lifecycle):** *(See [`exhibits.md`](exhibits.md) for cross-cutting exhibit materialization, workspace patch overlay, 1-based line coordinates, span tiling, Strategy D skeletons, and per-stage rendering bounds.)*
   - **Tendered Exhibits (`intake`):** Raw filing inputs, including literal [filing metadata planes](nodes/intake.md#caseload-delta), diff streams (`diff`), prospective design intent (`--intent`), and target file discovery directives.
   - **Candidate Exhibits (`discover`):** Materialized exhibits retained after mutual pruning with candidate canons (dropping un-inspected exhibits to preserve token hygiene).
-  - **Admitted Exhibits (`admit`):** Exhibits formally admitted as relevant evidence for a specific Case on the docket (`admissibility_score >= 0.5`).
+  - **Admitted Exhibits (`admit`):** Exhibits formally admitted as relevant evidence for a specific Case on the docket (`admissibility_score >= --admit-threshold`).
 - **Prima Facie Vetting (`vet`):** Pre-trial compliance review on the papers clearing plainly compliant cases (`vetted`) and binding disputed cases (`contested`) over for trial.
 - **Trial / Decree:** The isolated generative prompt turn and final adjudication rendered during `audit` per contested Case against its admitted exhibits.
 
 ### Positive Polarity Consistency
 All heuristic metrics share an identical polarity convention: **a higher score reflects the affirmative presence of the named property**:
-- **`apprise` (High Apprisal):** Affirmative jurisdiction $\implies$ canon marked applicable (`score >= 0.5`).
+- **`apprise` (High Apprisal):** Affirmative jurisdiction $\implies$ canon marked applicable (`score >= --apprise-threshold`).
 - **`docket` (High Colorability):** Affirmative jurisdiction $\implies$ canon opened as an active Case.
 - **`admit` (High Admissibility):** Affirmative relevance $\implies$ file/hunk admitted as an Exhibit for that Case.
-- **`vet` (High Prima Facie Compliance):** Affirmative uncontested adherence $\implies$ case cleared on the papers (`score >= 0.8`).
-- **`audit` (High Compliance):** Affirmative adherence $\implies$ change complies with canon statute and passes review (`score >= 0.5`).
+- **`vet` (High Prima Facie Compliance):** Affirmative uncontested adherence $\implies$ case cleared on the papers (asymmetric high-confidence `--vet-threshold` bar).
+- **`audit` (High Compliance):** Affirmative adherence $\implies$ change complies with canon statute and passes review (`score >= --audit-threshold`).
 
 ---
 
@@ -202,12 +202,12 @@ All heuristic metrics share an identical polarity convention: **a higher score r
 | `configure` | Branch B (Environment Track) | Deterministic | 0 tokens, local | Valid node config & closure keys; fails fast (code 2) on invalid flags or missing keys |
 | `survey` | Branch C (Repository Context Track) | Deterministic | 0 tokens, local | Bounded `.survey` payload via `survey-context-chain:` / defaults; exits 0 (including 0 matches) |
 | `probe` | Diagnostic Leaf | Network probe | 0 tokens, single-shot ping | Deduplicated targets reachable; fails fast (code 2) on failure |
-| `classify` | Apprisal Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Classifies `outcome` & `kind` (`>= 0.5`); standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
-| `apprise` | Apprisal Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `apprisal_score >= 0.5`; exits 0 if candidates empty or non-eligible |
-| `docket` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `colorability_score >= 0.5`; exits 0 if docket empty |
-| `admit` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `admissibility_score >= 0.5`; exits 0 if no exhibits |
-| `vet` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `vetting_score >= 0.8` $\implies$ vetted (0), else contested (1) |
-| `audit` | Adjudication Track | [`Generator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, contested only | `compliance_score >= 0.5` $\implies$ pass (0), else fail (1) |
+| `classify` | Apprisal Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Classifies `outcome` & `kind` against `--classify-threshold`; standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
+| `apprise` | Apprisal Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `apprisal_score >= --apprise-threshold`; exits 0 if candidates empty or non-eligible |
+| `docket` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `colorability_score >= --docket-threshold`; exits 0 if docket empty |
+| `admit` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `admissibility_score >= --admit-threshold`; exits 0 if no exhibits |
+| `vet` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `vetting_score >= --vet-threshold` *(high-confidence)* & no exception claim $\implies$ vetted (0), else contested (1) |
+| `audit` | Adjudication Track | [`Generator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, contested only | `compliance_score >= --audit-threshold` $\implies$ pass (0), else fail (1) |
 
 ---
 
@@ -230,18 +230,18 @@ flowchart TD
     G3 -- "Valid" --> V20["20 Validated Canons"]
     
     V20 --> S4["configure<br/>(Lazy JIT Evaluation: Missing Key? Exit 2)"]
-    S4 --> G5{"docket Gate<br/>(Colorability ≥ 0.5)"}
+    S4 --> G5{"docket Gate<br/>(Colorability ≥ threshold)"}
     
-    G5 -- "Dismissed (< 0.5)" --> SievePrune1["Pruned"]
-    G5 -- "Docketed (≥ 0.5)" --> C3["3 Active Cases<br/>(~200ms · google:gemini-decision-1)"]
+    G5 -- "Dismissed (< threshold)" --> SievePrune1["Pruned"]
+    G5 -- "Docketed (≥ threshold)" --> C3["3 Active Cases<br/>(~200ms · google:gemini-decision-1)"]
     
-    C3 --> G6{"admit Gate<br/>(Admissibility ≥ 0.5)"}
-    G6 -- "Inadmissible (< 0.5)" --> SievePrune2["Pruned"]
-    G6 -- "Admitted (≥ 0.5)" --> E5["3 Active Cases · 5 Admitted Exhibits<br/>(~250ms · Discriminator)"]
+    C3 --> G6{"admit Gate<br/>(Admissibility ≥ threshold)"}
+    G6 -- "Inadmissible (< threshold)" --> SievePrune2["Pruned"]
+    G6 -- "Admitted (≥ threshold)" --> E5["3 Active Cases · 5 Admitted Exhibits<br/>(~250ms · Discriminator)"]
     
-    E5 --> G6_Vet{"vet Gate<br/>(Prima Facie ≥ 0.8 · Discriminator on vet)"}
-    G6_Vet -- "Vetted (≥ 0.8)" --> VettedPass["2 Vetted Cases<br/>(0 output tokens · Folded into Verdict)"]
-    G6_Vet -- "Contested (< 0.8)" --> G7["audit Adjudication<br/>(1 Contested Trial · google:gemini-4-carbon)"]
+    E5 --> G6_Vet{"vet Gate<br/>(High-Confidence Prima Facie · Discriminator on vet)"}
+    G6_Vet -- "Vetted (≥ threshold)" --> VettedPass["2 Vetted Cases<br/>(0 output tokens · Folded into Verdict)"]
+    G6_Vet -- "Contested (< threshold)" --> G7["audit Adjudication<br/>(1 Contested Trial · google:gemini-4-carbon)"]
     VettedPass --> FinalVerdict["Final Verdict & Decree<br/>(~1.8s · Targeted Reasoning)"]
     G7 --> FinalVerdict
 ```
@@ -273,7 +273,7 @@ The formal Caseload domain models and granular payload schemas are specified in 
 3. **Additive Immutability:** Stages enrich only their designated namespace while preserving pre-existing upstream namespaces bit-for-bit (and when chaining partial closures via `--caseload`, `configure` additively resolves unpopulated downstream node bindings onto `.config.nodes` while preserving un-overridden upstream node bindings).
 4. **Three-Tier Determinism & Stability Contract:**
    - **Engine & Wire Determinism (Bit-for-Bit):** Heuristic node collections serialize in canonical DAG stage order (`classify`, `apprise`, `docket`, `admit`, `vet`, `audit`), while all canon/file map keys, entity collections, per-case adjudications, and line annotations across stage payloads serialize in canonical lexicographical order so identical model responses, `--caseload` fast-forwards, and concurrent fold completion orders produce byte-for-byte identical JSON envelopes.
-   - **Gate Verdict Stability (1D Flipper Contract):** Across repeated live runs at `temperature: 0.0`, heuristic stages anchor numeric scores to polarized bands away from their decision boundaries (`0.5` for `apprise`, `docket`, `admit`, `audit`; `0.8` for `vet`) so per-canon gate classifications (`applicable`, `docketed`, `admitted`, `vetted`/`contested`, `pass`/`fail`) remain unanimous even when extended reasoning trajectories vary.
+   - **Gate Verdict Stability (1D Flipper Contract):** Across repeated live runs at `temperature: 0.0`, heuristic stages anchor numeric scores to polarized bands away from their configured decision boundaries (symmetric screening/adjudication gates on `apprise`, `docket`, `admit`, and `audit`; asymmetric high-confidence bar on `vet`) so per-canon gate classifications (`applicable`, `docketed`, `admitted`, `vetted`/`contested`, `pass`/`fail`) remain unanimous even when extended reasoning trajectories vary.
    - **Guidance & Span Granularity (Benign Generative Variance):** Natural wording variations in rationale/remediation prose and minor line-span granularity shifts under extended reasoning are tolerated and never constitute verdict flippers, bounded by deterministic structural anchoring guardrails.
 
 ### Stage Payloads & Authoritative Specifications

@@ -131,7 +131,7 @@ canon-clerk vet --caseload caseload-6.json --output-caseload caseload-7.json \
 ### Pattern C: The Stage-Prefixed Flag Scoping Contract
 To prevent cross-stage parameter leakage in telescoping cascades, all stage-specific model, threshold, batching, and concurrency options use **explicit stage-prefixed flags**:
 - **Per-Node Model (`--<node>-model <provider:model>`):** `--classify-model`, `--apprise-model`, `--docket-model`, `--admit-model`, `--vet-model`, `--audit-model`
-- **Per-Node Threshold (`--<node>-threshold <float>`):** `--classify-threshold` (`0.5`), `--docket-threshold` (`0.5`), `--admit-threshold` (`0.5`), `--vet-threshold` (`0.8`), `--audit-threshold` (`0.5`), `--apprise-threshold` (`0.5`)
+- **Per-Node Threshold (`--<node>-threshold <float>`):** `--classify-threshold`, `--docket-threshold`, `--admit-threshold`, `--vet-threshold` *(asymmetric high-confidence default)*, `--audit-threshold`, `--apprise-threshold`
 - **Per-Node Batch Size (`--<node>-batch-size <count>`):** `--apprise-batch-size`, `--docket-batch-size`
 - **Per-Node Concurrency (`--<node>-concurrency <count>`):** `--apprise-concurrency`, `--docket-concurrency`, `--admit-concurrency`, `--vet-concurrency`, `--audit-concurrency`
 - **Repository Survey Controls (`--survey-*` / `--no-survey-context`):** `--survey-context <glob>`, `--no-survey-context`, `--survey-max-file-chars <count>`, `--survey-max-total-chars <count>` (accepted strictly on closures containing `survey`; rejected with exit code `2` on all out-of-closure commands).

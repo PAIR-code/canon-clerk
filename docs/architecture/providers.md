@@ -57,23 +57,23 @@ Unrecognized provider slugs (not matching a built-in profile or a configured `pr
 
 Discriminative context/question-batching budgets (`DecisionBudgetProfile`) and stage execution defaults bind to the resolved provider profile and wire protocol:
 
-| Profile / Protocol Tier | Upstream Ceiling | Max State Chars | Max Batch Chars | Max `Noul`s / Call | Default Screening `batchSize` (`apprise`, `docket`, `admit`) | Default `concurrency` (`apprise`..`audit`) |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `gemini` `Discriminator` (`google:gemini-decision-*` & custom `gemini`) | `262,144` tokens / `1,000` questions | `240,000` | `480,000` | `256` | `256` | `4` |
-| Cloud `systemone` `Discriminator` (`typesafe:jev-*` & custom `systemone`) | `32,768` tokens | `36,000` | `64,000` | `48` | `48` | `4` |
-| Built-in `local` `systemone` (`local:*`) | Local GGUF context | `24,000` | `32,000` | `16` | `2` | `1` |
-| `gemini` `Generator` (`audit`, e.g., `google:gemini-4-carbon`) | Generative context | — | — | — | N/A *(rejected)* | `4` |
+| Profile / Protocol Tier | Upstream Context Tier | State & Batch Budget Posture | `Noul`s / Call & Screening `batchSize` Posture | Default `concurrency` Posture (`apprise`..`audit`) |
+| :--- | :--- | :--- | :--- | :--- |
+| `gemini` `Discriminator` (`google:gemini-decision-*` & custom `gemini`) | Large cloud context & high question ceiling | Largest state and batch character budgets | High per-call `Noul` and screening batch ceiling | Bounded parallel cloud execution |
+| Cloud `systemone` `Discriminator` (`typesafe:jev-*` & custom `systemone`) | Medium cloud context | Moderate state and batch character budgets | Moderate per-call `Noul` and screening batch ceiling | Bounded parallel cloud execution |
+| Built-in `local` `systemone` (`local:*`) | Constrained local GGUF context | Tight state and batch character budgets | Conservative per-call `Noul` ceiling and small screening batches | Serialized local execution (non-concurrent by default) |
+| `gemini` `Generator` (`audit`, e.g., `google:gemini-4-carbon`) | Generative context | — | N/A *(rejected)* | Bounded parallel cloud execution |
 
-- **`vet` Bifurcated Span Budget:** `vet` packs paired (`compliant`, `claims_exception`) `Noul`s within `Max Nouls / Call` and `Max Batch Chars` (`256` / `480,000` on `gemini`; `48` / `64,000` on cloud `systemone`; `16` / `32,000` on `local:*` so single-batch span localization stays active on typical local diffs) before falling back to unfenced file-level vetting ([`nodes/vet.md` §4](nodes/vet.md#4-process--domain-logic-core)).
-- **Transport Timeout & Retry Defaults:** Per-attempt wire timeouts (`60,000ms` cloud / `180,000ms` `local:*`) and retry/cooldown bounds (`--timeout`, `--max-retries`, `--max-backoff-ms`) are specified authoritatively in [`transport.md` §6](transport.md#6-out-of-band-telemetry--cli-transport-controls).
+- **`vet` Bifurcated Span Budget:** `vet` packs paired (`compliant`, `claims_exception`) `Noul`s within the active profile's per-call `Noul` and batch character ceilings (sized across cloud and `local:*` profiles so single-batch span localization stays active on typical local diffs) before falling back to unfenced file-level vetting ([`nodes/vet.md` §4](nodes/vet.md#4-process--domain-logic-core)).
+- **Transport Timeout & Retry Defaults:** Per-attempt wire timeouts (profile-tiered: standard cloud ceiling vs. extended `local:*` ceiling) and retry/cooldown bounds (`--timeout`, `--max-retries`, `--max-backoff-ms`) are specified authoritatively in [`transport.md` §6](transport.md#6-out-of-band-telemetry--cli-transport-controls).
 
 ### Operational Knob Specificity Cascades
 
-| Knob | Specificity Cascade | Built-In / Profile Default | Envelope Persistence |
+| Knob | Specificity Cascade | Default Posture | Envelope Persistence |
 | :--- | :--- | :--- | :--- |
-| `threshold` | `--<node>-threshold` $\succ$ `CANON_CLERK_<NODE>_THRESHOLD` $\succ$ `nodes.<node>.threshold` $\succ$ default | `0.80` on `vet`; `0.50` on `classify`, `apprise`, `docket`, `admit`, `audit` | Execution parameter (not in `.config`) |
-| `batchSize` *(`apprise`, `docket` only)* | `--<node>-batch-size` $\succ$ `CANON_CLERK_<NODE>_BATCH_SIZE` $\succ$ `nodes.<node>.batchSize` $\succ$ profile default | `256` (`gemini`), `48` (cloud `systemone`), `2` (`local:*`) | Execution parameter (not in `.config`; rejected on `admit`, `vet`, `audit`) |
-| `concurrency` | `--<node>-concurrency` $\succ$ `CANON_CLERK_<NODE>_CONCURRENCY` $\succ$ `nodes.<node>.concurrency` $\succ$ profile default | `4` (cloud profiles); `1` (`local:*`) | Execution parameter (not in `.config`) |
+| `threshold` | `--<node>-threshold` $\succ$ `CANON_CLERK_<NODE>_THRESHOLD` $\succ$ `nodes.<node>.threshold` $\succ$ default | Asymmetric high-confidence bar on `vet`; symmetric midpoint gate on `classify`, `apprise`, `docket`, `admit`, `audit` | Execution parameter (not in `.config`) |
+| `batchSize` *(`apprise`, `docket` only)* | `--<node>-batch-size` $\succ$ `CANON_CLERK_<NODE>_BATCH_SIZE` $\succ$ `nodes.<node>.batchSize` $\succ$ profile default | Profile-bound screening batch ceiling (largest on `gemini`, moderate on cloud `systemone`, conservative on `local:*`) | Execution parameter (not in `.config`; rejected on `admit`, `vet`, `audit`) |
+| `concurrency` | `--<node>-concurrency` $\succ$ `CANON_CLERK_<NODE>_CONCURRENCY` $\succ$ `nodes.<node>.concurrency` $\succ$ profile default | Bounded parallel workers on cloud profiles; serialized on `local:*` | Execution parameter (not in `.config`) |
 | `thinkingLevel` / `reasoningBudget` | `--thinking-level` / `--reasoning-budget` $\succ$ `CANON_CLERK_THINKING_LEVEL` / `CANON_CLERK_REASONING_BUDGET` $\succ$ `nodes.<node>.*` $\succ$ `defaults.*` $\succ$ stage default | `"low"` (`includeThoughts: true`) on `audit` | Recorded on `.config.nodes.audit` when explicitly set |
 
 ---
