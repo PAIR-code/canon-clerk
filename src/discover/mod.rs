@@ -249,8 +249,10 @@ fn execute_discover_with_root(
         linked_issues: active_linked_issues.then_some(true),
     };
 
+    let corpus_count = Some(filtered_canons.len());
     let discovery = CaseloadDiscovery {
         mode: DiscoveryMode::Triggered,
+        corpus_count,
         target_files,
         policy_files,
         candidate_canons,
@@ -327,6 +329,7 @@ fn build_all_canons_discovery(
     }
     CaseloadDiscovery {
         mode: DiscoveryMode::AllCanons,
+        corpus_count: Some(filtered_canons.len()),
         target_files: target_files.clone(),
         policy_files,
         candidate_canons,
@@ -1655,6 +1658,53 @@ UI components MUST use design tokens.",
                     .get("packages/ui/.canons/ui-tokens.canon.md"),
                 Some(&vec!["packages/ui/src/Button.tsx".to_string()])
             );
+            assert_eq!(disc.corpus_count, Some(2));
+        }
+
+        #[test]
+        fn test_discover_persists_corpus_count_across_triggered_and_all_canons() {
+            let ws = WorkspaceSnapshot::default()
+                .with_file("src/app.rs")
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: \"**/*.rs\"\n---\nRust rule.",
+                    &ParseCanonOptions::with_source_ref(".canons/rust.canon.md"),
+                )
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: \"**/*.py\"\n---\nPython rule.",
+                    &ParseCanonOptions::with_source_ref(".canons/python.canon.md"),
+                );
+
+            let triggered = execute_discover(
+                &DiscoverOptions {
+                    include_builtins: false,
+                    ..DiscoverOptions::default()
+                },
+                Caseload::new().with_intake(CaseloadIntake {
+                    target_paths: vec!["src/app.rs".to_string()],
+                    ..CaseloadIntake::default()
+                }),
+                &ws,
+            )
+            .expect("triggered discover")
+            .discovery
+            .expect("discovery");
+            assert_eq!(triggered.corpus_count, Some(2));
+            assert_eq!(triggered.candidate_canons, vec![".canons/rust.canon.md"]);
+
+            let all = execute_discover(
+                &DiscoverOptions {
+                    all_canons: true,
+                    include_builtins: false,
+                    ..DiscoverOptions::default()
+                },
+                Caseload::new(),
+                &ws,
+            )
+            .expect("all-canons discover")
+            .discovery
+            .expect("discovery");
+            assert_eq!(all.corpus_count, Some(2));
+            assert_eq!(all.candidate_canons.len(), 2);
         }
     }
 }

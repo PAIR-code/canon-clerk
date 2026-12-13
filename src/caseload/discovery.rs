@@ -66,6 +66,10 @@ pub struct CaseloadDiscovery {
     /// Active discovery mode (`"triggered"` vs. `"all-canons"`).
     #[serde(default)]
     pub mode: DiscoveryMode,
+    /// Optional total number of canons evaluated during `discover` after CLI realm/selector filtering
+    /// and prior to trigger, precondition, and policy pruning. Omitted when absent on legacy caseloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corpus_count: Option<usize>,
     /// Stably sorted repository-relative POSIX target file paths materialized from `.intake` directives and diffs.
     #[serde(default)]
     pub target_files: Vec<String>,
@@ -105,6 +109,7 @@ mod tests {
 
         let discovery = CaseloadDiscovery {
             mode: DiscoveryMode::Triggered,
+            corpus_count: None,
             target_files: vec!["src/caseload/mod.rs".to_string(), "src/lib.rs".to_string()],
             policy_files: Vec::new(),
             candidate_canons: vec![
@@ -164,6 +169,26 @@ mod tests {
         let decoded_with_inline: CaseloadDiscovery =
             serde_json::from_str(&encoded_with_inline).expect("deserialize inline_canons");
         assert_eq!(decoded_with_inline.inline_canons, with_inline.inline_canons);
+    }
+
+    #[test]
+    fn test_caseload_discovery_corpus_count_round_trip_and_legacy_omission() {
+        let legacy = CaseloadDiscovery::default();
+        let legacy_json = serde_json::to_string(&legacy).expect("serialize legacy discovery");
+        assert!(!legacy_json.contains("corpus_count"));
+        let decoded_legacy: CaseloadDiscovery =
+            serde_json::from_str(&legacy_json).expect("deserialize legacy discovery");
+        assert_eq!(decoded_legacy.corpus_count, None);
+
+        let with_corpus = CaseloadDiscovery {
+            corpus_count: Some(172),
+            ..CaseloadDiscovery::default()
+        };
+        let encoded = serde_json::to_string(&with_corpus).expect("serialize corpus_count");
+        assert!(encoded.contains(r#""corpus_count":172"#));
+        let decoded: CaseloadDiscovery =
+            serde_json::from_str(&encoded).expect("deserialize corpus_count");
+        assert_eq!(decoded.corpus_count, Some(172));
     }
 
     #[test]

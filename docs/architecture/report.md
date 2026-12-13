@@ -34,7 +34,7 @@ Reporting strictly abides by Hexagonal Architecture: domain projection is decoup
 1. **Deterministic Input Projection:**  
    `ReportModel` projects a borrowed `Caseload` (RFC 8259 JSON) plus an optional slice of out-of-band `TelemetryEvent` records (JSON Lines / NDJSON) into a normalized, canonically ordered view-model capturing:
    - **Filing Summary:** PR title (when present), modified file manifest and line stats, and terminal verdict status.
-   - **Caseload Sieve Funnel:** Stage-by-stage canon and exhibit attrition counts (`candidates` → `docketed`/`dismissed` → `admitted`/`excluded` → `vetted`/`contested` → `pass`/`fail`), plus sieve pruning percentage.
+   - **Caseload Sieve Funnel:** Stage-by-stage canon and exhibit attrition counts (`corpus` → `candidates`/`un-triggered` when `Caseload.discovery.corpus_count` is present, followed by `docketed`/`dismissed` → `admitted`/`excluded` → `vetted`/`contested` → `pass`/`fail`), plus sieve pruning percentage. Falls back cleanly to starting at `candidates` when projecting legacy caseloads that omit `corpus_count`.
    - **Score Distributions & Gate Margins:** Per-stage numeric score collections paired with their effective stage thresholds persisted on `Caseload` (falling back to the governing defaults in [`overview.md` §4](overview.md#4-the-clerkship-sequence-colorability--admissibility--vetting--compliance) when projecting legacy caseloads that omit threshold fields) so borderline / flipper-prone scores are immediately visible.
    - **Per-Canon Lifecycle Records:** Unified view of each candidate canon across `docket`, per-exhibit `admit`, `vet`, and `audit` (including `compliance_summary` and `annotations[]`), sorted deterministically by terminal severity (`fail` → `audit_pass` → `vetted` → `admit_excluded` → `docket_dismissed`) and score.
    - **Optional Operational Telemetry Join:** When `--telemetry <PATH>` is supplied, joins out-of-band telemetry lifecycle events (defined in [`overview.md` §8](overview.md#8-observability--the-telemetry-event-stream)) onto the view-model without polluting `Caseload`'s deterministic schema. When omitted, `report` renders the `Caseload` projection alone without timing or token overlays.
@@ -49,7 +49,7 @@ Reporting strictly abides by Hexagonal Architecture: domain projection is decoup
 Conforms to the **WHATWG HTML Living Standard**, **W3C SVG 2**, and **W3C CSS Media Queries Level 5** (`prefers-color-scheme`), producing a single zero-external-asset HTML document that opens cleanly offline (including from downloaded CI artifact archives) with no CDN or third-party script dependencies:
 
 1. **Pure Inline SVG Visualizations (W3C SVG 2):**
-   - **The Caseload Sieve:** Responsive horizontal Sankey attrition funnel scaling cleanly to narrow viewports without horizontal overflow.
+   - **The Caseload Sieve:** Responsive horizontal Sankey attrition funnel scaling cleanly to narrow viewports without horizontal overflow. When `Caseload.discovery.corpus_count` is present, prepends a leading `corpus` stage showing deterministic 0-token pruning (`candidates` vs. `un-triggered`) using sublinear bar scaling so downstream heuristic flows remain legible under skewed corpus-to-candidate ratios; gracefully falls back to the 5-column layout on legacy caseloads.
    - **Score Polarization & Gate Margins:** Multi-row strip plot showing all heuristic scores (splitting `vet` into direct-compliance and exception-claim rows with exception-escalation coloring when exception scores are present) relative to their decision thresholds, with per-row left/right polarity labels, a borderline margin band, and an inline legend.
    - **Execution Waterfall & Token Profile:** Wall-clock stage timeline and prompt/output token breakdown (rendered whenever `--telemetry` is provided).
    - **Token Volume & Effective Burst Rate (TPM):** Paired horizontal bar charts contrasting per-stage prompt vs. output/reasoning token volume and effective burst throughput (`tokens / duration`) alongside API call counts (rendered whenever `--telemetry` is provided).
@@ -68,7 +68,7 @@ Conforms to the **WHATWG HTML Living Standard**, **W3C SVG 2**, and **W3C CSS Me
 Conforms to the **GitHub Flavored Markdown (GFM) Specification** and **Mermaid** diagram syntax (`flowchart LR` and `xychart-beta`), producing portable Markdown suitable for GitHub Check Runs (`--publish-github-check`), `$GITHUB_STEP_SUMMARY`, pull request comments, and documentation:
 
 - Headline verdict banner (with wall-clock and token telemetry summary when telemetry is available) and stage-by-stage KPI table.
-- Mermaid `flowchart LR` Caseload Sieve diagram.
+- Mermaid `flowchart LR` Caseload Sieve diagram (including the leading `corpus` → `candidates` / `un-triggered` stage when `corpus_count` is present, and falling back cleanly when absent).
 - Horizontal Mermaid `xychart-beta` telemetry charts when telemetry data are present: Stage Latency (wall-clock `ms`), Total Tokens by Stage, and Effective Burst Rate (`TPM`, guarding `duration_ms == 0` and zero-token stages).
 - Collapsible `<details>` Forensic Trial records with syntax-highlighted `diff` snippets for `CodeAnnotation` findings.
 - Collapsible active docket summary table.

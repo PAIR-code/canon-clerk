@@ -584,6 +584,39 @@ mod tests {
             assert!(exc_html.contains(">vet (direct)</text>"));
             assert!(exc_html.contains(">vet (exc)</text>"));
         }
+
+        #[test]
+        fn test_report_falls_back_cleanly_when_corpus_count_absent() {
+            let caseload = sample_caseload();
+            let model = build_report_model(&caseload, None);
+            assert_eq!(model.funnel.corpus_count, None);
+            assert_eq!(model.funnel.untriggered, None);
+            let md = render_markdown(&model);
+            assert!(!md.contains("corpus<br/>"));
+            assert!(!md.contains("Un-triggered"));
+            let html = render_html(&model);
+            assert!(html.contains("viewBox=\"0 0 740 "));
+            assert!(!html.contains("un-triggered"));
+        }
+
+        #[test]
+        fn test_report_renders_corpus_stage_when_present() {
+            let mut caseload = sample_caseload();
+            if let Some(disc) = caseload.discovery.as_mut() {
+                disc.corpus_count = Some(172);
+            }
+            let model = build_report_model(&caseload, None);
+            assert_eq!(model.funnel.corpus_count, Some(172));
+            assert_eq!(model.funnel.untriggered, Some(170));
+            let md = render_markdown(&model);
+            assert!(md.contains("C[\"corpus<br/>172 canons\"]"));
+            assert!(md.contains("C -->|2| D[\"discover<br/>2 candidates\"]"));
+            assert!(md.contains("C -.->|170| UT[\"Un-triggered<br/>0 tokens\"]"));
+            assert!(md.contains("*170* un-triggered"));
+            let html = render_html(&model);
+            assert!(html.contains("viewBox=\"0 0 860 "));
+            assert!(html.contains("170 of 172 un-triggered"));
+        }
     }
 
     mod telemetry_parsing {
