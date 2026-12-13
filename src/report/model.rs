@@ -122,6 +122,12 @@ pub struct CanonLifecycle {
 /// Aggregate funnel counts across pipeline stages.
 #[derive(Serialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct FunnelCounts {
+    /// Total canons evaluated during `discover` (omitted on legacy caseloads).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corpus_count: Option<usize>,
+    /// Canons deterministically pruned during `discover` (`corpus_count - candidates`), when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub untriggered: Option<usize>,
     /// Candidate canons matched during `discover`.
     pub candidates: usize,
     /// Active cases opened during `docket`.
@@ -163,15 +169,41 @@ pub struct StageThresholds {
     pub audit: f64,
 }
 
+impl StageThresholds {
+    fn from_caseload(caseload: &Caseload) -> Self {
+        Self {
+            docket: caseload
+                .docket
+                .as_ref()
+                .and_then(|x| x.threshold)
+                .unwrap_or(DEFAULT_DOCKET_THRESHOLD),
+            admit: caseload
+                .evidence
+                .as_ref()
+                .and_then(|x| x.threshold)
+                .unwrap_or(DEFAULT_ADMIT_THRESHOLD),
+            vet: caseload
+                .vetting
+                .as_ref()
+                .and_then(|x| x.threshold)
+                .unwrap_or(DEFAULT_VET_THRESHOLD),
+            vet_exception: caseload
+                .vetting
+                .as_ref()
+                .and_then(|x| x.exception_threshold)
+                .unwrap_or(DEFAULT_VET_EXCEPTION_THRESHOLD),
+            audit: caseload
+                .verdict
+                .as_ref()
+                .and_then(|x| x.threshold)
+                .unwrap_or(DEFAULT_AUDIT_THRESHOLD),
+        }
+    }
+}
+
 impl Default for StageThresholds {
     fn default() -> Self {
-        Self {
-            docket: DEFAULT_DOCKET_THRESHOLD,
-            admit: DEFAULT_ADMIT_THRESHOLD,
-            vet: DEFAULT_VET_THRESHOLD,
-            vet_exception: DEFAULT_VET_EXCEPTION_THRESHOLD,
-            audit: DEFAULT_AUDIT_THRESHOLD,
-        }
+        Self::from_caseload(&Caseload::default())
     }
 }
 
@@ -244,7 +276,15 @@ pub fn build_report_model(
     }
 
     let mut canons = Vec::with_capacity(candidate_ids.len());
+    let corpus_count = caseload
+        .discovery
+        .as_ref()
+        .and_then(|d| d.corpus_count)
+        .map(|c| c.max(candidate_ids.len()));
+    let untriggered = corpus_count.map(|c| c.saturating_sub(candidate_ids.len()));
     let mut funnel = FunnelCounts {
+        corpus_count,
+        untriggered,
         candidates: candidate_ids.len(),
         ..FunnelCounts::default()
     };
@@ -272,33 +312,7 @@ pub fn build_report_model(
             .then_with(|| a.canon_path.cmp(&b.canon_path))
     });
 
-    let thresholds = StageThresholds {
-        docket: caseload
-            .docket
-            .as_ref()
-            .and_then(|d| d.threshold)
-            .unwrap_or(DEFAULT_DOCKET_THRESHOLD),
-        admit: caseload
-            .evidence
-            .as_ref()
-            .and_then(|e| e.threshold)
-            .unwrap_or(DEFAULT_ADMIT_THRESHOLD),
-        vet: caseload
-            .vetting
-            .as_ref()
-            .and_then(|v| v.threshold)
-            .unwrap_or(DEFAULT_VET_THRESHOLD),
-        vet_exception: caseload
-            .vetting
-            .as_ref()
-            .and_then(|v| v.exception_threshold)
-            .unwrap_or(DEFAULT_VET_EXCEPTION_THRESHOLD),
-        audit: caseload
-            .verdict
-            .as_ref()
-            .and_then(|v| v.threshold)
-            .unwrap_or(DEFAULT_AUDIT_THRESHOLD),
-    };
+    let thresholds = StageThresholds::from_caseload(caseload);
 
     ReportModel {
         pr_title,
@@ -317,19 +331,13 @@ pub fn build_report_model(
 fn collect_canon_ids(caseload: &Caseload) -> Vec<String> {
     let mut ids = BTreeSet::new();
     if let Some(disc) = &caseload.discovery {
-        for c in &disc.candidate_canons {
-            ids.insert(c.clone());
-        }
+        ids.extend(disc.candidate_canons.iter().cloned());
     }
     if let Some(dock) = &caseload.docket {
-        for c in dock.cases.keys() {
-            ids.insert(c.clone());
-        }
+        ids.extend(dock.cases.keys().cloned());
     }
     if let Some(verd) = &caseload.verdict {
-        for a in &verd.adjudications {
-            ids.insert(a.canon_path.clone());
-        }
+        ids.extend(verd.adjudications.iter().map(|a| a.canon_path.clone()));
     }
     ids.into_iter().collect()
 }
@@ -472,8 +480,8 @@ fn short_canon_name(id: &str) -> String {
 }
 
 fn canon_pack_name(id: &str) -> String {
-    let stripped = id.strip_prefix("builtin:").unwrap_or(id);
-    stripped
+    id.strip_prefix("builtin:")
+        .unwrap_or(id)
         .split('/')
         .next()
         .unwrap_or("workspace")

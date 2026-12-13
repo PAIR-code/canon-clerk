@@ -172,6 +172,7 @@ pub(crate) fn write_discover_provenance(
     let glyph = glyph_for(disp);
     let suffix = fast_forward_suffix(disp);
     let matched = discovery.map_or(0, |d| d.candidate_canons.len());
+    let total_canons = total_canons.or_else(|| discovery.and_then(|d| d.corpus_count));
     let is_all_canons = discovery.is_some_and(|d| d.mode == DiscoveryMode::AllCanons);
     let detail = if is_all_canons {
         match (matched, total_canons) {

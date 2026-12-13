@@ -53,12 +53,15 @@ pub(super) fn write_header(out: &mut String, model: &ReportModel, report_url: Op
 
 pub(super) fn write_kpi_table(out: &mut String, model: &ReportModel) {
     let f = &model.funnel;
+    let discover_cell = match f.untriggered {
+        Some(ut) if ut > 0 => format!("**{}** candidates (*{ut}* un-triggered)", f.candidates),
+        _ => format!("**{}** candidates", f.candidates),
+    };
     let _ = writeln!(
         out,
         "| `discover` | `docket` | `admit` | `vet` | `audit` |\n\
          | :---: | :---: | :---: | :---: | :---: |\n\
-         | **{}** candidates | **{}** active (*{}* dismissed) | **{}** cases · **{}** exhibits | **{}** vetted · **{}** contested | **{}** pass · **{}** fail |\n",
-        f.candidates,
+         | {discover_cell} | **{}** active (*{}* dismissed) | **{}** cases · **{}** exhibits | **{}** vetted · **{}** contested | **{}** pass · **{}** fail |\n",
         f.docketed,
         f.dismissed,
         f.admitted_cases,
@@ -72,11 +75,32 @@ pub(super) fn write_kpi_table(out: &mut String, model: &ReportModel) {
 
 pub(super) fn write_sieve_mermaid(out: &mut String, model: &ReportModel) {
     let f = &model.funnel;
-    if f.candidates == 0 {
+    let has_corpus = f.corpus_count.is_some_and(|c| c > 0);
+    if f.candidates == 0 && !has_corpus {
         return;
     }
     let _ = writeln!(out, "## 1. The Caseload Sieve\n\n```mermaid\nflowchart LR");
-    let _ = writeln!(out, "    D[\"discover<br/>{} candidates\"]", f.candidates);
+    if let Some(corpus) = f.corpus_count.filter(|&c| c > 0) {
+        let _ = writeln!(out, "    C[\"corpus<br/>{corpus} canons\"]");
+        if f.candidates > 0 {
+            let _ = writeln!(
+                out,
+                "    C -->|{}| D[\"discover<br/>{} candidates\"]",
+                f.candidates, f.candidates
+            );
+        }
+        let untriggered = f
+            .untriggered
+            .unwrap_or_else(|| corpus.saturating_sub(f.candidates));
+        if untriggered > 0 {
+            let _ = writeln!(
+                out,
+                "    C -.->|{untriggered}| UT[\"Un-triggered<br/>0 tokens\"]"
+            );
+        }
+    } else {
+        let _ = writeln!(out, "    D[\"discover<br/>{} candidates\"]", f.candidates);
+    }
     if f.docketed > 0 {
         let _ = writeln!(
             out,

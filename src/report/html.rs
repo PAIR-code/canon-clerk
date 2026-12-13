@@ -100,10 +100,14 @@ fn write_header(out: &mut String, model: &ReportModel) {
             tel.total_completion_tokens
         );
     }
-    if model.funnel.candidates > 0 {
+    let sieve_denom = model
+        .funnel
+        .corpus_count
+        .filter(|&c| c > 0)
+        .unwrap_or(model.funnel.candidates);
+    if sieve_denom > 0 {
         let trials = model.funnel.audit_passed + model.funnel.audit_failed;
-        let pruned_pct = 100.0 * (model.funnel.candidates.saturating_sub(trials) as f64)
-            / (model.funnel.candidates as f64);
+        let pruned_pct = 100.0 * (sieve_denom.saturating_sub(trials) as f64) / (sieve_denom as f64);
         let _ = write!(
             out,
             "<div class=\"stat-box\"><div class=\"stat-lbl\">Sieve Pruned</div><div class=\"stat-val\">{pruned_pct:.1}%</div></div>"
@@ -114,12 +118,17 @@ fn write_header(out: &mut String, model: &ReportModel) {
 
 fn write_kpi_strip(out: &mut String, model: &ReportModel) {
     let f = &model.funnel;
+    let candidates_sub = match (f.corpus_count, f.untriggered) {
+        (Some(corpus), Some(ut)) if corpus > 0 => {
+            format!(
+                "{ut} of {corpus} un-triggered · {} file(s)",
+                model.modified_files
+            )
+        }
+        _ => format!("{} modified file(s)", model.modified_files),
+    };
     let items = [
-        (
-            "Candidates",
-            f.candidates.to_string(),
-            format!("{} modified file(s)", model.modified_files),
-        ),
+        ("Candidates", f.candidates.to_string(), candidates_sub),
         (
             "Docketed",
             f.docketed.to_string(),
@@ -154,11 +163,16 @@ fn write_kpi_strip(out: &mut String, model: &ReportModel) {
 
 fn write_sankey_card(out: &mut String, model: &ReportModel) {
     let svg = render_sankey_svg(model);
+    let subtitle = if model.funnel.corpus_count.is_some_and(|c| c > 0) {
+        "Canon corpus flowing through <code>discover</code>, <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>."
+    } else {
+        "Candidate canons flowing through <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>."
+    };
     let _ = writeln!(
         out,
         "<section class=\"card\"><div class=\"card-hdr\"><div>\
          <h2>1. The Caseload Sieve — Canon Attrition Funnel</h2>\
-         <p class=\"sub\">Candidate canons flowing through <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>.</p>\
+         <p class=\"sub\">{subtitle}</p>\
          </div><div class=\"legend\">\
          <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--chart-1)\"></span>Active</span>\
          <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--muted);opacity:0.45\"></span>Dismissed</span>\
