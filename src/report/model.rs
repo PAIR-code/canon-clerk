@@ -108,6 +108,8 @@ pub struct CanonLifecycle {
     /// Substantive `audit` compliance summary prose.
     pub audit_summary: Option<String>,
     /// Optional concise, actionable contributor remediation guidance from `audit`.
+    /// `None` when `audit` did not run, when the adjudication passed/was excused, or when no
+    /// remediation was provided; omitted from serialized JSON when `None`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audit_remediation: Option<String>,
     /// Structured source-line annotations from `audit`.
