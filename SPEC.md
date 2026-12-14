@@ -152,7 +152,7 @@ When optional metadata fields are omitted, implementations MUST resolve them acc
    * **Entry Syntax:** Ordered YAML sequence of mappings, each declaring exactly one action key (`allow` or `deny`) whose value is a non-empty path glob string or the sentinel `all` (matching every file in scope), an optional `file-type:` qualifier, and at most one optional content rider (`match-str:` or `match-regex:`). Globs MUST support recursive globstar (`**`) and brace expansion (`{alt1,alt2}`) for alternation (e.g., `src/**/*.{spec,test}.{js,ts}`).
    * **File-Type Qualifier (`file-type:`, OPTIONAL):**
      * Accepts a single non-empty canonical slug or a non-empty list of canonical slugs (evaluated disjunctively / logical OR, AND'd with the entry's path selector and optional content rider).
-     * Grounded in **GitHub Linguist** coarse format classes, **`pre-commit`/`identify`** composable tags, and **Canon Clerk role traits** (see [docs/architecture/policy.md](docs/architecture/policy.md#6-role-based-file-type-traits--inclusion-criteria) for role-trait inclusion criteria):
+     * Grounded in **GitHub Linguist** coarse format classes, **`pre-commit`/`identify`** composable tags, and **Canon Clerk role traits** (strictly deterministic, zero-I/O traits anchored to platform- or tool-mandated paths/filenames rather than repository-layout conventions):
        * **Coarse format classes (Linguist, imply `text`):** `programming`, `markup`, `data`, `prose`.
        * **Content classes (`identify`):** `text`, `binary`.
        * **Language traits (imply `programming` and `text`):** `static-typed`, `shell`.
