@@ -63,6 +63,6 @@ if ! command -v biome >/dev/null 2>&1; then
 fi
 
 cd "$REPO_ROOT"
-biome check --error-on-warnings
-echo "Asset check passed: JS/CSS files satisfy Biome lint and formatting rules."
+biome check --error-on-warnings >&2
+echo "Asset check passed: JS/CSS files satisfy Biome lint and formatting rules." >&2
 exit 0

@@ -70,7 +70,7 @@ if [ ! -f "$BIN" ]; then
     curl -fsSL "$BIOME_URL" -o "$BIN"
 fi
 
-if ! printf '%s  %s\n' "$BIOME_SHA256" "$BIN" | sha256sum --check -; then
+if ! printf '%s  %s\n' "$BIOME_SHA256" "$BIN" | sha256sum --check - >&2; then
     echo "FAIL: SHA-256 checksum verification failed for $BIN (expected ${BIOME_SHA256})." >&2
     rm -f "$BIN"
     exit 1
@@ -84,5 +84,5 @@ if [ -n "${GITHUB_PATH:-}" ]; then
     echo "$INSTALL_DIR" >> "$GITHUB_PATH"
 fi
 
-echo "Biome ${BIOME_VERSION} verified at $BIN"
+echo "Biome ${BIOME_VERSION} verified at $BIN" >&2
 exit 0
