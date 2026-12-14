@@ -3,7 +3,7 @@ name: "Publish Audit Report"
 on: # zizmor: ignore[dangerous-triggers] -- checks out only the trusted publisher script from main and copies static report.html after strict numeric validation of pr-number.txt; never executes untrusted PR code
   workflow_run:
     workflows:
-      - "PR Audit"
+      - "Canon Clerk"
     types:
       - completed
 

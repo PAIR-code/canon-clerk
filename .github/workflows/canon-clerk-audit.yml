@@ -1,6 +1,6 @@
-name: "PR Audit"
+name: "Canon Clerk"
 
-on: # zizmor: ignore[dangerous-triggers] -- checks out and builds only trusted main; PR diff and metadata are ingested strictly as data, gated by author_association or the `audit` label
+on: # zizmor: ignore[dangerous-triggers] -- checks out and builds only trusted main; PR diff and metadata are ingested strictly as data, gated by author_association or the `canon-clerk: audit` label
   pull_request_target:
     branches:
       - main
@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   audit:
-    name: "Run"
+    name: "Canon Clerk Audit"
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -31,11 +31,12 @@ jobs:
       pull-requests: read
       checks: write
     # Auto-run for trusted maintainers (including triangular fork PRs);
-    # require explicit maintainer opt-in via the `audit` or `skip-audit` label for external PRs.
+    # require explicit maintainer opt-in via `canon-clerk: audit` for external PRs;
+    # skip natively (grey Skipped status) whenever `canon-clerk: skip` is applied.
     if: >-
-      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) ||
-      contains(github.event.pull_request.labels.*.name, 'audit') ||
-      contains(github.event.pull_request.labels.*.name, 'skip-audit')
+      !contains(github.event.pull_request.labels.*.name, 'canon-clerk: skip') &&
+      (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) ||
+      contains(github.event.pull_request.labels.*.name, 'canon-clerk: audit'))
     steps:
       - name: Checkout trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,12 +50,12 @@ jobs:
         run: cargo build --locked
 
       - name: Audit pull request against repository canons
-        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: ./target/debug/canon-clerk audit --github-pr --publish-github-check --github-check-name "PR Audit Report" --github-bypass-label skip-audit --on-missing-credentials skip --verbose --report-url "https://pair-code.github.io/canon-clerk/reports/pr-${PR_NUMBER}/" --output-caseload caseload.json --log-file telemetry.jsonl
+          CHECK_RUN_ID: ${{ job.check_run_id }}
+        run: ./target/debug/canon-clerk audit --github-pr --publish-github-check --github-check-run-id "${CHECK_RUN_ID}" --on-missing-credentials skip --verbose --report-url "https://pair-code.github.io/canon-clerk/reports/pr-${PR_NUMBER}/" --output-caseload caseload.json --log-file telemetry.jsonl
 
       - name: Render interactive HTML report
         if: always()

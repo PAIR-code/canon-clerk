@@ -15,6 +15,7 @@
 //! Stage-agnostic GitHub REST API outbound adapter (Pull Request ingestion and Checks publication).
 
 mod client;
+mod client_pr;
 mod commits;
 mod issue_inquiry;
 mod linked_issues;
@@ -25,6 +26,7 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
+use std::num::NonZeroU64;
 use std::path::Path;
 
 pub use client::GithubChecksClient;
@@ -46,7 +48,10 @@ pub const DEFAULT_GITHUB_API_URL: &str = "https://api.github.com";
 pub const DEFAULT_GITHUB_CHECK_NAME: &str = "Canon Clerk Audit";
 
 /// Default GitHub pull request label name used when `--github-bypass-label` is passed without a value.
-pub const DEFAULT_GITHUB_BYPASS_LABEL: &str = "skip-audit";
+pub const DEFAULT_GITHUB_BYPASS_LABEL: &str = "canon-clerk: skip";
+
+/// Environment variable supplying a fallback GitHub Check Run ID for in-place `PATCH` updates when `--github-check-run-id` is omitted.
+pub const ENV_CANON_CLERK_GITHUB_CHECK_RUN_ID: &str = "CANON_CLERK_GITHUB_CHECK_RUN_ID";
 
 /// Environment variable supplying a fallback GitHub PR bypass label name when `--github-bypass-label` is omitted.
 pub const ENV_CANON_CLERK_GITHUB_BYPASS_LABEL: &str = "CANON_CLERK_GITHUB_BYPASS_LABEL";
@@ -135,8 +140,10 @@ pub struct GithubCheckTarget {
     pub owner: String,
     /// Repository name.
     pub repo: String,
-    /// Commit SHA to attach the Check Run to.
+    /// Commit SHA to attach the Check Run to (empty when updating an existing Check Run in place without SHA metadata).
     pub head_sha: String,
+    /// Optional numeric Check Run ID (`>= 1`) to update in place via `PATCH` instead of creating a new Check Run via `POST`.
+    pub check_run_id: Option<NonZeroU64>,
     /// Bearer token read strictly from `GITHUB_TOKEN` / `GH_TOKEN`.
     pub token: String,
 }
@@ -148,6 +155,7 @@ impl fmt::Debug for GithubCheckTarget {
             .field("owner", &self.owner)
             .field("repo", &self.repo)
             .field("head_sha", &self.head_sha)
+            .field("check_run_id", &self.check_run_id)
             .field("token", &"<redacted>")
             .finish()
     }
@@ -347,15 +355,38 @@ pub fn resolve_github_check_target(
     head_sha_flag: Option<&str>,
     env: &BTreeMap<String, String>,
 ) -> Result<GithubCheckTarget, GithubChecksError> {
-    resolve_github_check_target_with_fallback_sha(repo_flag, head_sha_flag, None, env)
+    resolve_github_check_target_with_options(repo_flag, head_sha_flag, None, None, env)
 }
 
-/// Resolves and validates the [`GithubCheckTarget`], optionally falling back to a PR API `head.sha`
-/// (between `GITHUB_EVENT_PATH` and `GITHUB_SHA`) when `--github-pr` was used.
-pub fn resolve_github_check_target_with_fallback_sha(
+/// Resolves and validates the [`GithubCheckTarget`] with optional PR API fallback SHA and
+/// optional existing Check Run ID for in-place `PATCH` updates.
+///
+/// # Parameter Fallbacks & Bounds
+///
+/// - `repo_flag`: When `None` (or blank), falls back to `GITHUB_REPOSITORY` in `env`.
+/// - `head_sha_flag`: When `None` (or blank), falls back in order to `pull_request.head.sha` in
+///   `GITHUB_EVENT_PATH`, `fallback_pr_head_sha`, and `GITHUB_SHA`. When a Check Run ID is
+///   resolved, an unresolvable SHA defaults to an empty string (`""`) because in-place `PATCH`
+///   updates do not transmit `head_sha`.
+/// - `fallback_pr_head_sha`: When `None` (or blank), skips the PR API SHA fallback step.
+/// - `check_run_id_flag`: When `None`, falls back to `CANON_CLERK_GITHUB_CHECK_RUN_ID` in `env`.
+///   When both are absent, resolves `check_run_id: None` (creating a new Check Run via `POST`).
+///   When provided (via flag or env var), the string must parse as a positive 64-bit integer
+///   (`>= 1`).
+///
+/// # Errors
+///
+/// Returns [`GithubChecksError::Config`] when:
+/// - Both `GITHUB_TOKEN` and `GH_TOKEN` are missing or blank in `env`.
+/// - No repository slug is provided via `repo_flag` or `GITHUB_REPOSITORY`, or the slug is not
+///   a valid `<owner>/<repo>`.
+/// - `check_run_id_flag` or `CANON_CLERK_GITHUB_CHECK_RUN_ID` is non-numeric, empty, or `< 1`.
+/// - No target commit SHA can be resolved when `check_run_id` is `None`.
+pub fn resolve_github_check_target_with_options(
     repo_flag: Option<&str>,
     head_sha_flag: Option<&str>,
     fallback_pr_head_sha: Option<&str>,
+    check_run_id_flag: Option<&str>,
     env: &BTreeMap<String, String>,
 ) -> Result<GithubCheckTarget, GithubChecksError> {
     let token = env_non_empty(env, ENV_GITHUB_TOKEN)
@@ -381,7 +412,13 @@ pub fn resolve_github_check_target_with_fallback_sha(
         })?;
     let (owner, repo) = parse_github_repository(raw_repo)?;
 
-    let head_sha = resolve_head_sha(head_sha_flag, fallback_pr_head_sha, env)?;
+    let check_run_id = resolve_check_run_id(check_run_id_flag, env)?;
+
+    let head_sha = if check_run_id.is_some() {
+        resolve_head_sha(head_sha_flag, fallback_pr_head_sha, env).unwrap_or_default()
+    } else {
+        resolve_head_sha(head_sha_flag, fallback_pr_head_sha, env)?
+    };
 
     let api_base_url = env_non_empty(env, ENV_GITHUB_API_URL)
         .unwrap_or(DEFAULT_GITHUB_API_URL)
@@ -393,7 +430,32 @@ pub fn resolve_github_check_target_with_fallback_sha(
         owner,
         repo,
         head_sha,
+        check_run_id,
         token: token.to_string(),
+    })
+}
+
+fn resolve_check_run_id(
+    check_run_id_flag: Option<&str>,
+    env: &BTreeMap<String, String>,
+) -> Result<Option<NonZeroU64>, GithubChecksError> {
+    if let Some(raw) = check_run_id_flag {
+        return parse_github_check_run_id(raw, "`--github-check-run-id`").map(Some);
+    }
+
+    let Some(raw) = env_non_empty(env, ENV_CANON_CLERK_GITHUB_CHECK_RUN_ID) else {
+        return Ok(None);
+    };
+    parse_github_check_run_id(raw, "`CANON_CLERK_GITHUB_CHECK_RUN_ID`").map(Some)
+}
+
+fn parse_github_check_run_id(raw: &str, source: &str) -> Result<NonZeroU64, GithubChecksError> {
+    let trimmed = raw.trim();
+    trimmed.parse::<NonZeroU64>().map_err(|_| {
+        GithubChecksError::Config(format!(
+            "Invalid GitHub Check Run ID `{trimmed}` for {source}: expected a positive integer (>= 1).\n  \
+             Hint: Pass `--github-check-run-id <ID>` (e.g., `${{{{ job.check_run_id }}}}` in GitHub Actions) or omit the flag to create a new Check Run."
+        ))
     })
 }
 
@@ -597,6 +659,47 @@ mod tests {
             let err_sha = resolve_github_check_target(Some("org/repo"), None, &only_token)
                 .expect_err("missing sha must fail");
             assert!(err_sha.to_string().contains("Hint:"));
+        }
+
+        #[test]
+        fn test_check_run_id_resolution_and_optional_sha() {
+            let mut env = BTreeMap::new();
+            env.insert(ENV_GITHUB_TOKEN.to_string(), "tok".to_string());
+            env.insert(
+                ENV_CANON_CLERK_GITHUB_CHECK_RUN_ID.to_string(),
+                "151346268690".to_string(),
+            );
+
+            // Env fallback works even when head_sha is absent.
+            let target =
+                resolve_github_check_target_with_options(Some("org/repo"), None, None, None, &env)
+                    .expect("resolve with env check_run_id");
+            assert_eq!(target.check_run_id, NonZeroU64::new(151346268690));
+            assert!(target.head_sha.is_empty());
+
+            // Explicit flag overrides env var.
+            let target_override = resolve_github_check_target_with_options(
+                Some("org/repo"),
+                None,
+                None,
+                Some("4242"),
+                &env,
+            )
+            .expect("resolve with flag override");
+            assert_eq!(target_override.check_run_id, NonZeroU64::new(4242));
+
+            // Invalid check_run_id (0 or non-numeric) fails fast with Hint:.
+            for bad in ["", "0", "abc", "-1"] {
+                let err = resolve_github_check_target_with_options(
+                    Some("org/repo"),
+                    None,
+                    None,
+                    Some(bad),
+                    &env,
+                )
+                .expect_err("invalid check_run_id must fail");
+                assert!(err.to_string().contains("Hint:"));
+            }
         }
     }
 }
