@@ -718,8 +718,8 @@ mod tests {
                 BTreeSet::from(["src/lib.rs".to_string()])
             );
             assert!(
-                ws.canons
-                    .contains_key("builtin:cli/boolean-cli-flags-must-use-positive-polarity")
+                ws.canons.keys().any(|k| k.starts_with("builtin:cli/")),
+                "expected embedded builtin:cli/* canons to be loaded"
             );
 
             let intake = CaseloadIntake {
@@ -767,14 +767,18 @@ mod tests {
         #[test]
         fn test_builtin_canon_filter_globs_support_exact_prefix_and_wildcard_selectors() {
             let ws = WorkspaceSnapshot::new().with_builtins();
+            let sample_ref = ws
+                .canons
+                .keys()
+                .find(|k| k.starts_with("builtin:cli/"))
+                .expect("at least one embedded builtin:cli/* canon")
+                .clone();
 
             // 1. Exact ref (without .md)
             let exact = execute_discover(
                 &DiscoverOptions {
                     all_canons: true,
-                    canon_patterns: vec![
-                        "builtin:cli/boolean-cli-flags-must-use-positive-polarity".to_string(),
-                    ],
+                    canon_patterns: vec![sample_ref.clone()],
                     include_builtins: true,
                     ..DiscoverOptions::default()
                 },
@@ -784,17 +788,14 @@ mod tests {
             .expect("exact builtin ref");
             assert_eq!(
                 exact.discovery.expect("disc").candidate_canons,
-                vec!["builtin:cli/boolean-cli-flags-must-use-positive-polarity".to_string()]
+                vec![sample_ref.clone()]
             );
 
             // 2. Exact ref with optional .canon.md suffix
             let exact_canon_md = execute_discover(
                 &DiscoverOptions {
                     all_canons: true,
-                    canon_patterns: vec![
-                        "builtin:cli/boolean-cli-flags-must-use-positive-polarity.canon.md"
-                            .to_string(),
-                    ],
+                    canon_patterns: vec![format!("{sample_ref}.canon.md")],
                     include_builtins: true,
                     ..DiscoverOptions::default()
                 },
@@ -804,16 +805,14 @@ mod tests {
             .expect("exact builtin ref with .canon.md");
             assert_eq!(
                 exact_canon_md.discovery.expect("disc").candidate_canons,
-                vec!["builtin:cli/boolean-cli-flags-must-use-positive-polarity".to_string()]
+                vec![sample_ref.clone()]
             );
 
             // 2b. Plain .md suffix is strictly NOT stripped for builtin refs
             let plain_md = execute_discover(
                 &DiscoverOptions {
                     all_canons: true,
-                    canon_patterns: vec![
-                        "builtin:cli/boolean-cli-flags-must-use-positive-polarity.md".to_string(),
-                    ],
+                    canon_patterns: vec![format!("{sample_ref}.md")],
                     include_builtins: true,
                     ..DiscoverOptions::default()
                 },
