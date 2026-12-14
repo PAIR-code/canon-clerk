@@ -26,21 +26,26 @@ while [ "$#" -gt 0 ]; do
             ALLOW_MISSING_BIOME=1
             shift
             ;;
+        --no-allow-missing-biome)
+            ALLOW_MISSING_BIOME=0
+            shift
+            ;;
         -h|--help)
             cat <<EOF
-Usage: $0 [--allow-missing-biome]
+Usage: $0 [--[no-]allow-missing-biome]
 
 Runs deterministic JS and CSS linting and formatting checks via Biome.
 
 Options:
-  --allow-missing-biome  Warn instead of failing when biome is not installed
-                         (fallback env: CANON_CLERK_ALLOW_MISSING_BIOME=1)
-  -h, --help             Show this help message and exit
+  --allow-missing-biome     Warn instead of failing when biome is not installed
+                            (fallback env: CANON_CLERK_ALLOW_MISSING_BIOME=1)
+  --no-allow-missing-biome  Require biome even if CANON_CLERK_ALLOW_MISSING_BIOME=1
+  -h, --help                Show this help message and exit
 
 Examples:
   ./scripts/check-assets.sh
   ./scripts/check-assets.sh --allow-missing-biome
-  CANON_CLERK_ALLOW_MISSING_BIOME=1 ./scripts/check.sh
+  CANON_CLERK_ALLOW_MISSING_BIOME=1 ./scripts/check-assets.sh --no-allow-missing-biome
 EOF
             exit 0
             ;;

@@ -7,7 +7,9 @@ inspect:
 tags:
   - cli
 ---
-Boolean CLI flags MUST be declared with positive polarity, providing a `--no-<flag>` prefix for negation rather than introducing inherently negative flag names.
+Boolean CLI flags MUST use positive polarity names.
+
+Exception: A boolean CLI flag MAY use a `--no-<flag>` prefix IFF it negates an existing positive-polarity flag.
 
 Precedent: Command Line Interface Guidelines (clig.dev §Arguments and flags); GNU option conventions.
 

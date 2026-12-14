@@ -33,9 +33,13 @@ while [ "$#" -gt 0 ]; do
             CHECK_ASSETS_ARGS="--allow-missing-biome"
             shift
             ;;
+        --no-allow-missing-biome)
+            CHECK_ASSETS_ARGS="--no-allow-missing-biome"
+            shift
+            ;;
         -h|--help)
             cat <<EOF
-Usage: $0 [--allow-missing-shellcheck] [--allow-missing-biome]
+Usage: $0 [--allow-missing-shellcheck] [--[no-]allow-missing-biome]
 
 Unified local check script providing parity with GitHub Actions CI.
 
@@ -44,12 +48,13 @@ Options:
                               (fallback env: CANON_CLERK_ALLOW_MISSING_SHELLCHECK=1)
   --allow-missing-biome       Warn instead of failing when biome is not installed
                               (fallback env: CANON_CLERK_ALLOW_MISSING_BIOME=1)
+  --no-allow-missing-biome    Require biome even if CANON_CLERK_ALLOW_MISSING_BIOME=1
   -h, --help                  Show this help message and exit
 
 Examples:
   ./scripts/check.sh
   ./scripts/check.sh --allow-missing-biome
-  CANON_CLERK_ALLOW_MISSING_BIOME=1 ./scripts/check.sh
+  CANON_CLERK_ALLOW_MISSING_BIOME=1 ./scripts/check.sh --no-allow-missing-biome
 EOF
             exit 0
             ;;
