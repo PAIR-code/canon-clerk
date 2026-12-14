@@ -103,3 +103,12 @@
 - name: "wontfix"
   color: "FFFFFF"
   description: "This will not be worked on."
+
+# 4. Canon Clerk Automation Labels
+- name: "canon-clerk: audit"
+  color: "0E8A16"
+  description: "Opt in an external contributor pull request to the live Canon Clerk Audit workflow."
+
+- name: "canon-clerk: skip"
+  color: "E4E669"
+  description: "Skip the Canon Clerk Audit workflow for this pull request (native Skipped status)."

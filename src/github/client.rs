@@ -14,23 +14,21 @@
 
 //! HTTP client implementation for GitHub Checks REST API publication.
 
-use super::linked_issues::parse_github_issue_json;
 use super::{
     CheckRunPublisher, CheckRunReport, DEFAULT_GITHUB_API_TIMEOUT_MS,
     GITHUB_CHECKS_MAX_ANNOTATIONS_PER_REQUEST, GITHUB_CHECKS_MAX_OUTPUT_CHARS,
-    GithubCheckAnnotation, GithubCheckTarget, GithubChecksError, GithubPullRequestFetcher,
-    GithubPullRequestMetadata, GithubPullRequestTarget, PublishedCheckRun,
+    GithubCheckAnnotation, GithubCheckTarget, GithubChecksError, PublishedCheckRun,
     sanitize_annotation_for_github, truncate_github_output,
 };
-use crate::caseload::LinkedIssueContext;
 use crate::provider::{build_pooled_http_client, http_reactor_handle};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
+use std::num::NonZeroU64;
 use std::sync::mpsc;
 use std::time::Duration;
 
 pub(super) const GITHUB_API_ACCEPT: &str = "application/vnd.github+json";
-const GITHUB_API_DIFF_ACCEPT: &str = "application/vnd.github.v3.diff";
+pub(super) const GITHUB_API_DIFF_ACCEPT: &str = "application/vnd.github.v3.diff";
 const GITHUB_API_VERSION: &str = "2022-11-28";
 const GITHUB_USER_AGENT: &str = concat!("canon-clerk/", env!("CARGO_PKG_VERSION"));
 
@@ -68,30 +66,6 @@ struct CheckRunApiResponse {
 struct GithubErrorResponse {
     #[serde(default)]
     message: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct PullRequestApiResponse {
-    #[serde(default)]
-    title: Option<String>,
-    #[serde(default)]
-    body: Option<String>,
-    #[serde(default)]
-    head: Option<PullRequestHeadRef>,
-    #[serde(default)]
-    labels: Vec<PullRequestLabelRef>,
-}
-
-#[derive(Deserialize)]
-struct PullRequestHeadRef {
-    #[serde(default)]
-    sha: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct PullRequestLabelRef {
-    #[serde(default)]
-    name: Option<String>,
 }
 
 /// Live GitHub Checks REST API client executing on Canon Clerk's persistent background Tokio reactor.
@@ -324,6 +298,17 @@ impl CheckRunPublisher for GithubChecksClient {
             .filter(|t| !t.is_empty())
             .map(|t| truncate_github_output(t, GITHUB_CHECKS_MAX_OUTPUT_CHARS));
 
+        if let Some(check_run_id) = target.check_run_id {
+            return self.patch_existing_check_run(
+                target,
+                check_run_id,
+                &report.title,
+                &summary,
+                text.as_deref(),
+                &sanitized,
+            );
+        }
+
         let mut chunks = sanitized.chunks(GITHUB_CHECKS_MAX_ANNOTATIONS_PER_REQUEST);
         let first_batch = chunks.next().unwrap_or(&[]);
 
@@ -396,102 +381,62 @@ impl CheckRunPublisher for GithubChecksClient {
     }
 }
 
-impl GithubPullRequestFetcher for GithubChecksClient {
-    fn fetch_pull_request_metadata(
+impl GithubChecksClient {
+    fn patch_existing_check_run(
         &self,
-        target: &GithubPullRequestTarget,
-    ) -> Result<GithubPullRequestMetadata, GithubChecksError> {
-        let url = format!(
-            "{}/repos/{}/{}/pulls/{}",
-            target.api_base_url, target.owner, target.repo, target.pull_number
+        target: &GithubCheckTarget,
+        check_run_id: NonZeroU64,
+        title: &str,
+        summary: &str,
+        text: Option<&str>,
+        sanitized: &[GithubCheckAnnotation],
+    ) -> Result<PublishedCheckRun, GithubChecksError> {
+        let update_url = format!(
+            "{}/repos/{}/{}/check-runs/{}",
+            target.api_base_url, target.owner, target.repo, check_run_id
         );
-        let (status, _, body) = self.send_get_with_link(&url, &target.token, GITHUB_API_ACCEPT)?;
-        if !(200..300).contains(&status) {
-            return Err(GithubChecksError::Http {
-                status,
-                url,
-                message: extract_github_error_message(&body),
-            });
-        }
-        let parsed: PullRequestApiResponse = serde_json::from_str(&body).map_err(|err| {
-            GithubChecksError::Protocol(format!(
-                "failed to decode GitHub Pull Request metadata response: {err}"
-            ))
-        })?;
-        Ok(GithubPullRequestMetadata {
-            title: parsed
-                .title
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty()),
-            body: parsed.body.filter(|s| !s.trim().is_empty()),
-            head_sha: parsed
-                .head
-                .and_then(|h| h.sha)
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty()),
-            labels: parsed
-                .labels
-                .into_iter()
-                .filter_map(|label| {
-                    label
-                        .name
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
-                })
-                .collect(),
-            actor: None,
-        })
-    }
+        let batches: Vec<&[GithubCheckAnnotation]> = if sanitized.is_empty() {
+            vec![&[][..]]
+        } else {
+            sanitized
+                .chunks(GITHUB_CHECKS_MAX_ANNOTATIONS_PER_REQUEST)
+                .collect()
+        };
 
-    fn fetch_pull_request_diff(
-        &self,
-        target: &GithubPullRequestTarget,
-    ) -> Result<String, GithubChecksError> {
-        let url = format!(
-            "{}/repos/{}/{}/pulls/{}",
-            target.api_base_url, target.owner, target.repo, target.pull_number
-        );
-        let (status, _, body) =
-            self.send_get_with_link(&url, &target.token, GITHUB_API_DIFF_ACCEPT)?;
-        if !(200..300).contains(&status) {
-            return Err(GithubChecksError::Http {
-                status,
-                url,
-                message: extract_github_error_message(&body),
-            });
-        }
-        Ok(body)
-    }
+        let mut requests_sent = 0usize;
+        let mut html_url = None;
 
-    fn fetch_issue(
-        &self,
-        target: &GithubPullRequestTarget,
-        issue_number: u64,
-    ) -> Result<Option<LinkedIssueContext>, GithubChecksError> {
-        let url = format!(
-            "{}/repos/{}/{}/issues/{}",
-            target.api_base_url, target.owner, target.repo, issue_number
-        );
-        let (status, _, body) = self.send_get_with_link(&url, &target.token, GITHUB_API_ACCEPT)?;
-        if status == 404 || status == 403 {
-            return Ok(None);
+        for batch in batches {
+            let patch_body = UpdateCheckRunBody {
+                output: CheckRunOutputBody {
+                    title,
+                    summary,
+                    text,
+                    annotations: batch,
+                },
+            };
+            let (patch_status, patch_resp) =
+                self.send_json(Method::PATCH, &update_url, &target.token, &patch_body)?;
+            requests_sent += 1;
+            if !(200..300).contains(&patch_status) {
+                return Err(GithubChecksError::Http {
+                    status: patch_status,
+                    url: update_url,
+                    message: extract_github_error_message(&patch_resp),
+                });
+            }
+            if html_url.is_none()
+                && let Ok(parsed) = serde_json::from_str::<CheckRunApiResponse>(&patch_resp)
+            {
+                html_url = parsed.html_url;
+            }
         }
-        if !(200..300).contains(&status) {
-            return Err(GithubChecksError::Http {
-                status,
-                url,
-                message: extract_github_error_message(&body),
-            });
-        }
-        parse_github_issue_json(&body)
-    }
 
-    fn fetch_pull_request_commits(
-        &self,
-        target: &GithubPullRequestTarget,
-    ) -> Result<Vec<crate::caseload::CommitMessageContext>, GithubChecksError> {
-        super::commits::fetch_pr_commits_paginated(target, |url| {
-            self.send_get_with_link(url, &target.token, GITHUB_API_ACCEPT)
+        Ok(PublishedCheckRun {
+            id: check_run_id.get(),
+            html_url,
+            annotations_published: sanitized.len(),
+            requests_sent,
         })
     }
 }
@@ -500,7 +445,7 @@ impl GithubPullRequestFetcher for GithubChecksClient {
 mod tests {
     use super::*;
     use crate::caseload::{AnnotationLevel, CodeAnnotation};
-    use crate::github::CheckRunConclusion;
+    use crate::github::{CheckRunConclusion, GithubPullRequestFetcher, GithubPullRequestTarget};
     use serde_json::Value;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
@@ -578,6 +523,7 @@ mod tests {
             owner: "PAIR-code".to_string(),
             repo: "canon-clerk".to_string(),
             head_sha: "abc123def456".to_string(),
+            check_run_id: None,
             token: "ghs_test_token".to_string(),
         }
     }
@@ -904,5 +850,83 @@ mod tests {
         assert_eq!(reqs[1], "GET /repos/o/r/issues/380 HTTP/1.1");
         assert_eq!(reqs[2], "GET /repos/o/r/issues/404 HTTP/1.1");
         assert_eq!(reqs[3], "GET /repos/o/r/issues/403 HTTP/1.1");
+    }
+
+    #[test]
+    fn test_in_place_patch_batches_annotations_without_status_or_conclusion() {
+        let (addr, captured, server) = spawn_batch_mock_server(2);
+        let mut target = sample_target(addr);
+        target.check_run_id = NonZeroU64::new(987654);
+        target.head_sha.clear();
+
+        let report = CheckRunReport {
+            name: "Canon Clerk Audit".to_string(),
+            conclusion: CheckRunConclusion::Failure,
+            title: "Canon Clerk Audit: FAIL".to_string(),
+            summary: "Summary markdown".to_string(),
+            text: Some("Detailed findings".to_string()),
+            annotations: build_sample_annotations(65),
+        };
+
+        let client = GithubChecksClient::with_timeout_ms(5_000);
+        let published = client
+            .publish_check_run(&target, &report)
+            .expect("patch existing check run");
+        server.join().expect("server thread joined");
+
+        assert_eq!(published.id, 987654);
+        assert_eq!(published.annotations_published, 65);
+        assert_eq!(published.requests_sent, 2);
+
+        let reqs = captured.lock().expect("lock");
+        assert_eq!(reqs.len(), 2);
+        for req in reqs.iter() {
+            assert_eq!(
+                req.request_line,
+                "PATCH /repos/PAIR-code/canon-clerk/check-runs/987654 HTTP/1.1"
+            );
+            assert!(req.body.get("status").is_none());
+            assert!(req.body.get("conclusion").is_none());
+            assert!(req.body.get("head_sha").is_none());
+        }
+        assert_eq!(
+            [annotation_count(&reqs[0]), annotation_count(&reqs[1])],
+            [50, 15]
+        );
+    }
+
+    #[test]
+    fn test_in_place_patch_with_zero_annotations_sends_single_patch() {
+        let (addr, captured, server) = spawn_batch_mock_server(1);
+        let mut target = sample_target(addr);
+        target.check_run_id = NonZeroU64::new(987654);
+
+        let report = CheckRunReport {
+            name: "Canon Clerk Audit".to_string(),
+            conclusion: CheckRunConclusion::Success,
+            title: "Canon Clerk Audit: PASS".to_string(),
+            summary: "All canons passed.".to_string(),
+            text: None,
+            annotations: Vec::new(),
+        };
+
+        let client = GithubChecksClient::with_timeout_ms(5_000);
+        let published = client
+            .publish_check_run(&target, &report)
+            .expect("patch zero-annotation check run");
+        server.join().expect("server thread joined");
+
+        assert_eq!(published.id, 987654);
+        assert_eq!(published.annotations_published, 0);
+        assert_eq!(published.requests_sent, 1);
+
+        let reqs = captured.lock().expect("lock");
+        assert_eq!(
+            reqs[0].request_line,
+            "PATCH /repos/PAIR-code/canon-clerk/check-runs/987654 HTTP/1.1"
+        );
+        assert_eq!(annotation_count(&reqs[0]), 0);
+        assert!(reqs[0].body.get("status").is_none());
+        assert!(reqs[0].body.get("conclusion").is_none());
     }
 }

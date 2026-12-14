@@ -25,7 +25,7 @@ use crate::github::{
     DEFAULT_GITHUB_BYPASS_LABEL, DEFAULT_GITHUB_CHECK_NAME, ENV_CANON_CLERK_GITHUB_BYPASS_LABEL,
     ENV_CANON_CLERK_REPORT_URL, GithubCheckTarget, GithubChecksClient, GithubIssueFetcher,
     GithubPullRequestFetcher, fetch_linked_issues_for_pr_body, is_pull_request_target_event,
-    resolve_github_check_target_with_fallback_sha, resolve_github_issue_inquiry,
+    resolve_github_check_target_with_options, resolve_github_issue_inquiry,
     resolve_github_pr_filing,
 };
 use crate::intake::IntakeOptions;
@@ -300,7 +300,7 @@ pub struct GithubCheckArgs {
     )]
     pub publish_github_check: bool,
 
-    /// Target commit SHA to annotate (fallback: `pull_request.head.sha` in `GITHUB_EVENT_PATH`, fetched PR API `head.sha`, then `GITHUB_SHA`).
+    /// Target commit SHA to annotate (fallback: `pull_request.head.sha` in `GITHUB_EVENT_PATH`, fetched PR API `head.sha`, then `GITHUB_SHA`). Optional when `--github-check-run-id` is set.
     #[arg(
         long = "github-head-sha",
         value_name = "SHA",
@@ -308,6 +308,15 @@ pub struct GithubCheckArgs {
         help = "Target commit SHA (fallback: pull_request.head.sha in GITHUB_EVENT_PATH, PR API head.sha, then GITHUB_SHA)"
     )]
     pub github_head_sha: Option<String>,
+
+    /// Existing GitHub Check Run ID to update in place via `PATCH` instead of creating a new Check Run via `POST` (e.g., `${{ job.check_run_id }}` in GitHub Actions; fallback env: `CANON_CLERK_GITHUB_CHECK_RUN_ID`).
+    #[arg(
+        long = "github-check-run-id",
+        value_name = "ID",
+        help_heading = "GitHub Checks Publication",
+        help = "Existing GitHub Check Run ID to update in place via PATCH (e.g., job.check_run_id; fallback env: CANON_CLERK_GITHUB_CHECK_RUN_ID)"
+    )]
+    pub github_check_run_id: Option<String>,
 
     /// Name of the published GitHub Check Run (default: `"Canon Clerk Audit"`).
     #[arg(
@@ -318,14 +327,14 @@ pub struct GithubCheckArgs {
     )]
     pub github_check_name: Option<String>,
 
-    /// Pull request label that bypasses audit evaluation and publishes a `skipped` Check Run (bare flag defaults to `"skip-audit"`; fallback env: `CANON_CLERK_GITHUB_BYPASS_LABEL`).
+    /// Pull request label that bypasses audit evaluation and publishes a `skipped` Check Run (bare flag defaults to `"canon-clerk: skip"`; fallback env: `CANON_CLERK_GITHUB_BYPASS_LABEL`).
     #[arg(
         long = "github-bypass-label",
         value_name = "LABEL",
         num_args = 0..=1,
         default_missing_value = DEFAULT_GITHUB_BYPASS_LABEL,
         help_heading = "GitHub Checks Publication",
-        help = "PR label that bypasses audit and publishes a skipped Check Run (bare flag defaults to 'skip-audit'; fallback env: CANON_CLERK_GITHUB_BYPASS_LABEL)"
+        help = "PR label that bypasses audit and publishes a skipped Check Run (bare flag defaults to 'canon-clerk: skip'; fallback env: CANON_CLERK_GITHUB_BYPASS_LABEL)"
     )]
     pub github_bypass_label: Option<String>,
 
@@ -350,10 +359,11 @@ impl GithubCheckArgs {
         if !self.publish_github_check {
             return Ok(None);
         }
-        resolve_github_check_target_with_fallback_sha(
+        resolve_github_check_target_with_options(
             repo_flag,
             self.github_head_sha.as_deref(),
             fallback_pr_head_sha,
+            self.github_check_run_id.as_deref(),
             env,
         )
         .map(Some)

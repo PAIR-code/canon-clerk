@@ -148,14 +148,15 @@ pub use docket::{
 };
 pub use github::{
     CheckRunConclusion, CheckRunPublisher, CheckRunReport, DEFAULT_GITHUB_API_TIMEOUT_MS,
-    DEFAULT_GITHUB_API_URL, DEFAULT_GITHUB_CHECK_NAME, ENV_GH_TOKEN, ENV_GITHUB_API_URL,
-    ENV_GITHUB_EVENT_NAME, ENV_GITHUB_EVENT_PATH, ENV_GITHUB_REPOSITORY, ENV_GITHUB_SHA,
-    ENV_GITHUB_TOKEN, GITHUB_CHECKS_MAX_ANNOTATIONS_PER_REQUEST, GITHUB_CHECKS_MAX_OUTPUT_CHARS,
-    GithubCheckTarget, GithubChecksClient, GithubChecksError, GithubPullRequestEventContext,
-    GithubPullRequestFetcher, GithubPullRequestMetadata, GithubPullRequestTarget,
-    PublishedCheckRun, ResolvedGithubPullRequest, is_pull_request_target_event,
-    parse_pr_context_from_event_path, parse_pr_event_json, resolve_github_check_target,
-    resolve_github_check_target_with_fallback_sha, resolve_github_pr_filing,
+    DEFAULT_GITHUB_API_URL, DEFAULT_GITHUB_CHECK_NAME, ENV_CANON_CLERK_GITHUB_CHECK_RUN_ID,
+    ENV_GH_TOKEN, ENV_GITHUB_API_URL, ENV_GITHUB_EVENT_NAME, ENV_GITHUB_EVENT_PATH,
+    ENV_GITHUB_REPOSITORY, ENV_GITHUB_SHA, ENV_GITHUB_TOKEN,
+    GITHUB_CHECKS_MAX_ANNOTATIONS_PER_REQUEST, GITHUB_CHECKS_MAX_OUTPUT_CHARS, GithubCheckTarget,
+    GithubChecksClient, GithubChecksError, GithubPullRequestEventContext, GithubPullRequestFetcher,
+    GithubPullRequestMetadata, GithubPullRequestTarget, PublishedCheckRun,
+    ResolvedGithubPullRequest, is_pull_request_target_event, parse_pr_context_from_event_path,
+    parse_pr_event_json, resolve_github_check_target, resolve_github_check_target_with_options,
+    resolve_github_pr_filing,
 };
 pub use intake::{IntakeError, IntakeOptions, execute_intake, parse_unified_diff};
 pub use policy::{
