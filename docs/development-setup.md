@@ -194,10 +194,12 @@ This executes the identical offline, hermetic quality verification pipeline enfo
 1. License header validation (`./scripts/check-license.sh`)
 2. File size ceiling validation (`./scripts/check-file-size.sh`)
 3. Canon corpus taxonomy validation (`./scripts/check-canons.sh`)
-4. Code formatting verification (`cargo fmt --check`)
-5. Strict compiler lints (`cargo clippy --all-targets --all-features -- -D warnings`)
-6. Full unit and integration test suites (`cargo test`)
-7. Repository canon corpus validation (`cargo run --locked -- validate --all-canons --max-warnings 0`)
+4. Repository and CI script governance (`./scripts/check-scripts.sh`)
+5. Deterministic JS and CSS linting & formatting (`./scripts/check-assets.sh`)
+6. Code formatting verification (`cargo fmt --check`)
+7. Strict compiler lints (`cargo clippy --all-targets --all-features -- -D warnings`)
+8. Full unit and integration test suites (`cargo test`)
+9. Repository canon corpus validation (`cargo run --locked -- validate --all-canons --max-warnings 0`)
 
 ### Shift-Left Pre-Flight & Live Canon Auditing
 

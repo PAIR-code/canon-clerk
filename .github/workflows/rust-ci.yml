@@ -23,6 +23,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Rust toolchain
         run: rustup show active-toolchain --verbose
@@ -50,6 +52,18 @@ jobs:
 
       - name: Check repo and CI scripts
         run: ./scripts/check-scripts.sh
+
+      - name: Cache Biome binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin/biome
+          key: ${{ runner.os }}-biome-2.6.11-c94c3ec02725db5bbeef2904990238f0321e8ba7c6a9f98b94f294719b0d3173
+
+      - name: Install and verify Biome
+        run: ./scripts/install-biome.sh
+
+      - name: Check JS and CSS assets
+        run: ./scripts/check-assets.sh
 
       - name: Check code formatting
         run: cargo fmt --check
