@@ -13,9 +13,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# Validates a downloaded PR Audit artifact (report.html + pr-number.txt),
-# publishes it to reports/pr-<number>/index.html on the gh-pages branch,
-# and prunes stale PR reports beyond MAX_REPORTS (default: 50).
+# Validates a downloaded Canon Clerk artifact (report.html + pr-number.txt) and RUN_ID,
+# publishes it to reports/pr-<number>/<run-id>/index.html on the gh-pages branch
+# (with a latest redirect at reports/pr-<number>/index.html), and prunes stale per-run
+# reports beyond MAX_REPORTS (default: 200).
 #
 # Architectural rationale for native git over standard Pages actions:
 # - Third-party deploy actions are forbidden by .canons/third-party-github-apps-are-forbidden.canon.md.
@@ -27,7 +28,7 @@
 set -euo pipefail
 
 ARTIFACT_DIR="${ARTIFACT_DIR:-audit-artifact}"
-MAX_REPORTS="${MAX_REPORTS:-50}"
+MAX_REPORTS="${MAX_REPORTS:-200}"
 PAGES_DIR="${PAGES_DIR:-pages-repo}"
 
 REPORT_FILE="${ARTIFACT_DIR}/report.html"
@@ -41,6 +42,12 @@ fi
 PR_NUMBER="$(tr -d '[:space:]' < "${PR_FILE}")"
 if [[ ! "${PR_NUMBER}" =~ ^[1-9][0-9]*$ ]]; then
   echo "Error: invalid PR number in ${PR_FILE}." >&2
+  exit 1
+fi
+
+: "${RUN_ID:?RUN_ID must be set}"
+if [[ ! "${RUN_ID}" =~ ^[1-9][0-9]*$ ]]; then
+  echo "Error: RUN_ID must be a positive integer." >&2
   exit 1
 fi
 
@@ -79,27 +86,48 @@ else
 fi
 
 touch .nojekyll
-mkdir -p "reports/pr-${PR_NUMBER}"
-cp "${REPORT_ABS}" "reports/pr-${PR_NUMBER}/index.html"
+mkdir -p "reports/pr-${PR_NUMBER}/${RUN_ID}"
+cp "${REPORT_ABS}" "reports/pr-${PR_NUMBER}/${RUN_ID}/index.html"
+cat > "reports/pr-${PR_NUMBER}/index.html" <<EOF
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="refresh" content="0; url=./${RUN_ID}/">
+  <title>PR #${PR_NUMBER} Latest Audit Report</title>
+</head>
+<body>
+  <p>Redirecting to <a href="./${RUN_ID}/">latest audit report (run ${RUN_ID})</a>...</p>
+</body>
+</html>
+EOF
 
-# Retain the most recent MAX_REPORTS PR reports (by numeric PR number),
+# Retain the most recent MAX_REPORTS per-run reports (sorted by numeric run ID descending),
 # always preserving the report just published.
 if [ -d reports ]; then
-  find reports -mindepth 1 -maxdepth 1 -type d -name 'pr-*' -printf '%f\n' \
-    | sed -n 's/^pr-\([0-9][0-9]*\)$/\1/p' \
-    | sort -rn \
+  find reports -mindepth 2 -maxdepth 2 -type d -path 'reports/pr-*/*' -printf '%P\n' \
+    | awk -F/ '$1 ~ /^pr-[1-9][0-9]*$/ && $2 ~ /^[1-9][0-9]*$/ { print $2 "\t" $0 }' \
+    | sort -t$'\t' -k1,1rn \
     | tail -n +$((MAX_REPORTS + 1)) \
-    | while read -r old_pr; do
-        if [ "${old_pr}" != "${PR_NUMBER}" ]; then
-          rm -rf "reports/pr-${old_pr}"
+    | while IFS=$'\t' read -r _ old_rel; do
+        if [ "${old_rel}" != "pr-${PR_NUMBER}/${RUN_ID}" ]; then
+          rm -rf "reports/${old_rel}"
         fi
       done
+
+  # Remove pr-<number> directories that no longer contain any per-run report directories.
+  find reports -mindepth 1 -maxdepth 1 -type d -name 'pr-*' | while read -r pr_dir; do
+    if [ "${pr_dir}" != "reports/pr-${PR_NUMBER}" ] \
+      && [ -z "$(find "${pr_dir}" -mindepth 1 -maxdepth 1 -type d -print -quit)" ]; then
+      rm -rf "${pr_dir}"
+    fi
+  done
 fi
 
 git add -A .nojekyll reports
 if git diff --cached --quiet; then
-  echo "No report changes to publish for PR #${PR_NUMBER}."
+  echo "No report changes to publish for PR #${PR_NUMBER} (run ${RUN_ID})."
 else
-  git commit -m "chore(pages): publish PR #${PR_NUMBER} audit report"
+  git commit -m "chore(pages): publish PR #${PR_NUMBER} run ${RUN_ID} audit report"
   git "${GIT_AUTH[@]}" push origin gh-pages
 fi

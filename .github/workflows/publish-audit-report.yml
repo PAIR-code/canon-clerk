@@ -44,5 +44,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          MAX_REPORTS: "50"
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          MAX_REPORTS: "200"
         run: ./.github/scripts/publish-audit-report.sh
