@@ -47,9 +47,19 @@ check_line() {
 
 # Collect all tracked or untracked .rs, .js, and .css files, ignoring target/ and ignored patterns
 if command -v git >/dev/null 2>&1 && [ -e "$REPO_ROOT/.git" ]; then
-    SOURCE_FILES="$(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard -- '*.rs' '*.js' '*.css' 2>/dev/null || true)"
+    SOURCE_FILES="$(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard -- '*.rs' '*.js' '*.css')"
 else
-    SOURCE_FILES="$(cd "$REPO_ROOT" && find src tests \( -name '*.rs' -o -name '*.js' -o -name '*.css' \) 2>/dev/null || true)"
+    set --
+    for dir in src tests; do
+        if [ -d "$REPO_ROOT/$dir" ]; then
+            set -- "$@" "$dir"
+        fi
+    done
+    if [ "$#" -gt 0 ]; then
+        SOURCE_FILES="$(cd "$REPO_ROOT" && find "$@" \( -name '*.rs' -o -name '*.js' -o -name '*.css' \))"
+    else
+        SOURCE_FILES=""
+    fi
 fi
 
 if [ -z "$SOURCE_FILES" ]; then
