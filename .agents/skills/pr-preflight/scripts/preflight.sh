@@ -68,9 +68,9 @@ flush_shunted() {
       TAIL_LINES=60
     fi
     tail -n "$TAIL_LINES" "$SHUNTED_LOG"
-    echo ""
-    echo "[OUTPUT TRUNCATED: ${STEP_NAME} output (${SIZE} bytes) exceeds 8KB limit]"
-    echo "Complete ${STEP_NAME} log written to: ${SHUNTED_LOG}"
+    echo "" >&2
+    echo "[OUTPUT TRUNCATED: ${STEP_NAME} output (${SIZE} bytes) exceeds 8KB limit]" >&2
+    echo "Complete ${STEP_NAME} log written to: ${SHUNTED_LOG}" >&2
   else
     cat "$LOG_PATH"
     rm -f "$LOG_PATH"
@@ -224,7 +224,7 @@ if [ "$RUN_CHECKS" = true ]; then
     exit "$RC"
   fi
 else
-  echo "Offline checks skipped (--no-checks)."
+  echo "Offline checks skipped (--no-checks)." >&2
 fi
 
 # 3. Resolve merge-base for conditional checks and live canon audit
