@@ -1,6 +1,5 @@
 #!/bin/sh
 set -e
-set -x
 
 # Copyright 2026 Google LLC
 #
@@ -46,18 +45,31 @@ trap cleanup_tmp EXIT
 trap 'cleanup_tmp; exit 130' INT
 trap 'cleanup_tmp; exit 143' TERM
 
+echo_cmd() {
+  printf '+' >&2
+  for arg in "$@"; do
+    printf ' %s' "$arg" >&2
+  done
+  printf '\n' >&2
+}
+
 flush_shunted() {
   LOG_PATH="$1"
   STEP_NAME="$2"
+  MODE="${3:-full}"
   SIZE="$(wc -c < "$LOG_PATH" | tr -d ' ')"
   if [ "$SIZE" -gt 8192 ]; then
     SHUNTED_LOG="/tmp/pr-preflight-${STEP_NAME}-$(date +%s).log"
     mv "$LOG_PATH" "$SHUNTED_LOG"
     ACTIVE_TMP=""
-    tail -n 60 "$SHUNTED_LOG"
-    echo ""
-    echo "[OUTPUT TRUNCATED: ${STEP_NAME} output (${SIZE} bytes) exceeds 8KB limit]"
-    echo "Complete ${STEP_NAME} log written to: ${SHUNTED_LOG}"
+    if [ "$MODE" = "compact" ]; then
+      echo "[${STEP_NAME} passed (${SIZE} bytes); complete log written to: ${SHUNTED_LOG}]"
+    else
+      tail -n 60 "$SHUNTED_LOG"
+      echo ""
+      echo "[OUTPUT TRUNCATED: ${STEP_NAME} output (${SIZE} bytes) exceeds 8KB limit]"
+      echo "Complete ${STEP_NAME} log written to: ${SHUNTED_LOG}"
+    fi
   else
     cat "$LOG_PATH"
     rm -f "$LOG_PATH"
@@ -67,27 +79,34 @@ flush_shunted() {
 
 print_help() {
   cat <<EOF
-Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [--audit | --no-audit] [--allow-missing-zizmor] [-- <extra audit args>]
+Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [--checks | --no-checks] [--audit | --no-audit] [--allow-missing-zizmor] [-- <extra audit args>]
 
 Runs Canon Clerk shift-left pre-flight checks in fail-fast order: PR title
 validation, offline CI parity checks, conditional metadata/workflow checks,
 and live canon-clerk audit against the upstream/main merge-base (rendering
 an interactive HTML report to /tmp/pr-preflight-report-<timestamp>.html).
 
-Options:
+PR Metadata Options:
   --pr-title <title>          Validate PR title against pr-title-lint.yml and forward to audit
   --pr-body <text>            Forward PR body text to canon-clerk audit
   --pr-body-file <path | ->   Forward PR body file path (or '-' for stdin) to canon-clerk audit
+
+Execution Phase Options:
+  --checks                    Run offline deterministic and conditional checks (default)
+  --no-checks                 Skip offline deterministic and conditional checks (use only after checks passed on this commit)
   --audit                     Run live canon-clerk audit after deterministic checks (default)
   --no-audit                  Disable live canon-clerk audit (run deterministic checks only)
   --allow-missing-zizmor      Warn instead of failing when zizmor is not installed and workflows changed
                               (fallback env: CANON_CLERK_ALLOW_MISSING_ZIZMOR=1)
+
+General Options:
   -h, --help                  Show this help message and exit
 
 Examples:
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)"
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)" --pr-body-file /tmp/pr-body.md
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "chore(agents): update preflight (#428)" --no-audit
+  ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "chore(agents): update preflight (#428)" --no-checks
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)" -- --provider google
 EOF
 }
@@ -102,6 +121,7 @@ cd "$REPO_ROOT"
 PR_TITLE=""
 PR_BODY=""
 PR_BODY_FILE=""
+RUN_CHECKS=true
 RUN_AUDIT=true
 ALLOW_MISSING_ZIZMOR="${CANON_CLERK_ALLOW_MISSING_ZIZMOR:-0}"
 
@@ -131,6 +151,14 @@ while [ "$#" -gt 0 ]; do
       PR_BODY_FILE="$2"
       shift 2
       ;;
+    --checks)
+      RUN_CHECKS=true
+      shift
+      ;;
+    --no-checks)
+      RUN_CHECKS=false
+      shift
+      ;;
     --audit)
       RUN_AUDIT=true
       shift
@@ -159,6 +187,11 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+if [ "$RUN_CHECKS" = false ] && [ "$RUN_AUDIT" = false ]; then
+  echo "Error: --no-checks and --no-audit cannot be combined because no pre-flight phase would run. Use --no-audit for offline checks only, --no-checks for live audit only, or './scripts/check-pr-title.sh' for title validation alone." >&2
+  exit 2
+fi
+
 if [ -n "$PR_BODY" ] && [ -n "$PR_BODY_FILE" ]; then
   echo "Error: --pr-body and --pr-body-file are mutually exclusive. Pass either '--pr-body \"<text>\"' or '--pr-body-file <path>', not both." >&2
   exit 2
@@ -170,20 +203,27 @@ if [ "$PR_BODY_FILE" = "-" ]; then
 fi
 
 # 1. PR title validation (fail fast before building/testing)
-set -x
 if [ -n "$PR_TITLE" ]; then
+  echo_cmd ./scripts/check-pr-title.sh "$PR_TITLE"
   ./scripts/check-pr-title.sh "$PR_TITLE"
 fi
 
 # 2. Deterministic offline CI parity checks (shunt >8KB output)
-ACTIVE_TMP="$(mktemp /tmp/pr-preflight-check.XXXXXX)"
-set +e
-./scripts/check.sh > "$ACTIVE_TMP" 2>&1
-RC=$?
-set -e
-flush_shunted "$ACTIVE_TMP" check
-if [ "$RC" -ne 0 ]; then
-  exit "$RC"
+if [ "$RUN_CHECKS" = true ]; then
+  ACTIVE_TMP="$(mktemp /tmp/pr-preflight-check.XXXXXX)"
+  echo_cmd ./scripts/check.sh
+  set +e
+  ./scripts/check.sh > "$ACTIVE_TMP" 2>&1
+  RC=$?
+  set -e
+  if [ "$RC" -eq 0 ]; then
+    flush_shunted "$ACTIVE_TMP" check compact
+  else
+    flush_shunted "$ACTIVE_TMP" check full
+    exit "$RC"
+  fi
+else
+  echo "Offline checks skipped (--no-checks)."
 fi
 
 # 3. Resolve merge-base for conditional checks and live canon audit
@@ -201,34 +241,42 @@ else
 fi
 
 BASE_COMMIT="$(git merge-base "$BASE_REF" HEAD)"
-CHANGED_FILES="$(git diff --name-only "$BASE_COMMIT")"
 
 # 4. Conditional checks based on modified paths
-if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^\.github/(settings\.json|scripts/repo_settings\.py|workflows/repo-metadata-check\.yml)$'; then
-  python3 .github/scripts/repo_settings.py check
-fi
+if [ "$RUN_CHECKS" = true ]; then
+  CHANGED_FILES="$(git diff --name-only "$BASE_COMMIT")"
 
-WORKFLOW_FILES="$(printf '%s\n' "$CHANGED_FILES" | grep -E '^\.github/workflows/.*\.ya?ml$' || true)"
-if [ -n "$WORKFLOW_FILES" ]; then
-  if command -v zizmor >/dev/null 2>&1; then
-    ACTIVE_TMP="$(mktemp /tmp/pr-preflight-zizmor.XXXXXX)"
-    set +e
-    # .github/workflows/*.yml paths are space-free and POSIX sh lacks arrays.
-    # shellcheck disable=SC2086
-    zizmor --no-progress $WORKFLOW_FILES > "$ACTIVE_TMP" 2>&1
-    RC=$?
-    set -e
-    flush_shunted "$ACTIVE_TMP" zizmor
-    if [ "$RC" -ne 0 ]; then
-      exit "$RC"
+  if printf '%s\n' "$CHANGED_FILES" | grep -Eq '^\.github/(settings\.json|scripts/repo_settings\.py|workflows/repo-metadata-check\.yml)$'; then
+    echo_cmd python3 .github/scripts/repo_settings.py check
+    python3 .github/scripts/repo_settings.py check
+  fi
+
+  WORKFLOW_FILES="$(printf '%s\n' "$CHANGED_FILES" | grep -E '^\.github/workflows/.*\.ya?ml$' || true)"
+  if [ -n "$WORKFLOW_FILES" ]; then
+    if command -v zizmor >/dev/null 2>&1; then
+      ACTIVE_TMP="$(mktemp /tmp/pr-preflight-zizmor.XXXXXX)"
+      # .github/workflows/*.yml paths are space-free and POSIX sh lacks arrays.
+      # shellcheck disable=SC2086
+      echo_cmd zizmor --no-progress $WORKFLOW_FILES
+      set +e
+      # shellcheck disable=SC2086
+      zizmor --no-progress $WORKFLOW_FILES > "$ACTIVE_TMP" 2>&1
+      RC=$?
+      set -e
+      if [ "$RC" -eq 0 ]; then
+        flush_shunted "$ACTIVE_TMP" zizmor compact
+      else
+        flush_shunted "$ACTIVE_TMP" zizmor full
+        exit "$RC"
+      fi
+    elif [ "$ALLOW_MISSING_ZIZMOR" = "1" ] || [ "$ALLOW_MISSING_ZIZMOR" = "true" ]; then
+      echo "Warning: zizmor not found on PATH; skipping workflow security scan (--allow-missing-zizmor / CANON_CLERK_ALLOW_MISSING_ZIZMOR=1)." >&2
+    else
+      echo "Error: Workflow files changed, and zizmor is required for CI parity but was not found on PATH." >&2
+      echo "  Install via 'cargo install --locked zizmor' or 'brew install zizmor'." >&2
+      echo "  To opt out explicitly, pass '--allow-missing-zizmor' or set CANON_CLERK_ALLOW_MISSING_ZIZMOR=1." >&2
+      exit 1
     fi
-  elif [ "$ALLOW_MISSING_ZIZMOR" = "1" ] || [ "$ALLOW_MISSING_ZIZMOR" = "true" ]; then
-    echo "Warning: zizmor not found on PATH; skipping workflow security scan (--allow-missing-zizmor / CANON_CLERK_ALLOW_MISSING_ZIZMOR=1)." >&2
-  else
-    echo "Error: Workflow files changed, and zizmor is required for CI parity but was not found on PATH." >&2
-    echo "  Install via 'cargo install --locked zizmor' or 'brew install zizmor'." >&2
-    echo "  To opt out explicitly, pass '--allow-missing-zizmor' or set CANON_CLERK_ALLOW_MISSING_ZIZMOR=1." >&2
-    exit 1
   fi
 fi
 
@@ -239,6 +287,7 @@ if [ "$RUN_AUDIT" = false ]; then
 fi
 
 DIFF_FILE="$(mktemp /tmp/pr-preflight-diff.XXXXXX)"
+echo_cmd git diff "$BASE_COMMIT"
 git diff "$BASE_COMMIT" > "$DIFF_FILE"
 
 if [ ! -s "$DIFF_FILE" ]; then
@@ -278,14 +327,16 @@ fi
 ACTIVE_TMP="$(mktemp /tmp/pr-preflight-audit.XXXXXX)"
 set +e
 if [ -n "${CANON_CLERK_BIN:-}" ]; then
+  echo_cmd "$CANON_CLERK_BIN" audit "$@"
   "$CANON_CLERK_BIN" audit "$@" < "$DIFF_FILE" > "$ACTIVE_TMP" 2>&1
   RC=$?
 else
+  echo_cmd cargo run --locked -- audit "$@"
   cargo run --locked -- audit "$@" < "$DIFF_FILE" > "$ACTIVE_TMP" 2>&1
   RC=$?
 fi
 set -e
-flush_shunted "$ACTIVE_TMP" audit
+flush_shunted "$ACTIVE_TMP" audit full
 
 if [ -n "$CASELOAD_FILE" ] && [ -s "$CASELOAD_FILE" ]; then
   REPORT_HTML="/tmp/pr-preflight-report-$(date +%s).html"
@@ -295,17 +346,18 @@ if [ -n "$CASELOAD_FILE" ] && [ -s "$CASELOAD_FILE" ]; then
     set -- "$CASELOAD_FILE" -o "$REPORT_HTML"
   fi
   ACTIVE_TMP="$(mktemp /tmp/pr-preflight-report-log.XXXXXX)"
-  set -x
   set +e
   if [ -n "${CANON_CLERK_BIN:-}" ]; then
+    echo_cmd "$CANON_CLERK_BIN" report "$@"
     "$CANON_CLERK_BIN" report "$@" > "$ACTIVE_TMP" 2>&1
     REPORT_RC=$?
   else
+    echo_cmd cargo run --locked -- report "$@"
     cargo run --locked -- report "$@" > "$ACTIVE_TMP" 2>&1
     REPORT_RC=$?
   fi
   set -e
-  flush_shunted "$ACTIVE_TMP" report
+  flush_shunted "$ACTIVE_TMP" report full
   if [ "$REPORT_RC" -eq 0 ]; then
     echo "Interactive HTML audit report written to: ${REPORT_HTML}"
   else

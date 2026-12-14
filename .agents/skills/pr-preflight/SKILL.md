@@ -47,6 +47,12 @@ Executes in fail-fast order:
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
   --pr-title "feat(cli): add output format flag (#123)" \
   --no-audit
+
+# Live audit + report only (ONLY after offline checks have already passed on this commit,
+# e.g. retrying unsandboxed after a sandboxed `--no-audit` run):
+./.agents/skills/pr-preflight/scripts/preflight.sh \
+  --pr-title "feat(cli): add output format flag (#123)" \
+  --no-checks
 ```
 
 ### Standalone PR Title Check
@@ -61,9 +67,9 @@ To validate a candidate PR title alone before calling `gh pr create` or `gh pr e
 
 ## Operational Invariants
 
-1. **Run the Full Pre-Flight (Including Live Audit) Before Pushing or Opening a PR:** Always execute `preflight.sh` *without* `--no-audit` before pushing or creating a pull request so semantic canon violations are caught locally rather than in CI. Reserve `--no-audit` strictly for fast inner-loop iteration on deterministic checks.
+1. **Run Both Phases (Offline Checks + Live Audit) Before Pushing or Opening a PR:** Always ensure both offline checks (`--checks`, default) and live audit (`--audit`, default) pass on the current commit before pushing or creating a pull request so semantic canon violations are caught locally rather than in CI. Reserve `--no-audit` for fast inner-loop iteration (or sandboxed offline verification), and reserve `--no-checks` strictly for running the live audit + report phase after offline checks have already passed on the exact same commit (for example, retrying unsandboxed after a sandboxed `--no-audit` run).
 2. **Stage or Commit New Files First:** `preflight.sh` diffs tracked files against the `upstream/main` merge-base (`git diff <merge-base>`). Stage new files with `git add` (or commit them) before running `preflight.sh` so they are included in the audit diff.
 3. **Always Pass `--pr-title` Before Opening a PR:** Passing `--pr-title` catches invalid Conventional Commit types/scopes locally and prevents PR-title canons from being pruned during `canon-clerk audit`.
-4. **Inspect Shunted Logs on Failure:** Output exceeding 8KB is automatically shunted to `/tmp/pr-preflight-<step>-<timestamp>.log`; inspect the full file rather than re-running individual commands blindly.
+4. **Inspect Shunted Logs on Failure:** Output exceeding 8KB is automatically shunted to `/tmp/pr-preflight-<step>-<timestamp>.log`; passing intermediate steps (`check`, `zizmor`) emit only the shunted path to preserve stdout budget for the final audit verdict, while failures and audit output include a raw tail plus the full log path. Inspect the full file rather than re-running individual commands blindly.
 5. **Surface Interactive HTML Audit Reports as Artifacts:** After a live audit completes (pass or fail), `preflight.sh` writes a self-contained HTML report to `/tmp/pr-preflight-report-<timestamp>.html` and prints its path for user inspection. If the host harness supports rendered HTML artifact storage/previews, publish the generated HTML verbatim (preserving its inline-script CSP hash) as a user-facing artifact rather than merely linking the `/tmp` file (which opens raw HTML source in most IDEs); otherwise, share the `/tmp` path directly.
 6. **PR Body Hygiene:** Before running `gh pr create`, ensure the PR body omits CI checklists and file-by-file diff narration.
