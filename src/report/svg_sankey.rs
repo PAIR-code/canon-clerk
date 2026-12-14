@@ -331,7 +331,7 @@ fn write_sankey_headers(
     };
     let mut headers = Vec::with_capacity(col_x.len());
     if has_corpus {
-        headers.push(("corpus", "0 tok".to_string()));
+        headers.push(("corpus", String::new()));
     }
     headers.extend([
         ("discover", stage_time(PipelineStage::Discover)),
@@ -709,6 +709,7 @@ mod tests {
         let (view_w, _) = extract_viewbox(&svg);
         assert!((view_w - CORPUS_VIEWBOX_W).abs() < 0.5);
         assert!(svg.contains(">corpus<"));
+        assert!(!svg.contains(">0 tok<"));
         assert!(svg.contains(">un-triggered<"));
         assert_no_vertical_overlap(&svg);
 
