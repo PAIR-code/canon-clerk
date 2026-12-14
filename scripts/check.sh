@@ -45,6 +45,11 @@ Options:
   --allow-missing-biome       Warn instead of failing when biome is not installed
                               (fallback env: CANON_CLERK_ALLOW_MISSING_BIOME=1)
   -h, --help                  Show this help message and exit
+
+Examples:
+  ./scripts/check.sh
+  ./scripts/check.sh --allow-missing-biome
+  CANON_CLERK_ALLOW_MISSING_BIOME=1 ./scripts/check.sh
 EOF
             exit 0
             ;;
