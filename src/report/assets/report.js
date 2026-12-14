@@ -1,4 +1,5 @@
 (() => {
+  // biome-ignore lint/suspicious/noRedundantUseStrict: inlined in a classic <script> tag
   "use strict";
 
   const tip = document.getElementById("svg-tip");
