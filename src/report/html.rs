@@ -28,6 +28,14 @@ use std::fmt::Write as _;
 const REPORT_CSS: &str = include_str!("assets/report.css");
 const REPORT_JS: &str = include_str!("assets/report.js");
 
+// fn old_legacy_renderer(title: &str) -> String {
+//     let mut html = String::new();
+//     html.push_str("<html><body><h1>");
+//     html.push_str(title);
+//     html.push_str("</h1></body></html>");
+//     html
+// }
+
 /// Renders a [`ReportModel`] into a self-contained HTML document with inline SVG charts.
 pub fn render_html(model: &ReportModel) -> String {
     let mut out = String::with_capacity(16 * 1024);
