@@ -51,6 +51,14 @@ jobs:
       - name: Check repo and CI scripts
         run: ./scripts/check-scripts.sh
 
+      - name: Set up Biome
+        uses: biomejs/setup-biome@77af1e9ce0cc32955e83b0c3e30c28ae3b81cab7 # v2.8.0
+        with:
+          version: "2.6.11"
+
+      - name: Check JS and CSS assets
+        run: ./scripts/check-assets.sh
+
       - name: Check code formatting
         run: cargo fmt --check
 

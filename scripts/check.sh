@@ -20,6 +20,41 @@ set -e
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$REPO_ROOT"
 
+CHECK_SCRIPTS_ARGS=""
+CHECK_ASSETS_ARGS=""
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --allow-missing-shellcheck)
+            CHECK_SCRIPTS_ARGS="--allow-missing-shellcheck"
+            shift
+            ;;
+        --allow-missing-biome)
+            CHECK_ASSETS_ARGS="--allow-missing-biome"
+            shift
+            ;;
+        -h|--help)
+            cat <<EOF
+Usage: $0 [--allow-missing-shellcheck] [--allow-missing-biome]
+
+Unified local check script providing parity with GitHub Actions CI.
+
+Options:
+  --allow-missing-shellcheck  Warn instead of failing when shellcheck is not installed
+                              (fallback env: CANON_CLERK_ALLOW_MISSING_SHELLCHECK=1)
+  --allow-missing-biome       Warn instead of failing when biome is not installed
+                              (fallback env: CANON_CLERK_ALLOW_MISSING_BIOME=1)
+  -h, --help                  Show this help message and exit
+EOF
+            exit 0
+            ;;
+        *)
+            echo "Error: Unknown argument '$1'. Run '$0 --help' for valid options." >&2
+            exit 2
+            ;;
+    esac
+done
+
 # Ensure standard Rust toolchain paths are included if available
 if [ -d "$HOME/.cargo/bin" ]; then
     export PATH="$HOME/.cargo/bin:$PATH"
@@ -34,29 +69,40 @@ if [ -z "${RUSTFLAGS+set}" ] && command -v mold >/dev/null 2>&1; then
     export RUSTFLAGS="-C link-arg=-fuse-ld=mold"
 fi
 
-echo "=== 1/8: Checking License Headers ==="
+echo "=== 1/9: Checking License Headers ==="
 ./scripts/check-license.sh
 
-echo "=== 2/8: Checking File Size Bounds ==="
+echo "=== 2/9: Checking File Size Bounds ==="
 ./scripts/check-file-size.sh
 
-echo "=== 3/8: Checking Canon Corpus Taxonomy ==="
+echo "=== 3/9: Checking Canon Corpus Taxonomy ==="
 ./scripts/check-canons.sh
 
-echo "=== 4/8: Checking Repo & CI Scripts ==="
-./scripts/check-scripts.sh
+echo "=== 4/9: Checking Repo & CI Scripts ==="
+if [ -n "$CHECK_SCRIPTS_ARGS" ]; then
+    ./scripts/check-scripts.sh "$CHECK_SCRIPTS_ARGS"
+else
+    ./scripts/check-scripts.sh
+fi
 
-echo "=== 5/8: Checking Code Formatting ==="
+echo "=== 5/9: Checking JS & CSS Assets (Biome) ==="
+if [ -n "$CHECK_ASSETS_ARGS" ]; then
+    ./scripts/check-assets.sh "$CHECK_ASSETS_ARGS"
+else
+    ./scripts/check-assets.sh
+fi
+
+echo "=== 6/9: Checking Code Formatting ==="
 cargo fmt --check
 
-echo "=== 6/8: Running Clippy Lints ==="
+echo "=== 7/9: Running Clippy Lints ==="
 cargo clippy --all-targets --all-features -- -D warnings
 
-echo "=== 7/8: Running Test Suite (CI-env canary) ==="
+echo "=== 8/9: Running Test Suite (CI-env canary) ==="
 # Canary: inject GITHUB_ACTIONS=true so any test leaking ambient CI env fails locally.
 GITHUB_ACTIONS=true cargo test
 
-echo "=== 8/8: Validating Repository Canons ==="
+echo "=== 9/9: Validating Repository Canons ==="
 cargo run --locked -- validate --all-canons --max-warnings 0
 
 echo ""
