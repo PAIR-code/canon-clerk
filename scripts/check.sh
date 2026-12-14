@@ -108,9 +108,10 @@ cargo fmt --check
 echo "=== 7/9: Running Clippy Lints ==="
 cargo clippy --all-targets --all-features -- -D warnings
 
-echo "=== 8/9: Running Test Suite (CI-env canary) ==="
-# Canary: inject GITHUB_ACTIONS=true so any test leaking ambient CI env fails locally.
-GITHUB_ACTIONS=true cargo test
+echo "=== 8/9: Running Test Suite (CI-env & credential canary) ==="
+# Canary: inject GITHUB_ACTIONS=true and a bogus GEMINI_API_KEY so any test leaking
+# ambient CI flags or provider credentials fails deterministically in both local and CI runs.
+GITHUB_ACTIONS=true GEMINI_API_KEY=canary-unisolated-test-key cargo test
 
 echo "=== 9/9: Validating Repository Canons ==="
 cargo run --locked -- validate --all-canons --max-warnings 0
