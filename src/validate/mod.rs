@@ -1091,15 +1091,15 @@ See also [external](https://example.com), [anchor](#local), and `[inline](docs/i
         fn test_cross_realm_same_id_coexists_without_duplicate_canon_id_error() {
             let ws = WorkspaceSnapshot::new()
                 .with_canon_markdown(
-                    "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\n---\nLocal CLI flags MUST use positive polarity.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\n---\nLocal boolean CLI flags MUST use positive polarity.\n",
                     &ParseCanonOptions::with_source_ref(
-                        ".canons/cli-flags-must-use-positive-polarity.md",
+                        ".canons/boolean-cli-flags-must-use-positive-polarity.md",
                     ),
                 )
                 .with_canon_markdown(
-                    "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\n---\nBuilt-in CLI flags MUST use positive polarity.\n",
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\n---\nBuilt-in boolean CLI flags MUST use positive polarity.\n",
                     &ParseCanonOptions::with_source_ref(
-                        "builtin:cli/cli-flags-must-use-positive-polarity",
+                        "builtin:cli/boolean-cli-flags-must-use-positive-polarity",
                     ),
                 );
             let caseload = Caseload::new().with_discovery(CaseloadDiscovery {
@@ -1107,8 +1107,8 @@ See also [external](https://example.com), [anchor](#local), and `[inline](docs/i
                 target_files: Vec::new(),
                 policy_files: Vec::new(),
                 candidate_canons: vec![
-                    ".canons/cli-flags-must-use-positive-polarity.md".to_string(),
-                    "builtin:cli/cli-flags-must-use-positive-polarity".to_string(),
+                    ".canons/boolean-cli-flags-must-use-positive-polarity.md".to_string(),
+                    "builtin:cli/boolean-cli-flags-must-use-positive-polarity".to_string(),
                 ],
                 active_exhibits: ActiveExhibits::default(),
                 triggers_join: BTreeMap::new(),

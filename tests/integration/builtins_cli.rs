@@ -35,7 +35,7 @@ fn test_cli_builtins_toggle_filtering_and_caseload_roundtrip() {
     assert!(
         with_cands
             .iter()
-            .any(|c| c == "builtin:cli/cli-flags-must-use-positive-polarity")
+            .any(|c| c == "builtin:cli/boolean-cli-flags-must-use-positive-polarity")
     );
     assert!(
         with_cands

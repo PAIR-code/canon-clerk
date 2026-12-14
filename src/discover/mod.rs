@@ -719,7 +719,7 @@ mod tests {
             );
             assert!(
                 ws.canons
-                    .contains_key("builtin:cli/cli-flags-must-use-positive-polarity")
+                    .contains_key("builtin:cli/boolean-cli-flags-must-use-positive-polarity")
             );
 
             let intake = CaseloadIntake {
@@ -773,7 +773,7 @@ mod tests {
                 &DiscoverOptions {
                     all_canons: true,
                     canon_patterns: vec![
-                        "builtin:cli/cli-flags-must-use-positive-polarity".to_string(),
+                        "builtin:cli/boolean-cli-flags-must-use-positive-polarity".to_string(),
                     ],
                     include_builtins: true,
                     ..DiscoverOptions::default()
@@ -784,7 +784,7 @@ mod tests {
             .expect("exact builtin ref");
             assert_eq!(
                 exact.discovery.expect("disc").candidate_canons,
-                vec!["builtin:cli/cli-flags-must-use-positive-polarity".to_string()]
+                vec!["builtin:cli/boolean-cli-flags-must-use-positive-polarity".to_string()]
             );
 
             // 2. Exact ref with optional .canon.md suffix
@@ -792,7 +792,8 @@ mod tests {
                 &DiscoverOptions {
                     all_canons: true,
                     canon_patterns: vec![
-                        "builtin:cli/cli-flags-must-use-positive-polarity.canon.md".to_string(),
+                        "builtin:cli/boolean-cli-flags-must-use-positive-polarity.canon.md"
+                            .to_string(),
                     ],
                     include_builtins: true,
                     ..DiscoverOptions::default()
@@ -803,7 +804,7 @@ mod tests {
             .expect("exact builtin ref with .canon.md");
             assert_eq!(
                 exact_canon_md.discovery.expect("disc").candidate_canons,
-                vec!["builtin:cli/cli-flags-must-use-positive-polarity".to_string()]
+                vec!["builtin:cli/boolean-cli-flags-must-use-positive-polarity".to_string()]
             );
 
             // 2b. Plain .md suffix is strictly NOT stripped for builtin refs
@@ -811,7 +812,7 @@ mod tests {
                 &DiscoverOptions {
                     all_canons: true,
                     canon_patterns: vec![
-                        "builtin:cli/cli-flags-must-use-positive-polarity.md".to_string(),
+                        "builtin:cli/boolean-cli-flags-must-use-positive-polarity.md".to_string(),
                     ],
                     include_builtins: true,
                     ..DiscoverOptions::default()

@@ -110,7 +110,7 @@ fn test_cli_invalid_flag_exits_with_code_2() {
     assert_eq!(
         output.status.code(),
         Some(2),
-        "CLI argument errors must terminate with exit code 2 per cli-subcommands-must-standardize-usage-exit-codes"
+        "CLI argument errors must terminate with exit code 2 per hierarchical-cli-subcommands-must-standardize-usage-exit-codes"
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
