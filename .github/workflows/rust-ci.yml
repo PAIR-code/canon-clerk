@@ -60,19 +60,7 @@ jobs:
           key: ${{ runner.os }}-biome-2.6.11-c94c3ec02725db5bbeef2904990238f0321e8ba7c6a9f98b94f294719b0d3173
 
       - name: Install and verify Biome
-        env:
-          BIOME_VERSION: "2.6.11"
-          BIOME_SHA256: "c94c3ec02725db5bbeef2904990238f0321e8ba7c6a9f98b94f294719b0d3173"
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.local/bin"
-          BIN="$HOME/.local/bin/biome"
-          if [ ! -f "$BIN" ]; then
-            curl -fsSL "https://github.com/biomejs/biome/releases/download/%40biomejs%2Fbiome%40${BIOME_VERSION}/biome-linux-x64" -o "$BIN"
-          fi
-          printf '%s  %s\n' "$BIOME_SHA256" "$BIN" | sha256sum --check -
-          chmod +x "$BIN"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        run: ./scripts/install-biome.sh
 
       - name: Check JS and CSS assets
         run: ./scripts/check-assets.sh
