@@ -63,13 +63,14 @@ flush_shunted() {
     mv "$LOG_PATH" "$SHUNTED_LOG"
     ACTIVE_TMP=""
     if [ "$MODE" = "compact" ]; then
-      echo "[${STEP_NAME} passed (${SIZE} bytes); complete log written to: ${SHUNTED_LOG}]"
+      TAIL_LINES=5
     else
-      tail -n 60 "$SHUNTED_LOG"
-      echo ""
-      echo "[OUTPUT TRUNCATED: ${STEP_NAME} output (${SIZE} bytes) exceeds 8KB limit]"
-      echo "Complete ${STEP_NAME} log written to: ${SHUNTED_LOG}"
+      TAIL_LINES=60
     fi
+    tail -n "$TAIL_LINES" "$SHUNTED_LOG"
+    echo ""
+    echo "[OUTPUT TRUNCATED: ${STEP_NAME} output (${SIZE} bytes) exceeds 8KB limit]"
+    echo "Complete ${STEP_NAME} log written to: ${SHUNTED_LOG}"
   else
     cat "$LOG_PATH"
     rm -f "$LOG_PATH"
