@@ -25,8 +25,9 @@ mod survey;
 
 pub use content_matcher::{CompiledContentMatcher, ContentMatcher};
 pub use file_type::{
-    MAX_BINARY_SNIFF_BYTES, file_type_set_subsumes, file_type_subsumes, infer_glob_file_types,
-    is_binary_bytes, is_valid_file_type, matches_file_types, suggest_file_type,
+    MAX_BINARY_SNIFF_BYTES, file_type_set_subsumes, file_type_subsumes, glob_implies_ci_config,
+    infer_glob_file_types, is_binary_bytes, is_valid_file_type, matches_file_types,
+    suggest_file_type,
 };
 pub use path_chain::{
     CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyEntry, PathPolicyEntryError,

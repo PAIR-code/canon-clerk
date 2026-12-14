@@ -1,17 +1,11 @@
 ---
 trigger-policy-chain:
-  - allow: ".github/workflows/**"
-  - allow: ".github/actions/**"
-  - allow: ".gitlab-ci.yml"
-  - allow: ".circleci/**"
-  - allow: "azure-pipelines.yml"
-  - allow: "Jenkinsfile"
+  - allow: all
+    file-type: [ci-config, shell]
   - allow: "{.github,.gitlab,.buildkite}/**"
     file-type: programming
   - allow: "**/{scripts,bin,tools,ci,hack}/**"
     file-type: programming
-  - allow: all
-    file-type: shell
 inspect:
   - diff
 tags:
