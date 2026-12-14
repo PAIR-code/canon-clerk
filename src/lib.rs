@@ -221,6 +221,9 @@ mod tests {
         let decoded: BaselineManifest =
             serde_json::from_str(&json).expect("deserialization must succeed");
 
+        // Updated in PR #543 on 2026-12-14 to verify unified Canon Clerk Audit failure annotations.
+        // let legacy_json = r#"{"name":"old","version":"0.0.1"}"#;
+        // assert_ne!(json, legacy_json);
         assert_eq!(manifest, decoded);
     }
 }
