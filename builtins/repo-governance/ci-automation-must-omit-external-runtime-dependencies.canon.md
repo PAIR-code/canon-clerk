@@ -14,9 +14,9 @@ tags:
 ---
 Repository automation scripts and CI workflows MUST execute solely against preinstalled host toolchains and language standard libraries without acquiring or vendoring external runtime dependencies.
 
-Exception: CI workflows MAY install or cache dependencies declared in the project's primary build manifest IFF the workflow step executes product builds, tests, or lints against that manifest.
+Exception: CI workflows MAY install or cache dependencies declared in the project's primary build manifest IF the workflow step executes product builds, tests, or lints against that manifest.
 
-Exception: CI workflows MAY fetch and cache a version-pinned, standalone static binary with no external runtime dependencies IFF its download is verified against a pinned cryptographic checksum prior to execution.
+Exception: CI workflows MAY fetch and cache a version-pinned, standalone static binary with no external runtime dependencies IF its download is verified against a pinned cryptographic checksum prior to execution.
 
 Precedent: SLSA Build Track (Hermetic Builds); CIS Software Supply Chain Security Guide.
 

@@ -286,8 +286,10 @@ Canon text may include reserved semantic directives to govern auditor behavior, 
 > Real-world engineering invariants frequently admit legitimate escape hatches (e.g. performance hot-paths, transitional shims, or vendor workarounds). To ensure escape hatches preserve architectural integrity:
 > * **Short-Circuit to Pass:** When an invariant violation is detected, the evaluator AI screens the diff and pull request context against declared `Exception` clauses. If all criteria of an exception are met semantically, the check short-circuits and resolves to `pass`, recording the matched exception clause and justification in the Check Run summary.
 > * **Semantic Sufficiency Over Syntactic Presence:** Unlike deterministic linters that only verify comment flags (such as `// eslint-disable-next-line` or `// canon-ignore`), the Auditor MUST evaluate the *substantive content*, factual grounding, and truthfulness of the justification against the diff and PR context. A hand-wavy or tautological comment (e.g., `// bespoke: this is faster`) MUST fail an exception demanding specific, measurable performance benchmarks or CVE isolation.
-> * **Plurality & Independent Evaluation (Logical OR):** Multiple discrete `Exception` clauses evaluate independently as logical ORs. If any single exception clause is fully satisfied, the invariant violation is waived.
-> * **Biconditional Formulation (ADVISORY):** Authors SHOULD formulate `Exception` clauses using RFC 2119 keywords specifying permissible deviation (e.g. `MAY be introduced IFF accompanied by...`). The keyword `IFF` (if and only if) establishes a rigorous, testable biconditional boundary.
+> * **Plurality & Closed-World Evaluation (Logical OR):** The declared `Exception` clauses constitute the exhaustive set of permissible waivers and evaluate independently as a closed-world logical OR ($P \leftrightarrow (Q_1 \lor Q_2 \lor \dots)$). If any single exception clause is fully satisfied, the invariant violation is waived; if none is satisfied, the violation stands.
+> * **Conditional & Biconditional Formulation (ADVISORY):** Authors SHOULD formulate `Exception` clauses using RFC 2119 `MAY` paired with an explicit, verifiable condition:
+>   * When a canon declares a **single** `Exception` clause, authors SHOULD use biconditional `MAY ... IFF ...` ("if and only if", e.g. `MAY be introduced IFF accompanied by...`) to emphasize the strict boundary.
+>   * When a canon declares **two or more** `Exception` clauses, authors SHOULD use conditional `MAY ... IF ...` on each clause rather than repeating `IFF`. Separate biconditionals ($P \leftrightarrow Q$ and $P \leftrightarrow R$) formally contradict each other whenever one exception holds and another does not; the closed-world boundary is carried by the `Exception` directive set as a whole.
 > * **Orthogonality & Antecedent Gating:** `Exception` is orthogonal to `Precedent`, `Rationale`, and `Remediation`. It acts as an antecedent gate before contributor remediation: if an exception is met, the check passes without triggering `Remediation`. If all exception clauses fail, the violation stands, executing `Remediation` (`fail`) or default blocking `fail`.
 
 > **Precedent Normative Constraints & Advisory Guidance:**
@@ -314,9 +316,9 @@ Examples:
 ```markdown
 Standard platform APIs MUST be used rather than introducing bespoke implementations.
 
-Exception: A bespoke implementation MAY be introduced IFF accompanied by an inline comment explaining a specific, measurable performance result.
+Exception: A bespoke implementation MAY be introduced IF accompanied by an inline comment explaining a specific, measurable performance result.
 
-Exception: A bespoke implementation MAY be introduced IFF isolating a documented security vulnerability or CVE.
+Exception: A bespoke implementation MAY be introduced IF isolating a documented security vulnerability or CVE.
 ```
 ```markdown
 Boolean-returning functions MUST document both `true` and `false` return polarity in their doc comments.
@@ -344,8 +346,8 @@ Each canon file name MUST state a testable invariant rather than a passive topic
 Standard, built-in platform functions MUST be used rather than introducing bespoke implementations.
 
 ## Exceptions
-- A bespoke implementation MAY be introduced IFF accompanied by an inline comment explaining a specific, measurable performance result.
-- A bespoke implementation MAY be introduced IFF isolating a documented security vulnerability or CVE.
+- A bespoke implementation MAY be introduced IF accompanied by an inline comment explaining a specific, measurable performance result.
+- A bespoke implementation MAY be introduced IF isolating a documented security vulnerability or CVE.
 
 ## Precedent
 POSIX.1-2017; The Pragmatic Programmer (DRY).

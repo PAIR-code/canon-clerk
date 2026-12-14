@@ -703,8 +703,8 @@ Body text.";
 Standard platform functions MUST be used rather than introducing bespoke implementations.
 
 ## Exceptions
-- A bespoke implementation MAY be introduced IFF accompanied by a benchmark.
-- A bespoke implementation MAY be introduced IFF isolating a documented CVE.
+- A bespoke implementation MAY be introduced IF accompanied by a benchmark.
+- A bespoke implementation MAY be introduced IF isolating a documented CVE.
 
 ## Precedent
 POSIX.1-2017; The Pragmatic Programmer (DRY).
@@ -724,8 +724,8 @@ Replace custom utilities with platform equivalents.";
             assert_eq!(
                 body.exceptions,
                 vec![
-                    "A bespoke implementation MAY be introduced IFF accompanied by a benchmark.",
-                    "A bespoke implementation MAY be introduced IFF isolating a documented CVE.",
+                    "A bespoke implementation MAY be introduced IF accompanied by a benchmark.",
+                    "A bespoke implementation MAY be introduced IF isolating a documented CVE.",
                 ]
             );
             assert_eq!(
