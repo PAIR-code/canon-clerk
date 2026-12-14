@@ -12,6 +12,6 @@ Exception: A canon invariant MAY use `or` IFF it joins equivalent phrasings or s
 
 Precedent: Canon Format Specification (§5).
 
-Rationale: `Exception` directives provide structured logical `OR` with verifiable `IFF` conditions; embedding branching compliance paths inside the invariant clause conflates primary policy with exemptions and blurs audit verdicts.
+Rationale: `Exception` directives provide structured logical `OR` with verifiable conditional clauses; embedding branching compliance paths inside the invariant clause conflates primary policy with exemptions and blurs audit verdicts.
 
-**Remediation:** State one primary invariant and move each alternate compliance path into an `Exception` directive with an `IFF` condition, or split disjoint governed constructs into separate canon files.
+**Remediation:** State one primary invariant and move each alternate compliance path into an `Exception` directive with a verifiable condition (`MAY ... IFF ...` for one exception; `MAY ... IF ...` for multiple), or split disjoint governed constructs into separate canon files.

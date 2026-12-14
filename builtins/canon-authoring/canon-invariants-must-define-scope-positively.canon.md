@@ -10,4 +10,4 @@ Canon invariants MUST demarcate applicability positively by naming the governed 
 
 Rationale: In autoregressive relevance screening, listing orthogonal constructs inside an invariant seeds lexical token overlap with unrelated prompts and diffs (keyword priming), pulling orthogonal canons toward the decision boundary and inducing run-to-run flips.
 
-**Remediation:** Move genuine carve-outs for cases falling inside the governed construct's scope into a formal `Exception` directive (`MAY ... IFF ...`), and rely on positive subject specificity to exclude orthogonal constructs.
+**Remediation:** Move genuine carve-outs for cases falling inside the governed construct's scope into a formal `Exception` directive (`MAY ... IFF ...` for a single exception; `MAY ... IF ...` across multiple), and rely on positive subject specificity to exclude orthogonal constructs.

@@ -6,7 +6,7 @@ inspect:
 tags:
   - canon-authoring
 ---
-Canon `Exception` clauses MUST specify objective, verifiable conditions using RFC 2119 biconditional `MAY ... IFF ...` syntax rather than discretionary or subjective exemptions.
+Canon `Exception` clauses MUST specify objective, verifiable conditions using RFC 2119 conditional syntax (`MAY ... IFF ...` for a single exception; `MAY ... IF ...` across multiple exceptions) rather than discretionary or subjective exemptions.
 
 Precedent: RFC 2119; Canon Format Specification (§5).
 
