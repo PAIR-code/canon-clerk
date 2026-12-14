@@ -54,8 +54,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
           CHECK_RUN_ID: ${{ job.check_run_id }}
-        run: ./target/debug/canon-clerk audit --github-pr --publish-github-check --github-check-run-id "${CHECK_RUN_ID}" --on-missing-credentials skip --verbose --report-url "https://pair-code.github.io/canon-clerk/reports/pr-${PR_NUMBER}/" --output-caseload caseload.json --log-file telemetry.jsonl
+        run: ./target/debug/canon-clerk audit --github-pr --publish-github-check --github-check-run-id "${CHECK_RUN_ID}" --on-missing-credentials skip --verbose --report-url "https://pair-code.github.io/canon-clerk/reports/pr-${PR_NUMBER}/${RUN_ID}/" --output-caseload caseload.json --log-file telemetry.jsonl
 
       - name: Render interactive HTML report
         if: always()
