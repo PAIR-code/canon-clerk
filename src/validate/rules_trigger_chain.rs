@@ -19,7 +19,7 @@ use crate::canon::{FrontmatterKeySpan, SourceSpan};
 use crate::caseload::{AnnotationLevel, CodeAnnotation};
 use crate::policy::{
     ContentMatcher, PathPolicyEntry, PathPolicyEntryError, PolicyAction, file_type_set_subsumes,
-    infer_glob_file_types, parse_trigger_policy_entry,
+    glob_implies_ci_config, infer_glob_file_types, parse_trigger_policy_entry,
 };
 
 /// Validates `trigger-policy-chain:` syntax, scope containment, reachability, and adjacent same-polarity glob hygiene.
@@ -183,10 +183,17 @@ fn entry_occludes(earlier: &PathPolicyEntry, later: &PathPolicyEntry) -> bool {
     if let Some(later_types) = later.file_types.as_deref() {
         return file_type_set_subsumes(earlier_types, later_types);
     }
-    if !later.is_all()
-        && let Some(inferred) = infer_glob_file_types(&later.pattern)
-    {
-        return file_type_set_subsumes(earlier_types, &inferred);
+    if !later.is_all() {
+        if let Some(inferred) = infer_glob_file_types(&later.pattern)
+            && file_type_set_subsumes(earlier_types, &inferred)
+        {
+            return true;
+        }
+        if glob_implies_ci_config(&later.pattern)
+            && file_type_set_subsumes(earlier_types, &["ci-config".to_string()])
+        {
+            return true;
+        }
     }
     false
 }

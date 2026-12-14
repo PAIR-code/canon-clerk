@@ -15,7 +15,7 @@
 //! Single-source-of-truth `file-type:` classification engine, shebang resolver,
 //! lazy `text`/`binary` byte sniffer, and tag-hierarchy subsumption helpers (`SPEC.md` §4.2.3).
 
-use super::file_type_registry::{ALIAS_HINTS, FILE_TYPE_SPECS, FileTypeSpec};
+use super::file_type_registry::{ALIAS_HINTS, FILE_TYPE_SPECS, FileTypeSpec, is_ci_config_path};
 use super::path_chain::PathPolicyEntryError;
 use serde_yaml::Value;
 
@@ -99,9 +99,22 @@ pub fn infer_glob_file_types(pattern: &str) -> Option<Vec<String>> {
     Some(slugs)
 }
 
+/// Returns `true` when `pattern` unconditionally targets files classified as `ci-config`
+/// (e.g., literal CI config paths such as `.gitlab-ci.yml` or `Jenkinsfile`).
+pub fn glob_implies_ci_config(pattern: &str) -> bool {
+    let trimmed = pattern.trim().trim_start_matches("./");
+    if trimmed == "**/Jenkinsfile" {
+        return true;
+    }
+    if trimmed.contains(['*', '?', '[', '{']) {
+        return false;
+    }
+    is_ci_config_path(trimmed)
+}
+
 /// Evaluates whether a target file matches any canonical tag in `required_tags`,
 /// following the short-circuit cost order in `SPEC.md` §4.2.3:
-/// table lookup → extensionless line-1 `#!` shebang peek → lazy 8 KiB `text`/`binary` sniff.
+/// static role-trait & filename/extension table lookup → extensionless line-1 `#!` shebang peek → lazy 8 KiB `text`/`binary` sniff.
 pub fn matches_file_types<F>(
     scope_rel_path: &str,
     required_tags: &[String],
@@ -110,6 +123,13 @@ pub fn matches_file_types<F>(
 where
     F: FnMut() -> Option<Vec<u8>>,
 {
+    if is_ci_config_path(scope_rel_path)
+        && required_tags
+            .iter()
+            .any(|req| file_type_subsumes(req, "ci-config"))
+    {
+        return true;
+    }
     match classify_path_table(scope_rel_path) {
         TableClassification::Known(slug) => required_tags
             .iter()
@@ -456,6 +476,102 @@ mod tests {
         assert_eq!(suggest_file_type("c++"), Some("cpp"));
         assert_eq!(suggest_file_type("Rust"), Some("rust"));
         assert_eq!(suggest_file_type("programing"), Some("programming"));
+        assert_eq!(suggest_file_type("ci"), Some("ci-config"));
         assert_eq!(suggest_file_type("totally-unknown-xyz"), None);
+    }
+
+    #[test]
+    fn test_ci_config_positive_and_negative_paths() {
+        let ci = vec!["ci-config".to_string()];
+        let positive = [
+            ".github/workflows/ci.yml",
+            ".github/workflows/release.YAML",
+            ".github/actions/action.yml",
+            ".github/actions/setup/action.yaml",
+            ".github/actions/nested/sub/action.yml",
+            ".gitlab-ci.yml",
+            ".circleci/config.yml",
+            "azure-pipelines.yml",
+            "Jenkinsfile",
+            "services/api/Jenkinsfile",
+            ".buildkite/pipeline.yml",
+            ".buildkite/pipeline-deploy.yaml",
+            "bitbucket-pipelines.yml",
+            ".woodpecker/test.yml",
+            ".woodpecker/build.yaml",
+            ".woodpecker.yml",
+            ".drone.yml",
+            ".travis.yml",
+        ];
+        for path in positive {
+            let mut io_called = false;
+            assert!(
+                matches_file_types(path, &ci, &mut || {
+                    io_called = true;
+                    None
+                }),
+                "expected ci-config match for {path}"
+            );
+            assert!(!io_called, "ci-config must not trigger I/O for {path}");
+        }
+
+        let negative = [
+            ".github/scripts/check.py",
+            ".github/dependabot.yml",
+            ".github/ISSUE_TEMPLATE/bug.yml",
+            ".github/workflows/sub/nested.yml",
+            ".github/workflows/script.py",
+            ".github/actions/setup/helper.yml",
+            ".buildkite/other.yml",
+            ".buildkite/sub/pipeline.yml",
+            ".woodpecker/sub/test.yml",
+            "scripts/check.sh",
+            "scripts/ci.py",
+            "ci/deploy.sh",
+            "Makefile",
+            "Cargo.toml",
+            "pom.xml",
+            "BUILD.bazel",
+            "package.json",
+        ];
+        for path in negative {
+            let mut io_called = false;
+            assert!(
+                !matches_file_types(path, &ci, &mut || {
+                    io_called = true;
+                    None
+                }),
+                "unexpected ci-config match for {path}"
+            );
+            assert!(!io_called, "ci-config must not trigger I/O for {path}");
+        }
+    }
+
+    #[test]
+    fn test_ci_config_subsumption_and_orthogonality() {
+        assert!(file_type_subsumes("text", "ci-config"));
+        assert!(file_type_subsumes("ci-config", "ci-config"));
+        assert!(!file_type_subsumes("data", "ci-config"));
+        assert!(!file_type_subsumes("programming", "ci-config"));
+
+        // Orthogonality: primary format/language tags still match alongside ci-config
+        for tag in ["ci-config", "yaml", "data", "text"] {
+            assert!(matches_file_types(
+                ".github/workflows/ci.yml",
+                &[tag.to_string()],
+                &mut || None
+            ));
+        }
+        for tag in ["ci-config", "groovy", "programming", "text"] {
+            assert!(matches_file_types(
+                "Jenkinsfile",
+                &[tag.to_string()],
+                &mut || None
+            ));
+        }
+        assert!(glob_implies_ci_config(".gitlab-ci.yml"));
+        assert!(glob_implies_ci_config("Jenkinsfile"));
+        assert!(glob_implies_ci_config("**/Jenkinsfile"));
+        assert!(!glob_implies_ci_config(".github/workflows/**"));
     }
 }

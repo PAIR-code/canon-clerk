@@ -120,3 +120,137 @@ fn test_file_type_discover_parity_across_languages_and_shebangs() {
         Some(&vec!["README.md".to_string(), "ci.yaml".to_string()])
     );
 }
+
+#[test]
+fn test_ci_config_discover_integration() {
+    let ws = WorkspaceSnapshot::new()
+        .with_file_content(".github/workflows/ci.yml", "name: ci\n")
+        .with_file_content(".github/actions/setup/action.yaml", "name: setup\n")
+        .with_file_content(".gitlab-ci.yml", "stages: [test]\n")
+        .with_file_content(".circleci/config.yml", "version: 2.1\n")
+        .with_file_content("azure-pipelines.yml", "trigger: [main]\n")
+        .with_file_content("Jenkinsfile", "pipeline {}\n")
+        .with_file_content(".buildkite/pipeline-release.yml", "steps: []\n")
+        .with_file_content("bitbucket-pipelines.yml", "pipelines: {}\n")
+        .with_file_content(".woodpecker/lint.yaml", "steps: {}\n")
+        .with_file_content(".woodpecker.yml", "steps: {}\n")
+        .with_file_content(".drone.yml", "kind: pipeline\n")
+        .with_file_content(".travis.yml", "language: rust\n")
+        .with_file_content(".github/dependabot.yml", "version: 2\n")
+        .with_file_content(".github/scripts/helper.py", "print('hi')\n")
+        .with_file_content("scripts/check.sh", "#!/usr/bin/env bash\nset -euo pipefail\n")
+        .with_file_content("Makefile", "all:\n\techo ok\n")
+        .with_file_content("Cargo.toml", "[package]\nname = \"demo\"\n")
+        .with_canon_markdown(
+            "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: ci-config\n---\nCI configs MUST pin actions.",
+            &ParseCanonOptions::with_source_ref(".canons/ci-only.canon.md"),
+        )
+        .with_canon_markdown(
+            "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: yaml\n---\nYAML files MUST be valid.",
+            &ParseCanonOptions::with_source_ref(".canons/yaml-only.canon.md"),
+        );
+
+    let targets: Vec<String> = [
+        ".github/workflows/ci.yml",
+        ".github/actions/setup/action.yaml",
+        ".gitlab-ci.yml",
+        ".circleci/config.yml",
+        "azure-pipelines.yml",
+        "Jenkinsfile",
+        ".buildkite/pipeline-release.yml",
+        "bitbucket-pipelines.yml",
+        ".woodpecker/lint.yaml",
+        ".woodpecker.yml",
+        ".drone.yml",
+        ".travis.yml",
+        ".github/dependabot.yml",
+        ".github/scripts/helper.py",
+        "scripts/check.sh",
+        "Makefile",
+        "Cargo.toml",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+
+    let disc = execute_discover(
+        &DiscoverOptions {
+            include_builtins: false,
+            ..DiscoverOptions::default()
+        },
+        Caseload::new().with_intake(CaseloadIntake {
+            target_paths: targets,
+            ..CaseloadIntake::default()
+        }),
+        &ws,
+    )
+    .expect("discover")
+    .discovery
+    .expect("discovery");
+
+    assert_eq!(
+        disc.triggers_join.get(".canons/ci-only.canon.md"),
+        Some(&vec![
+            ".buildkite/pipeline-release.yml".to_string(),
+            ".circleci/config.yml".to_string(),
+            ".drone.yml".to_string(),
+            ".github/actions/setup/action.yaml".to_string(),
+            ".github/workflows/ci.yml".to_string(),
+            ".gitlab-ci.yml".to_string(),
+            ".travis.yml".to_string(),
+            ".woodpecker.yml".to_string(),
+            ".woodpecker/lint.yaml".to_string(),
+            "Jenkinsfile".to_string(),
+            "azure-pipelines.yml".to_string(),
+            "bitbucket-pipelines.yml".to_string(),
+        ])
+    );
+
+    let yaml_hits = disc
+        .triggers_join
+        .get(".canons/yaml-only.canon.md")
+        .expect("yaml hits");
+    assert!(yaml_hits.contains(&".github/workflows/ci.yml".to_string()));
+    assert!(yaml_hits.contains(&".github/dependabot.yml".to_string()));
+    assert!(!yaml_hits.contains(&"Jenkinsfile".to_string()));
+}
+
+#[test]
+fn test_ci_config_validate_alias_and_occlusion() {
+    use canon_clerk::validate::lint_canon_source;
+
+    let opts = ParseCanonOptions::with_source_ref(".canons/ci-alias-must-fail.canon.md");
+    let alias_diags = lint_canon_source(
+        "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: ci\n---\nCI configs MUST be strict.\n",
+        &opts,
+    )
+    .diagnostics;
+    assert_eq!(alias_diags.len(), 1);
+    assert!(alias_diags[0].message.contains("Did you mean 'ci-config'?"));
+
+    let occluded_text = lint_canon_source(
+        "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: text\n  - allow: all\n    file-type: ci-config\n---\nText MUST be clean.\n",
+        &opts,
+    )
+    .diagnostics;
+    assert_eq!(
+        occluded_text
+            .iter()
+            .filter_map(|d| d.title.as_deref())
+            .collect::<Vec<_>>(),
+        vec!["no-subsumed-globs"]
+    );
+
+    let occluded_literal = lint_canon_source(
+        "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: ci-config\n  - allow: \".gitlab-ci.yml\"\n---\nCI configs MUST be clean.\n",
+        &opts,
+    )
+    .diagnostics;
+    assert_eq!(
+        occluded_literal
+            .iter()
+            .filter_map(|d| d.title.as_deref())
+            .collect::<Vec<_>>(),
+        vec!["no-subsumed-globs"]
+    );
+}

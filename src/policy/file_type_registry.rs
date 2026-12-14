@@ -52,6 +52,8 @@ pub(super) const FILE_TYPE_SPECS: &[FileTypeSpec] = &[
     // Language traits (Canon Clerk)
     ft!("static-typed", ["programming"], [], [], []),
     ft!("shell", ["programming"], [], [], []),
+    // Role traits (Canon Clerk, orthogonal to format/language tags)
+    ft!("ci-config", ["text"], [], [], []),
     // Static-typed programming languages
     ft!("c", ["static-typed"], ["c", "h"], [], []),
     ft!(
@@ -288,4 +290,67 @@ pub(super) const ALIAS_HINTS: &[(&str, &str)] = &[
     ("doc", "prose"),
     ("docs", "prose"),
     ("config", "data"),
+    ("ci", "ci-config"),
 ];
+
+/// Returns `true` when `rel_path` matches a vendor-mandated CI/CD pipeline, workflow,
+/// or action definition path for the `ci-config` role trait (`SPEC.md` §4.2.3).
+///
+/// Strictly deterministic and zero-I/O; evaluated scope-relatively with case-insensitive extensions.
+pub(super) fn is_ci_config_path(rel_path: &str) -> bool {
+    let path = rel_path.trim_start_matches("./");
+    if path.is_empty() {
+        return false;
+    }
+    if path.rsplit('/').next() == Some("Jenkinsfile") {
+        return true;
+    }
+    if matches_exact_yml(path, ".gitlab-ci")
+        || matches_exact_yml(path, ".circleci/config")
+        || matches_exact_yml(path, "azure-pipelines")
+        || matches_exact_yml(path, "bitbucket-pipelines")
+        || matches_exact_yml(path, ".woodpecker")
+        || matches_exact_yml(path, ".drone")
+        || matches_exact_yml(path, ".travis")
+    {
+        return true;
+    }
+    if let Some(rest) = path.strip_prefix(".github/workflows/") {
+        return !rest.contains('/') && is_yaml_filename(rest);
+    }
+    if let Some(rest) = path.strip_prefix(".github/actions/") {
+        let basename = rest.rsplit('/').next().unwrap_or(rest);
+        return matches_stem_yaml(basename, "action");
+    }
+    if let Some(rest) = path.strip_prefix(".buildkite/") {
+        return !rest.contains('/') && rest.starts_with("pipeline") && is_yaml_filename(rest);
+    }
+    if let Some(rest) = path.strip_prefix(".woodpecker/") {
+        return !rest.contains('/') && is_yaml_filename(rest);
+    }
+    false
+}
+
+fn matches_exact_yml(path: &str, stem: &str) -> bool {
+    let Some(ext) = path
+        .strip_prefix(stem)
+        .and_then(|rest| rest.strip_prefix('.'))
+    else {
+        return false;
+    };
+    ext.eq_ignore_ascii_case("yml")
+}
+
+fn matches_stem_yaml(filename: &str, expected_stem: &str) -> bool {
+    let Some((stem, ext)) = filename.rsplit_once('.') else {
+        return false;
+    };
+    stem == expected_stem && (ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml"))
+}
+
+fn is_yaml_filename(filename: &str) -> bool {
+    let Some((stem, ext)) = filename.rsplit_once('.') else {
+        return false;
+    };
+    !stem.is_empty() && (ext.eq_ignore_ascii_case("yml") || ext.eq_ignore_ascii_case("yaml"))
+}
