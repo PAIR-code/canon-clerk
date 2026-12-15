@@ -80,7 +80,7 @@ flush_shunted() {
 
 print_help() {
   cat <<EOF
-Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [--checks | --no-checks] [--vet | --audit | --no-live | --no-vet] [--allow-missing-zizmor] [-- <extra vet/audit args>]
+Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [--checks | --no-checks] [--vet | --live | --audit | --no-live | --no-vet] [--allow-missing-zizmor] [-- <extra vet/audit args>]
 
 Runs Canon Clerk shift-left pre-flight checks in fail-fast order: PR title
 validation, offline CI parity checks, conditional metadata/workflow checks,
@@ -95,7 +95,7 @@ PR Metadata Options:
 Execution Phase Options:
   --checks                    Run offline deterministic and conditional checks (default)
   --no-checks                 Skip offline deterministic and conditional checks (use only after checks passed on this commit)
-  --vet                       Run live canon-clerk vet shortlist after deterministic checks (default)
+  --vet, --live               Run live canon-clerk vet shortlist after deterministic checks (default)
   --audit                     Run full live canon-clerk audit + HTML report instead of vet
   --no-live, --no-vet         Disable live canon-clerk phase (run deterministic checks only)
   --no-audit                  Deprecated alias for --no-live
@@ -166,7 +166,7 @@ while [ "$#" -gt 0 ]; do
       RUN_CHECKS=false
       shift
       ;;
-    --vet)
+    --vet|--live)
       LIVE_MODE="vet"
       EXPLICIT_VET=true
       shift
@@ -208,12 +208,12 @@ while [ "$#" -gt 0 ]; do
 done
 
 if [ "$EXPLICIT_VET" = true ] && [ "$EXPLICIT_AUDIT" = true ]; then
-  echo "Error: --vet and --audit are mutually exclusive. Omit both for default vet mode, or pass --audit for full local adjudication." >&2
+  echo "Error: --vet/--live and --audit are mutually exclusive. Omit both for default vet mode, or pass --audit for full local adjudication." >&2
   exit 2
 fi
 
 if [ "$EXPLICIT_NO_LIVE" = true ] && { [ "$EXPLICIT_VET" = true ] || [ "$EXPLICIT_AUDIT" = true ]; }; then
-  echo "Error: --no-live/--no-vet/--no-audit cannot be combined with --vet or --audit." >&2
+  echo "Error: --no-live/--no-vet/--no-audit cannot be combined with --vet/--live or --audit." >&2
   exit 2
 fi
 
