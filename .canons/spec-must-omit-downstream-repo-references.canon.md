@@ -9,7 +9,7 @@ tags:
 ---
 `SPEC.md` MUST NOT contain Markdown links or unlinked path references to downstream repository files or internal source directories.
 
-Exception: `SPEC.md` MAY reference normative workspace-convention paths defined by the specification itself.
+Exception: `SPEC.md` MAY reference workspace paths IFF those paths are normative user-facing conventions defined by the specification itself rather than repository-internal implementation files.
 
 Precedent: Dependency Inversion Principle (Martin, 1996); ISO/IEC Directives Part 2 (Normative References).
 

@@ -406,7 +406,7 @@ fn parse_entry_impl(
         content_class,
         content_matcher,
     };
-    // Validate scope containment, glob syntax, file-type slugs, and regex syntax eagerly.
+    // Validate scope containment, glob syntax, regex syntax, and (when enabled) file-type slugs eagerly.
     let _ = compile_entry_impl(&entry, validate_file_types)?;
     Ok(entry)
 }

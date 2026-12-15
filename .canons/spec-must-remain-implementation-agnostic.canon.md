@@ -9,7 +9,7 @@ tags:
 ---
 `SPEC.md` MUST specify portable normative grammars, behavioral semantics, and compatibility contracts without prescribing host-implementation internals or build-time packaging mechanisms.
 
-Exception: `SPEC.md` MAY name external interoperability standards or syntax flavors to anchor normative parsing or matching semantics.
+Exception: `SPEC.md` MAY cite external interoperability standards or syntax specifications IFF the reference defines portable parsing or matching semantics without mandating a host-language library or runtime crate.
 
 Precedent: Information Hiding (Parnas, 1972); W3C Specification Design Principles; IETF Normative Specification Practices.
 

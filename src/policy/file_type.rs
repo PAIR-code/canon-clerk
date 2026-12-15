@@ -12,9 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Declarative `file-type:` classification API backed by embedded `builtins/file-types.yaml`,
-//! lazy `text`/`binary` byte sniffer, shebang interpreter extractor, and chain-inferred
-//! tag-hierarchy subsumption helpers (`SPEC.md` §4.2.3).
+//! Public `file-type:` classification API, lazy `text`/`binary` byte sniffer,
+//! shebang interpreter extractor, and tag-hierarchy subsumption helpers (`SPEC.md` §4.2.3).
 
 use super::file_type_catalog::FileTypeCatalog;
 use super::path_chain::PathPolicyEntryError;
@@ -29,10 +28,8 @@ pub fn is_valid_file_type(slug: &str) -> bool {
 }
 
 /// Returns a suggested canonical `file-type` slug for an unknown input (via case normalization,
-/// curated `aliases:` from `builtins/file-types.yaml`, or Levenshtein edit distance ≤ 2).
-///
-/// Returns `None` for retired content classes (`"text"` and `"binary"`), which receive a
-/// dedicated `validate` hint directing authors to `content-class:`.
+/// curated aliases, or Levenshtein edit distance ≤ 2), or `None` when no suggestion applies
+/// (including for `"text"` and `"binary"`).
 pub fn suggest_file_type(unknown: &str) -> Option<&'static str> {
     let lower = unknown.trim().to_ascii_lowercase();
     if matches!(lower.as_str(), "text" | "binary") {
@@ -56,8 +53,7 @@ pub fn suggest_file_type(unknown: &str) -> Option<&'static str> {
 }
 
 /// Returns `true` when `ancestor` equals `descendant` or transitively subsumes `descendant`
-/// via unconditional `allow: all` `file-type:` edges in `builtins/file-types.yaml`
-/// (e.g., `"programming"` subsumes `"rust"`).
+/// in the built-in `file-type` hierarchy (e.g., `"programming"` subsumes `"rust"`).
 pub fn file_type_subsumes(ancestor: &str, descendant: &str) -> bool {
     FileTypeCatalog::builtin().subsumes(ancestor, descendant)
 }
@@ -114,8 +110,7 @@ pub fn glob_implies_ci_config(pattern: &str) -> bool {
     matches_file_types(trimmed, &["ci-config".to_string()], &mut || None)
 }
 
-/// Evaluates whether a target file matches any canonical tag in `required_tags` using
-/// the declarative `builtins/file-types.yaml` policy chains (`SPEC.md` §4.2.3).
+/// Evaluates whether `scope_rel_path` matches any canonical tag in `required_tags` (`SPEC.md` §4.2.3).
 pub fn matches_file_types<F>(
     scope_rel_path: &str,
     required_tags: &[String],
