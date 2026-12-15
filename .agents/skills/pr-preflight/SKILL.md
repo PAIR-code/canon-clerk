@@ -5,9 +5,9 @@ description: >-
   or opening a pull request: validates PR titles against pr-title-lint.yml,
   executes offline CI parity checks (license, file size, canon taxonomy, fmt,
   clippy, tests, validate), runs conditional workflow/metadata checks, and runs
-  live canon-clerk audit with PR metadata forwarded. Invoke when prompted to:
-  "Run pre-flight checks", "Verify before PR", "Check PR title", "Audit my WIP
-  changes", or "Ready to open PR?".
+  live canon-clerk vet (default) or opt-in canon-clerk audit with PR metadata
+  forwarded. Invoke when prompted to: "Run pre-flight checks", "Verify before
+  PR", "Check PR title", "Audit my WIP changes", or "Ready to open PR?".
 ---
 
 # PR Pre-Flight Skill
@@ -20,16 +20,16 @@ Executes the local shift-left verification pipeline inside an active feature wor
 
 The composite runner resides in `.agents/skills/pr-preflight/scripts/preflight.sh` and must be executed from inside a worktree checkout (not the workspace super-root).
 
-### `preflight.sh [options] [-- <extra audit args>]`
+### `preflight.sh [options] [-- <extra vet/audit args>]`
 
 Executes in fail-fast order:
 1. Validates `--pr-title` (when provided) via `./scripts/check-pr-title.sh` against `.github/workflows/pr-title-lint.yml`.
 2. Runs `./scripts/check.sh` (license headers, file-size bounds, canon taxonomy, `cargo fmt --check`, `cargo clippy`, `cargo test`, `validate --all-canons --max-warnings 0`).
 3. Runs conditional checks when matching paths appear in the diff (`python3 .github/scripts/repo_settings.py check` for `.github/settings.json`; `zizmor` for `.github/workflows/*.yml`, failing closed if `zizmor` is missing unless `--allow-missing-zizmor` / `CANON_CLERK_ALLOW_MISSING_ZIZMOR=1` is set).
-4. Runs live `canon-clerk audit --diff -` against the `upstream/main` merge-base with `--pr-title` and `--pr-body` / `--pr-body-file` forwarded, capturing Caseload (`--output-caseload`) and telemetry (`--log-file`) outputs to render a self-contained interactive HTML report at `/tmp/pr-preflight-report-<timestamp>.html` via `canon-clerk report` on both pass and fail verdicts.
+4. Runs live **`canon-clerk vet --diff -`** (default, ~3–5s) against the `upstream/main` merge-base with `--pr-title` and `--pr-body` / `--pr-body-file` forwarded, streaming `vet`'s native stylish provenance funnel and contested shortlist (scores, exception scores, and localized spans) for immediate agent self-adjudication. Pass `--audit` to opt into full **`canon-clerk audit --diff -`** + interactive HTML report at `/tmp/pr-preflight-report-<timestamp>.html` via `canon-clerk report` on both pass and fail verdicts.
 
 ```bash
-# Full pre-flight with PR title validation and live audit:
+# Default pre-flight (PR title lint + offline checks + fast live `canon-clerk vet` shortlist):
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
   --pr-title "feat(cli): add output format flag (#123)"
 
@@ -38,18 +38,23 @@ Executes in fail-fast order:
   --pr-title "feat(cli): add output format flag (#123)" \
   --pr-body-file /tmp/pr-body.md
 
-# Forward extra arguments directly to `canon-clerk audit`:
+# Opt into full local `canon-clerk audit` + interactive HTML report:
+./.agents/skills/pr-preflight/scripts/preflight.sh \
+  --pr-title "feat(cli): add output format flag (#123)" \
+  --audit
+
+# Forward extra arguments directly to `canon-clerk vet` (or `audit` with `--audit`):
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
   --pr-title "feat(cli): add output format flag (#123)" \
   -- --provider google
 
-# Inner-loop deterministic checks only (NOT a substitute for pre-PR live audit):
+# Inner-loop deterministic checks only (NOT a substitute for pre-PR live vet):
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
   --pr-title "feat(cli): add output format flag (#123)" \
-  --no-audit
+  --no-live
 
-# Live audit + report only (ONLY after offline checks have already passed on this commit,
-# e.g. retrying unsandboxed after a sandboxed `--no-audit` run):
+# Live vet only (ONLY after offline checks have already passed on this commit,
+# e.g. retrying unsandboxed after a sandboxed `--no-live` run; add `--audit` for full audit):
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
   --pr-title "feat(cli): add output format flag (#123)" \
   --no-checks
@@ -67,9 +72,14 @@ To validate a candidate PR title alone before calling `gh pr create` or `gh pr e
 
 ## Operational Invariants
 
-1. **Run Both Phases (Offline Checks + Live Audit) Before Pushing or Opening a PR:** Always ensure both offline checks (`--checks`, default) and live audit (`--audit`, default) pass on the current commit before pushing or creating a pull request so semantic canon violations are caught locally rather than in CI. Reserve `--no-audit` for fast inner-loop iteration (or sandboxed offline verification), and reserve `--no-checks` strictly for running the live audit + report phase after offline checks have already passed on the exact same commit (for example, retrying unsandboxed after a sandboxed `--no-audit` run).
-2. **Stage or Commit New Files First:** `preflight.sh` diffs tracked files against the `upstream/main` merge-base (`git diff <merge-base>`). Stage new files with `git add` (or commit them) before running `preflight.sh` so they are included in the audit diff.
-3. **Always Pass `--pr-title` Before Opening a PR:** Passing `--pr-title` catches invalid Conventional Commit types/scopes locally and prevents PR-title canons from being pruned during `canon-clerk audit`.
-4. **Inspect Shunted Logs on Failure:** Output exceeding 8KB is automatically shunted to `/tmp/pr-preflight-<step>-<timestamp>.log`; passing intermediate steps (`check`, `zizmor`) emit a short 5-line raw tail plus the shunted path to preserve stdout budget for the final audit verdict, while failures and audit output include a 60-line raw tail plus the full log path. Inspect the full file rather than re-running individual commands blindly.
-5. **Surface Interactive HTML Audit Reports as Artifacts:** After a live audit completes (pass or fail), `preflight.sh` writes a self-contained HTML report to `/tmp/pr-preflight-report-<timestamp>.html` and prints its path for user inspection. If the host harness supports rendered HTML artifact storage/previews, publish the generated HTML verbatim (preserving its inline-script CSP hash) as a user-facing artifact rather than merely linking the `/tmp` file (which opens raw HTML source in most IDEs); otherwise, share the `/tmp` path directly.
-6. **PR Body Hygiene:** Before running `gh pr create`, ensure the PR body omits CI checklists and file-by-file diff narration.
+1. **Run Both Phases (Offline Checks + Live Vet) Before Pushing or Opening a PR:** Always ensure both offline checks (`--checks`, default) and live vetting (`--vet`, default) run on the current commit before pushing or creating a pull request so semantic canon violations are caught locally rather than in CI. Reserve `--no-live` (or `--no-vet`; `--no-audit` is a deprecated alias) for fast inner-loop iteration or sandboxed offline verification, and reserve `--no-checks` strictly for running the live phase after offline checks have already passed on the exact same commit (for example, retrying unsandboxed after a sandboxed `--no-live` run).
+2. **Self-Adjudicate Contested `vet` Shortlists (Exit Code `1`):** When `preflight.sh` exits `0`, offline checks passed and `0` cases were contested. When offline checks pass and `canon-clerk vet` flags contested cases, `preflight.sh` propagates exit `1` and streams `vet`'s contested shortlist (each canon's direct/exception scores and localized spans):
+   - **Inspect** each contested canon against its localized spans (or modified exhibits).
+   - **Fix real violations** and re-run `preflight.sh`.
+   - **Escalate uncertain borderline cases** via a targeted `git diff upstream/main | cargo run --locked -- audit --diff - --canon <path>` (with `--pr-title`/`--pr-body` if relevant) or full `preflight.sh --no-checks --audit` for an independent second opinion.
+   - **Benign false positives:** If after reading the canon you are confident a contested item is compliant, you do not need to force `vet` to exit `0`—CI enforces full `canon-clerk audit` as the authoritative gate on every PR.
+3. **Stage or Commit New Files First:** `preflight.sh` diffs tracked files against the `upstream/main` merge-base (`git diff <merge-base>`). Stage new files with `git add` (or commit them) before running `preflight.sh` so they are included in the diff.
+4. **Always Pass `--pr-title` Before Opening a PR:** Passing `--pr-title` catches invalid Conventional Commit types/scopes locally and prevents PR-title canons from being pruned during live `vet` or `audit`.
+5. **Inspect Shunted Logs on Failure:** Output exceeding 8KB is automatically shunted to `/tmp/pr-preflight-<step>-<timestamp>.log`; passing intermediate steps (`check`, `zizmor`) emit a short 5-line raw tail plus the shunted path to preserve stdout budget for the final `vet`/`audit` output, while failures and live output include a 60-line raw tail plus the full log path. Inspect the full file rather than re-running individual commands blindly.
+6. **Surface Interactive HTML Audit Reports as Artifacts (`--audit` mode):** When `--audit` is used, `preflight.sh` writes a self-contained HTML report to `/tmp/pr-preflight-report-<timestamp>.html` and prints its path for user inspection. If the host harness supports rendered HTML artifact storage/previews, publish the generated HTML verbatim (preserving its inline-script CSP hash) as a user-facing artifact rather than merely linking the `/tmp` file (which opens raw HTML source in most IDEs); otherwise, share the `/tmp` path directly.
+7. **PR Body Hygiene:** Before running `gh pr create`, ensure the PR body omits CI checklists and file-by-file diff narration.

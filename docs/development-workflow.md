@@ -174,20 +174,20 @@ Prompt your assistant:
 
 ### Shift-Left Pre-Flight Verification
 
-Before pushing a branch or opening a pull request, run the `pr-preflight` skill to execute the full local shift-left gauntlet (PR title linting, offline CI parity checks, conditional metadata/workflow checks, and live `canon-clerk audit` adjudication with PR metadata forwarded).
+Before pushing a branch or opening a pull request, run the `pr-preflight` skill to execute the local shift-left gauntlet (PR title linting, offline CI parity checks, conditional metadata/workflow checks, and live `canon-clerk vet`—or opt-in `--audit` for full local adjudication—with PR metadata forwarded).
 
 #### Directing Your AI Assistant (Recommended)
 Prompt your assistant:
 > *"Run pre-flight checks with title `feat(cli): add new flag (#123)`"*  
 > *"Verify my changes before opening a PR"*
 
-**What happens:** Your assistant activates the `pr-preflight` skill in `.agents/skills/pr-preflight/`, validates the proposed PR title against `.github/workflows/pr-title-lint.yml`, runs `./scripts/check.sh`, runs conditional checks when `.github/settings.json` or `.github/workflows/` are touched, and executes live `canon-clerk audit` against the `upstream/main` merge-base with `--pr-title` and optional `--pr-body-file` forwarded.
+**What happens:** Your assistant activates the `pr-preflight` skill in `.agents/skills/pr-preflight/`, validates the proposed PR title against `.github/workflows/pr-title-lint.yml`, runs `./scripts/check.sh`, runs conditional checks when `.github/settings.json` or `.github/workflows/` are touched, and executes live `canon-clerk vet` against the `upstream/main` merge-base with `--pr-title` and optional `--pr-body-file` forwarded so the assistant can immediately self-adjudicate any contested cases (or pass `--audit` for full local `canon-clerk audit` + interactive HTML report).
 
 #### Under the Hood & Manual Fallback
 Under the hood, the assistant runs the composite script in `.agents/skills/pr-preflight/scripts/`:
 
 ```bash
-# Full pre-flight (PR title lint + offline CI checks + live canon-clerk audit):
+# Default pre-flight (PR title lint + offline CI checks + fast live canon-clerk vet):
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
   --pr-title "feat(cli): add new flag (#123)"
 
@@ -196,13 +196,17 @@ Under the hood, the assistant runs the composite script in `.agents/skills/pr-pr
   --pr-title "feat(cli): add new flag (#123)" \
   --pr-body-file /tmp/pr-body.md
 
-# Forward extra CLI arguments directly to `canon-clerk audit`:
+# Opt into full local canon-clerk audit + interactive HTML report:
+./.agents/skills/pr-preflight/scripts/preflight.sh \
+  --pr-title "feat(cli): add new flag (#123)" --audit
+
+# Forward extra CLI arguments directly to `canon-clerk vet` (or `audit` with `--audit`):
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
   --pr-title "feat(cli): add new flag (#123)" -- --provider google
 
-# Run deterministic checks only (disable live LLM audit):
+# Run deterministic checks only (disable live canon-clerk phase):
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
-  --pr-title "feat(cli): add new flag (#123)" --no-audit
+  --pr-title "feat(cli): add new flag (#123)" --no-live
 
 # Validate a candidate PR title standalone:
 ./scripts/check-pr-title.sh "feat(cli): add new flag (#123)"

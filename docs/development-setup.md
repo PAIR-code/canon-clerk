@@ -201,15 +201,15 @@ This executes the identical offline, hermetic quality verification pipeline enfo
 8. Full unit and integration test suites (`cargo test`)
 9. Repository canon corpus validation (`cargo run --locked -- validate --all-canons --max-warnings 0`)
 
-### Shift-Left Pre-Flight & Live Canon Auditing
+### Shift-Left Pre-Flight & Live Canon Vetting
 
-`./scripts/check.sh` stays strictly offline and hermetic. To run the complete shift-left pre-flight gauntlet—validating your PR title against `.github/workflows/pr-title-lint.yml`, running `./scripts/check.sh`, executing conditional metadata/workflow checks, and running live LLM-backed `canon-clerk audit` against your worktree's `upstream/main` merge-base diff (requires `GEMINI_API_KEY` or configured provider credentials)—run:
+`./scripts/check.sh` stays strictly offline and hermetic. To run the shift-left pre-flight gauntlet—validating your PR title against `.github/workflows/pr-title-lint.yml`, running `./scripts/check.sh`, executing conditional metadata/workflow checks, and running live `canon-clerk vet` against your worktree's `upstream/main` merge-base diff (requires `GEMINI_API_KEY` or configured provider credentials)—run:
 
 ```bash
 ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add new flag (#123)"
 ```
 
-Pass `--no-audit` to disable live LLM adjudication (`--audit` is enabled by default), `--pr-body-file <path>` to include a drafted PR description, or `-- <extra audit args>` to forward flags directly to `canon-clerk audit` (for example, `-- --provider google`). To lint a PR title standalone, run `./scripts/check-pr-title.sh "<title>"`.
+Pass `--audit` to opt into full local `canon-clerk audit` + interactive HTML report, `--no-live` (or `--no-vet`) to run deterministic checks only, `--pr-body-file <path>` to include a drafted PR description, or `-- <extra vet/audit args>` to forward flags directly to `canon-clerk vet` / `audit` (for example, `-- --provider google`). To lint a PR title standalone, run `./scripts/check-pr-title.sh "<title>"`.
 
 ---
 
