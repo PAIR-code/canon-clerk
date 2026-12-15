@@ -16,8 +16,9 @@
 //! and resolved [`ProviderConnection`] transport descriptors (`docs/architecture/nodes/configure.md` §3–4).
 
 use crate::caseload::{
-    DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_PROVIDER,
-    DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, LOCAL_PROVIDER, TYPESAFE_PROVIDER,
+    DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
+    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_PROVIDER, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL,
+    LOCAL_PROVIDER, TYPESAFE_PROVIDER,
 };
 use crate::configure::{
     ENV_GEMINI_API_KEY, ENV_LOCAL_API_KEY, ENV_TYPESAFE_API_KEY, ModelCapability,
@@ -89,14 +90,20 @@ impl ProtocolDriver {
                 if is_valid_gemini_model_name(model_id) {
                     Ok(())
                 } else {
+                    let default_disc = DEFAULT_GOOGLE_DISCRIMINATOR_MODEL
+                        .split_once(':')
+                        .map_or(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, |(_, m)| m);
+                    let default_gen = DEFAULT_GOOGLE_GENERATOR_MODEL
+                        .split_once(':')
+                        .map_or(DEFAULT_GOOGLE_GENERATOR_MODEL, |(_, m)| m);
                     let example = if slug == DEFAULT_PROVIDER {
                         DEFAULT_GOOGLE_GENERATOR_MODEL.to_string()
                     } else {
-                        format!("{slug}:gemini-4-carbon")
+                        format!("{slug}:{default_gen}")
                     };
                     Err((
                         format!(
-                            "unrecognized Gemini model `{model_id}` on `{slug}` (expected `gemini-decision-2`, `gemini-4-hydrogen`, `gemini-4-carbon`, or another exact `gemini-*` upstream ID)."
+                            "unrecognized Gemini model `{model_id}` on `{slug}` (expected `{default_disc}`, `gemini-4-hydrogen`, `{default_gen}`, or another exact `gemini-*` upstream ID)."
                         ),
                         example,
                     ))

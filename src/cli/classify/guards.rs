@@ -15,7 +15,10 @@
 //! Stage-prefixed flag validation, threshold resolution, and issue intent resolution for `canon-clerk classify`.
 
 use super::ClassifyArgs;
-use crate::caseload::{ClassificationOutcome, HeuristicNode, normalize_classification_score};
+use crate::caseload::{
+    ClassificationOutcome, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, HeuristicNode,
+    normalize_classification_score,
+};
 use crate::classify::{ClassifyError, DEFAULT_CLASSIFY_THRESHOLD, ENV_CLASSIFY_THRESHOLD};
 use crate::cli::CliError;
 use crate::cli::node_args::UnqualifiedTuningHints;
@@ -91,7 +94,7 @@ pub(crate) fn map_classify_error(err: ClassifyError) -> CliError {
         ),
         ClassifyError::UnsupportedGenerativeModel { specifier } => CliError::usage(format!(
             "Model `{specifier}` is a generative model, but `classify` requires a discriminative `Noul` model.\n  \
-             Hint: Configure a discriminative model via `--classify-model <PROVIDER:MODEL>` or `CANON_CLERK_CLASSIFY_MODEL` (for example, `google:gemini-decision-2`)."
+             Hint: Configure a discriminative model via `--classify-model <PROVIDER:MODEL>` or `CANON_CLERK_CLASSIFY_MODEL` (for example, `{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}`)."
         )),
         ClassifyError::Provider(provider_err) => CliError::usage(format!(
             "Classify provider error: {provider_err}.\n  \
