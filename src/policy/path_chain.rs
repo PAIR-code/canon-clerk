@@ -308,7 +308,7 @@ pub enum PathPolicyEntryError {
 /// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
 /// or glob syntax violation.
 pub fn parse_path_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, false)
+    parse_entry_impl(item, false, true)
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
@@ -319,12 +319,23 @@ pub fn parse_path_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPoli
 /// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
 /// glob syntax, content-rider exclusivity/type/emptiness, or regex syntax violation.
 pub fn parse_trigger_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, true)
+    parse_entry_impl(item, true, true)
+}
+
+/// Parses and compiles a `file-types.yaml` catalog rule entry without checking `file-type:` slugs
+/// against the global built-in registry (the catalog loader validates cross-references and DAG
+/// acyclicity across the whole catalog).
+pub(super) fn parse_and_compile_catalog_entry(
+    item: &Value,
+) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
+    let entry = parse_entry_impl(item, true, false)?;
+    compile_entry_impl(&entry, false)
 }
 
 fn parse_entry_impl(
     item: &Value,
     allow_riders: bool,
+    validate_file_types: bool,
 ) -> Result<PathPolicyEntry, PathPolicyEntryError> {
     let Some(mapping) = item.as_mapping() else {
         return Err(PathPolicyEntryError::NotMapping);
@@ -364,7 +375,7 @@ fn parse_entry_impl(
     }
 
     let file_types = if allow_riders {
-        parse_optional_file_types(mapping)?
+        parse_optional_file_types(mapping, validate_file_types)?
     } else {
         None
     };
@@ -396,7 +407,7 @@ fn parse_entry_impl(
         content_matcher,
     };
     // Validate scope containment, glob syntax, file-type slugs, and regex syntax eagerly.
-    let _ = compile_path_policy_entry(&entry)?;
+    let _ = compile_entry_impl(&entry, validate_file_types)?;
     Ok(entry)
 }
 
@@ -410,6 +421,13 @@ fn parse_entry_impl(
 /// or syntactically invalid content matcher (`EmptyContentMatcher`, `InvalidRegex`).
 pub fn compile_path_policy_entry(
     entry: &PathPolicyEntry,
+) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
+    compile_entry_impl(entry, true)
+}
+
+fn compile_entry_impl(
+    entry: &PathPolicyEntry,
+    validate_file_types: bool,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
     let trimmed = entry.pattern.trim();
     if trimmed.is_empty() {
@@ -436,7 +454,7 @@ pub fn compile_path_policy_entry(
         PathPolicySelector::Glob(glob)
     };
 
-    if let Some(tags) = &entry.file_types {
+    if validate_file_types && let Some(tags) = &entry.file_types {
         validate_file_type_list(tags)?;
     }
 

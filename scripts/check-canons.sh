@@ -132,7 +132,7 @@ if [ ! -d "$CANONS_DIR" ]; then
     exit 1
 fi
 
-# 1. Check builtins/ contains only allowlisted domain directories (no stray files)
+# 1. Check builtins/ contains only allowlisted domain directories and builtins/file-types.yaml (no stray files)
 for entry in "$BUILTINS_DIR"/* "$BUILTINS_DIR"/.*; do
     base="$(basename "$entry")"
     case "$base" in
@@ -142,7 +142,10 @@ for entry in "$BUILTINS_DIR"/* "$BUILTINS_DIR"/.*; do
         continue
     fi
     if [ ! -d "$entry" ]; then
-        echo "FAIL: Stray file at builtins/$base (only allowlisted domain directories are permitted)" >&2
+        if [ "$base" = "file-types.yaml" ] && [ -f "$entry" ]; then
+            continue
+        fi
+        echo "FAIL: Stray file at builtins/$base (only allowlisted domain directories and builtins/file-types.yaml are permitted)" >&2
         FAILED=1
         continue
     fi

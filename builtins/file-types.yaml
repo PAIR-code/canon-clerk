@@ -1,0 +1,337 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Authoritative built-in `file-type:` catalog (`SPEC.md` §4.2.3).
+#
+# Reference alignment:
+# - GitHub Linguist `languages.yml` coarse format classes (`programming`, `markup`, `data`, `prose`)
+# - `pre-commit`/`identify` composable lowercase language/format tags
+# - Canon Clerk role traits (`ci-config`)
+#
+# Byte-level `text`/`binary` classification is owned by `content-class:` rather than `file-type:`.
+
+file-types:
+  # Coarse format classes (GitHub Linguist)
+  programming:
+    - allow: all
+      file-type:
+        - static-typed
+        - shell
+        - dockerfile
+        - elixir
+        - groovy
+        - haskell
+        - javascript
+        - lua
+        - makefile
+        - nix
+        - ocaml
+        - perl
+        - php
+        - powershell
+        - python
+        - r
+        - ruby
+        - sql
+        - starlark
+    - allow: all
+      match-shebang: "*"
+
+  markup:
+    - allow: all
+      file-type: [css, html, svg, xml]
+
+  data:
+    - allow: all
+      file-type: [csv, graphql, ini, json, protobuf, toml, yaml]
+
+  prose:
+    - allow: all
+      file-type: [asciidoc, markdown, plaintext, rst]
+
+  # Language traits (Canon Clerk)
+  static-typed:
+    - allow: all
+      file-type: [c, cpp, csharp, dart, go, java, kotlin, rust, scala, swift, typescript, zig]
+
+  shell:
+    - allow: all
+      file-type: [bash, fish, sh, zsh]
+
+  # Role traits (Canon Clerk, orthogonal to format/language tags, strictly zero-I/O)
+  ci-config:
+    - allow: ".github/workflows/*.{yml,yaml}"
+    - allow: ".github/actions/**/action.{yml,yaml}"
+    - allow: ".gitlab-ci.yml"
+    - allow: ".circleci/config.yml"
+    - allow: "azure-pipelines.yml"
+    - allow: "**/Jenkinsfile"
+    - allow: ".buildkite/pipeline*.{yml,yaml}"
+    - allow: "bitbucket-pipelines.yml"
+    - allow: ".woodpecker/*.{yml,yaml}"
+    - allow: ".woodpecker.yml"
+    - allow: ".drone.yml"
+    - allow: ".travis.yml"
+
+  # Static-typed programming languages
+  c:
+    - allow: "**/*.{c,h}"
+
+  cpp:
+    - allow: "**/*.{cc,cpp,cxx,hh,hpp,hxx}"
+
+  csharp:
+    - allow: "**/*.cs"
+
+  dart:
+    - allow: "**/*.dart"
+    - allow: all
+      match-shebang: dart
+
+  go:
+    - allow: "**/*.go"
+
+  java:
+    - allow: "**/*.java"
+
+  kotlin:
+    - allow: "**/*.{kt,kts}"
+
+  rust:
+    - allow: "**/*.rs"
+
+  scala:
+    - allow: "**/*.{scala,sc}"
+
+  swift:
+    - allow: "**/*.swift"
+    - allow: all
+      match-shebang: swift
+
+  typescript:
+    - allow: "**/*.{ts,tsx,mts,cts}"
+
+  zig:
+    - allow: "**/*.zig"
+
+  # Shell languages
+  bash:
+    - allow: "**/*.bash"
+    - allow: "**/{.bashrc,.bash_profile,.bash_login,.bash_logout}"
+    - allow: all
+      match-shebang: bash
+
+  fish:
+    - allow: "**/*.fish"
+    - allow: all
+      match-shebang: fish
+
+  sh:
+    - allow: "**/*.sh"
+    - allow: "**/.profile"
+    - allow: all
+      match-shebang: [sh, dash, ash, ksh]
+
+  zsh:
+    - allow: "**/*.zsh"
+    - allow: "**/{.zshrc,.zshenv,.zprofile,.zlogin,.zlogout}"
+    - allow: all
+      match-shebang: zsh
+
+  # Other programming languages
+  dockerfile:
+    - allow: "**/*.dockerfile"
+    - allow: "**/{Dockerfile,Containerfile}"
+
+  elixir:
+    - allow: "**/*.{ex,exs}"
+    - allow: all
+      match-shebang: elixir
+
+  groovy:
+    - allow: "**/*.{groovy,gradle}"
+    - allow: "**/Jenkinsfile"
+    - allow: all
+      match-shebang: groovy
+
+  haskell:
+    - allow: "**/*.{hs,lhs}"
+    - allow: all
+      match-shebang: [runhaskell, runghc]
+
+  javascript:
+    - allow: "**/*.{js,jsx,mjs,cjs}"
+    - allow: all
+      match-shebang: [node, nodejs, deno, bun]
+
+  lua:
+    - allow: "**/*.lua"
+    - allow: all
+      match-shebang: [lua, luajit]
+
+  makefile:
+    - allow: "**/*.{mk,mak}"
+    - allow: "**/{Makefile,GNUmakefile,makefile}"
+
+  nix:
+    - allow: "**/*.nix"
+
+  ocaml:
+    - allow: "**/*.{ml,mli}"
+    - allow: all
+      match-shebang: ocaml
+
+  perl:
+    - allow: "**/*.{pl,pm}"
+    - allow: all
+      match-shebang: perl
+
+  php:
+    - allow: "**/*.php"
+    - allow: all
+      match-shebang: php
+
+  powershell:
+    - allow: "**/*.{ps1,psm1,psd1}"
+    - allow: all
+      match-shebang: [pwsh, powershell]
+
+  python:
+    - allow: "**/*.{py,pyi,pyw}"
+    - allow: all
+      match-shebang: [python, python3, python2, pypy, pypy3]
+
+  r:
+    - allow: "**/*.r"
+    - allow: all
+      match-shebang: Rscript
+
+  ruby:
+    - allow: "**/*.{rb,rake,gemspec}"
+    - allow: "**/{Rakefile,Gemfile}"
+    - allow: all
+      match-shebang: ruby
+
+  sql:
+    - allow: "**/*.sql"
+
+  starlark:
+    - allow: "**/*.{bzl,star}"
+    - allow: "**/{BUILD,BUILD.bazel,WORKSPACE,WORKSPACE.bazel,MODULE.bazel}"
+
+  # Markup formats
+  css:
+    - allow: "**/*.{css,scss,sass,less}"
+
+  html:
+    - allow: "**/*.{html,htm,xhtml}"
+
+  svg:
+    - allow: "**/*.svg"
+
+  xml:
+    - allow: "**/*.{xml,xsd,xsl,xslt,plist}"
+
+  # Data formats
+  csv:
+    - allow: "**/*.{csv,tsv}"
+
+  graphql:
+    - allow: "**/*.{graphql,gql}"
+
+  ini:
+    - allow: "**/*.{ini,cfg,conf}"
+    - allow: "**/.editorconfig"
+
+  json:
+    - allow: "**/*.{json,jsonc,json5,jsonl,ndjson}"
+
+  protobuf:
+    - allow: "**/*.proto"
+
+  toml:
+    - allow: "**/*.toml"
+
+  yaml:
+    - allow: "**/*.{yaml,yml}"
+
+  # Prose formats
+  asciidoc:
+    - allow: "**/*.{adoc,asciidoc}"
+
+  markdown:
+    - allow: "**/*.{md,markdown,mdx}"
+
+  plaintext:
+    - allow: "**/*.txt"
+    - allow: "**/{LICENSE,NOTICE,AUTHORS,COPYING}"
+
+  rst:
+    - allow: "**/*.rst"
+
+  # Binary formats
+  archive:
+    - allow: "**/*.{zip,tar,gz,tgz,bz2,xz,zst,7z,rar,jar,whl}"
+
+  font:
+    - allow: "**/*.{woff,woff2,ttf,otf,eot}"
+
+  image:
+    - allow: "**/*.{png,jpg,jpeg,gif,webp,ico,bmp,tiff,tif,avif,heic}"
+
+  pdf:
+    - allow: "**/*.pdf"
+
+  wasm:
+    - allow: "**/*.wasm"
+
+# Curated alias hints for cold-boot AI ergonomics when a non-canonical slug is authored.
+aliases:
+  ts: typescript
+  tsx: typescript
+  js: javascript
+  jsx: javascript
+  py: python
+  py3: python
+  rs: rust
+  golang: go
+  "c++": cpp
+  cxx: cpp
+  cc: cpp
+  "c#": csharp
+  cs: csharp
+  kt: kotlin
+  rb: ruby
+  ex: elixir
+  exs: elixir
+  md: markdown
+  yml: yaml
+  txt: plaintext
+  proto: protobuf
+  docker: dockerfile
+  make: makefile
+  ps1: powershell
+  pwsh: powershell
+  gql: graphql
+  adoc: asciidoc
+  htm: html
+  shell-script: shell
+  shellscript: shell
+  code: programming
+  source: programming
+  src: programming
+  doc: prose
+  docs: prose
+  config: data
+  ci: ci-config

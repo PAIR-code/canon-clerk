@@ -18,7 +18,8 @@
 
 mod content_matcher;
 mod file_type;
-mod file_type_registry;
+mod file_type_catalog;
+mod file_type_eval;
 mod leaf_modifiers;
 mod parse;
 mod path_chain;
@@ -31,6 +32,7 @@ pub use file_type::{
     infer_glob_file_types, is_binary_bytes, is_valid_file_type, matches_file_types,
     suggest_file_type,
 };
+pub use file_type_catalog::{BUILTIN_FILE_TYPES_YAML, FileTypeCatalog, FileTypeCatalogError};
 pub use leaf_modifiers::{
     ContentClass, extract_shebang_from_bytes, matches_content_class_bytes, matches_shebang_bytes,
     shebang_set_subsumes,
