@@ -66,7 +66,7 @@ impl GeminiNoulQuestion {
 /// Request payload for `POST /v1beta/decisions`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct GeminiDecisionsRequest {
-    /// Unprefixed Gemini Decisions model identifier (e.g. `"gemini-decision-1"`).
+    /// Unprefixed Gemini Decisions model identifier (e.g. `"gemini-decision-2"`).
     pub(crate) model: String,
     /// Shared input context evaluated across all questions in a single forward pass.
     pub(crate) input: String,
@@ -135,7 +135,7 @@ pub(crate) fn classify_gemini_decisions_http_error(
         }
         404 => format!(
             "HTTP 404: Model or endpoint for `{model_specifier}` was not found ({detail}). \
-             Hint: Specify a valid Gemini Decisions model via `--<node>-model` (e.g. `google:gemini-decision-1`)."
+             Hint: Specify a valid Gemini Decisions model via `--<node>-model` (e.g. `google:gemini-decision-2`)."
         ),
         429 => format!(
             "HTTP 429: Quota or rate limit exceeded for `{model_specifier}` ({detail}). \
@@ -147,7 +147,7 @@ pub(crate) fn classify_gemini_decisions_http_error(
         ),
         _ => format!(
             "HTTP {status_code}: Request rejected for `{model_specifier}` ({detail}). \
-             Hint: Check Gemini Decisions model compatibility (`gemini-decision-1`) and provider configuration."
+             Hint: Check Gemini Decisions model compatibility (`gemini-decision-2`) and provider configuration."
         ),
     }
 }
@@ -536,7 +536,7 @@ mod tests {
                 "google:gemini-decision-99",
                 "Model not found",
             );
-            assert!(diag404.contains("gemini-decision-1"));
+            assert!(diag404.contains("gemini-decision-2"));
             assert!(diag404.contains("Hint:"));
         }
     }

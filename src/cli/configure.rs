@@ -398,7 +398,7 @@ mod tests {
                 .expect("compact configure");
             let compact_str = String::from_utf8(compact_out).expect("utf8");
             assert!(compact_str.contains("provider\tgoogle"));
-            assert!(compact_str.contains("docket_model\tgoogle:gemini-decision-1"));
+            assert!(compact_str.contains("docket_model\tgoogle:gemini-decision-2"));
             assert!(compact_str.contains("audit_model\tgoogle:gemini-4-carbon"));
             assert!(compact_str.contains("audit_reasoning_budget\t1024"));
             assert!(!compact_str.contains("docket_reasoning_budget"));

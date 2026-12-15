@@ -441,7 +441,7 @@ pub(crate) fn parse_stored_config_str(
                 return Err(ConfigureError::RetiredConfigKey {
                     path: path_str.to_string(),
                     key: format!("nodes.{node_key}.model"),
-                    hint: "Specify a canonical `<provider>:<model>` string (for example, `\"google:gemini-decision-1\"` or `\"google:gemini-4-carbon\"`) rather than an object.".to_string(),
+                    hint: "Specify a canonical `<provider>:<model>` string (for example, `\"google:gemini-decision-2\"` or `\"google:gemini-4-carbon\"`) rather than an object.".to_string(),
                 });
             }
         }

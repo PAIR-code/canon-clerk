@@ -91,7 +91,7 @@ pub(crate) fn map_classify_error(err: ClassifyError) -> CliError {
         ),
         ClassifyError::UnsupportedGenerativeModel { specifier } => CliError::usage(format!(
             "Model `{specifier}` is a generative model, but `classify` requires a discriminative `Noul` model.\n  \
-             Hint: Configure a discriminative model via `--classify-model <PROVIDER:MODEL>` or `CANON_CLERK_CLASSIFY_MODEL` (for example, `google:gemini-decision-1`)."
+             Hint: Configure a discriminative model via `--classify-model <PROVIDER:MODEL>` or `CANON_CLERK_CLASSIFY_MODEL` (for example, `google:gemini-decision-2`)."
         )),
         ClassifyError::Provider(provider_err) => CliError::usage(format!(
             "Classify provider error: {provider_err}.\n  \

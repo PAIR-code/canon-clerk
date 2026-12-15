@@ -983,7 +983,7 @@ index 0000000..1111111
             assert!(
                 text.contains("✓ validate  : 2 candidate canon(s) valid (0 errors, 0 warnings)")
             );
-            assert!(text.contains("✓ configure : docket 'google:gemini-decision-1'"));
+            assert!(text.contains("✓ configure : docket 'google:gemini-decision-2'"));
             assert!(
                 text.contains("✓ docket    : 1 case(s) colorable (1 dismissed, threshold 0.50)")
             );
@@ -1522,7 +1522,7 @@ index 0000000..1111111
             .expect_err("generative model on docket must fail with exit 2");
             assert_eq!(gen_err.exit_code(), 2);
             let gen_msg = gen_err.to_string();
-            assert!(gen_msg.contains("google:gemini-decision-1"));
+            assert!(gen_msg.contains("google:gemini-decision-2"));
             assert!(gen_msg.contains("typesafe:jev-latest"));
             assert!(gen_msg.contains("local:kev-4b"));
 

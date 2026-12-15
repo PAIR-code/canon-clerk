@@ -233,7 +233,7 @@ flowchart TD
     S4 --> G5{"docket Gate<br/>(Colorability ≥ threshold)"}
     
     G5 -- "Dismissed (< threshold)" --> SievePrune1["Pruned"]
-    G5 -- "Docketed (≥ threshold)" --> C3["3 Active Cases<br/>(~200ms · google:gemini-decision-1)"]
+    G5 -- "Docketed (≥ threshold)" --> C3["3 Active Cases<br/>(~200ms · google:gemini-decision-2)"]
     
     C3 --> G6{"admit Gate<br/>(Admissibility ≥ threshold)"}
     G6 -- "Inadmissible (< threshold)" --> SievePrune2["Pruned"]

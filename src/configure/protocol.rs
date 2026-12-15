@@ -96,7 +96,7 @@ impl ProtocolDriver {
                     };
                     Err((
                         format!(
-                            "unrecognized Gemini model `{model_id}` on `{slug}` (expected `gemini-decision-1`, `gemini-4-hydrogen`, `gemini-4-carbon`, or another exact `gemini-*` upstream ID)."
+                            "unrecognized Gemini model `{model_id}` on `{slug}` (expected `gemini-decision-2`, `gemini-4-hydrogen`, `gemini-4-carbon`, or another exact `gemini-*` upstream ID)."
                         ),
                         example,
                     ))

@@ -388,7 +388,7 @@ mod tests {
                 discriminator: ProbeEndpointResult {
                     status: ProbeStatus::Ok,
                     latency_ms: 88,
-                    resolved_model: Some("gemini-decision-1".to_string()),
+                    resolved_model: Some("gemini-decision-2".to_string()),
                     error: None,
                 },
                 generator: ProbeEndpointResult {
@@ -541,7 +541,7 @@ mod tests {
             let stylish_str = String::from_utf8(stylish_out).expect("utf8");
             assert!(stylish_str.contains("Endpoint Health Check (HEALTHY):"));
             assert!(stylish_str.contains(
-                "google:gemini-decision-1 [classify, apprise, docket, admit, vet] : ok (88ms"
+                "google:gemini-decision-2 [classify, apprise, docket, admit, vet] : ok (88ms"
             ));
             assert!(stylish_str.contains("google:gemini-4-carbon [audit] : ok (194ms"));
 
@@ -560,7 +560,7 @@ mod tests {
             .expect("compact probe");
             let compact_str = String::from_utf8(compact_out).expect("utf8");
             assert!(compact_str.contains(
-                "google:gemini-decision-1\tclassify,apprise,docket,admit,vet\tok\t88ms\tgemini-decision-1"
+                "google:gemini-decision-2\tclassify,apprise,docket,admit,vet\tok\t88ms\tgemini-decision-2"
             ));
             assert!(
                 compact_str.contains("google:gemini-4-carbon\taudit\tok\t194ms\tgemini-4-carbon")
