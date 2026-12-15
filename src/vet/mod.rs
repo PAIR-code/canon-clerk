@@ -818,7 +818,7 @@ mod tests {
                 .expect_err("generator model on vet must be rejected");
             assert!(matches!(err, VetError::UnsupportedGenerativeModel { .. }));
             let msg = err.to_string();
-            assert!(msg.contains("google:gemini-decision-1"));
+            assert!(msg.contains("google:gemini-decision-2"));
             assert!(msg.contains("typesafe:jev-latest"));
             assert!(msg.contains("local:kev-4b"));
             assert!(provider.structured_requests.lock().unwrap().is_empty());

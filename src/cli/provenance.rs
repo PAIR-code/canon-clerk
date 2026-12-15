@@ -244,7 +244,7 @@ pub(crate) fn write_validate_provenance(
 }
 
 /// Formats closure node bindings grouped by shared resolved `<provider>:<model>` in canonical order
-/// (e.g. `docket, admit, vet 'google:gemini-decision-1'; audit 'google:gemini-4-carbon'`).
+/// (e.g. `docket, admit, vet 'google:gemini-decision-2'; audit 'google:gemini-4-carbon'`).
 pub(crate) fn format_closure_node_bindings(
     config: Option<&CaseloadConfig>,
     closure_nodes: &[HeuristicNode],

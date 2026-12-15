@@ -219,7 +219,7 @@ Pipeline Provenance:
   ✓ intake    : 1 target file ingested ('src/parser.rs', 45 diff lines)
   ✓ discover  : 3 candidate canons matched triggers (14 canons un-triggered)
   ✓ validate  : 3 candidate canons valid (0 errors, 0 warnings)
-  ✓ configure : docket, admit, vet 'google:gemini-decision-1'; audit 'google:gemini-4-carbon'
+  ✓ configure : docket, admit, vet 'google:gemini-decision-2'; audit 'google:gemini-4-carbon'
   ✓ docket    : 2 case(s) colorable (1 dismissed, threshold 0.50)
   ✓ admit     : 2 exhibit(s) admitted across 2 case(s) (0 excluded, threshold 0.50)
   ✓ vet       : 2 case(s) vetted, 0 contested (threshold 0.80)

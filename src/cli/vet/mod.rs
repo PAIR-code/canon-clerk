@@ -47,7 +47,7 @@ use std::io::{Read, Write};
 
 const VET_EXAMPLES: &str = "\
 Examples:
-  # Fast pre-flight compliance vetting on a unified diff (0 output tokens; defaults to google:gemini-decision-1):
+  # Fast pre-flight compliance vetting on a unified diff (0 output tokens; defaults to google:gemini-decision-2):
   git diff origin/main | canon-clerk vet --diff -
 
   # Vet explicit target paths or newline-delimited stdin paths:

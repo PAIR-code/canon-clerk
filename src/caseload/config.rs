@@ -29,7 +29,7 @@ pub const TYPESAFE_PROVIDER: &str = "typesafe";
 pub const LOCAL_PROVIDER: &str = "local";
 
 /// Default canonical Google `Discriminator` model specifier (`docs/architecture/nodes/configure.md` §4).
-pub const DEFAULT_GOOGLE_DISCRIMINATOR_MODEL: &str = "google:gemini-decision-1";
+pub const DEFAULT_GOOGLE_DISCRIMINATOR_MODEL: &str = "google:gemini-decision-2";
 
 /// Default canonical Google `Generator` model specifier (`docs/architecture/nodes/configure.md` §4).
 pub const DEFAULT_GOOGLE_GENERATOR_MODEL: &str = "google:gemini-4-carbon";
@@ -335,10 +335,10 @@ mod tests {
         fn test_caseload_config_canonical_node_order_and_optional_thinking_omission() {
             let default_cfg = CaseloadConfig::default();
             let json = serde_json::to_string(&default_cfg).expect("serialize default config");
-            assert_eq!(
-                json,
-                r#"{"provider":"google","nodes":{"classify":{"model":"google:gemini-decision-1"},"apprise":{"model":"google:gemini-decision-1"},"docket":{"model":"google:gemini-decision-1"},"admit":{"model":"google:gemini-decision-1"},"vet":{"model":"google:gemini-decision-1"},"audit":{"model":"google:gemini-4-carbon"}}}"#
+            let expected = format!(
+                r#"{{"provider":"{DEFAULT_PROVIDER}","nodes":{{"classify":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"apprise":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"docket":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"admit":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"vet":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"audit":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}}}}}}"#
             );
+            assert_eq!(json, expected);
             assert!(!json.contains("reasoning_budget"));
             assert!(!json.contains("thinking_level"));
 

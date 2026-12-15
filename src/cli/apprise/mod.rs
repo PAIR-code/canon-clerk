@@ -1357,7 +1357,7 @@ mod tests {
             .expect_err("generator model on apprise must exit 2");
             assert_eq!(err.exit_code(), 2);
             let msg = err.to_string();
-            assert!(msg.contains("google:gemini-decision-1"));
+            assert!(msg.contains("google:gemini-decision-2"));
             assert!(msg.contains("typesafe:jev-latest"));
             assert!(msg.contains("local:kev-4b"));
             assert_eq!(provider.call_count(), 0);

@@ -15,7 +15,10 @@
 //! Host user-level configuration file (`~/.config/canon-clerk/config.json`) loader, `{ providers, defaults, nodes }`
 //! schema validators, and workspace/permission security guards (`docs/architecture/nodes/configure.md` §3–4).
 
-use crate::caseload::{DEFAULT_PROVIDER, HeuristicNode, TYPESAFE_PROVIDER};
+use crate::caseload::{
+    DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_PROVIDER,
+    HeuristicNode, TYPESAFE_PROVIDER,
+};
 use crate::configure::{ConfigureError, ProviderRegistry};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -441,7 +444,9 @@ pub(crate) fn parse_stored_config_str(
                 return Err(ConfigureError::RetiredConfigKey {
                     path: path_str.to_string(),
                     key: format!("nodes.{node_key}.model"),
-                    hint: "Specify a canonical `<provider>:<model>` string (for example, `\"google:gemini-decision-1\"` or `\"google:gemini-4-carbon\"`) rather than an object.".to_string(),
+                    hint: format!(
+                        "Specify a canonical `<provider>:<model>` string (for example, `\"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}\"` or `\"{DEFAULT_GOOGLE_GENERATOR_MODEL}\"`) rather than an object."
+                    ),
                 });
             }
         }

@@ -19,7 +19,7 @@ use super::gemini::{DEFAULT_GEMINI_BASE_URL, extract_gemini_error_detail, strip_
 use super::requester::{RetryObserver, RetryablePostRequest, SharedHttpRequester};
 use super::retry::RetryPolicy;
 use super::runtime::{HttpAuth, JsonPostRequest, RawHttpOutcome, execute_json_post};
-use crate::caseload::DEFAULT_PROVIDER;
+use crate::caseload::{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_PROVIDER};
 use crate::configure::{
     ProviderConnection, credential_verification_hint_for_slug, is_gemini_decision_model_name,
     model_provider,
@@ -66,7 +66,7 @@ impl GeminiNoulQuestion {
 /// Request payload for `POST /v1beta/decisions`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct GeminiDecisionsRequest {
-    /// Unprefixed Gemini Decisions model identifier (e.g. `"gemini-decision-1"`).
+    /// Unprefixed Gemini Decisions model identifier (e.g. `"gemini-decision-2"`).
     pub(crate) model: String,
     /// Shared input context evaluated across all questions in a single forward pass.
     pub(crate) input: String,
@@ -135,7 +135,7 @@ pub(crate) fn classify_gemini_decisions_http_error(
         }
         404 => format!(
             "HTTP 404: Model or endpoint for `{model_specifier}` was not found ({detail}). \
-             Hint: Specify a valid Gemini Decisions model via `--<node>-model` (e.g. `google:gemini-decision-1`)."
+             Hint: Specify a valid Gemini Decisions model via `--<node>-model` (e.g. `{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}`)."
         ),
         429 => format!(
             "HTTP 429: Quota or rate limit exceeded for `{model_specifier}` ({detail}). \
@@ -145,10 +145,13 @@ pub(crate) fn classify_gemini_decisions_http_error(
             "HTTP {status_code}: Upstream Google Gemini Decisions server error for `{model_specifier}` ({detail}). \
              Hint: Retry after a brief backoff or increase `--timeout <MS>`."
         ),
-        _ => format!(
-            "HTTP {status_code}: Request rejected for `{model_specifier}` ({detail}). \
-             Hint: Check Gemini Decisions model compatibility (`gemini-decision-1`) and provider configuration."
-        ),
+        _ => {
+            let default_model = strip_provider_prefix(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
+            format!(
+                "HTTP {status_code}: Request rejected for `{model_specifier}` ({detail}). \
+                 Hint: Check Gemini Decisions model compatibility (`{default_model}`) and provider configuration."
+            )
+        }
     }
 }
 
@@ -536,7 +539,7 @@ mod tests {
                 "google:gemini-decision-99",
                 "Model not found",
             );
-            assert!(diag404.contains("gemini-decision-1"));
+            assert!(diag404.contains("gemini-decision-2"));
             assert!(diag404.contains("Hint:"));
         }
     }

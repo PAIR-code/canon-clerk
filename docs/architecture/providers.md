@@ -20,7 +20,7 @@ This document is the single authoritative specification for built-in and custom 
 
 Every model specifier across CLI flags, environment variables, `config.json` defaults/node pins, and `.config.nodes` records MUST conform to canonical `<provider>:<model>` syntax with non-empty provider and model segments separated by a single `:` delimiter and no whitespace.
 
-- **Rejected Legacy / Ambiguous Forms (Exit Code `2`):** Bare short-name prefix inference (`gemini-decision-1`, `gemini-*`, `jev-*`), retired pet-name aliases (`google:carbon`, `google:hydrogen`, `typesafe:jev`), unversioned `google:gemini-decision`, and structured `{ provider, model }` object shims fail fast with an actionable remediation `Hint:`.
+- **Rejected Legacy / Ambiguous Forms (Exit Code `2`):** Bare short-name prefix inference (`gemini-decision-2`, `gemini-*`, `jev-*`), retired pet-name aliases (`google:carbon`, `google:hydrogen`, `typesafe:jev`), unversioned `google:gemini-decision`, and structured `{ provider, model }` object shims fail fast with an actionable remediation `Hint:`.
 - **Protocol-Bound Capability Classification:** Model syntax validation, `<provider>:` prefix stripping, and `Discriminator` vs. `Generator` capability classification bind to the profile's wire protocol (`gemini` or `systemone`) rather than hardcoded vendor slugs:
   - **`gemini` Protocol Profiles (`google` and custom `"protocol": "gemini"` profiles):** Classify `<slug>:gemini-decision-*` as `Discriminator` and other `<slug>:gemini-*` identifiers as `Generator`.
   - **`systemone` Protocol Profiles (`typesafe`, `local`, and custom `"protocol": "systemone"` profiles):** Classify `<slug>:<model>` strictly as `Discriminator` (`systemone` profiles do not provide `Generator` models and reject `defaultGenerator` with exit code `2`). Built-in `typesafe` validates `jev-*` model identifiers, whereas built-in `local` and custom `systemone` profiles accept any non-empty `[A-Za-z0-9._/-]+` `<model>` identifier (such as `local:kev-4b`, `local:kev-0.8b`, or `lan-gpu:clef-flash`, while rejecting generative `gemini-*` names).
@@ -40,7 +40,7 @@ Unrecognized provider slugs (not matching a built-in profile or a configured `pr
 
 | Profile Slug | Wire Protocol | Default `baseUrl` | Auth Policy | Default `Discriminator` (`apprise`..`vet`) | Default `Generator` (`audit`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `google` *(built-in default)* | `gemini` | `https://generativelanguage.googleapis.com/v1beta` | Required API key (`x-goog-api-key`) | `google:gemini-decision-1` | `google:gemini-4-carbon` |
+| `google` *(built-in default)* | `gemini` | `https://generativelanguage.googleapis.com/v1beta` | Required API key (`x-goog-api-key`) | `google:gemini-decision-2` | `google:gemini-4-carbon` |
 | `typesafe` *(built-in)* | `systemone` | `https://api.typesafe.ai/v1` | Required API key (`Bearer`) | `typesafe:jev-latest` | *(none)* |
 | `local` *(built-in)* | `systemone` | `http://127.0.0.1:8080/v1` | **Optional API key** (`Bearer` when set; unauthenticated otherwise) | `local:kev-4b` | *(none)* |
 | Custom `<slug>` (`"protocol": "systemone"`) | `systemone` | Explicit `providers.<slug>.baseUrl` | **Optional API key** (`Bearer` when set; unauthenticated otherwise) | `providers.<slug>.defaultDiscriminator` *(optional)* | *(none)* |

@@ -55,7 +55,7 @@ flowchart LR
 
 - **Default Provider (`provider`):** Canonical slug of the resolved active default provider (`"google"`, `"typesafe"`, `"local"`, or a custom profile slug declared under `providers.<slug>` in `config.json`).
 - **Resolved Heuristic Node Bindings (`nodes`):** Deterministic map ordered by canonical DAG stage (`classify`, `apprise`, `docket`, `admit`, `vet`, `audit`) across the heuristic nodes resolved for the active closure. Each node entry records:
-  - **Model Specifier (`model`):** Canonical `<provider>:<model>` identifier bound to that node (for example, `"google:gemini-decision-1"`, `"typesafe:jev-latest"`, `"local:kev-4b"`, or `"google:gemini-4-carbon"`).
+  - **Model Specifier (`model`):** Canonical `<provider>:<model>` identifier bound to that node (for example, `"google:gemini-decision-2"`, `"typesafe:jev-latest"`, `"local:kev-4b"`, or `"google:gemini-4-carbon"`).
   - **Thinking Level (`thinking_level`):** Optional qualitative reasoning effort tier (`"minimal"`, `"low"`, `"medium"`, `"high"`) resolved for a `Generator`-bound node (mutually exclusive with `reasoning_budget`; omitted when unset or when the node binds to a `Discriminator` model).
   - **Reasoning Budget (`reasoning_budget`):** Optional non-negative integer token ceiling resolved for a `Generator`-bound node (mutually exclusive with `thinking_level`; omitted when unset or when the node binds to a `Discriminator` model).
 
@@ -97,7 +97,7 @@ flowchart LR
          "protocol": "gemini",
          "baseUrl": "https://gemini-gateway.corp.example.com/v1beta",
          "apiKey": "...",
-         "defaultDiscriminator": "google-corp:gemini-decision-1",
+         "defaultDiscriminator": "google-corp:gemini-decision-2",
          "defaultGenerator": "google-corp:gemini-4-carbon"
        }
      },

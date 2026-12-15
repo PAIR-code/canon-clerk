@@ -98,7 +98,7 @@ flowchart LR
 The CLI exposes `vet` as a fast pre-flight compliance gate (analogous to `go vet` / `cargo vet`) that developers, pre-push hooks, and AI coding agents can run on zero-output-token discriminative models before optionally escalating contested cases to `canon-clerk audit`:
 
 ```bash
-# 1. Fast pre-flight compliance check (0 output tokens; defaults to google:gemini-decision-1):
+# 1. Fast pre-flight compliance check (0 output tokens; defaults to google:gemini-decision-2):
 git diff origin/main | canon-clerk vet --diff -
 
 # 2. Vet explicit target paths or newline-delimited stdin paths:

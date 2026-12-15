@@ -530,8 +530,12 @@ mod tests {
                 DEFAULT_GOOGLE_GENERATOR_MODEL
             );
             assert_eq!(
-                normalize_model_specifier("google:gemini-decision-1").expect("decision-1"),
+                normalize_model_specifier("google:gemini-decision-2").expect("decision-2"),
                 DEFAULT_GOOGLE_DISCRIMINATOR_MODEL
+            );
+            assert_eq!(
+                normalize_model_specifier("google:gemini-decision-1").expect("decision-1"),
+                "google:gemini-decision-1"
             );
             assert_eq!(
                 normalize_model_specifier("  google:gemini-2.5-flash-lite  ").expect("trimmed"),
@@ -545,14 +549,19 @@ mod tests {
                 normalize_model_specifier("typesafe:jev-1.14.0").expect("versioned jev"),
                 "typesafe:jev-1.14.0"
             );
-            assert!(is_discriminative_model("google:gemini-decision-1"));
-            assert!(is_discriminative_model("google-corp:gemini-decision-1"));
-            assert!(is_discriminative_model("typesafe:jev-latest"));
-            assert!(is_discriminative_model("local-dev:kev-0.8b"));
-            assert!(is_discriminative_model("lan-gpu:clef-flash"));
-            assert!(!is_discriminative_model("google:gemini-4-carbon"));
-            assert!(!is_discriminative_model("google-corp:gemini-4-carbon"));
-            assert!(!is_discriminative_model(""));
+            for disc in [
+                "google:gemini-decision-2",
+                "google:gemini-decision-1",
+                "google-corp:gemini-decision-2",
+                "typesafe:jev-latest",
+                "local-dev:kev-0.8b",
+                "lan-gpu:clef-flash",
+            ] {
+                assert!(is_discriminative_model(disc), "{disc}");
+            }
+            for non_disc in ["google:gemini-4-carbon", "google-corp:gemini-4-carbon", ""] {
+                assert!(!is_discriminative_model(non_disc), "{non_disc}");
+            }
         }
 
         #[test]
@@ -878,7 +887,7 @@ mod tests {
                     }
                 );
                 let msg = err.to_string();
-                assert!(msg.contains("google:gemini-decision-1"));
+                assert!(msg.contains("google:gemini-decision-2"));
                 assert!(msg.contains("typesafe:jev-latest"));
                 assert!(msg.contains("local:kev-4b"));
             }

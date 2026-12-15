@@ -511,7 +511,7 @@ mod tests {
             DocketError::UnsupportedGenerativeModel { .. }
         ));
         let msg = gen_err.to_string();
-        assert!(msg.contains("google:gemini-decision-1"));
+        assert!(msg.contains("google:gemini-decision-2"));
         assert!(msg.contains("typesafe:jev-latest"));
         assert!(msg.contains("local:kev-4b"));
 
