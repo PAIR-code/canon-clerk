@@ -129,13 +129,14 @@ Conversely, when an explicitly designated stream yields zero changes, `discover`
 - **Shared Diff Head-Context Control:** Accepts `--diff-head-lines <LINES>` (`CANON_CLERK_DIFF_HEAD_LINES`; config key: `defaults.diffHeadLines`; `0` disables) per [`../exhibits.md` §2](../exhibits.md#2-diff-exhibit-head-context-budget).
 - `-v` / `--verbose` (`CANON_CLERK_VERBOSE`), `--log-file <PATH>` (`CANON_CLERK_LOG_FILE`): Global diagnostic progress and structured JSONL telemetry stream options.
 - `--format <stylish|json|compact>`: Output presentation format (default: `stylish`).
+- `--sort <canon|score-asc|score-desc>`: Terminal presentation ordering for `stylish` and `compact` outputs (default: `canon`). Under `score-asc` / `score-desc`, `stylish` orders admitted exhibits within each case by `admissibility_score` (tie-broken by `file_path`) and orders cases by their leading admitted exhibit score (`max` for `score-desc`, `min` for `score-asc`, tie-broken by `canon_path`); `compact` orders all flat rows globally by `admissibility_score` (tie-broken by `(canon_path, file_path)`). `--format json` and `--output-caseload` remain strictly canonical.
 - `--caseload <PATH|->`: Ingests upstream `Caseload` JSON from file or `-` for standard input.
 - `--output-caseload <PATH>`: Writes cumulative `Caseload` JSON to disk independently of terminal `stdout`.
 - `--json`: Emits enriched `Caseload` JSON to `stdout` (equivalent to `--format json`).
 
 ### CLI Output Modes
-- **`stylish` (Default):** Renders the **Pipeline Funnel Receipt** ([`../scheduling.md` §6](../scheduling.md#6-the-pipeline-funnel-provenance-contract-terminal-receipts)) followed by the Evidence Manifest listing active cases (`active_cases`) and their admitted exhibits alongside `admissibility_summary` rationales (including explicit watermarks on empty dockets or zero admitted exhibits).
-- **`compact`:** Emits unadorned tab-separated `<canon>\t<exhibit>\t<status>\t<score>\t<summary>` records in deterministic lexicographical order by `(canon_path, file_path)`.
+- **`stylish` (Default):** Renders the **Pipeline Funnel Receipt** ([`../scheduling.md` §6](../scheduling.md#6-the-pipeline-funnel-provenance-contract-terminal-receipts)) followed by the Evidence Manifest listing active cases (`active_cases`) and their admitted exhibits alongside `admissibility_summary` rationales (ordered per `--sort`, including explicit watermarks on empty dockets or zero admitted exhibits).
+- **`compact`:** Emits unadorned tab-separated `<canon>\t<exhibit>\t<status>\t<score>\t<summary>` records ordered per `--sort` (defaulting to deterministic lexicographical order by `(canon_path, file_path)`).
 - **`json` / `--json`:** Emits the cumulative `Caseload` JSON envelope containing the populated `.evidence` container.
 
 ### CLI Exit Codes

@@ -17,6 +17,7 @@
 use super::{DocketArgs, DocketFormat};
 use crate::caseload::{Caseload, CaseloadDiscovery, CaseloadDocket, HeuristicNode};
 use crate::cli::CliError;
+use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
     StageDisposition, write_closure_configure_provenance, write_discover_provenance,
     write_docket_provenance, write_filing_intake_provenance, write_validate_provenance,
@@ -57,13 +58,13 @@ pub(super) fn render_docket_output(
         }
         DocketFormat::Compact => {
             if let Some(docket) = &caseload.docket {
-                render_compact_output(docket, stdout).map_err(|err| {
+                render_compact_output(docket, args.sort, stdout).map_err(|err| {
                     CliError::runtime(format!("Failed to write compact output: {err}"))
                 })?;
             }
         }
         DocketFormat::Stylish => {
-            render_stylish_output(caseload, watermarks, stdout).map_err(|err| {
+            render_stylish_output(caseload, watermarks, args.sort, stdout).map_err(|err| {
                 CliError::runtime(format!("Failed to write stylish output: {err}"))
             })?;
         }
@@ -72,8 +73,23 @@ pub(super) fn render_docket_output(
     Ok(())
 }
 
-fn render_compact_output(docket: &CaseloadDocket, stdout: &mut dyn Write) -> std::io::Result<()> {
-    for (canon_ref, assessment) in &docket.cases {
+fn render_compact_output(
+    docket: &CaseloadDocket,
+    sort: SortOrder,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
+    let mut entries: Vec<_> = docket.cases.iter().collect();
+    if sort != SortOrder::Canon {
+        entries.sort_by(|(a_ref, a), (b_ref, b)| {
+            sort.cmp_by_score(
+                a.colorability_score,
+                a_ref.as_str(),
+                b.colorability_score,
+                b_ref.as_str(),
+            )
+        });
+    }
+    for (canon_ref, assessment) in entries {
         let single_line_summary = assessment
             .colorability_summary
             .split_whitespace()
@@ -92,6 +108,7 @@ fn render_compact_output(docket: &CaseloadDocket, stdout: &mut dyn Write) -> std
 fn render_stylish_output(
     caseload: &Caseload,
     wm: &DocketWatermarks,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     writeln!(stdout, "Pipeline Provenance:")?;
@@ -108,7 +125,13 @@ fn render_stylish_output(
     writeln!(stdout)?;
 
     if let Some(docket) = &caseload.docket {
-        write_active_docket_summary(docket, caseload.discovery.as_ref(), wm.threshold, stdout)?;
+        write_active_docket_summary(
+            docket,
+            caseload.discovery.as_ref(),
+            wm.threshold,
+            sort,
+            stdout,
+        )?;
     }
 
     Ok(())
@@ -118,6 +141,7 @@ fn write_active_docket_summary(
     docket: &CaseloadDocket,
     discovery: Option<&CaseloadDiscovery>,
     threshold: f64,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     let docketed = docket.docketed_count();
@@ -141,15 +165,29 @@ fn write_active_docket_summary(
         );
     }
 
-    for canon_ref in &docket.active_docket {
-        if let Some(assessment) = docket.cases.get(canon_ref) {
-            writeln!(
-                stdout,
-                "  - {canon_ref} [score: {:.2}]",
-                assessment.colorability_score
-            )?;
-            writeln!(stdout, "      {}", assessment.colorability_summary)?;
-        }
+    let mut active_entries: Vec<_> = docket
+        .active_docket
+        .iter()
+        .filter_map(|canon_ref| {
+            docket
+                .cases
+                .get(canon_ref)
+                .map(|assessment| (canon_ref.as_str(), assessment))
+        })
+        .collect();
+    if sort != SortOrder::Canon {
+        active_entries.sort_by(|(a_ref, a), (b_ref, b)| {
+            sort.cmp_by_score(a.colorability_score, *a_ref, b.colorability_score, *b_ref)
+        });
+    }
+
+    for (canon_ref, assessment) in active_entries {
+        writeln!(
+            stdout,
+            "  - {canon_ref} [score: {:.2}]",
+            assessment.colorability_score
+        )?;
+        writeln!(stdout, "      {}", assessment.colorability_summary)?;
     }
     Ok(())
 }

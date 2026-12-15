@@ -19,6 +19,7 @@ use crate::caseload::{
     ApprisalStatus, Caseload, CaseloadApprisal, CaseloadDiscovery, HeuristicNode,
 };
 use crate::cli::CliError;
+use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
     StageDisposition, fast_forward_suffix, glyph_for, write_classify_provenance,
     write_closure_configure_provenance, write_discover_provenance, write_intent_intake_provenance,
@@ -69,13 +70,13 @@ pub(super) fn render_apprise_output(
         }
         AppriseFormat::Compact => {
             if let Some(apprisal) = &caseload.apprisal {
-                render_compact_output(apprisal, stdout).map_err(|err| {
+                render_compact_output(apprisal, args.sort, stdout).map_err(|err| {
                     CliError::runtime(format!("Failed to write compact output: {err}"))
                 })?;
             }
         }
         AppriseFormat::Stylish => {
-            render_stylish_output(caseload, watermarks, stdout).map_err(|err| {
+            render_stylish_output(caseload, watermarks, args.sort, stdout).map_err(|err| {
                 CliError::runtime(format!("Failed to write stylish output: {err}"))
             })?;
         }
@@ -86,9 +87,21 @@ pub(super) fn render_apprise_output(
 
 fn render_compact_output(
     apprisal: &CaseloadApprisal,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
-    for (canon_ref, assessment) in &apprisal.assessments {
+    let mut entries: Vec<_> = apprisal.assessments.iter().collect();
+    if sort != SortOrder::Canon {
+        entries.sort_by(|(a_ref, a), (b_ref, b)| {
+            sort.cmp_by_score(
+                a.apprisal_score,
+                a_ref.as_str(),
+                b.apprisal_score,
+                b_ref.as_str(),
+            )
+        });
+    }
+    for (canon_ref, assessment) in entries {
         let single_line_summary = assessment
             .apprisal_summary
             .split_whitespace()
@@ -107,6 +120,7 @@ fn render_compact_output(
 fn render_stylish_output(
     caseload: &Caseload,
     wm: &AppriseWatermarks,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     writeln!(stdout, "Pipeline Provenance:")?;
@@ -145,6 +159,7 @@ fn render_stylish_output(
             apprisal,
             caseload.discovery.as_ref(),
             wm.thresholds.apprise,
+            sort,
             stdout,
         )?;
     }
@@ -196,6 +211,7 @@ fn write_apprisal_summary(
     apprisal: &CaseloadApprisal,
     discovery: Option<&CaseloadDiscovery>,
     threshold: f64,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     let applicable = apprisal.applicable_count();
@@ -219,15 +235,29 @@ fn write_apprisal_summary(
         );
     }
 
-    for (canon_ref, assessment) in &apprisal.assessments {
-        if assessment.apprisal_status == ApprisalStatus::Applicable {
-            writeln!(
-                stdout,
-                "  - {canon_ref} [score: {:.2}]",
-                assessment.apprisal_score
-            )?;
-            writeln!(stdout, "      {}", assessment.apprisal_summary)?;
-        }
+    let mut applicable_entries: Vec<_> = apprisal
+        .assessments
+        .iter()
+        .filter(|(_, assessment)| assessment.apprisal_status == ApprisalStatus::Applicable)
+        .collect();
+    if sort != SortOrder::Canon {
+        applicable_entries.sort_by(|(a_ref, a), (b_ref, b)| {
+            sort.cmp_by_score(
+                a.apprisal_score,
+                a_ref.as_str(),
+                b.apprisal_score,
+                b_ref.as_str(),
+            )
+        });
+    }
+
+    for (canon_ref, assessment) in applicable_entries {
+        writeln!(
+            stdout,
+            "  - {canon_ref} [score: {:.2}]",
+            assessment.apprisal_score
+        )?;
+        writeln!(stdout, "      {}", assessment.apprisal_summary)?;
     }
     Ok(())
 }

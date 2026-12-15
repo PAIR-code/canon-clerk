@@ -127,13 +127,14 @@ Conversely, when an explicitly designated stream yields zero changes or `discove
 - **Shared Transport Controls:** Accepts `--timeout`, `--max-retries`, and `--max-backoff-ms` per [`../transport.md` §6](../transport.md#6-out-of-band-telemetry--cli-transport-controls).
 - `-v` / `--verbose` (fallback env: `CANON_CLERK_VERBOSE`), `--log-file <PATH>` (fallback env: `CANON_CLERK_LOG_FILE`): Global diagnostic progress and structured JSONL telemetry stream options.
 - `--format <stylish|json|compact>`: Output presentation format (default: `stylish`).
+- `--sort <canon|score-asc|score-desc>`: Terminal presentation ordering for `stylish` and `compact` outputs (default: `canon`). `score-asc` and `score-desc` order cases by `colorability_score` (`f64::total_cmp`), tie-broken deterministically by `canon_path`; `--format json` and `--output-caseload` remain strictly canonical.
 - `--caseload <PATH|->`: Ingests upstream `Caseload` JSON from file or `-` for standard input.
 - `--output-caseload <PATH>`: Writes cumulative `Caseload` JSON to disk independently of terminal `stdout`.
 - `--json`: Emits enriched `Caseload` JSON to `stdout` (equivalent to `--format json`).
 
 ### CLI Output Modes
-- **`stylish` (Default):** Renders the **Pipeline Funnel Receipt** followed by the Active Docket summary listing docketed cases (`active_docket`) alongside their `colorability_summary` rationales (including an explicit empty-docket watermark when zero cases are colorable).
-- **`compact`:** Emits unadorned tab-separated `<canon>\t<status>\t<score>\t<summary>` records (one candidate canon per line in deterministic lexicographical order).
+- **`stylish` (Default):** Renders the **Pipeline Funnel Receipt** followed by the Active Docket summary listing docketed cases (`active_docket`) alongside their `colorability_summary` rationales (ordered per `--sort`, including an explicit empty-docket watermark when zero cases are colorable).
+- **`compact`:** Emits unadorned tab-separated `<canon>\t<status>\t<score>\t<summary>` records (one candidate canon per line, ordered per `--sort`, defaulting to deterministic lexicographical order).
 - **`json` / `--json`:** Emits the cumulative `Caseload` JSON envelope containing the populated `.docket` container.
 
 ### CLI Exit Codes

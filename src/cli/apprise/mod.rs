@@ -22,7 +22,7 @@ use crate::caseload::{Caseload, ClassificationOutcome};
 use crate::cli::CliError;
 use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, GithubIssueArgs, ProviderConfigArgs,
-    ProviderTransportArgs,
+    ProviderTransportArgs, SortOrder,
 };
 use crate::cli::classify::classify_disposition_for_outcome;
 use crate::cli::closure::{ClosureBackend, materialize_closure_snapshot, resolve_closure_validate};
@@ -176,6 +176,16 @@ pub struct AppriseArgs {
         help = "Format statutory apprisal output"
     )]
     pub format: AppriseFormat,
+
+    /// Presentation ordering for terminal output (`canon`, `score-asc`, or `score-desc`; defaults to `canon` when omitted).
+    #[arg(
+        long = "sort",
+        value_enum,
+        default_value_t = SortOrder::Canon,
+        help_heading = "Caseload & Output",
+        help = "Sort terminal output ('canon', 'score-asc', or 'score-desc')"
+    )]
+    pub sort: SortOrder,
 
     #[command(flatten)]
     pub io: CaseloadIoArgs,

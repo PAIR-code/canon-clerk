@@ -26,7 +26,7 @@ use crate::caseload::Caseload;
 use crate::cli::CliError;
 use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, DiffContextArgs, FilingSourceArgs, GithubCheckArgs,
-    ProviderConfigArgs, ProviderTransportArgs, RejectedGithubIssueArgs,
+    ProviderConfigArgs, ProviderTransportArgs, RejectedGithubIssueArgs, SortOrder,
 };
 use crate::cli::closure::ClosureBackend;
 use crate::cli::io::ensure_stage_stdin;
@@ -237,6 +237,16 @@ pub struct AuditArgs {
         help = "Output formatting choice (defaults to 'github' when GITHUB_ACTIONS=true, else 'stylish')"
     )]
     pub format: Option<AuditFormat>,
+
+    /// Presentation ordering for terminal output (`canon`, `score-asc`, or `score-desc`; defaults to `canon` when omitted).
+    #[arg(
+        long = "sort",
+        value_enum,
+        default_value_t = SortOrder::Canon,
+        help_heading = "Caseload & Output",
+        help = "Sort terminal output ('canon', 'score-asc', or 'score-desc')"
+    )]
+    pub sort: SortOrder,
 
     #[command(flatten)]
     pub io: CaseloadIoArgs,

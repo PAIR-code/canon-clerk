@@ -19,6 +19,7 @@ use crate::caseload::{
     Caseload, CaseloadDiscovery, CaseloadDocket, CaseloadEvidence, HeuristicNode,
 };
 use crate::cli::CliError;
+use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
     StageDisposition, write_admit_provenance, write_closure_configure_provenance,
     write_discover_provenance, write_docket_provenance, write_filing_intake_provenance,
@@ -62,13 +63,13 @@ pub(super) fn render_admit_output(
         }
         AdmitFormat::Compact => {
             if let Some(evidence) = &caseload.evidence {
-                render_compact_output(evidence, stdout).map_err(|err| {
+                render_compact_output(evidence, args.sort, stdout).map_err(|err| {
                     CliError::runtime(format!("Failed to write compact output: {err}"))
                 })?;
             }
         }
         AdmitFormat::Stylish => {
-            render_stylish_output(caseload, watermarks, stdout).map_err(|err| {
+            render_stylish_output(caseload, watermarks, args.sort, stdout).map_err(|err| {
                 CliError::runtime(format!("Failed to write stylish output: {err}"))
             })?;
         }
@@ -79,23 +80,37 @@ pub(super) fn render_admit_output(
 
 fn render_compact_output(
     evidence: &CaseloadEvidence,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
-    for (canon_ref, items) in &evidence.exhibits {
-        for item in items {
-            let single_line_summary = item
-                .admissibility_summary
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            writeln!(
-                stdout,
-                "{canon_ref}\t{}\t{}\t{:.2}\t{single_line_summary}",
-                item.file_path,
-                item.admissibility_status.as_str(),
-                item.admissibility_score
-            )?;
-        }
+    let mut rows: Vec<_> = evidence
+        .exhibits
+        .iter()
+        .flat_map(|(canon_ref, items)| items.iter().map(move |item| (canon_ref.as_str(), item)))
+        .collect();
+    if sort != SortOrder::Canon {
+        rows.sort_by(|(a_canon, a_item), (b_canon, b_item)| {
+            sort.cmp_by_score(
+                a_item.admissibility_score,
+                (*a_canon, a_item.file_path.as_str()),
+                b_item.admissibility_score,
+                (*b_canon, b_item.file_path.as_str()),
+            )
+        });
+    }
+    for (canon_ref, item) in rows {
+        let single_line_summary = item
+            .admissibility_summary
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        writeln!(
+            stdout,
+            "{canon_ref}\t{}\t{}\t{:.2}\t{single_line_summary}",
+            item.file_path,
+            item.admissibility_status.as_str(),
+            item.admissibility_score
+        )?;
     }
     Ok(())
 }
@@ -103,6 +118,7 @@ fn render_compact_output(
 fn render_stylish_output(
     caseload: &Caseload,
     wm: &AdmitWatermarks,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     writeln!(stdout, "Pipeline Provenance:")?;
@@ -140,6 +156,7 @@ fn render_stylish_output(
             caseload.discovery.as_ref(),
             caseload.docket.as_ref(),
             wm.admit_threshold,
+            sort,
             stdout,
         )?;
     }
@@ -152,6 +169,7 @@ fn write_evidence_manifest_summary(
     discovery: Option<&CaseloadDiscovery>,
     docket: Option<&CaseloadDocket>,
     threshold: f64,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     let admitted = evidence.admitted_exhibit_count();
@@ -183,8 +201,33 @@ fn write_evidence_manifest_summary(
         );
     }
 
-    for canon_ref in &evidence.active_cases {
-        let admitted_items = evidence.admitted_exhibits_for(canon_ref);
+    let mut cases: Vec<_> = evidence
+        .active_cases
+        .iter()
+        .map(|canon_ref| {
+            let mut admitted_items = evidence.admitted_exhibits_for(canon_ref);
+            if sort != SortOrder::Canon {
+                admitted_items.sort_by(|a, b| {
+                    sort.cmp_by_score(
+                        a.admissibility_score,
+                        a.file_path.as_str(),
+                        b.admissibility_score,
+                        b.file_path.as_str(),
+                    )
+                });
+            }
+            let case_score =
+                sort.aggregate_score(admitted_items.iter().map(|item| item.admissibility_score));
+            (canon_ref.as_str(), case_score, admitted_items)
+        })
+        .collect();
+    if sort != SortOrder::Canon {
+        cases.sort_by(|(a_canon, a_score, _), (b_canon, b_score, _)| {
+            sort.cmp_by_score(*a_score, *a_canon, *b_score, *b_canon)
+        });
+    }
+
+    for (canon_ref, _, admitted_items) in cases {
         writeln!(
             stdout,
             "  Case: {canon_ref} ({} admitted):",

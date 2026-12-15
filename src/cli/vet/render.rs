@@ -15,11 +15,9 @@
 //! Terminal 7-stage Funnel Provenance receipt and `stylish`/`compact`/`json` output formatters for `canon-clerk vet`.
 
 use super::{VetArgs, VetFormat};
-use crate::caseload::{
-    Caseload, CaseloadDiscovery, CaseloadDocket, CaseloadEvidence, CaseloadVetting, HeuristicNode,
-    VettingStatus,
-};
+use crate::caseload::{Caseload, CaseloadVetting, HeuristicNode, VettingStatus};
 use crate::cli::CliError;
+use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
     StageDisposition, write_admit_provenance, write_closure_configure_provenance,
     write_discover_provenance, write_docket_provenance, write_filing_intake_provenance,
@@ -91,26 +89,42 @@ pub(super) fn render_vet_output(
         }
         VetFormat::Compact => {
             if let Some(vetting) = &caseload.vetting {
-                render_compact_output(vetting, stdout).map_err(|err| {
+                render_compact_output(vetting, args.sort, stdout).map_err(|err| {
                     CliError::runtime(format!("Failed to write compact output: {err}"))
                 })?;
             }
         }
         VetFormat::Stylish => {
-            render_stylish_output(caseload, watermarks, verbose, stdout).map_err(|err| {
-                CliError::runtime(format!("Failed to write stylish output: {err}"))
-            })?;
+            render_stylish_output(caseload, watermarks, verbose, args.sort, stdout).map_err(
+                |err| CliError::runtime(format!("Failed to write stylish output: {err}")),
+            )?;
         }
     }
 
     Ok(())
 }
 
-fn render_compact_output(vetting: &CaseloadVetting, stdout: &mut dyn Write) -> std::io::Result<()> {
-    for (canon_ref, assessment) in &vetting.cases {
-        if assessment.vetting_status == VettingStatus::Vetted {
-            continue;
-        }
+fn render_compact_output(
+    vetting: &CaseloadVetting,
+    sort: SortOrder,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
+    let mut entries: Vec<_> = vetting
+        .cases
+        .iter()
+        .filter(|(_, assessment)| assessment.vetting_status != VettingStatus::Vetted)
+        .collect();
+    if sort != SortOrder::Canon {
+        entries.sort_by(|(a_ref, a), (b_ref, b)| {
+            sort.cmp_by_score(
+                a.vetting_score,
+                a_ref.as_str(),
+                b.vetting_score,
+                b_ref.as_str(),
+            )
+        });
+    }
+    for (canon_ref, assessment) in entries {
         let single_line = assessment
             .vetting_summary
             .split_whitespace()
@@ -140,6 +154,7 @@ fn render_stylish_output(
     caseload: &Caseload,
     wm: &VetWatermarks,
     verbose: bool,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     writeln!(stdout, "Pipeline Provenance:")?;
@@ -183,46 +198,52 @@ fn render_stylish_output(
     writeln!(stdout)?;
 
     if let Some(vetting) = &caseload.vetting {
-        write_vetting_summary(
-            vetting,
-            caseload.discovery.as_ref(),
-            caseload.docket.as_ref(),
-            caseload.evidence.as_ref(),
-            wm.vet_threshold,
-            verbose,
-            stdout,
-        )?;
+        write_vetting_summary(caseload, vetting, wm.vet_threshold, verbose, sort, stdout)?;
     }
 
     Ok(())
 }
 
 fn write_vetting_summary(
+    caseload: &Caseload,
     vetting: &CaseloadVetting,
-    discovery: Option<&CaseloadDiscovery>,
-    docket: Option<&CaseloadDocket>,
-    evidence: Option<&CaseloadEvidence>,
     threshold: f64,
     verbose: bool,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     let vetted = vetting.vetted_count();
     let contested = vetting.contested_count();
     let banner = if contested == 0 { "PASS" } else { "CONTESTED" };
 
-    if discovery.is_some_and(|d| d.candidate_canons.is_empty()) && vetting.cases.is_empty() {
+    if caseload
+        .discovery
+        .as_ref()
+        .is_some_and(|d| d.candidate_canons.is_empty())
+        && vetting.cases.is_empty()
+    {
         return writeln!(
             stdout,
             "Vetting: {banner} (0 candidate canons matched filing; 0 cases vetted)"
         );
     }
-    if docket.is_some_and(|d| d.active_docket.is_empty()) && vetting.cases.is_empty() {
+    if caseload
+        .docket
+        .as_ref()
+        .is_some_and(|d| d.active_docket.is_empty())
+        && vetting.cases.is_empty()
+    {
         return writeln!(
             stdout,
             "Vetting: {banner} (0 active cases on docket; 0 cases vetted)"
         );
     }
-    if evidence.is_some_and(|ev| ev.active_cases.is_empty()) && vetting.cases.is_empty() {
+    if caseload
+        .evidence
+        .as_ref()
+        .is_some_and(|ev| ev.active_cases.is_empty())
+        && vetting.cases.is_empty()
+    {
         return writeln!(
             stdout,
             "Vetting: {banner} (0 admissible exhibits; 0 cases vetted)"
@@ -233,10 +254,22 @@ fn write_vetting_summary(
         stdout,
         "Vetting: {banner} ({vetted} vetted, {contested} contested at threshold {threshold:.2})"
     )?;
-    for (canon_ref, item) in &vetting.cases {
-        if !verbose && item.vetting_status == VettingStatus::Vetted {
-            continue;
-        }
+    let mut entries: Vec<_> = vetting
+        .cases
+        .iter()
+        .filter(|(_, item)| verbose || item.vetting_status != VettingStatus::Vetted)
+        .collect();
+    if sort != SortOrder::Canon {
+        entries.sort_by(|(a_ref, a), (b_ref, b)| {
+            sort.cmp_by_score(
+                a.vetting_score,
+                a_ref.as_str(),
+                b.vetting_score,
+                b_ref.as_str(),
+            )
+        });
+    }
+    for (canon_ref, item) in entries {
         writeln!(
             stdout,
             "  - {canon_ref} [{}] (score: {:.2})",

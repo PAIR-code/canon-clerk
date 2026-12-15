@@ -22,7 +22,7 @@ use crate::caseload::{Caseload, CaseloadDocket, CaseloadEvidence};
 use crate::cli::CliError;
 use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, DiffContextArgs, FilingSourceArgs, ProviderConfigArgs,
-    ProviderTransportArgs, RejectedGithubIssueArgs,
+    ProviderTransportArgs, RejectedGithubIssueArgs, SortOrder,
 };
 use crate::cli::closure::{ClosureBackend, materialize_closure_snapshot, resolve_closure_validate};
 use crate::cli::docket::guards::{
@@ -176,6 +176,16 @@ pub struct AdmitArgs {
         help = "Format evidence manifest output"
     )]
     pub format: AdmitFormat,
+
+    /// Presentation ordering for terminal output (`canon`, `score-asc`, or `score-desc`; defaults to `canon` when omitted).
+    #[arg(
+        long = "sort",
+        value_enum,
+        default_value_t = SortOrder::Canon,
+        help_heading = "Caseload & Output",
+        help = "Sort terminal output ('canon', 'score-asc', or 'score-desc')"
+    )]
+    pub sort: SortOrder,
 
     #[command(flatten)]
     pub io: CaseloadIoArgs,
