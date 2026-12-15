@@ -146,14 +146,31 @@ fn test_cli_verbose_diagnostic_emits_to_stderr() {
     );
 }
 
+fn assert_hermetic_exit_2(args: &[&str], context: &str, expected_stderr: &str) {
+    let output = hermetic_command()
+        .args(args)
+        .output()
+        .unwrap_or_else(|e| panic!("failed to execute canon-clerk ({context}): {e}"));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "{context} should exit 2, stderr: {stderr}"
+    );
+    assert!(
+        stderr.contains(expected_stderr),
+        "{context} stderr should contain `{expected_stderr}`, got: {stderr}"
+    );
+}
+
 #[test]
 fn test_cli_subcommand_dispatch_routes_exit_codes() {
     // Verify top-level binary routes subcommand usage errors to exit code 2
-    let fail_out = hermetic_command()
-        .arg("intake")
-        .output()
-        .expect("failed to execute canon-clerk intake");
-    assert_eq!(fail_out.status.code(), Some(2));
+    assert_hermetic_exit_2(
+        &["intake"],
+        "naked intake",
+        "No filing input source provided",
+    );
 
     // Verify top-level binary routes subcommand success to exit code 0
     let ok_out = hermetic_command()
@@ -163,11 +180,11 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
     assert_eq!(ok_out.status.code(), Some(0));
 
     // Verify discover naked invocation exits 2, predicate -q zero-match exits 1, and --all-canons exits 0
-    let disc_naked = hermetic_command()
-        .arg("discover")
-        .output()
-        .expect("failed to execute canon-clerk discover");
-    assert_eq!(disc_naked.status.code(), Some(2));
+    assert_hermetic_exit_2(
+        &["discover"],
+        "naked discover",
+        "No filing input source or `--all-canons` scope provided",
+    );
 
     let val_ws = common::TempCanonWorkspace::new("dispatch");
 
@@ -192,11 +209,11 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
     assert_eq!(disc_all.status.code(), Some(0));
 
     // Verify validate naked invocation exits 2 and --all-canons exits 0 against hermetic fixture
-    let val_naked = hermetic_command()
-        .arg("validate")
-        .output()
-        .expect("failed to execute canon-clerk validate");
-    assert_eq!(val_naked.status.code(), Some(2));
+    assert_hermetic_exit_2(
+        &["validate"],
+        "naked validate",
+        "No filing source or canon scope provided for `validate`",
+    );
 
     let val_all = hermetic_command()
         .current_dir(val_ws.path())
@@ -206,11 +223,7 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
     assert_eq!(val_all.status.code(), Some(0));
 
     // Verify configure missing GEMINI_API_KEY exits 2 and valid key exits 0
-    let cfg_no_key = hermetic_command()
-        .arg("configure")
-        .output()
-        .expect("failed to execute canon-clerk configure without key");
-    assert_eq!(cfg_no_key.status.code(), Some(2));
+    assert_hermetic_exit_2(&["configure"], "configure without key", "GEMINI_API_KEY");
 
     let cfg_ok = hermetic_command()
         .args(["configure", "--json"])
@@ -220,31 +233,27 @@ fn test_cli_subcommand_dispatch_routes_exit_codes() {
     assert_eq!(cfg_ok.status.code(), Some(0));
 
     // Verify probe missing GEMINI_API_KEY exits 2 and pre-populated caseload fast-forwards hermetically
-    let probe_no_key = hermetic_command()
-        .arg("probe")
-        .output()
-        .expect("failed to execute canon-clerk probe without key");
-    assert_eq!(probe_no_key.status.code(), Some(2));
+    assert_hermetic_exit_2(&["probe"], "probe without key", "GEMINI_API_KEY");
 
     // Verify apprise fails fast with exit 2 without credentials and zero-candidate short-circuit exits 0
-    let apprise_intent_only = hermetic_command()
-        .args(["apprise", "--intent", "Add new feature"])
-        .output()
-        .expect("failed to execute canon-clerk apprise --intent");
-    assert_eq!(apprise_intent_only.status.code(), Some(2));
+    assert_hermetic_exit_2(
+        &["apprise", "--intent", "Add new feature"],
+        "apprise --intent without key",
+        "GEMINI_API_KEY",
+    );
 
-    let apprise_zero_batch = hermetic_command()
-        .args([
+    assert_hermetic_exit_2(
+        &[
             "apprise",
             "--intent",
             "Add new feature",
             "src/lib.rs",
             "--apprise-batch-size",
             "0",
-        ])
-        .output()
-        .expect("failed to execute canon-clerk apprise --apprise-batch-size 0");
-    assert_eq!(apprise_zero_batch.status.code(), Some(2));
+        ],
+        "apprise --apprise-batch-size 0",
+        "--apprise-batch-size",
+    );
 
     let apprise_zero_cand = hermetic_command()
         .current_dir(val_ws.path())
