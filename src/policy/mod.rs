@@ -19,8 +19,10 @@
 mod content_matcher;
 mod file_type;
 mod file_type_registry;
+mod leaf_modifiers;
 mod parse;
 mod path_chain;
+mod path_chain_eval;
 mod survey;
 
 pub use content_matcher::{CompiledContentMatcher, ContentMatcher};
@@ -28,6 +30,10 @@ pub use file_type::{
     MAX_BINARY_SNIFF_BYTES, file_type_set_subsumes, file_type_subsumes, glob_implies_ci_config,
     infer_glob_file_types, is_binary_bytes, is_valid_file_type, matches_file_types,
     suggest_file_type,
+};
+pub use leaf_modifiers::{
+    ContentClass, extract_shebang_from_bytes, matches_content_class_bytes, matches_shebang_bytes,
+    shebang_set_subsumes,
 };
 pub use path_chain::{
     CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyEntry, PathPolicyEntryError,

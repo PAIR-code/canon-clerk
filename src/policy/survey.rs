@@ -121,13 +121,18 @@ fn parse_survey_context_rule(
         PathPolicyEntryError::InvalidFileTypeType
         | PathPolicyEntryError::EmptyFileType
         | PathPolicyEntryError::UnknownFileType { .. }
+        | PathPolicyEntryError::InvalidMatchShebangType
+        | PathPolicyEntryError::EmptyMatchShebang
+        | PathPolicyEntryError::InvalidMatchShebangValue { .. }
+        | PathPolicyEntryError::InvalidContentClassType
+        | PathPolicyEntryError::InvalidContentClass { .. }
         | PathPolicyEntryError::BothMatchStrAndMatchRegex
         | PathPolicyEntryError::InvalidContentMatcherType { .. }
         | PathPolicyEntryError::EmptyContentMatcher { .. }
         | PathPolicyEntryError::InvalidRegex { .. } => invalid_policy(
             path,
             format!(
-                "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` does not support `file-type` or content-matching riders (`match-str` / `match-regex`)."
+                "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` does not support `file-type`, `match-shebang`, `content-class`, or content-matching riders (`match-str` / `match-regex`)."
             ),
         ),
     })

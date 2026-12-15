@@ -22,6 +22,7 @@ mod rules_links;
 mod rules_policy_chain;
 mod rules_trigger_chain;
 mod rules_workspace;
+mod trigger_occlusion;
 
 use crate::canon::{
     Canon, CanonSourceKind, DEFAULT_FALLBACK_ID, ParseCanonOptions, derive_id,
