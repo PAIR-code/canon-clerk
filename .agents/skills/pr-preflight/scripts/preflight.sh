@@ -80,23 +80,25 @@ flush_shunted() {
 
 print_help() {
   cat <<EOF
-Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [--checks | --no-checks] [--audit | --no-audit] [--allow-missing-zizmor] [-- <extra audit args>]
+Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [--checks | --no-checks] [--vet | --live | --audit | --no-live | --no-vet] [--allow-missing-zizmor] [-- <extra vet/audit args>]
 
 Runs Canon Clerk shift-left pre-flight checks in fail-fast order: PR title
 validation, offline CI parity checks, conditional metadata/workflow checks,
-and live canon-clerk audit against the upstream/main merge-base (rendering
-an interactive HTML report to /tmp/pr-preflight-report-<timestamp>.html).
+and live canon-clerk vet (default) or opt-in canon-clerk audit against the
+upstream/main merge-base.
 
 PR Metadata Options:
-  --pr-title <title>          Validate PR title against pr-title-lint.yml and forward to audit
-  --pr-body <text>            Forward PR body text to canon-clerk audit
-  --pr-body-file <path | ->   Forward PR body file path (or '-' for stdin) to canon-clerk audit
+  --pr-title <title>          Validate PR title against pr-title-lint.yml and forward to vet/audit
+  --pr-body <text>            Forward PR body text to canon-clerk vet/audit
+  --pr-body-file <path | ->   Forward PR body file path (or '-' for stdin) to canon-clerk vet/audit
 
 Execution Phase Options:
   --checks                    Run offline deterministic and conditional checks (default)
   --no-checks                 Skip offline deterministic and conditional checks (use only after checks passed on this commit)
-  --audit                     Run live canon-clerk audit after deterministic checks (default)
-  --no-audit                  Disable live canon-clerk audit (run deterministic checks only)
+  --vet, --live               Run live canon-clerk vet shortlist after deterministic checks (default)
+  --audit                     Run full live canon-clerk audit + HTML report instead of vet
+  --no-live, --no-vet         Disable live canon-clerk phase (run deterministic checks only)
+  --no-audit                  Deprecated alias for --no-live
   --allow-missing-zizmor      Warn instead of failing when zizmor is not installed and workflows changed
                               (fallback env: CANON_CLERK_ALLOW_MISSING_ZIZMOR=1)
 
@@ -106,7 +108,8 @@ General Options:
 Examples:
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)"
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)" --pr-body-file /tmp/pr-body.md
-  ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "chore(agents): update preflight (#428)" --no-audit
+  ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)" --audit
+  ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "chore(agents): update preflight (#428)" --no-live
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "chore(agents): update preflight (#428)" --no-checks
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)" -- --provider google
 EOF
@@ -123,7 +126,10 @@ PR_TITLE=""
 PR_BODY=""
 PR_BODY_FILE=""
 RUN_CHECKS=true
-RUN_AUDIT=true
+LIVE_MODE="vet"
+EXPLICIT_VET=false
+EXPLICIT_AUDIT=false
+EXPLICIT_NO_LIVE=false
 ALLOW_MISSING_ZIZMOR="${CANON_CLERK_ALLOW_MISSING_ZIZMOR:-0}"
 
 while [ "$#" -gt 0 ]; do
@@ -160,12 +166,25 @@ while [ "$#" -gt 0 ]; do
       RUN_CHECKS=false
       shift
       ;;
+    --vet|--live)
+      LIVE_MODE="vet"
+      EXPLICIT_VET=true
+      shift
+      ;;
     --audit)
-      RUN_AUDIT=true
+      LIVE_MODE="audit"
+      EXPLICIT_AUDIT=true
+      shift
+      ;;
+    --no-live|--no-vet)
+      LIVE_MODE="none"
+      EXPLICIT_NO_LIVE=true
       shift
       ;;
     --no-audit)
-      RUN_AUDIT=false
+      echo "Note: --no-audit is deprecated; use --no-live (or --no-vet) to skip the live phase." >&2
+      LIVE_MODE="none"
+      EXPLICIT_NO_LIVE=true
       shift
       ;;
     --allow-missing-zizmor)
@@ -188,8 +207,18 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-if [ "$RUN_CHECKS" = false ] && [ "$RUN_AUDIT" = false ]; then
-  echo "Error: --no-checks and --no-audit cannot be combined because no pre-flight phase would run. Use --no-audit for offline checks only, --no-checks for live audit only, or './scripts/check-pr-title.sh' for title validation alone." >&2
+if [ "$EXPLICIT_VET" = true ] && [ "$EXPLICIT_AUDIT" = true ]; then
+  echo "Error: --vet/--live and --audit are mutually exclusive. Omit both for default vet mode, or pass --audit for full local adjudication." >&2
+  exit 2
+fi
+
+if [ "$EXPLICIT_NO_LIVE" = true ] && { [ "$EXPLICIT_VET" = true ] || [ "$EXPLICIT_AUDIT" = true ]; }; then
+  echo "Error: --no-live/--no-vet/--no-audit cannot be combined with --vet/--live or --audit." >&2
+  exit 2
+fi
+
+if [ "$RUN_CHECKS" = false ] && [ "$LIVE_MODE" = "none" ]; then
+  echo "Error: --no-checks cannot be combined with --no-live/--no-vet/--no-audit because no pre-flight phase would run. Use --no-live for offline checks only, --no-checks for live vet only, --no-checks --audit for live audit only, or './scripts/check-pr-title.sh' for title validation alone." >&2
   exit 2
 fi
 
@@ -281,9 +310,9 @@ if [ "$RUN_CHECKS" = true ]; then
   fi
 fi
 
-# 5. Live semantic canon audit against merge-base diff (shunt >8KB output)
-if [ "$RUN_AUDIT" = false ]; then
-  echo "Live canon-clerk audit disabled (--no-audit)."
+# 5. Live semantic canon phase (vet by default, or opt-in audit; shunt >8KB output)
+if [ "$LIVE_MODE" = "none" ]; then
+  echo "Live canon-clerk phase disabled (--no-live)."
   exit 0
 fi
 
@@ -292,7 +321,7 @@ echo_cmd git diff "$BASE_COMMIT"
 git diff "$BASE_COMMIT" > "$DIFF_FILE"
 
 if [ ! -s "$DIFF_FILE" ]; then
-  echo "No tracked changes found relative to $BASE_REF (merge-base $BASE_COMMIT). Skipping audit."
+  echo "No tracked changes found relative to $BASE_REF (merge-base $BASE_COMMIT). Skipping ${LIVE_MODE}."
   exit 0
 fi
 
@@ -308,13 +337,15 @@ for ARG in "$@"; do
 done
 
 set -- --diff - "$@"
-if [ "$HAS_OUTPUT_CASELOAD" = false ]; then
-  CASELOAD_FILE="$(mktemp /tmp/pr-preflight-caseload.XXXXXX)"
-  set -- --output-caseload "$CASELOAD_FILE" "$@"
-fi
-if [ "$HAS_LOG_FILE" = false ]; then
-  TELEMETRY_FILE="$(mktemp /tmp/pr-preflight-telemetry.XXXXXX)"
-  set -- --log-file "$TELEMETRY_FILE" "$@"
+if [ "$LIVE_MODE" = "audit" ]; then
+  if [ "$HAS_OUTPUT_CASELOAD" = false ]; then
+    CASELOAD_FILE="$(mktemp /tmp/pr-preflight-caseload.XXXXXX)"
+    set -- --output-caseload "$CASELOAD_FILE" "$@"
+  fi
+  if [ "$HAS_LOG_FILE" = false ]; then
+    TELEMETRY_FILE="$(mktemp /tmp/pr-preflight-telemetry.XXXXXX)"
+    set -- --log-file "$TELEMETRY_FILE" "$@"
+  fi
 fi
 if [ -n "$PR_TITLE" ]; then
   set -- --pr-title "$PR_TITLE" "$@"
@@ -325,21 +356,21 @@ elif [ -n "$PR_BODY_FILE" ]; then
   set -- --pr-body-file "$PR_BODY_FILE" "$@"
 fi
 
-ACTIVE_TMP="$(mktemp /tmp/pr-preflight-audit.XXXXXX)"
+ACTIVE_TMP="$(mktemp "/tmp/pr-preflight-${LIVE_MODE}.XXXXXX")"
 set +e
 if [ -n "${CANON_CLERK_BIN:-}" ]; then
-  echo_cmd "$CANON_CLERK_BIN" audit "$@"
-  "$CANON_CLERK_BIN" audit "$@" < "$DIFF_FILE" > "$ACTIVE_TMP" 2>&1
+  echo_cmd "$CANON_CLERK_BIN" "$LIVE_MODE" "$@"
+  "$CANON_CLERK_BIN" "$LIVE_MODE" "$@" < "$DIFF_FILE" > "$ACTIVE_TMP" 2>&1
   RC=$?
 else
-  echo_cmd cargo run --locked -- audit "$@"
-  cargo run --locked -- audit "$@" < "$DIFF_FILE" > "$ACTIVE_TMP" 2>&1
+  echo_cmd cargo run --locked -- "$LIVE_MODE" "$@"
+  cargo run --locked -- "$LIVE_MODE" "$@" < "$DIFF_FILE" > "$ACTIVE_TMP" 2>&1
   RC=$?
 fi
 set -e
-flush_shunted "$ACTIVE_TMP" audit full
+flush_shunted "$ACTIVE_TMP" "$LIVE_MODE" full
 
-if [ -n "$CASELOAD_FILE" ] && [ -s "$CASELOAD_FILE" ]; then
+if [ "$LIVE_MODE" = "audit" ] && [ -n "$CASELOAD_FILE" ] && [ -s "$CASELOAD_FILE" ]; then
   REPORT_HTML="/tmp/pr-preflight-report-$(date +%s).html"
   if [ -n "$TELEMETRY_FILE" ] && [ -s "$TELEMETRY_FILE" ]; then
     set -- "$CASELOAD_FILE" --telemetry "$TELEMETRY_FILE" -o "$REPORT_HTML"
