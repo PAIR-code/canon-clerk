@@ -35,8 +35,13 @@ pub fn evaluate_path_policy_chain(
 pub trait FileExhibitContentProvider {
     /// Lazily loads up to 8 KiB of raw post-patch bytes for shebang peeks
     /// or `text`/`binary` sniffing.
+    ///
+    /// Returns `None` when raw bytes are unavailable (e.g., deleted, missing, or unreadable file).
     fn load_raw_head(&mut self) -> Option<Vec<u8>>;
     /// Lazily loads full scannable post-patch UTF-8 content for `match-str:` / `match-regex:`.
+    ///
+    /// Returns `None` when UTF-8 content cannot be scanned (e.g., deleted, binary, non-UTF-8,
+    /// missing, or oversized file).
     fn load_content(&mut self) -> Option<&str>;
 }
 
@@ -47,6 +52,8 @@ pub trait FileExhibitContentProvider {
 /// and only when a rule with a content-dependent modifier matches `scope_rel_path`.
 /// When `load_content` returns `None` (e.g. deleted, binary, missing, or oversized file),
 /// content-qualified rules evaluate as non-matching.
+///
+/// Returns `Some(PolicyAction)` on the first matching rule, or `None` when no rule matches.
 pub fn evaluate_path_policy_chain_with_content<'a, F>(
     rules: &[CompiledPathPolicyRule],
     scope_rel_path: impl AsRef<Path>,
@@ -107,6 +114,8 @@ where
 /// Evaluates an ordered path, `file-type:`, `match-shebang:`, `content-class:`, and content policy
 /// chain top-to-bottom (first match wins) using a [`FileExhibitContentProvider`] for separate lazy
 /// raw-head byte loading and full UTF-8 content loading.
+///
+/// Returns `Some(PolicyAction)` on the first matching rule, or `None` when no rule matches.
 pub fn evaluate_path_policy_chain_with_exhibits<P: FileExhibitContentProvider>(
     rules: &[CompiledPathPolicyRule],
     scope_rel_path: impl AsRef<Path>,
