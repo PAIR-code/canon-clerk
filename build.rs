@@ -29,6 +29,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let builtins_root = manifest_dir.join("builtins");
     println!("cargo:rerun-if-changed=builtins");
+    println!("cargo:rerun-if-changed=builtins/file-types.yaml");
 
     let mut entries = collect_builtin_entries(&builtins_root)?;
     entries.sort_by(|a, b| a.source_ref.cmp(&b.source_ref));

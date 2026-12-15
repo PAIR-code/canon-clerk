@@ -12,53 +12,50 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Single-source-of-truth `file-type:` classification engine, shebang resolver,
-//! lazy `text`/`binary` byte sniffer, and tag-hierarchy subsumption helpers (`SPEC.md` §4.2.3).
+//! Public `file-type:` classification API, lazy `text`/`binary` byte sniffer,
+//! shebang interpreter extractor, and tag-hierarchy subsumption helpers (`SPEC.md` §4.2.3).
 
-use super::file_type_registry::{ALIAS_HINTS, FILE_TYPE_SPECS, FileTypeSpec, is_ci_config_path};
+use super::file_type_catalog::FileTypeCatalog;
 use super::path_chain::PathPolicyEntryError;
 use serde_yaml::Value;
 
 /// Maximum raw byte prefix inspected for lazy `text`/`binary` sniffing (`identify` / Git heuristic).
 pub const MAX_BINARY_SNIFF_BYTES: usize = 8192;
 
-/// Returns `true` when `slug` is a canonical `file-type` tag in the v1 registry.
+/// Returns `true` when `slug` is a canonical `file-type` tag in the built-in catalog.
 pub fn is_valid_file_type(slug: &str) -> bool {
-    FILE_TYPE_SPECS.iter().any(|spec| spec.slug == slug)
+    FileTypeCatalog::builtin().contains(slug)
 }
 
 /// Returns a suggested canonical `file-type` slug for an unknown input (via case normalization,
-/// curated alias hints, or Levenshtein edit distance ≤ 2).
+/// curated aliases, or Levenshtein edit distance ≤ 2), or `None` when no suggestion applies
+/// (including for `"text"` and `"binary"`).
 pub fn suggest_file_type(unknown: &str) -> Option<&'static str> {
     let lower = unknown.trim().to_ascii_lowercase();
-    if let Some(spec) = FILE_TYPE_SPECS.iter().find(|s| s.slug == lower) {
-        return Some(spec.slug);
+    if matches!(lower.as_str(), "text" | "binary") {
+        return None;
     }
-    if let Some(&(_, target)) = ALIAS_HINTS.iter().find(|&&(alias, _)| alias == lower) {
+    let catalog = FileTypeCatalog::builtin();
+    if let Some(slug) = catalog.get_slug(&lower) {
+        return Some(slug);
+    }
+    if let Some(target) = catalog.alias_target(&lower) {
         return Some(target);
     }
     let mut best: Option<(&'static str, usize)> = None;
-    for spec in FILE_TYPE_SPECS {
-        let dist = levenshtein(&lower, spec.slug);
+    for slug in catalog.slugs() {
+        let dist = levenshtein(&lower, slug);
         if dist <= 2 && best.is_none_or(|(_, best_d)| dist < best_d) {
-            best = Some((spec.slug, dist));
+            best = Some((slug, dist));
         }
     }
     best.map(|(slug, _)| slug)
 }
 
-/// Returns `true` when `ancestor` equals `descendant` or is a transitive parent of `descendant`
-/// in the static `file-type` tag DAG (e.g., `"programming"` subsumes `"rust"`).
+/// Returns `true` when `ancestor` equals `descendant` or transitively subsumes `descendant`
+/// in the built-in `file-type` hierarchy (e.g., `"programming"` subsumes `"rust"`).
 pub fn file_type_subsumes(ancestor: &str, descendant: &str) -> bool {
-    if ancestor == descendant {
-        return true;
-    }
-    let Some(spec) = find_spec(descendant) else {
-        return false;
-    };
-    spec.parents
-        .iter()
-        .any(|&parent| file_type_subsumes(ancestor, parent))
+    FileTypeCatalog::builtin().subsumes(ancestor, descendant)
 }
 
 /// Returns `true` when every tag in `later` is subsumed by at least one tag in `earlier`.
@@ -86,12 +83,13 @@ pub fn infer_glob_file_types(pattern: &str) -> Option<Vec<String>> {
     if exts.is_empty() {
         return None;
     }
+    let catalog = FileTypeCatalog::builtin();
     let mut slugs = Vec::with_capacity(exts.len());
     for ext in exts {
         if ext.is_empty() || !ext.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return None;
         }
-        let slug = lookup_extension(&ext.to_ascii_lowercase())?;
+        let slug = catalog.lookup_extension(&ext.to_ascii_lowercase())?;
         if !slugs.iter().any(|s| s == slug) {
             slugs.push(slug.to_string());
         }
@@ -109,12 +107,10 @@ pub fn glob_implies_ci_config(pattern: &str) -> bool {
     if trimmed.contains(['*', '?', '[', '{']) {
         return false;
     }
-    is_ci_config_path(trimmed)
+    matches_file_types(trimmed, &["ci-config".to_string()], &mut || None)
 }
 
-/// Evaluates whether a target file matches any canonical tag in `required_tags`,
-/// following the short-circuit cost order in `SPEC.md` §4.2.3:
-/// static role-trait & filename/extension table lookup → extensionless line-1 `#!` shebang peek → lazy 8 KiB `text`/`binary` sniff.
+/// Evaluates whether `scope_rel_path` matches any canonical tag in `required_tags` (`SPEC.md` §4.2.3).
 pub fn matches_file_types<F>(
     scope_rel_path: &str,
     required_tags: &[String],
@@ -123,27 +119,13 @@ pub fn matches_file_types<F>(
 where
     F: FnMut() -> Option<Vec<u8>>,
 {
-    if is_ci_config_path(scope_rel_path)
-        && required_tags
-            .iter()
-            .any(|req| file_type_subsumes(req, "ci-config"))
-    {
-        return true;
-    }
-    match classify_path_table(scope_rel_path) {
-        TableClassification::Known(slug) => required_tags
-            .iter()
-            .any(|req| file_type_subsumes(req, slug)),
-        TableClassification::Extensionless => eval_extensionless(required_tags, load_raw_head),
-        TableClassification::UnknownExtension => {
-            eval_unknown_extension(required_tags, load_raw_head)
-        }
-    }
+    FileTypeCatalog::builtin().matches_tags(scope_rel_path, required_tags, load_raw_head)
 }
 
-/// Parses an optional `file-type:` field from a `trigger-policy-chain` YAML mapping.
+/// Parses an optional `file-type:` field from a policy chain YAML mapping.
 pub(super) fn parse_optional_file_types(
     mapping: &serde_yaml::Mapping,
+    validate_slugs: bool,
 ) -> Result<Option<Vec<String>>, PathPolicyEntryError> {
     let Some(val) = mapping.get(Value::String("file-type".to_string())) else {
         return Ok(None);
@@ -174,11 +156,13 @@ pub(super) fn parse_optional_file_types(
         }
         _ => return Err(PathPolicyEntryError::InvalidFileTypeType),
     };
-    validate_file_type_list(&raw_tags)?;
+    if validate_slugs {
+        validate_file_type_list(&raw_tags)?;
+    }
     Ok(Some(raw_tags))
 }
 
-/// Validates that every slug in `tags` is non-empty and exists in the canonical v1 registry.
+/// Validates that every slug in `tags` is non-empty and exists in the built-in catalog.
 pub(super) fn validate_file_type_list(tags: &[String]) -> Result<(), PathPolicyEntryError> {
     if tags.is_empty() {
         return Err(PathPolicyEntryError::EmptyFileType);
@@ -198,87 +182,6 @@ pub(super) fn validate_file_type_list(tags: &[String]) -> Result<(), PathPolicyE
     Ok(())
 }
 
-enum TableClassification {
-    Known(&'static str),
-    Extensionless,
-    UnknownExtension,
-}
-
-fn classify_path_table(rel_path: &str) -> TableClassification {
-    let basename = rel_path.rsplit('/').next().unwrap_or(rel_path);
-    if let Some(slug) = lookup_filename(basename) {
-        return TableClassification::Known(slug);
-    }
-    let search_part = basename.strip_prefix('.').unwrap_or(basename);
-    let Some((_, ext)) = search_part.rsplit_once('.') else {
-        return TableClassification::Extensionless;
-    };
-    if ext.is_empty() {
-        return TableClassification::Extensionless;
-    }
-    let lower_ext = ext.to_ascii_lowercase();
-    if let Some(slug) = lookup_extension(&lower_ext) {
-        TableClassification::Known(slug)
-    } else {
-        TableClassification::UnknownExtension
-    }
-}
-
-fn eval_extensionless<F>(required_tags: &[String], load_raw_head: &mut F) -> bool
-where
-    F: FnMut() -> Option<Vec<u8>>,
-{
-    let needs_shebang = required_tags.iter().any(|t| can_match_shebang(t));
-    let needs_content_class = required_tags.iter().any(|t| t == "text" || t == "binary");
-    if !needs_shebang && !needs_content_class {
-        return false;
-    }
-    let Some(bytes) = load_raw_head() else {
-        return false;
-    };
-    if is_binary_bytes(&bytes) {
-        return required_tags.iter().any(|t| t == "binary");
-    }
-    if required_tags.iter().any(|t| t == "text") {
-        return true;
-    }
-    if !needs_shebang {
-        return false;
-    }
-    let Some(shebang_slug) = classify_shebang_bytes(&bytes) else {
-        return false;
-    };
-    required_tags
-        .iter()
-        .any(|req| file_type_subsumes(req, shebang_slug))
-}
-
-fn eval_unknown_extension<F>(required_tags: &[String], load_raw_head: &mut F) -> bool
-where
-    F: FnMut() -> Option<Vec<u8>>,
-{
-    let wants_text = required_tags.iter().any(|t| t == "text");
-    let wants_binary = required_tags.iter().any(|t| t == "binary");
-    if !wants_text && !wants_binary {
-        return false;
-    }
-    let Some(bytes) = load_raw_head() else {
-        return false;
-    };
-    if is_binary_bytes(&bytes) {
-        wants_binary
-    } else {
-        wants_text
-    }
-}
-
-fn can_match_shebang(tag: &str) -> bool {
-    if matches!(tag, "programming" | "text" | "shell") {
-        return true;
-    }
-    find_spec(tag).is_some_and(|spec| !spec.shebangs.is_empty())
-}
-
 /// Returns `true` when `bytes` (up to [`MAX_BINARY_SNIFF_BYTES`]) contain a NUL byte or invalid UTF-8.
 pub fn is_binary_bytes(bytes: &[u8]) -> bool {
     let prefix = if bytes.len() > MAX_BINARY_SNIFF_BYTES {
@@ -295,22 +198,6 @@ pub fn is_binary_bytes(bytes: &[u8]) -> bool {
     }
 }
 
-fn classify_shebang_bytes(bytes: &[u8]) -> Option<&'static str> {
-    if !bytes.starts_with(b"#!") {
-        return None;
-    }
-    let line_end = bytes
-        .iter()
-        .position(|&b| b == b'\n' || b == b'\r')
-        .unwrap_or(bytes.len());
-    let first_line = std::str::from_utf8(&bytes[2..line_end]).ok()?.trim();
-    if first_line.is_empty() {
-        return None;
-    }
-    let interp = extract_shebang_interpreter(first_line)?;
-    Some(lookup_shebang(interp).unwrap_or("programming"))
-}
-
 pub(super) fn extract_shebang_interpreter(after_hashbang: &str) -> Option<&str> {
     let mut parts = after_hashbang.split_whitespace();
     let first = parts.next()?;
@@ -325,41 +212,6 @@ pub(super) fn extract_shebang_interpreter(after_hashbang: &str) -> Option<&str> 
         return None;
     }
     Some(cmd)
-}
-
-fn find_spec(slug: &str) -> Option<&'static FileTypeSpec> {
-    FILE_TYPE_SPECS.iter().find(|spec| spec.slug == slug)
-}
-
-fn lookup_extension(lower_ext: &str) -> Option<&'static str> {
-    FILE_TYPE_SPECS
-        .iter()
-        .find(|spec| spec.extensions.contains(&lower_ext))
-        .map(|spec| spec.slug)
-}
-
-fn lookup_filename(basename: &str) -> Option<&'static str> {
-    FILE_TYPE_SPECS
-        .iter()
-        .find(|spec| spec.filenames.contains(&basename))
-        .map(|spec| spec.slug)
-}
-
-fn lookup_shebang(interp: &str) -> Option<&'static str> {
-    if let Some(spec) = FILE_TYPE_SPECS
-        .iter()
-        .find(|spec| spec.shebangs.contains(&interp))
-    {
-        return Some(spec.slug);
-    }
-    let base = interp.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
-    if base.is_empty() || base == interp {
-        return None;
-    }
-    FILE_TYPE_SPECS
-        .iter()
-        .find(|spec| spec.shebangs.contains(&base))
-        .map(|spec| spec.slug)
 }
 
 fn levenshtein(a: &str, b: &str) -> usize {
@@ -380,33 +232,68 @@ fn levenshtein(a: &str, b: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::policy::file_type_catalog::FileTypeCatalogError;
 
-    mod registry_invariants {
+    mod catalog_validation {
         use super::*;
-        use std::collections::BTreeSet;
 
         #[test]
-        fn test_registry_invariants() {
-            let mut slugs = BTreeSet::new();
-            let mut exts = BTreeSet::new();
-            for spec in FILE_TYPE_SPECS {
-                assert!(slugs.insert(spec.slug), "duplicate slug {}", spec.slug);
-                assert_eq!(spec.slug, spec.slug.to_ascii_lowercase());
-                for &parent in spec.parents {
-                    assert!(
-                        is_valid_file_type(parent),
-                        "unknown parent {parent} on {}",
-                        spec.slug
-                    );
-                }
-                for &ext in spec.extensions {
-                    assert_eq!(ext, ext.to_ascii_lowercase());
-                    assert!(exts.insert(ext), "duplicate extension {ext}");
-                }
-            }
-            for &(_, target) in ALIAS_HINTS {
-                assert!(is_valid_file_type(target), "invalid alias target {target}");
-            }
+        fn test_builtin_catalog_loads_and_retires_text_binary() {
+            let catalog = FileTypeCatalog::builtin();
+            assert!(catalog.contains("rust"));
+            assert!(catalog.contains("programming"));
+            assert!(catalog.contains("ci-config"));
+            assert!(!catalog.contains("text"));
+            assert!(!catalog.contains("binary"));
+            assert_eq!(catalog.slugs().count(), 60);
+        }
+
+        #[test]
+        fn test_dag_cycle_detection_and_invalid_catalog_errors() {
+            let self_cycle = "file-types:\n  a:\n    - allow: all\n      file-type: a\n";
+            assert!(matches!(
+                FileTypeCatalog::parse(self_cycle),
+                Err(FileTypeCatalogError::Cycle { path }) if path == vec!["a", "a"]
+            ));
+
+            let two_cycle = "file-types:\n  a:\n    - allow: all\n      file-type: b\n  b:\n    - allow: all\n      file-type: a\n";
+            assert!(matches!(
+                FileTypeCatalog::parse(two_cycle),
+                Err(FileTypeCatalogError::Cycle { path }) if path.len() == 3 && path.first() == path.last()
+            ));
+
+            let unknown_ref = "file-types:\n  a:\n    - allow: all\n      file-type: missing\n";
+            assert!(matches!(
+                FileTypeCatalog::parse(unknown_ref),
+                Err(FileTypeCatalogError::UnknownFileTypeRef { slug, target })
+                    if slug == "a" && target == "missing"
+            ));
+
+            let colliding_alias =
+                "file-types:\n  rust:\n    - allow: '**/*.rs'\naliases:\n  rust: rust\n";
+            assert!(matches!(
+                FileTypeCatalog::parse(colliding_alias),
+                Err(FileTypeCatalogError::InvalidAlias { alias, .. }) if alias == "rust"
+            ));
+        }
+
+        #[test]
+        fn test_intervening_deny_blocks_inferred_subsumption() {
+            let yaml = r#"
+file-types:
+  rust:
+    - allow: "**/*.rs"
+  non-generated-rust:
+    - deny: "**/generated/**"
+    - allow: all
+      file-type: rust
+  all-rust:
+    - allow: all
+      file-type: rust
+"#;
+            let cat = FileTypeCatalog::parse(yaml).expect("valid catalog");
+            assert!(cat.subsumes("all-rust", "rust"));
+            assert!(!cat.subsumes("non-generated-rust", "rust"));
         }
     }
 
@@ -415,13 +302,11 @@ mod tests {
 
         #[test]
         fn test_subsumption_and_glob_inference() {
-            assert!(file_type_subsumes("text", "rust"));
             assert!(file_type_subsumes("programming", "rust"));
             assert!(file_type_subsumes("static-typed", "rust"));
             assert!(file_type_subsumes("programming", "bash"));
             assert!(file_type_subsumes("shell", "bash"));
             assert!(!file_type_subsumes("static-typed", "python"));
-            assert!(!file_type_subsumes("binary", "svg"));
             assert!(file_type_subsumes("markup", "svg"));
 
             assert_eq!(
@@ -440,7 +325,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn test_shebang_and_binary_classification() {
+        fn test_shebang_zero_io_and_case_sensitivity() {
             let mut called = false;
             let prog = vec!["programming".to_string()];
             assert!(matches_file_types("src/lib.rs", &prog, &mut || {
@@ -449,8 +334,25 @@ mod tests {
             }));
             assert!(!called);
 
+            // Case-insensitive extension, case-sensitive filename
+            assert!(matches_file_types(
+                "src/LIB.RS",
+                &["rust".to_string()],
+                &mut || None
+            ));
+            assert!(matches_file_types(
+                "Dockerfile",
+                &["dockerfile".to_string()],
+                &mut || None
+            ));
+            assert!(!matches_file_types(
+                "dockerfile",
+                &["dockerfile".to_string()],
+                &mut || None
+            ));
+
             let bash_bytes = b"#!/usr/bin/env bash\necho hi\n";
-            for tag in ["bash", "shell", "programming", "text"] {
+            for tag in ["bash", "shell", "programming"] {
                 assert!(matches_file_types(
                     "scripts/deploy",
                     &[tag.to_string()],
@@ -466,18 +368,6 @@ mod tests {
                 &["shell".to_string()],
                 &mut || Some(custom_bytes.to_vec())
             ));
-
-            let bin_bytes = b"\x7fELF\x00\x01\x02";
-            assert!(matches_file_types(
-                "out/app.custombin",
-                &["binary".to_string()],
-                &mut || Some(bin_bytes.to_vec())
-            ));
-            assert!(!matches_file_types(
-                "out/app.custombin",
-                &["text".to_string()],
-                &mut || Some(bin_bytes.to_vec())
-            ));
         }
     }
 
@@ -492,6 +382,8 @@ mod tests {
             assert_eq!(suggest_file_type("Rust"), Some("rust"));
             assert_eq!(suggest_file_type("programing"), Some("programming"));
             assert_eq!(suggest_file_type("ci"), Some("ci-config"));
+            assert_eq!(suggest_file_type("text"), None);
+            assert_eq!(suggest_file_type("binary"), None);
             assert_eq!(suggest_file_type("totally-unknown-xyz"), None);
         }
     }
@@ -568,20 +460,19 @@ mod tests {
 
         #[test]
         fn test_ci_config_subsumption_and_orthogonality() {
-            assert!(file_type_subsumes("text", "ci-config"));
             assert!(file_type_subsumes("ci-config", "ci-config"));
             assert!(!file_type_subsumes("data", "ci-config"));
             assert!(!file_type_subsumes("programming", "ci-config"));
 
             // Orthogonality: primary format/language tags still match alongside ci-config
-            for tag in ["ci-config", "yaml", "data", "text"] {
+            for tag in ["ci-config", "yaml", "data"] {
                 assert!(matches_file_types(
                     ".github/workflows/ci.yml",
                     &[tag.to_string()],
                     &mut || None
                 ));
             }
-            for tag in ["ci-config", "groovy", "programming", "text"] {
+            for tag in ["ci-config", "groovy", "programming"] {
                 assert!(matches_file_types(
                     "Jenkinsfile",
                     &[tag.to_string()],

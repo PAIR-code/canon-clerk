@@ -1,7 +1,8 @@
 ---
 trigger-policy-chain:
-  - allow: "docs/**/*.md"
-  - allow: "specs/**/*.md"
+  - deny: "**/*.canon.md"
+  - allow: all
+    file-type: prose
 inspect:
   - diff
 tags:

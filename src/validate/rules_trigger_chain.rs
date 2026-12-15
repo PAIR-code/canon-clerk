@@ -306,9 +306,14 @@ fn map_rider_error(err: PathPolicyEntryError) -> (&'static str, String) {
                 .to_string(),
         ),
         PathPolicyEntryError::UnknownFileType { slug, suggestion } => {
-            let hint = match suggestion {
-                Some(s) => format!(" Did you mean '{s}'?"),
-                None => " See SPEC.md §4.2.3 for canonical file-type slugs.".to_string(),
+            let lower = slug.to_ascii_lowercase();
+            let hint = if matches!(lower.as_str(), "text" | "binary") {
+                format!(" Use 'content-class: {lower}' instead of 'file-type: {lower}'.")
+            } else {
+                match suggestion {
+                    Some(s) => format!(" Did you mean '{s}'?"),
+                    None => " See SPEC.md §4.2.3 for canonical file-type slugs.".to_string(),
+                }
             };
             (
                 "valid-trigger-policy-chain",

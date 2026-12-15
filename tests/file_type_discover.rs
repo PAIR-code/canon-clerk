@@ -232,13 +232,31 @@ mod validate_lints {
         assert_eq!(alias_diags.len(), 1);
         assert!(alias_diags[0].message.contains("Did you mean 'ci-config'?"));
 
-        let occluded_text = lint_canon_source(
-            "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: text\n  - allow: all\n    file-type: ci-config\n---\nText MUST be clean.\n",
+        for retired in ["text", "binary"] {
+            let retired_diags = lint_canon_source(
+                &format!(
+                    "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: {retired}\n---\nFiles MUST be clean.\n"
+                ),
+                &opts,
+            )
+            .diagnostics;
+            assert_eq!(retired_diags.len(), 1);
+            assert!(
+                retired_diags[0]
+                    .message
+                    .contains(&format!("Use 'content-class: {retired}'")),
+                "unexpected diagnostic: {}",
+                retired_diags[0].message
+            );
+        }
+
+        let occluded_programming = lint_canon_source(
+            "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: programming\n  - allow: all\n    file-type: rust\n---\nProgramming files MUST be clean.\n",
             &opts,
         )
         .diagnostics;
         assert_eq!(
-            occluded_text
+            occluded_programming
                 .iter()
                 .filter_map(|d| d.title.as_deref())
                 .collect::<Vec<_>>(),
