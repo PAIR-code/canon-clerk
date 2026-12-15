@@ -20,11 +20,18 @@
 use super::content_matcher::{
     CompiledContentMatcher, ContentMatcher, compile_content_matcher, parse_optional_content_matcher,
 };
-use super::file_type::{matches_file_types, parse_optional_file_types, validate_file_type_list};
+use super::file_type::{parse_optional_file_types, validate_file_type_list};
+use super::leaf_modifiers::{
+    ContentClass, parse_optional_content_class, parse_optional_match_shebang,
+    validate_match_shebang_list,
+};
+pub use super::path_chain_eval::{
+    FileExhibitContentProvider, evaluate_path_policy_chain,
+    evaluate_path_policy_chain_with_content, evaluate_path_policy_chain_with_exhibits,
+};
 use crate::discover::glob_matcher::GlobPattern;
 use serde::{Deserialize, Serialize};
 use serde_yaml::Value;
-use std::borrow::Cow;
 use std::fmt;
 
 /// Effective action of an ordered workspace policy chain rule (`SPEC.md` §4.2.3, §7.2).
@@ -58,6 +65,14 @@ pub struct PathPolicyEntry {
     /// `trigger-policy-chain` entries only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_types: Option<Vec<String>>,
+    /// Optional line-1 `#!` shebang interpreter matcher (`match-shebang:`, disjunctive / logical
+    /// OR, or `"*"`), permitted on `trigger-policy-chain` entries only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub match_shebang: Option<Vec<String>>,
+    /// Optional lazy 8 KiB `text`/`binary` content class modifier (`content-class:`), permitted
+    /// on `trigger-policy-chain` entries only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_class: Option<ContentClass>,
     /// Optional content-matching rider (`match-str:` or `match-regex:`), permitted on
     /// `trigger-policy-chain` entries only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -71,6 +86,8 @@ impl PathPolicyEntry {
             action: PolicyAction::Allow,
             pattern: pattern.into(),
             file_types: None,
+            match_shebang: None,
+            content_class: None,
             content_matcher: None,
         }
     }
@@ -81,6 +98,8 @@ impl PathPolicyEntry {
             action: PolicyAction::Deny,
             pattern: pattern.into(),
             file_types: None,
+            match_shebang: None,
+            content_class: None,
             content_matcher: None,
         }
     }
@@ -89,6 +108,20 @@ impl PathPolicyEntry {
     #[must_use]
     pub fn with_file_types(mut self, file_types: Vec<String>) -> Self {
         self.file_types = Some(file_types);
+        self
+    }
+
+    /// Attaches a `match-shebang:` interpreter matcher to this entry.
+    #[must_use]
+    pub fn with_match_shebang(mut self, interpreters: Vec<String>) -> Self {
+        self.match_shebang = Some(interpreters);
+        self
+    }
+
+    /// Attaches a `content-class:` (`text` | `binary`) modifier to this entry.
+    #[must_use]
+    pub fn with_content_class(mut self, content_class: ContentClass) -> Self {
+        self.content_class = Some(content_class);
         self
     }
 
@@ -112,9 +145,14 @@ impl PathPolicyEntry {
     }
 
     /// Returns `true` when this entry unconditionally matches every file in scope
-    /// (`"all"`, `"**"`, or `"**/*"` with no `file-type:` or content-matching rider).
+    /// (`"all"`, `"**"`, or `"**/*"` with no `file-type:`, `match-shebang:`, `content-class:`,
+    /// or content-matching rider).
     pub fn is_catch_all(&self) -> bool {
-        if self.file_types.is_some() || self.content_matcher.is_some() {
+        if self.file_types.is_some()
+            || self.match_shebang.is_some()
+            || self.content_class.is_some()
+            || self.content_matcher.is_some()
+        {
             return false;
         }
         let trimmed = self.pattern.trim().trim_start_matches("./");
@@ -127,6 +165,12 @@ impl fmt::Display for PathPolicyEntry {
         write!(f, "{} {}", self.action.as_str(), self.pattern)?;
         if let Some(types) = &self.file_types {
             write!(f, " [file-type: {}]", types.join(", "))?;
+        }
+        if let Some(shebangs) = &self.match_shebang {
+            write!(f, " [match-shebang: {}]", shebangs.join(", "))?;
+        }
+        if let Some(class) = self.content_class {
+            write!(f, " [content-class: {class}]")?;
         }
         if let Some(matcher) = &self.content_matcher {
             write!(f, " [{matcher}]")?;
@@ -166,13 +210,17 @@ impl PathPolicySelector {
 /// Compiled rule in an ordered path policy chain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledPathPolicyRule {
-    /// Effective action when `selector` (and optional `file_types` / `content_matcher`) matches.
+    /// Effective action when `selector` and all optional modifiers match.
     pub action: PolicyAction,
     /// Compiled path selector.
     pub selector: PathPolicySelector,
     /// Optional canonical `file-type:` tags evaluated after `selector` matches.
     pub file_types: Option<Vec<String>>,
-    /// Optional compiled content-matching rider evaluated after `selector` and `file_types` match.
+    /// Optional `match-shebang:` interpreter names evaluated after `file_types` match.
+    pub match_shebang: Option<Vec<String>>,
+    /// Optional `content-class:` (`text` | `binary`) evaluated after `match_shebang` matches.
+    pub content_class: Option<ContentClass>,
+    /// Optional compiled content-matching rider evaluated after all raw-head modifiers match.
     pub content_matcher: Option<CompiledContentMatcher>,
 }
 
@@ -214,6 +262,22 @@ pub enum PathPolicyEntryError {
         slug: String,
         /// Optional canonical suggestion (from alias hints or edit distance).
         suggestion: Option<&'static str>,
+    },
+    /// `match-shebang` modifier is not a string or list of strings.
+    InvalidMatchShebangType,
+    /// `match-shebang` modifier is empty, null, or contains an empty/whitespace-only interpreter.
+    EmptyMatchShebang,
+    /// `match-shebang` contains a path separator or internal whitespace instead of an interpreter basename.
+    InvalidMatchShebangValue {
+        /// The offending interpreter value.
+        value: String,
+    },
+    /// `content-class` modifier is not a string.
+    InvalidContentClassType,
+    /// `content-class` modifier is not `"text"` or `"binary"`.
+    InvalidContentClass {
+        /// The unrecognized value authored in frontmatter.
+        value: String,
     },
     /// Entry specifies both `match-str` and `match-regex` (mutually exclusive).
     BothMatchStrAndMatchRegex,
@@ -271,7 +335,11 @@ fn parse_entry_impl(
             return Err(PathPolicyEntryError::NonStringKey);
         };
         let is_allowed = matches!(key_str, "allow" | "deny")
-            || (allow_riders && matches!(key_str, "file-type" | "match-str" | "match-regex"));
+            || (allow_riders
+                && matches!(
+                    key_str,
+                    "file-type" | "match-shebang" | "content-class" | "match-str" | "match-regex"
+                ));
         if !is_allowed {
             return Err(PathPolicyEntryError::UnknownKey(key_str.to_string()));
         }
@@ -301,6 +369,18 @@ fn parse_entry_impl(
         None
     };
 
+    let match_shebang = if allow_riders {
+        parse_optional_match_shebang(mapping)?
+    } else {
+        None
+    };
+
+    let content_class = if allow_riders {
+        parse_optional_content_class(mapping)?
+    } else {
+        None
+    };
+
     let content_matcher = if allow_riders {
         parse_optional_content_matcher(mapping)?
     } else {
@@ -311,6 +391,8 @@ fn parse_entry_impl(
         action,
         pattern: trimmed.to_string(),
         file_types,
+        match_shebang,
+        content_class,
         content_matcher,
     };
     // Validate scope containment, glob syntax, file-type slugs, and regex syntax eagerly.
@@ -358,6 +440,10 @@ pub fn compile_path_policy_entry(
         validate_file_type_list(tags)?;
     }
 
+    if let Some(interpreters) = &entry.match_shebang {
+        validate_match_shebang_list(interpreters)?;
+    }
+
     let content_matcher = entry
         .content_matcher
         .as_ref()
@@ -368,6 +454,8 @@ pub fn compile_path_policy_entry(
         action: entry.action,
         selector,
         file_types: entry.file_types.clone(),
+        match_shebang: entry.match_shebang.clone(),
+        content_class: entry.content_class,
         content_matcher,
     })
 }
@@ -386,101 +474,10 @@ pub fn parse_and_compile_path_policy_entry(
     compile_path_policy_entry(&entry)
 }
 
-/// Evaluates an ordered path-only policy chain top-to-bottom (first match wins) against `scope_rel_path`.
-///
-/// Returns `Some(PolicyAction)` on the first matching rule, or `None` when no rule matches.
-pub fn evaluate_path_policy_chain(
-    rules: &[CompiledPathPolicyRule],
-    scope_rel_path: &str,
-) -> Option<PolicyAction> {
-    evaluate_path_policy_chain_with_content(rules, scope_rel_path, || None)
-}
-
-/// Lazy content provider for evaluating `file-type:` peeks and content-matching riders
-/// (`match-str:` / `match-regex:`) against a single target file.
-pub trait FileExhibitContentProvider {
-    /// Lazily loads up to 8 KiB of raw post-patch bytes for extensionless shebang peeks
-    /// or `text`/`binary` sniffing.
-    fn load_raw_head(&mut self) -> Option<Vec<u8>>;
-    /// Lazily loads full scannable post-patch UTF-8 content for `match-str:` / `match-regex:`.
-    fn load_content(&mut self) -> Option<&str>;
-}
-
-/// Evaluates an ordered path (and optional `file-type:` / content) policy chain top-to-bottom (first match wins).
-///
-/// Short-circuits on path selectors: `load_content` is invoked lazily at most once per file,
-/// and only when a rule with a `file-type:` peek or content matcher matches `scope_rel_path`.
-/// When `load_content` returns `None` (e.g. deleted, binary, missing, or oversized file),
-/// content-qualified rules evaluate as non-matching.
-pub fn evaluate_path_policy_chain_with_content<'a, F>(
-    rules: &[CompiledPathPolicyRule],
-    scope_rel_path: &str,
-    mut load_content: F,
-) -> Option<PolicyAction>
-where
-    F: FnMut() -> Option<Cow<'a, str>>,
-{
-    let mut cached_content: Option<Option<Cow<'a, str>>> = None;
-
-    for rule in rules {
-        if !rule.selector.matches(scope_rel_path) {
-            continue;
-        }
-        if let Some(tags) = &rule.file_types {
-            let matched = matches_file_types(scope_rel_path, tags, &mut || {
-                cached_content
-                    .get_or_insert_with(&mut load_content)
-                    .as_deref()
-                    .map(|s| s.as_bytes().to_vec())
-            });
-            if !matched {
-                continue;
-            }
-        }
-        let Some(matcher) = &rule.content_matcher else {
-            return Some(rule.action);
-        };
-        let content_opt = cached_content.get_or_insert_with(&mut load_content);
-        if let Some(content) = content_opt.as_deref()
-            && matcher.matches(content)
-        {
-            return Some(rule.action);
-        }
-    }
-    None
-}
-
-/// Evaluates an ordered path, `file-type:`, and content policy chain top-to-bottom (first match wins)
-/// using a [`FileExhibitContentProvider`] for separate lazy raw-head byte loading and full UTF-8 content loading.
-pub fn evaluate_path_policy_chain_with_exhibits<P: FileExhibitContentProvider>(
-    rules: &[CompiledPathPolicyRule],
-    scope_rel_path: &str,
-    provider: &mut P,
-) -> Option<PolicyAction> {
-    for rule in rules {
-        if !rule.selector.matches(scope_rel_path) {
-            continue;
-        }
-        if let Some(tags) = &rule.file_types
-            && !matches_file_types(scope_rel_path, tags, &mut || provider.load_raw_head())
-        {
-            continue;
-        }
-        let Some(matcher) = &rule.content_matcher else {
-            return Some(rule.action);
-        };
-        if let Some(content) = provider.load_content()
-            && matcher.matches(content)
-        {
-            return Some(rule.action);
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::borrow::Cow;
 
     #[test]
     fn path_only_parser_rejects_content_riders_while_trigger_parser_accepts_them() {

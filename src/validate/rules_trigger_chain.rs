@@ -15,11 +15,12 @@
 //! Static frontmatter lint rules for `trigger-policy-chain:` (`SPEC.md` §4.2.3).
 
 use super::rules_globs::check_glob_list_hygiene;
+use super::trigger_occlusion::{entry_occludes, union_occludes};
 use crate::canon::{FrontmatterKeySpan, SourceSpan};
 use crate::caseload::{AnnotationLevel, CodeAnnotation};
 use crate::policy::{
-    ContentMatcher, PathPolicyEntry, PathPolicyEntryError, PolicyAction, file_type_set_subsumes,
-    glob_implies_ci_config, infer_glob_file_types, parse_trigger_policy_entry,
+    ContentClass, ContentMatcher, PathPolicyEntry, PathPolicyEntryError, PolicyAction,
+    parse_trigger_policy_entry,
 };
 
 /// Validates `trigger-policy-chain:` syntax, scope containment, reachability, and adjacent same-polarity glob hygiene.
@@ -116,6 +117,16 @@ fn check_reachability_and_sentinels<'a>(
                     "Entry '{pe}' in 'trigger-policy-chain' is occluded by earlier entry '{occluder}'."
                 ),
             ));
+        } else if union_occludes(&reachable_entries, pe) {
+            out.push(make_annotation(
+                path,
+                span,
+                AnnotationLevel::Warning,
+                "no-subsumed-globs",
+                format!(
+                    "Entry '{pe}' in 'trigger-policy-chain' is occluded by the combined coverage of earlier entries."
+                ),
+            ));
         } else {
             let is_redundant_default =
                 idx == 0 && pe.action == PolicyAction::Allow && pe.is_catch_all();
@@ -166,41 +177,11 @@ fn check_reachability_and_sentinels<'a>(
     reachable_entries
 }
 
-fn entry_occludes(earlier: &PathPolicyEntry, later: &PathPolicyEntry) -> bool {
-    if earlier.content_matcher.is_some() {
-        return false;
-    }
-    let earlier_pat = earlier.pattern.trim().trim_start_matches("./");
-    let later_pat = later.pattern.trim().trim_start_matches("./");
-    let path_subsumes =
-        earlier.is_all() || is_bare_catch_all_glob(earlier_pat) || earlier_pat == later_pat;
-    if !path_subsumes {
-        return false;
-    }
-    let Some(earlier_types) = earlier.file_types.as_deref() else {
-        return true;
-    };
-    if let Some(later_types) = later.file_types.as_deref() {
-        return file_type_set_subsumes(earlier_types, later_types);
-    }
-    if !later.is_all() {
-        if let Some(inferred) = infer_glob_file_types(&later.pattern)
-            && file_type_set_subsumes(earlier_types, &inferred)
-        {
-            return true;
-        }
-        if glob_implies_ci_config(&later.pattern)
-            && file_type_set_subsumes(earlier_types, &["ci-config".to_string()])
-        {
-            return true;
-        }
-    }
-    false
-}
-
 type HygieneRunKey<'a> = (
     PolicyAction,
     Option<&'a [String]>,
+    Option<&'a [String]>,
+    Option<ContentClass>,
     Option<&'a ContentMatcher>,
 );
 
@@ -225,6 +206,8 @@ fn check_adjacent_same_polarity_hygiene(
         let current_key = (
             pe.action,
             pe.file_types.as_deref(),
+            pe.match_shebang.as_deref(),
+            pe.content_class,
             pe.content_matcher.as_ref(),
         );
         if run_key == Some(current_key) {
@@ -257,7 +240,7 @@ fn map_entry_error(scope: Option<&str>, err: PathPolicyEntryError) -> (&'static 
         PathPolicyEntryError::UnknownKey(k) => (
             "valid-trigger-policy-chain",
             format!(
-                "Unrecognized key '{k}' in 'trigger-policy-chain' entry; only 'allow', 'deny', 'file-type', 'match-str', and 'match-regex' are permitted."
+                "Unrecognized key '{k}' in 'trigger-policy-chain' entry; only 'allow', 'deny', 'file-type', 'match-shebang', 'content-class', 'match-str', and 'match-regex' are permitted."
             ),
         ),
         PathPolicyEntryError::BothAllowAndDeny => (
@@ -330,6 +313,38 @@ fn map_rider_error(err: PathPolicyEntryError) -> (&'static str, String) {
             (
                 "valid-trigger-policy-chain",
                 format!("Unknown file-type '{slug}' in 'trigger-policy-chain'.{hint}"),
+            )
+        }
+        PathPolicyEntryError::InvalidMatchShebangType => (
+            "valid-trigger-policy-chain",
+            "Modifier 'match-shebang' in 'trigger-policy-chain' must be a non-empty interpreter string, '*', or a non-empty list of interpreter strings."
+                .to_string(),
+        ),
+        PathPolicyEntryError::EmptyMatchShebang => (
+            "valid-trigger-policy-chain",
+            "Modifier 'match-shebang' in 'trigger-policy-chain' must not be empty or contain empty interpreter names."
+                .to_string(),
+        ),
+        PathPolicyEntryError::InvalidMatchShebangValue { value } => (
+            "valid-trigger-policy-chain",
+            format!(
+                "Invalid 'match-shebang' value '{value}' in 'trigger-policy-chain'; specify an interpreter basename such as 'python' or 'bash' (or '*'), not a path or arguments."
+            ),
+        ),
+        PathPolicyEntryError::InvalidContentClassType => (
+            "valid-trigger-policy-chain",
+            "Modifier 'content-class' in 'trigger-policy-chain' must be a string ('text' or 'binary')."
+                .to_string(),
+        ),
+        PathPolicyEntryError::InvalidContentClass { value } => {
+            let hint = match value.to_ascii_lowercase().as_str() {
+                "text" => " Did you mean 'text'?",
+                "binary" => " Did you mean 'binary'?",
+                _ => " Expected 'text' or 'binary'.",
+            };
+            (
+                "valid-trigger-policy-chain",
+                format!("Invalid 'content-class' value '{value}' in 'trigger-policy-chain'.{hint}"),
             )
         }
         PathPolicyEntryError::BothMatchStrAndMatchRegex => (

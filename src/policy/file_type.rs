@@ -311,7 +311,7 @@ fn classify_shebang_bytes(bytes: &[u8]) -> Option<&'static str> {
     Some(lookup_shebang(interp).unwrap_or("programming"))
 }
 
-fn extract_shebang_interpreter(after_hashbang: &str) -> Option<&str> {
+pub(super) fn extract_shebang_interpreter(after_hashbang: &str) -> Option<&str> {
     let mut parts = after_hashbang.split_whitespace();
     let first = parts.next()?;
     let cmd = first.rsplit('/').next().unwrap_or(first);
