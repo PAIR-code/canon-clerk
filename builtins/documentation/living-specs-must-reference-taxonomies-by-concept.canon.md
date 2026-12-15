@@ -2,6 +2,7 @@
 trigger-policy-chain:
   - allow: "docs/**/*.md"
   - allow: "specs/**/*.md"
+  - allow: "**/SPEC.md"
 inspect:
   - diff
 tags:
