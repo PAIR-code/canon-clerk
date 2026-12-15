@@ -22,7 +22,7 @@ use crate::caseload::{Caseload, CaseloadDocket};
 use crate::cli::CliError;
 use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, ProviderConfigArgs,
-    ProviderTransportArgs, RejectedGithubIssueArgs,
+    ProviderTransportArgs, RejectedGithubIssueArgs, SortOrder,
 };
 use crate::cli::closure::{ClosureBackend, materialize_closure_snapshot, resolve_closure_validate};
 use crate::cli::io::ensure_stage_stdin;
@@ -157,6 +157,16 @@ pub struct DocketArgs {
         help = "Format active docket output"
     )]
     pub format: DocketFormat,
+
+    /// Presentation ordering for terminal output (`canon`, `score-asc`, or `score-desc`; defaults to `canon` when omitted).
+    #[arg(
+        long = "sort",
+        value_enum,
+        default_value_t = SortOrder::Canon,
+        help_heading = "Caseload & Output",
+        help = "Sort terminal output ('canon', 'score-asc', or 'score-desc')"
+    )]
+    pub sort: SortOrder,
 
     #[command(flatten)]
     pub io: CaseloadIoArgs,

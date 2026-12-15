@@ -21,6 +21,7 @@ use crate::caseload::{
     AnnotationLevel, Caseload, CaseloadVerdict, CodeAnnotation, HeuristicNode, VerdictStatus,
 };
 use crate::cli::CliError;
+use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
     StageDisposition, write_admit_provenance, write_audit_provenance,
     write_closure_configure_provenance, write_discover_provenance, write_docket_provenance,
@@ -167,7 +168,7 @@ pub(super) fn render_audit_output(
         }
         AuditFormat::Compact => {
             if let Some(verdict) = &caseload.verdict {
-                render_compact_output(verdict, stdout).map_err(|err| {
+                render_compact_output(verdict, args.sort, stdout).map_err(|err| {
                     CliError::runtime(format!("Failed to write compact output: {err}"))
                 })?;
             }
@@ -180,9 +181,9 @@ pub(super) fn render_audit_output(
             }
         }
         AuditFormat::Stylish => {
-            render_stylish_output(caseload, watermarks, verbose, stdout).map_err(|err| {
-                CliError::runtime(format!("Failed to write stylish output: {err}"))
-            })?;
+            render_stylish_output(caseload, watermarks, verbose, args.sort, stdout).map_err(
+                |err| CliError::runtime(format!("Failed to write stylish output: {err}")),
+            )?;
         }
     }
 
@@ -203,11 +204,27 @@ pub(super) fn render_audit_output(
     Ok(())
 }
 
-fn render_compact_output(verdict: &CaseloadVerdict, stdout: &mut dyn Write) -> std::io::Result<()> {
-    for adj in &verdict.adjudications {
-        if adj.status == VerdictStatus::Pass {
-            continue;
-        }
+fn render_compact_output(
+    verdict: &CaseloadVerdict,
+    sort: SortOrder,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
+    let mut adjudications: Vec<_> = verdict
+        .adjudications
+        .iter()
+        .filter(|adj| adj.status != VerdictStatus::Pass)
+        .collect();
+    if sort != SortOrder::Canon {
+        adjudications.sort_by(|a, b| {
+            sort.cmp_by_score(
+                a.compliance_score,
+                a.canon_path.as_str(),
+                b.compliance_score,
+                b.canon_path.as_str(),
+            )
+        });
+    }
+    for adj in adjudications {
         if adj.annotations.is_empty() {
             let summary = collapse_whitespace(&adj.compliance_summary);
             writeln!(
@@ -396,13 +413,14 @@ fn render_stylish_output(
     caseload: &Caseload,
     wm: &AuditWatermarks,
     verbose: bool,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     write_seven_stage_provenance(caseload, wm, stdout)?;
     writeln!(stdout)?;
 
     if let Some(verdict) = &caseload.verdict {
-        write_verdict_report(verdict, verbose, stdout)?;
+        write_verdict_report(verdict, verbose, sort, stdout)?;
     }
 
     Ok(())
@@ -411,15 +429,29 @@ fn render_stylish_output(
 fn write_verdict_report(
     verdict: &CaseloadVerdict,
     verbose: bool,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     let banner = if verdict.is_pass() { "PASS" } else { "FAIL" };
     writeln!(stdout, "Verdict: {banner} ({})", verdict.summary)?;
 
-    for adj in &verdict.adjudications {
-        if !verbose && adj.status == VerdictStatus::Pass {
-            continue;
-        }
+    let mut adjudications: Vec<_> = verdict
+        .adjudications
+        .iter()
+        .filter(|adj| verbose || adj.status != VerdictStatus::Pass)
+        .collect();
+    if sort != SortOrder::Canon {
+        adjudications.sort_by(|a, b| {
+            sort.cmp_by_score(
+                a.compliance_score,
+                a.canon_path.as_str(),
+                b.compliance_score,
+                b.canon_path.as_str(),
+            )
+        });
+    }
+
+    for adj in adjudications {
         writeln!(
             stdout,
             "  - {} [{}] (score: {:.2})",
@@ -460,4 +492,114 @@ fn write_verdict_report(
 
 pub(super) fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+    use crate::caseload::CanonAdjudication;
+
+    fn assert_in_order(haystack: &str, needles: &[&str]) {
+        let mut cursor = 0usize;
+        for needle in needles {
+            let rel = haystack[cursor..]
+                .find(needle)
+                .unwrap_or_else(|| panic!("Expected '{needle}' after {cursor} in:\n{haystack}"));
+            cursor += rel + needle.len();
+        }
+    }
+
+    #[test]
+    fn test_audit_render_sort_orders_stylish_compact_and_keeps_github_canonical() {
+        let fail = |canon: &str, score: f64, file: &str, line: usize| CanonAdjudication {
+            canon_path: canon.to_string(),
+            compliance_summary: canon.to_string(),
+            compliance_score: score,
+            status: VerdictStatus::Fail,
+            remediation: None,
+            annotations: vec![CodeAnnotation {
+                path: file.to_string(),
+                start_line: line,
+                end_line: line + 1,
+                start_column: Some(1),
+                end_column: None,
+                annotation_level: AnnotationLevel::Failure,
+                message: canon.to_string(),
+                title: None,
+            }],
+        };
+        let verdict = CaseloadVerdict::from_adjudications(vec![
+            fail("a-mild.canon.md", 0.45, "src/a.rs", 1),
+            fail("b-severe.canon.md", 0.10, "src/b.rs", 5),
+        ]);
+        let caseload = Caseload::default().with_verdict(verdict);
+        let wm = AuditWatermarks::pre_populated(0.50, 0.50, 0.80, 0.50, true);
+        let env = BTreeMap::new();
+
+        let mut stylish = Vec::new();
+        let stylish_args = AuditArgs {
+            format: Some(AuditFormat::Stylish),
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_audit_output(
+            &stylish_args,
+            &caseload,
+            &wm,
+            None,
+            None,
+            &env,
+            &mut stylish,
+        )
+        .expect("render stylish");
+        assert_in_order(
+            std::str::from_utf8(&stylish).expect("utf8"),
+            &["b-severe.canon.md", "a-mild.canon.md"],
+        );
+
+        let mut compact = Vec::new();
+        let compact_args = AuditArgs {
+            format: Some(AuditFormat::Compact),
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_audit_output(
+            &compact_args,
+            &caseload,
+            &wm,
+            None,
+            None,
+            &env,
+            &mut compact,
+        )
+        .expect("render compact");
+        let lines: Vec<&str> = std::str::from_utf8(&compact)
+            .expect("utf8")
+            .lines()
+            .collect();
+        assert!(lines[0].contains("b-severe.canon.md"));
+        assert!(lines[1].contains("a-mild.canon.md"));
+
+        let mut gh_buf = Vec::new();
+        let gh_args = AuditArgs {
+            format: Some(AuditFormat::Github),
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_audit_output(&gh_args, &caseload, &wm, None, None, &env, &mut gh_buf)
+            .expect("render github");
+        let gh_lines: Vec<&str> = std::str::from_utf8(&gh_buf)
+            .expect("utf8")
+            .lines()
+            .collect();
+        assert!(gh_lines[0].contains("a-mild.canon.md"));
+        assert!(gh_lines[1].contains("b-severe.canon.md"));
+
+        let mut md_buf = Vec::new();
+        write_github_markdown_summary(&caseload, None, None, &mut md_buf).expect("render md");
+        assert_in_order(
+            std::str::from_utf8(&md_buf).expect("utf8"),
+            &["a-mild.canon.md", "b-severe.canon.md"],
+        );
+    }
 }

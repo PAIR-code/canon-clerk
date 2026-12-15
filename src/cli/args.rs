@@ -23,9 +23,62 @@ use crate::configure::{ConfigureError, parse_thinking_level};
 use crate::github::GithubPullRequestFetcher;
 use crate::intake::IntakeOptions;
 use clap::{Args, ValueEnum};
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::num::NonZeroU64;
+
+/// Terminal presentation ordering for scored Caseload DAG stages (`--sort <canon|score-asc|score-desc>`).
+#[derive(ValueEnum, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SortOrder {
+    /// Canonical lexicographical order by canon path (default).
+    #[default]
+    Canon,
+    /// Ascending by primary stage score, tie-broken deterministically by canonical path.
+    #[value(name = "score-asc")]
+    ScoreAsc,
+    /// Descending by primary stage score, tie-broken deterministically by canonical path.
+    #[value(name = "score-desc")]
+    ScoreDesc,
+}
+
+impl SortOrder {
+    /// Compares two `(score, tie_key)` pairs according to `self`, using [`f64::total_cmp`]
+    /// and deterministic lexicographical tie-breaking on `tie_key`.
+    pub fn cmp_by_score<K: Ord>(self, a_score: f64, a_key: K, b_score: f64, b_key: K) -> Ordering {
+        match self {
+            Self::Canon => a_key.cmp(&b_key),
+            Self::ScoreAsc => a_score.total_cmp(&b_score).then_with(|| a_key.cmp(&b_key)),
+            Self::ScoreDesc => b_score.total_cmp(&a_score).then_with(|| a_key.cmp(&b_key)),
+        }
+    }
+
+    /// Selects the leading case-level score from a sequence of exhibit scores:
+    /// minimum for [`SortOrder::ScoreAsc`], maximum for [`SortOrder::ScoreDesc`] and
+    /// [`SortOrder::Canon`], or `0.0` when `scores` is empty.
+    pub fn aggregate_score(self, scores: impl IntoIterator<Item = f64>) -> f64 {
+        let mut iter = scores.into_iter();
+        let Some(first) = iter.next() else {
+            return 0.0;
+        };
+        match self {
+            Self::Canon | Self::ScoreDesc => {
+                iter.fold(
+                    first,
+                    |acc, s| {
+                        if s.total_cmp(&acc).is_gt() { s } else { acc }
+                    },
+                )
+            }
+            Self::ScoreAsc => iter.fold(
+                first,
+                |acc, s| {
+                    if s.total_cmp(&acc).is_lt() { s } else { acc }
+                },
+            ),
+        }
+    }
+}
 
 /// CLI value enum for `--workspace-state <head|base>`.
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -378,5 +431,50 @@ mod tests {
         assert_eq!(opts.intent.as_deref(), Some("intent"));
         assert!(opts.all_targets);
         assert_eq!(opts.target_paths, Some(vec!["src/lib.rs".to_string()]));
+    }
+
+    #[test]
+    fn test_sort_order_cmp_by_score_and_tie_breaking() {
+        let mut items = [
+            (0.75, "c.canon.md"),
+            (0.20, "b.canon.md"),
+            (0.75, "a.canon.md"),
+            (0.95, "d.canon.md"),
+        ];
+
+        items.sort_by(|a, b| SortOrder::Canon.cmp_by_score(a.0, a.1, b.0, b.1));
+        assert_eq!(
+            items.iter().map(|i| i.1).collect::<Vec<_>>(),
+            vec!["a.canon.md", "b.canon.md", "c.canon.md", "d.canon.md"]
+        );
+
+        items.sort_by(|a, b| SortOrder::ScoreAsc.cmp_by_score(a.0, a.1, b.0, b.1));
+        assert_eq!(
+            items.iter().map(|i| i.1).collect::<Vec<_>>(),
+            vec!["b.canon.md", "a.canon.md", "c.canon.md", "d.canon.md"]
+        );
+
+        items.sort_by(|a, b| SortOrder::ScoreDesc.cmp_by_score(a.0, a.1, b.0, b.1));
+        assert_eq!(
+            items.iter().map(|i| i.1).collect::<Vec<_>>(),
+            vec!["d.canon.md", "a.canon.md", "c.canon.md", "b.canon.md"]
+        );
+    }
+
+    #[test]
+    fn test_sort_order_aggregate_score() {
+        assert_eq!(
+            SortOrder::ScoreDesc.aggregate_score([0.55, 0.90, 0.70]),
+            0.90
+        );
+        assert_eq!(
+            SortOrder::ScoreAsc.aggregate_score([0.55, 0.90, 0.70]),
+            0.55
+        );
+        assert_eq!(SortOrder::Canon.aggregate_score([0.55, 0.90, 0.70]), 0.90);
+        assert_eq!(
+            SortOrder::ScoreDesc.aggregate_score(std::iter::empty()),
+            0.0
+        );
     }
 }

@@ -19,6 +19,7 @@ use crate::caseload::{
     ApprisalStatus, Caseload, CaseloadApprisal, CaseloadDiscovery, HeuristicNode,
 };
 use crate::cli::CliError;
+use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
     StageDisposition, fast_forward_suffix, glyph_for, write_classify_provenance,
     write_closure_configure_provenance, write_discover_provenance, write_intent_intake_provenance,
@@ -69,13 +70,13 @@ pub(super) fn render_apprise_output(
         }
         AppriseFormat::Compact => {
             if let Some(apprisal) = &caseload.apprisal {
-                render_compact_output(apprisal, stdout).map_err(|err| {
+                render_compact_output(apprisal, args.sort, stdout).map_err(|err| {
                     CliError::runtime(format!("Failed to write compact output: {err}"))
                 })?;
             }
         }
         AppriseFormat::Stylish => {
-            render_stylish_output(caseload, watermarks, stdout).map_err(|err| {
+            render_stylish_output(caseload, watermarks, args.sort, stdout).map_err(|err| {
                 CliError::runtime(format!("Failed to write stylish output: {err}"))
             })?;
         }
@@ -86,9 +87,21 @@ pub(super) fn render_apprise_output(
 
 fn render_compact_output(
     apprisal: &CaseloadApprisal,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
-    for (canon_ref, assessment) in &apprisal.assessments {
+    let mut entries: Vec<_> = apprisal.assessments.iter().collect();
+    if sort != SortOrder::Canon {
+        entries.sort_by(|(a_ref, a), (b_ref, b)| {
+            sort.cmp_by_score(
+                a.apprisal_score,
+                a_ref.as_str(),
+                b.apprisal_score,
+                b_ref.as_str(),
+            )
+        });
+    }
+    for (canon_ref, assessment) in entries {
         let single_line_summary = assessment
             .apprisal_summary
             .split_whitespace()
@@ -107,6 +120,7 @@ fn render_compact_output(
 fn render_stylish_output(
     caseload: &Caseload,
     wm: &AppriseWatermarks,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     writeln!(stdout, "Pipeline Provenance:")?;
@@ -145,6 +159,7 @@ fn render_stylish_output(
             apprisal,
             caseload.discovery.as_ref(),
             wm.thresholds.apprise,
+            sort,
             stdout,
         )?;
     }
@@ -196,6 +211,7 @@ fn write_apprisal_summary(
     apprisal: &CaseloadApprisal,
     discovery: Option<&CaseloadDiscovery>,
     threshold: f64,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     let applicable = apprisal.applicable_count();
@@ -219,15 +235,29 @@ fn write_apprisal_summary(
         );
     }
 
-    for (canon_ref, assessment) in &apprisal.assessments {
-        if assessment.apprisal_status == ApprisalStatus::Applicable {
-            writeln!(
-                stdout,
-                "  - {canon_ref} [score: {:.2}]",
-                assessment.apprisal_score
-            )?;
-            writeln!(stdout, "      {}", assessment.apprisal_summary)?;
-        }
+    let mut applicable_entries: Vec<_> = apprisal
+        .assessments
+        .iter()
+        .filter(|(_, assessment)| assessment.apprisal_status == ApprisalStatus::Applicable)
+        .collect();
+    if sort != SortOrder::Canon {
+        applicable_entries.sort_by(|(a_ref, a), (b_ref, b)| {
+            sort.cmp_by_score(
+                a.apprisal_score,
+                a_ref.as_str(),
+                b.apprisal_score,
+                b_ref.as_str(),
+            )
+        });
+    }
+
+    for (canon_ref, assessment) in applicable_entries {
+        writeln!(
+            stdout,
+            "  - {canon_ref} [score: {:.2}]",
+            assessment.apprisal_score
+        )?;
+        writeln!(stdout, "      {}", assessment.apprisal_summary)?;
     }
     Ok(())
 }
@@ -305,4 +335,73 @@ pub(super) fn handle_validation_failure(
         "Candidate canon validation failed with {total_errors} error(s); aborting `apprise` before model spend.\n  \
          Hint: Run `canon-clerk validate` to inspect and repair malformed candidate canons."
     )))
+}
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+    use crate::caseload::CanonApprisalAssessment;
+    use std::collections::BTreeMap;
+
+    fn assert_in_order(haystack: &str, needles: &[&str]) {
+        let mut cursor = 0usize;
+        for needle in needles {
+            let rel = haystack[cursor..]
+                .find(needle)
+                .unwrap_or_else(|| panic!("Expected '{needle}' after {cursor} in:\n{haystack}"));
+            cursor += rel + needle.len();
+        }
+    }
+
+    #[test]
+    fn test_apprise_render_sort_orders_stylish_and_compact() {
+        let assessments = BTreeMap::from([
+            (
+                "a-low.canon.md".to_string(),
+                CanonApprisalAssessment {
+                    apprisal_summary: "low".to_string(),
+                    apprisal_score: 0.60,
+                    apprisal_status: ApprisalStatus::Applicable,
+                },
+            ),
+            (
+                "b-high.canon.md".to_string(),
+                CanonApprisalAssessment {
+                    apprisal_summary: "high".to_string(),
+                    apprisal_score: 0.92,
+                    apprisal_status: ApprisalStatus::Applicable,
+                },
+            ),
+        ]);
+        let caseload = Caseload::default().with_apprisal(CaseloadApprisal {
+            assessments,
+            threshold: Some(0.50),
+        });
+        let wm = pre_populated_watermarks(AppriseThresholds {
+            classify: 0.50,
+            apprise: 0.50,
+        });
+
+        let mut desc = Vec::new();
+        let desc_args = AppriseArgs {
+            sort: SortOrder::ScoreDesc,
+            ..Default::default()
+        };
+        render_apprise_output(&desc_args, &caseload, &wm, &mut desc).expect("render stylish");
+        assert_in_order(
+            std::str::from_utf8(&desc).expect("utf8"),
+            &["b-high.canon.md", "a-low.canon.md"],
+        );
+
+        let mut asc = Vec::new();
+        let asc_args = AppriseArgs {
+            format: AppriseFormat::Compact,
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_apprise_output(&asc_args, &caseload, &wm, &mut asc).expect("render compact");
+        let lines: Vec<&str> = std::str::from_utf8(&asc).expect("utf8").lines().collect();
+        assert!(lines[0].starts_with("a-low.canon.md\t"));
+        assert!(lines[1].starts_with("b-high.canon.md\t"));
+    }
 }

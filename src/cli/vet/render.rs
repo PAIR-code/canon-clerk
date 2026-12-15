@@ -20,6 +20,7 @@ use crate::caseload::{
     VettingStatus,
 };
 use crate::cli::CliError;
+use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
     StageDisposition, write_admit_provenance, write_closure_configure_provenance,
     write_discover_provenance, write_docket_provenance, write_filing_intake_provenance,
@@ -91,26 +92,42 @@ pub(super) fn render_vet_output(
         }
         VetFormat::Compact => {
             if let Some(vetting) = &caseload.vetting {
-                render_compact_output(vetting, stdout).map_err(|err| {
+                render_compact_output(vetting, args.sort, stdout).map_err(|err| {
                     CliError::runtime(format!("Failed to write compact output: {err}"))
                 })?;
             }
         }
         VetFormat::Stylish => {
-            render_stylish_output(caseload, watermarks, verbose, stdout).map_err(|err| {
-                CliError::runtime(format!("Failed to write stylish output: {err}"))
-            })?;
+            render_stylish_output(caseload, watermarks, verbose, args.sort, stdout).map_err(
+                |err| CliError::runtime(format!("Failed to write stylish output: {err}")),
+            )?;
         }
     }
 
     Ok(())
 }
 
-fn render_compact_output(vetting: &CaseloadVetting, stdout: &mut dyn Write) -> std::io::Result<()> {
-    for (canon_ref, assessment) in &vetting.cases {
-        if assessment.vetting_status == VettingStatus::Vetted {
-            continue;
-        }
+fn render_compact_output(
+    vetting: &CaseloadVetting,
+    sort: SortOrder,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
+    let mut entries: Vec<_> = vetting
+        .cases
+        .iter()
+        .filter(|(_, assessment)| assessment.vetting_status != VettingStatus::Vetted)
+        .collect();
+    if sort != SortOrder::Canon {
+        entries.sort_by(|(a_ref, a), (b_ref, b)| {
+            sort.cmp_by_score(
+                a.vetting_score,
+                a_ref.as_str(),
+                b.vetting_score,
+                b_ref.as_str(),
+            )
+        });
+    }
+    for (canon_ref, assessment) in entries {
         let single_line = assessment
             .vetting_summary
             .split_whitespace()
@@ -140,6 +157,7 @@ fn render_stylish_output(
     caseload: &Caseload,
     wm: &VetWatermarks,
     verbose: bool,
+    sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     writeln!(stdout, "Pipeline Provenance:")?;
@@ -183,13 +201,17 @@ fn render_stylish_output(
     writeln!(stdout)?;
 
     if let Some(vetting) = &caseload.vetting {
+        let display = VettingDisplayOptions {
+            threshold: wm.vet_threshold,
+            verbose,
+            sort,
+        };
         write_vetting_summary(
             vetting,
             caseload.discovery.as_ref(),
             caseload.docket.as_ref(),
             caseload.evidence.as_ref(),
-            wm.vet_threshold,
-            verbose,
+            display,
             stdout,
         )?;
     }
@@ -197,13 +219,19 @@ fn render_stylish_output(
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy)]
+struct VettingDisplayOptions {
+    threshold: f64,
+    verbose: bool,
+    sort: SortOrder,
+}
+
 fn write_vetting_summary(
     vetting: &CaseloadVetting,
     discovery: Option<&CaseloadDiscovery>,
     docket: Option<&CaseloadDocket>,
     evidence: Option<&CaseloadEvidence>,
-    threshold: f64,
-    verbose: bool,
+    display: VettingDisplayOptions,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     let vetted = vetting.vetted_count();
@@ -231,12 +259,25 @@ fn write_vetting_summary(
 
     writeln!(
         stdout,
-        "Vetting: {banner} ({vetted} vetted, {contested} contested at threshold {threshold:.2})"
+        "Vetting: {banner} ({vetted} vetted, {contested} contested at threshold {:.2})",
+        display.threshold
     )?;
-    for (canon_ref, item) in &vetting.cases {
-        if !verbose && item.vetting_status == VettingStatus::Vetted {
-            continue;
-        }
+    let mut entries: Vec<_> = vetting
+        .cases
+        .iter()
+        .filter(|(_, item)| display.verbose || item.vetting_status != VettingStatus::Vetted)
+        .collect();
+    if display.sort != SortOrder::Canon {
+        entries.sort_by(|(a_ref, a), (b_ref, b)| {
+            display.sort.cmp_by_score(
+                a.vetting_score,
+                a_ref.as_str(),
+                b.vetting_score,
+                b_ref.as_str(),
+            )
+        });
+    }
+    for (canon_ref, item) in entries {
         writeln!(
             stdout,
             "  - {canon_ref} [{}] (score: {:.2})",
@@ -259,4 +300,105 @@ fn write_vetting_summary(
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+    use crate::caseload::{CanonVettingAssessment, ContestedSpan};
+
+    fn assert_in_order(haystack: &str, needles: &[&str]) {
+        let mut cursor = 0usize;
+        for needle in needles {
+            let rel = haystack[cursor..]
+                .find(needle)
+                .unwrap_or_else(|| panic!("Expected '{needle}' after {cursor} in:\n{haystack}"));
+            cursor += rel + needle.len();
+        }
+    }
+
+    #[test]
+    fn test_vet_render_sort_orders_cases_and_preserves_span_order() {
+        let contested =
+            |summary: &str, score: f64, spans: Vec<ContestedSpan>| CanonVettingAssessment {
+                vetting_summary: summary.to_string(),
+                vetting_score: score,
+                exception_claim_score: None,
+                vetting_status: VettingStatus::Contested,
+                contested_exhibits: vec![],
+                contested_spans: spans,
+            };
+        let spans = vec![
+            ContestedSpan {
+                path: "src/lib.rs".to_string(),
+                start_line: 10,
+                end_line: 15,
+                score: 0.65,
+            },
+            ContestedSpan {
+                path: "src/lib.rs".to_string(),
+                start_line: 40,
+                end_line: 45,
+                score: 0.12,
+            },
+        ];
+        let cases = BTreeMap::from([
+            (
+                "a-borderline.canon.md".to_string(),
+                contested("borderline", 0.72, vec![]),
+            ),
+            (
+                "b-critical.canon.md".to_string(),
+                contested("critical", 0.15, spans),
+            ),
+            (
+                "c-medium.canon.md".to_string(),
+                contested("medium", 0.45, vec![]),
+            ),
+        ]);
+        let contested_cases = cases.keys().cloned().collect();
+        let caseload = Caseload::default().with_vetting(CaseloadVetting {
+            cases,
+            vetted_cases: vec![],
+            contested_cases,
+            threshold: Some(0.80),
+            exception_threshold: None,
+        });
+        let wm = VetWatermarks::pre_populated(0.50, 0.50, 0.80);
+        let env = BTreeMap::new();
+
+        let mut stylish = Vec::new();
+        let args = VetArgs {
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_vet_output(&args, &caseload, &wm, &env, &mut stylish).expect("render stylish");
+        assert_in_order(
+            std::str::from_utf8(&stylish).expect("utf8"),
+            &[
+                "b-critical.canon.md [contested] (score: 0.15)",
+                "span: src/lib.rs:L10..L15 (score: 0.65)",
+                "span: src/lib.rs:L40..L45 (score: 0.12)",
+                "c-medium.canon.md [contested] (score: 0.45)",
+                "a-borderline.canon.md [contested] (score: 0.72)",
+            ],
+        );
+
+        let mut compact = Vec::new();
+        let compact_args = VetArgs {
+            format: VetFormat::Compact,
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_vet_output(&compact_args, &caseload, &wm, &env, &mut compact)
+            .expect("render compact");
+        let lines: Vec<&str> = std::str::from_utf8(&compact)
+            .expect("utf8")
+            .lines()
+            .collect();
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].starts_with("b-critical.canon.md\tcontested\t0.15\t"));
+        assert!(lines[1].starts_with("c-medium.canon.md\tcontested\t0.45\t"));
+        assert!(lines[2].starts_with("a-borderline.canon.md\tcontested\t0.72\t"));
+    }
 }

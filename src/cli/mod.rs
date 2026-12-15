@@ -55,7 +55,7 @@ pub use apprise::{
 };
 pub use args::{
     CanonSelectionArgs, CaseloadIoArgs, DiffContextArgs, FilingSourceArgs, GithubCheckArgs,
-    ProviderConfigArgs, ProviderTransportArgs, ResolvedFilingSource, WorkspaceStateArg,
+    ProviderConfigArgs, ProviderTransportArgs, ResolvedFilingSource, SortOrder, WorkspaceStateArg,
 };
 pub use audit::{
     AuditArgs, AuditFormat, OnMissingCredentials, run_audit, run_audit_live_with_telemetry,

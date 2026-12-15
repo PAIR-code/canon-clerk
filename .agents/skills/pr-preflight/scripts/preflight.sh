@@ -325,18 +325,23 @@ if [ ! -s "$DIFF_FILE" ]; then
   exit 0
 fi
 
-# Preserve any extra args passed after `--` while prepending PR metadata and
-# caseload/telemetry capture flags
+# Preserve any extra args passed after `--` while prepending PR metadata,
+# default score-asc sorting, and caseload/telemetry capture flags
 HAS_OUTPUT_CASELOAD=false
 HAS_LOG_FILE=false
+HAS_SORT=false
 for ARG in "$@"; do
   case "$ARG" in
     --output-caseload|--output-caseload=*) HAS_OUTPUT_CASELOAD=true ;;
     --log-file|--log-file=*) HAS_LOG_FILE=true ;;
+    --sort|--sort=*) HAS_SORT=true ;;
   esac
 done
 
 set -- --diff - "$@"
+if [ "$HAS_SORT" = false ]; then
+  set -- --sort score-asc "$@"
+fi
 if [ "$LIVE_MODE" = "audit" ]; then
   if [ "$HAS_OUTPUT_CASELOAD" = false ]; then
     CASELOAD_FILE="$(mktemp /tmp/pr-preflight-caseload.XXXXXX)"
