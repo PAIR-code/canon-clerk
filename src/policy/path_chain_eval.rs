@@ -18,13 +18,14 @@ use super::file_type::matches_file_types;
 use super::leaf_modifiers::{matches_content_class_bytes, matches_shebang_bytes};
 use super::path_chain::{CompiledPathPolicyRule, PolicyAction};
 use std::borrow::Cow;
+use std::path::Path;
 
 /// Evaluates an ordered path-only policy chain top-to-bottom (first match wins) against `scope_rel_path`.
 ///
 /// Returns `Some(PolicyAction)` on the first matching rule, or `None` when no rule matches.
 pub fn evaluate_path_policy_chain(
     rules: &[CompiledPathPolicyRule],
-    scope_rel_path: &str,
+    scope_rel_path: impl AsRef<Path>,
 ) -> Option<PolicyAction> {
     evaluate_path_policy_chain_with_content(rules, scope_rel_path, || None)
 }
@@ -48,20 +49,21 @@ pub trait FileExhibitContentProvider {
 /// content-qualified rules evaluate as non-matching.
 pub fn evaluate_path_policy_chain_with_content<'a, F>(
     rules: &[CompiledPathPolicyRule],
-    scope_rel_path: &str,
+    scope_rel_path: impl AsRef<Path>,
     mut load_content: F,
 ) -> Option<PolicyAction>
 where
     F: FnMut() -> Option<Cow<'a, str>>,
 {
+    let scope_rel_path = scope_rel_path.as_ref().to_string_lossy();
     let mut cached_content: Option<Option<Cow<'a, str>>> = None;
 
     for rule in rules {
-        if !rule.selector.matches(scope_rel_path) {
+        if !rule.selector.matches(&scope_rel_path) {
             continue;
         }
         if let Some(tags) = &rule.file_types {
-            let matched = matches_file_types(scope_rel_path, tags, &mut || {
+            let matched = matches_file_types(&scope_rel_path, tags, &mut || {
                 cached_content
                     .get_or_insert_with(&mut load_content)
                     .as_deref()
@@ -107,17 +109,18 @@ where
 /// raw-head byte loading and full UTF-8 content loading.
 pub fn evaluate_path_policy_chain_with_exhibits<P: FileExhibitContentProvider>(
     rules: &[CompiledPathPolicyRule],
-    scope_rel_path: &str,
+    scope_rel_path: impl AsRef<Path>,
     provider: &mut P,
 ) -> Option<PolicyAction> {
+    let scope_rel_path = scope_rel_path.as_ref().to_string_lossy();
     let mut cached_head: Option<Option<Vec<u8>>> = None;
 
     for rule in rules {
-        if !rule.selector.matches(scope_rel_path) {
+        if !rule.selector.matches(&scope_rel_path) {
             continue;
         }
         if let Some(tags) = &rule.file_types
-            && !matches_file_types(scope_rel_path, tags, &mut || {
+            && !matches_file_types(&scope_rel_path, tags, &mut || {
                 cached_head
                     .get_or_insert_with(|| provider.load_raw_head())
                     .clone()
