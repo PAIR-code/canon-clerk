@@ -336,3 +336,72 @@ pub(super) fn handle_validation_failure(
          Hint: Run `canon-clerk validate` to inspect and repair malformed candidate canons."
     )))
 }
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+    use crate::caseload::CanonApprisalAssessment;
+    use std::collections::BTreeMap;
+
+    fn assert_in_order(haystack: &str, needles: &[&str]) {
+        let mut cursor = 0usize;
+        for needle in needles {
+            let rel = haystack[cursor..]
+                .find(needle)
+                .unwrap_or_else(|| panic!("Expected '{needle}' after {cursor} in:\n{haystack}"));
+            cursor += rel + needle.len();
+        }
+    }
+
+    #[test]
+    fn test_apprise_render_sort_orders_stylish_and_compact() {
+        let assessments = BTreeMap::from([
+            (
+                "a-low.canon.md".to_string(),
+                CanonApprisalAssessment {
+                    apprisal_summary: "low".to_string(),
+                    apprisal_score: 0.60,
+                    apprisal_status: ApprisalStatus::Applicable,
+                },
+            ),
+            (
+                "b-high.canon.md".to_string(),
+                CanonApprisalAssessment {
+                    apprisal_summary: "high".to_string(),
+                    apprisal_score: 0.92,
+                    apprisal_status: ApprisalStatus::Applicable,
+                },
+            ),
+        ]);
+        let caseload = Caseload::default().with_apprisal(CaseloadApprisal {
+            assessments,
+            threshold: Some(0.50),
+        });
+        let wm = pre_populated_watermarks(AppriseThresholds {
+            classify: 0.50,
+            apprise: 0.50,
+        });
+
+        let mut desc = Vec::new();
+        let desc_args = AppriseArgs {
+            sort: SortOrder::ScoreDesc,
+            ..Default::default()
+        };
+        render_apprise_output(&desc_args, &caseload, &wm, &mut desc).expect("render stylish");
+        assert_in_order(
+            std::str::from_utf8(&desc).expect("utf8"),
+            &["b-high.canon.md", "a-low.canon.md"],
+        );
+
+        let mut asc = Vec::new();
+        let asc_args = AppriseArgs {
+            format: AppriseFormat::Compact,
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_apprise_output(&asc_args, &caseload, &wm, &mut asc).expect("render compact");
+        let lines: Vec<&str> = std::str::from_utf8(&asc).expect("utf8").lines().collect();
+        assert!(lines[0].starts_with("a-low.canon.md\t"));
+        assert!(lines[1].starts_with("b-high.canon.md\t"));
+    }
+}

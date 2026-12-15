@@ -191,3 +191,104 @@ fn write_active_docket_summary(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+    use crate::caseload::{CanonDocketAssessment, ColorabilityStatus};
+    use std::collections::BTreeMap;
+
+    fn assert_in_order(haystack: &str, needles: &[&str]) {
+        let mut cursor = 0usize;
+        for needle in needles {
+            let rel = haystack[cursor..]
+                .find(needle)
+                .unwrap_or_else(|| panic!("Expected '{needle}' after {cursor} in:\n{haystack}"));
+            cursor += rel + needle.len();
+        }
+    }
+
+    fn sample_docket_caseload() -> Caseload {
+        let entry = |summary: &str, score: f64| CanonDocketAssessment {
+            colorability_summary: summary.to_string(),
+            colorability_score: score,
+            colorability_status: ColorabilityStatus::Docketed,
+        };
+        let cases = BTreeMap::from([
+            ("a-mid.canon.md".to_string(), entry("mid a", 0.70)),
+            ("b-low.canon.md".to_string(), entry("low b", 0.55)),
+            ("c-mid.canon.md".to_string(), entry("mid c", 0.70)),
+            ("d-high.canon.md".to_string(), entry("high d", 0.95)),
+        ]);
+        let active_docket = cases.keys().cloned().collect();
+        Caseload::default().with_docket(CaseloadDocket {
+            cases,
+            active_docket,
+            anomalies: vec![],
+            threshold: Some(0.50),
+        })
+    }
+
+    #[test]
+    fn test_docket_render_sort_orders_stylish_compact_and_keeps_json_canonical() {
+        let caseload = sample_docket_caseload();
+        let wm = DocketWatermarks {
+            intake: StageDisposition::PrePopulated,
+            discover: StageDisposition::PrePopulated,
+            validate: StageDisposition::PrePopulated,
+            configure: StageDisposition::PrePopulated,
+            docket: StageDisposition::PrePopulated,
+            total_workspace_canons: None,
+            threshold: 0.50,
+        };
+
+        let mut buf = Vec::new();
+        let args = DocketArgs {
+            sort: SortOrder::ScoreDesc,
+            ..Default::default()
+        };
+        render_docket_output(&args, &caseload, &wm, &mut buf).expect("render stylish");
+        assert_in_order(
+            std::str::from_utf8(&buf).expect("utf8"),
+            &[
+                "d-high.canon.md",
+                "a-mid.canon.md",
+                "c-mid.canon.md",
+                "b-low.canon.md",
+            ],
+        );
+
+        let mut compact = Vec::new();
+        let compact_args = DocketArgs {
+            format: DocketFormat::Compact,
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_docket_output(&compact_args, &caseload, &wm, &mut compact).expect("render compact");
+        let lines: Vec<&str> = std::str::from_utf8(&compact)
+            .expect("utf8")
+            .lines()
+            .collect();
+        assert!(lines[0].starts_with("b-low.canon.md\t"));
+        assert!(lines[1].starts_with("a-mid.canon.md\t"));
+        assert!(lines[2].starts_with("c-mid.canon.md\t"));
+        assert!(lines[3].starts_with("d-high.canon.md\t"));
+
+        let mut json_buf = Vec::new();
+        let json_args = DocketArgs {
+            format: DocketFormat::Json,
+            sort: SortOrder::ScoreDesc,
+            ..Default::default()
+        };
+        render_docket_output(&json_args, &caseload, &wm, &mut json_buf).expect("render json");
+        assert_in_order(
+            std::str::from_utf8(&json_buf).expect("utf8"),
+            &[
+                "\"a-mid.canon.md\"",
+                "\"b-low.canon.md\"",
+                "\"c-mid.canon.md\"",
+                "\"d-high.canon.md\"",
+            ],
+        );
+    }
+}

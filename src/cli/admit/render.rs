@@ -244,3 +244,122 @@ fn write_evidence_manifest_summary(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+    use crate::caseload::{AdmissibilityStatus, ExhibitAssessment};
+    use std::collections::BTreeMap;
+
+    fn assert_in_order(haystack: &str, needles: &[&str]) {
+        let mut cursor = 0usize;
+        for needle in needles {
+            let rel = haystack[cursor..]
+                .find(needle)
+                .unwrap_or_else(|| panic!("Expected '{needle}' after {cursor} in:\n{haystack}"));
+            cursor += rel + needle.len();
+        }
+    }
+
+    fn sample_admit_caseload() -> Caseload {
+        let ex = |path: &str, score: f64, status: AdmissibilityStatus| ExhibitAssessment {
+            file_path: path.to_string(),
+            admissibility_summary: path.to_string(),
+            admissibility_score: score,
+            admissibility_status: status,
+        };
+        let exhibits = BTreeMap::from([
+            (
+                "a-case.canon.md".to_string(),
+                vec![
+                    ex("src/a_low.rs", 0.55, AdmissibilityStatus::Admitted),
+                    ex("src/b_excluded.rs", 0.10, AdmissibilityStatus::Excluded),
+                    ex("src/z_high.rs", 0.90, AdmissibilityStatus::Admitted),
+                ],
+            ),
+            (
+                "b-case.canon.md".to_string(),
+                vec![
+                    ex("src/m_mid.rs", 0.70, AdmissibilityStatus::Admitted),
+                    ex("src/n_top.rs", 0.95, AdmissibilityStatus::Admitted),
+                ],
+            ),
+        ]);
+        Caseload::default().with_evidence(CaseloadEvidence {
+            exhibits,
+            active_cases: vec!["a-case.canon.md".to_string(), "b-case.canon.md".to_string()],
+            anomalies: vec![],
+            threshold: Some(0.50),
+        })
+    }
+
+    #[test]
+    fn test_admit_render_two_level_stylish_and_global_compact_sort() {
+        let caseload = sample_admit_caseload();
+        let wm = AdmitWatermarks {
+            intake: StageDisposition::PrePopulated,
+            discover: StageDisposition::PrePopulated,
+            validate: StageDisposition::PrePopulated,
+            configure: StageDisposition::PrePopulated,
+            docket: StageDisposition::PrePopulated,
+            admit: StageDisposition::PrePopulated,
+            total_workspace_canons: None,
+            docket_threshold: 0.50,
+            admit_threshold: 0.50,
+        };
+
+        let mut desc_buf = Vec::new();
+        let desc_args = AdmitArgs {
+            sort: SortOrder::ScoreDesc,
+            ..Default::default()
+        };
+        render_admit_output(&desc_args, &caseload, &wm, &mut desc_buf).expect("render desc");
+        assert_in_order(
+            std::str::from_utf8(&desc_buf).expect("utf8"),
+            &[
+                "Case: b-case.canon.md",
+                "src/n_top.rs [score: 0.95]",
+                "src/m_mid.rs [score: 0.70]",
+                "Case: a-case.canon.md",
+                "src/z_high.rs [score: 0.90]",
+                "src/a_low.rs [score: 0.55]",
+            ],
+        );
+
+        let mut asc_buf = Vec::new();
+        let asc_args = AdmitArgs {
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_admit_output(&asc_args, &caseload, &wm, &mut asc_buf).expect("render asc");
+        assert_in_order(
+            std::str::from_utf8(&asc_buf).expect("utf8"),
+            &[
+                "Case: a-case.canon.md",
+                "src/a_low.rs [score: 0.55]",
+                "src/z_high.rs [score: 0.90]",
+                "Case: b-case.canon.md",
+                "src/m_mid.rs [score: 0.70]",
+                "src/n_top.rs [score: 0.95]",
+            ],
+        );
+
+        let mut compact = Vec::new();
+        let compact_args = AdmitArgs {
+            format: AdmitFormat::Compact,
+            sort: SortOrder::ScoreDesc,
+            ..Default::default()
+        };
+        render_admit_output(&compact_args, &caseload, &wm, &mut compact).expect("render compact");
+        let lines: Vec<&str> = std::str::from_utf8(&compact)
+            .expect("utf8")
+            .lines()
+            .collect();
+        assert_eq!(lines.len(), 5);
+        assert!(lines[0].starts_with("b-case.canon.md\tsrc/n_top.rs\t"));
+        assert!(lines[1].starts_with("a-case.canon.md\tsrc/z_high.rs\t"));
+        assert!(lines[2].starts_with("b-case.canon.md\tsrc/m_mid.rs\t"));
+        assert!(lines[3].starts_with("a-case.canon.md\tsrc/a_low.rs\t"));
+        assert!(lines[4].starts_with("a-case.canon.md\tsrc/b_excluded.rs\t"));
+    }
+}

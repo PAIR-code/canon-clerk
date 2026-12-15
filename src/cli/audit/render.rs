@@ -493,3 +493,113 @@ fn write_verdict_report(
 pub(super) fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+    use crate::caseload::CanonAdjudication;
+
+    fn assert_in_order(haystack: &str, needles: &[&str]) {
+        let mut cursor = 0usize;
+        for needle in needles {
+            let rel = haystack[cursor..]
+                .find(needle)
+                .unwrap_or_else(|| panic!("Expected '{needle}' after {cursor} in:\n{haystack}"));
+            cursor += rel + needle.len();
+        }
+    }
+
+    #[test]
+    fn test_audit_render_sort_orders_stylish_compact_and_keeps_github_canonical() {
+        let fail = |canon: &str, score: f64, file: &str, line: usize| CanonAdjudication {
+            canon_path: canon.to_string(),
+            compliance_summary: canon.to_string(),
+            compliance_score: score,
+            status: VerdictStatus::Fail,
+            remediation: None,
+            annotations: vec![CodeAnnotation {
+                path: file.to_string(),
+                start_line: line,
+                end_line: line + 1,
+                start_column: Some(1),
+                end_column: None,
+                annotation_level: AnnotationLevel::Failure,
+                message: canon.to_string(),
+                title: None,
+            }],
+        };
+        let verdict = CaseloadVerdict::from_adjudications(vec![
+            fail("a-mild.canon.md", 0.45, "src/a.rs", 1),
+            fail("b-severe.canon.md", 0.10, "src/b.rs", 5),
+        ]);
+        let caseload = Caseload::default().with_verdict(verdict);
+        let wm = AuditWatermarks::pre_populated(0.50, 0.50, 0.80, 0.50, true);
+        let env = BTreeMap::new();
+
+        let mut stylish = Vec::new();
+        let stylish_args = AuditArgs {
+            format: Some(AuditFormat::Stylish),
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_audit_output(
+            &stylish_args,
+            &caseload,
+            &wm,
+            None,
+            None,
+            &env,
+            &mut stylish,
+        )
+        .expect("render stylish");
+        assert_in_order(
+            std::str::from_utf8(&stylish).expect("utf8"),
+            &["b-severe.canon.md", "a-mild.canon.md"],
+        );
+
+        let mut compact = Vec::new();
+        let compact_args = AuditArgs {
+            format: Some(AuditFormat::Compact),
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_audit_output(
+            &compact_args,
+            &caseload,
+            &wm,
+            None,
+            None,
+            &env,
+            &mut compact,
+        )
+        .expect("render compact");
+        let lines: Vec<&str> = std::str::from_utf8(&compact)
+            .expect("utf8")
+            .lines()
+            .collect();
+        assert!(lines[0].contains("b-severe.canon.md"));
+        assert!(lines[1].contains("a-mild.canon.md"));
+
+        let mut gh_buf = Vec::new();
+        let gh_args = AuditArgs {
+            format: Some(AuditFormat::Github),
+            sort: SortOrder::ScoreAsc,
+            ..Default::default()
+        };
+        render_audit_output(&gh_args, &caseload, &wm, None, None, &env, &mut gh_buf)
+            .expect("render github");
+        let gh_lines: Vec<&str> = std::str::from_utf8(&gh_buf)
+            .expect("utf8")
+            .lines()
+            .collect();
+        assert!(gh_lines[0].contains("a-mild.canon.md"));
+        assert!(gh_lines[1].contains("b-severe.canon.md"));
+
+        let mut md_buf = Vec::new();
+        write_github_markdown_summary(&caseload, None, None, &mut md_buf).expect("render md");
+        assert_in_order(
+            std::str::from_utf8(&md_buf).expect("utf8"),
+            &["a-mild.canon.md", "b-severe.canon.md"],
+        );
+    }
+}
