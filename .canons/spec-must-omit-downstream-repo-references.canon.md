@@ -7,9 +7,9 @@ tags:
   - internal
   - repo-governance
 ---
-`SPEC.md` MUST NOT contain Markdown links or unlinked path references to downstream repository files or internal source directories.
+Markdown links and unlinked path references in `SPEC.md` MUST NOT target downstream repository files or internal source directories.
 
-Exception: `SPEC.md` MAY reference workspace paths IFF those paths are normative user-facing conventions defined by the specification itself rather than repository-internal implementation files.
+Exception: Path references in `SPEC.md` MAY name workspace paths IFF those paths are normative user-facing conventions defined by the specification itself rather than repository-internal implementation files.
 
 Precedent: Dependency Inversion Principle (Martin, 1996); ISO/IEC Directives Part 2 (Normative References).
 

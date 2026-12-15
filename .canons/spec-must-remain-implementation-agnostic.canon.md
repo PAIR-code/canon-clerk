@@ -7,9 +7,9 @@ tags:
   - internal
   - repo-governance
 ---
-`SPEC.md` MUST specify portable normative grammars, behavioral semantics, and compatibility contracts without prescribing host-implementation internals or build-time packaging mechanisms.
+Normative clauses, grammars, and compatibility contracts in `SPEC.md` MUST define portable behavioral semantics without prescribing host-implementation internals or build-time packaging mechanisms.
 
-Exception: `SPEC.md` MAY cite external interoperability standards or syntax specifications IFF the reference defines portable parsing or matching semantics without mandating a host-language library or runtime crate.
+Exception: Normative clauses in `SPEC.md` MAY cite external interoperability standards or syntax specifications IFF the reference defines portable parsing or matching semantics without mandating a host-language library or runtime crate.
 
 Precedent: Information Hiding (Parnas, 1972); W3C Specification Design Principles; IETF Normative Specification Practices.
 

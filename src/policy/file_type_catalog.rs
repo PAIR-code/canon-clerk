@@ -128,6 +128,17 @@ impl FileTypeCatalog {
     }
 
     /// Parses, validates, and compiles a `file-types.yaml` document.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FileTypeCatalogError`] when:
+    /// - Raw YAML deserialization fails (`Yaml`).
+    /// - The root mapping, top-level keys, `file-types` entries, or `aliases` section violate the schema (`InvalidSchema`).
+    /// - Any canonical `file-type` slug violates lowercase identifier syntax (`InvalidSlug`).
+    /// - Any policy entry within a `file-type` chain fails parsing or glob/regex compilation (`InvalidRule`).
+    /// - A `file-type:` reference targets an undefined slug (`UnknownFileTypeRef`).
+    /// - The `file-type:` reference graph contains a cycle (`Cycle`).
+    /// - An alias key is invalid, collides with a canonical slug, or targets an unknown slug (`InvalidAlias`).
     pub fn parse(raw_yaml: &str) -> Result<Self, FileTypeCatalogError> {
         let doc: Value = serde_yaml::from_str(raw_yaml)
             .map_err(|e| FileTypeCatalogError::Yaml(e.to_string()))?;
