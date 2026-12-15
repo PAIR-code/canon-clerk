@@ -20,7 +20,7 @@ tags:
   - testing
   - code-quality
 ---
-Offline tests (including unit tests and subprocess or CLI integration tests) exercising environment-sensitive behavior MUST inject an explicit, isolated environment—controlling both process environment variables and host configuration paths (such as `HOME` and `XDG_CONFIG_HOME`)—rather than inheriting ambient host state.
+Offline tests exercising environment-sensitive behavior MUST inject an explicit, isolated environment controlling process environment variables and host configuration paths rather than inheriting ambient host state.
 
 Exception: A test MAY invoke an ambient-environment entrypoint IFF every environment-sensitive option and host configuration path exercised by the test is explicitly overridden on the test input.
 
