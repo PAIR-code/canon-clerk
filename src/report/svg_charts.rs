@@ -66,7 +66,8 @@ pub(crate) struct RenderedScoreSection {
     pub(crate) svg: String,
 }
 
-/// Emits one full-width inline `<svg>` strip plot per populated pipeline stage (`docket`, `admit`, `vet`, `audit`).
+/// Emits one full-width inline `<svg>` strip plot per populated pipeline stage, guaranteed to be
+/// ordered by canonical pipeline stage progression (`docket`, `admit`, `vet`, `audit`).
 pub(crate) fn render_score_sections(model: &ReportModel) -> Vec<RenderedScoreSection> {
     collect_polarization_sections(model)
         .into_iter()
