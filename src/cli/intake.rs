@@ -370,14 +370,14 @@ mod tests {
 
         #[test]
         fn test_output_caseload_writes_file_independently_of_stdout() {
-            let temp_dir = std::env::temp_dir()
-                .join(format!("canon-clerk-intake-test-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&temp_dir);
-            fs::create_dir_all(&temp_dir).expect("create temp dir");
+            let temp_dir = tempfile::Builder::new()
+                .prefix("canon-clerk-intake-test-")
+                .tempdir()
+                .expect("create temp dir");
 
-            let patch_path = temp_dir.join("change.patch");
-            let output_caseload_path = temp_dir.join("out").join("caseload.json");
-            let upstream_caseload_path = temp_dir.join("upstream.json");
+            let patch_path = temp_dir.path().join("change.patch");
+            let output_caseload_path = temp_dir.path().join("out").join("caseload.json");
+            let upstream_caseload_path = temp_dir.path().join("upstream.json");
 
             let patch = "\
 diff --git a/src/lib.rs b/src/lib.rs
@@ -422,8 +422,6 @@ diff --git a/src/lib.rs b/src/lib.rs
                 serde_json::from_str(&disk_json).expect("parse saved caseload json");
             assert!(saved.config.is_some());
             assert_eq!(saved.intake.unwrap().diffs["src/lib.rs"].lines_added, 1);
-
-            let _ = fs::remove_dir_all(&temp_dir);
         }
     }
 
@@ -433,21 +431,16 @@ diff --git a/src/lib.rs b/src/lib.rs
             ENV_GH_TOKEN, ENV_GITHUB_API_URL, ENV_GITHUB_EVENT_PATH, ENV_GITHUB_REPOSITORY,
         };
         use std::net::TcpListener;
-        use std::path::PathBuf;
         use std::thread;
-        use std::time::{SystemTime, UNIX_EPOCH};
 
-        fn write_temp_event_file(tag: &str, json: &str) -> PathBuf {
-            let stamp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let path = std::env::temp_dir().join(format!(
-                "canon-clerk-intake-gh-issue-{tag}-{}-{stamp}.json",
-                std::process::id()
-            ));
-            fs::write(&path, json).expect("write temp event file");
-            path
+        fn write_temp_event_file(tag: &str, json: &str) -> tempfile::NamedTempFile {
+            let file = tempfile::Builder::new()
+                .prefix(&format!("canon-clerk-intake-gh-issue-{tag}-"))
+                .suffix(".json")
+                .tempfile()
+                .expect("create temp event file");
+            fs::write(file.path(), json).expect("write temp event file");
+            file
         }
 
         fn spawn_single_response_server(
@@ -498,7 +491,7 @@ diff --git a/src/lib.rs b/src/lib.rs
             let mut env = BTreeMap::new();
             env.insert(
                 ENV_GITHUB_EVENT_PATH.to_string(),
-                event_path.to_string_lossy().into_owned(),
+                event_path.path().to_string_lossy().into_owned(),
             );
 
             let mut stdin = Cursor::new(Vec::<u8>::new());
@@ -529,8 +522,6 @@ diff --git a/src/lib.rs b/src/lib.rs
             let parsed_stdout: Caseload =
                 serde_json::from_slice(&stdout).expect("valid JSON stdout");
             assert_eq!(parsed_stdout.intake.unwrap().intent, intake.intent);
-
-            let _ = fs::remove_file(&event_path);
         }
 
         #[test]
@@ -555,7 +546,7 @@ diff --git a/src/lib.rs b/src/lib.rs
             let mut env = BTreeMap::new();
             env.insert(
                 ENV_GITHUB_EVENT_PATH.to_string(),
-                event_path.to_string_lossy().into_owned(),
+                event_path.path().to_string_lossy().into_owned(),
             );
 
             let caseload = run_intake_with_env_and_telemetry(
@@ -571,7 +562,6 @@ diff --git a/src/lib.rs b/src/lib.rs
                 caseload.intake.unwrap().intent.as_deref(),
                 Some("Explicit CLI intent override")
             );
-            let _ = fs::remove_file(&event_path);
         }
 
         #[test]

@@ -495,16 +495,12 @@ fn verify_posix_permissions(_config_path: &Path) -> Result<(), ConfigureError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn unique_temp_dir(label: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("canon-clerk-cfg-{label}-{nanos}"));
-        fs::create_dir_all(&dir).expect("create temp dir");
-        dir
+    fn unique_temp_dir(label: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("canon-clerk-cfg-{label}-"))
+            .tempdir()
+            .expect("create temp dir")
     }
 
     #[cfg(unix)]
@@ -539,17 +535,16 @@ mod tests {
         #[test]
         fn test_nonexistent_config_file_returns_none() {
             let dir = unique_temp_dir("missing");
-            let cfg_path = dir.join("config.json");
+            let cfg_path = dir.path().join("config.json");
             let loaded = load_host_config_file(&cfg_path, None).expect("missing file is ok");
             assert!(loaded.is_none());
-            let _ = fs::remove_dir_all(&dir);
         }
 
         #[cfg(unix)]
         #[test]
         fn test_loads_valid_0600_config_file_with_providers_defaults_and_nodes() {
             let dir = unique_temp_dir("valid0600");
-            let cfg_path = dir.join("config.json");
+            let cfg_path = dir.path().join("config.json");
             let json = r#"{
                 "providers": {
                     "google": { "apiKey": "synthetic-stored-key-from-config-json" },
@@ -598,8 +593,6 @@ mod tests {
                     .and_then(|n| n.reasoning_budget),
                 Some(4096)
             );
-
-            let _ = fs::remove_dir_all(&dir);
         }
 
         #[test]
@@ -653,7 +646,7 @@ mod tests {
         #[test]
         fn test_rejects_world_or_group_readable_config_file() {
             let dir = unique_temp_dir("insecure0644");
-            let cfg_path = dir.join("config.json");
+            let cfg_path = dir.path().join("config.json");
             write_config_with_mode(
                 &cfg_path,
                 r#"{"providers":{"google":{"apiKey":"secret"}}}"#,
@@ -668,27 +661,23 @@ mod tests {
             ));
             assert!(err.to_string().contains("0o644"));
             assert!(err.to_string().contains("chmod 600"));
-
-            let _ = fs::remove_dir_all(&dir);
         }
 
         #[cfg(unix)]
         #[test]
         fn test_rejects_config_file_located_inside_workspace() {
             let ws_dir = unique_temp_dir("workspace");
-            let inside_path = ws_dir.join(".canon-clerk").join("config.json");
+            let inside_path = ws_dir.path().join(".canon-clerk").join("config.json");
             write_config_with_mode(
                 &inside_path,
                 r#"{"providers":{"google":{"apiKey":"secret"}}}"#,
                 0o600,
             );
 
-            let err = load_host_config_file(&inside_path, Some(&ws_dir))
+            let err = load_host_config_file(&inside_path, Some(ws_dir.path()))
                 .expect_err("workspace-resident config must be rejected");
             assert!(matches!(err, ConfigureError::ConfigInsideWorkspace { .. }));
             assert!(err.to_string().contains("Hint:"));
-
-            let _ = fs::remove_dir_all(&ws_dir);
         }
 
         #[test]

@@ -359,17 +359,12 @@ mod tests {
     use clap::Parser;
     use std::fs;
     use std::io::Cursor;
-    use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
-    fn make_temp_workspace(label: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("time")
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("canon_clerk_cli_survey_{label}_{nanos}"));
-        fs::create_dir_all(&dir).expect("create temp dir");
-        dir
+    fn make_temp_workspace(label: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("canon_clerk_cli_survey_{label}_"))
+            .tempdir()
+            .expect("create temp dir")
     }
 
     #[test]
@@ -447,8 +442,12 @@ mod tests {
     #[test]
     fn test_survey_cli_emits_telemetry_and_fast_forwards_caseload() {
         let root = make_temp_workspace("replay");
-        fs::write(root.join("README.md"), "# Canon Clerk\n").unwrap();
-        fs::write(root.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+        fs::write(root.path().join("README.md"), "# Canon Clerk\n").unwrap();
+        fs::write(
+            root.path().join("Cargo.toml"),
+            "[package]\nname = \"demo\"\n",
+        )
+        .unwrap();
 
         let args = SurveyArgs {
             io: CaseloadIoArgs {
@@ -467,7 +466,7 @@ mod tests {
             &args,
             &mut stdin,
             &mut stdout,
-            &root,
+            root.path(),
             &BTreeMap::new(),
             &session,
         )
@@ -517,7 +516,7 @@ mod tests {
             &replay_args,
             &mut replay_stdin,
             &mut replay_stdout,
-            &root,
+            root.path(),
             &BTreeMap::new(),
             &replay_session,
         )
@@ -527,16 +526,14 @@ mod tests {
         let rendered = String::from_utf8(replay_stdout).expect("utf8");
         assert!(rendered.contains("↷ survey    : 2 context files"));
         assert!(rendered.contains("(fast-forward: pre-populated)"));
-
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn test_survey_cli_override_reexecutes_prepopulated_caseload() {
         let root = make_temp_workspace("override_replay");
-        fs::write(root.join("README.md"), "# Canon Clerk\n").unwrap();
+        fs::write(root.path().join("README.md"), "# Canon Clerk\n").unwrap();
 
-        let initial = execute_survey_on_disk(&SurveyOptions::default(), None, &root)
+        let initial = execute_survey_on_disk(&SurveyOptions::default(), None, root.path())
             .expect("initial survey")
             .with_intake(CaseloadIntake {
                 intent: Some("plan".to_string()),
@@ -558,7 +555,7 @@ mod tests {
             &override_args,
             &mut ov_stdin,
             &mut ov_stdout,
-            &root,
+            root.path(),
             &BTreeMap::new(),
             &TelemetrySession::noop(),
         )
@@ -568,15 +565,13 @@ mod tests {
         assert_eq!(survey.files["README.md"].chars, 4);
         assert!(survey.files["README.md"].truncated);
         assert_eq!(overridden.intake, initial.intake);
-
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
     fn test_survey_cli_env_ceilings_and_compact_format() {
         let root = make_temp_workspace("env_compact");
-        fs::write(root.join("Cargo.toml"), "1234567890").unwrap();
-        fs::write(root.join("README.md"), "abcdefghij").unwrap();
+        fs::write(root.path().join("Cargo.toml"), "1234567890").unwrap();
+        fs::write(root.path().join("README.md"), "abcdefghij").unwrap();
 
         let mut env = BTreeMap::new();
         env.insert(ENV_SURVEY_MAX_FILE_CHARS.to_string(), "5".to_string());
@@ -592,7 +587,7 @@ mod tests {
             &args,
             &mut stdin,
             &mut stdout,
-            &root,
+            root.path(),
             &env,
             &TelemetrySession::noop(),
         )
@@ -614,13 +609,11 @@ mod tests {
             &args,
             &mut Cursor::new(b""),
             &mut Vec::new(),
-            &root,
+            root.path(),
             &bad_env,
             &TelemetrySession::noop(),
         )
         .expect_err("zero env ceiling must fail");
         assert_eq!(err.exit_code(), 2);
-
-        let _ = fs::remove_dir_all(&root);
     }
 }

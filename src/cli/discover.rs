@@ -302,24 +302,18 @@ mod tests {
     mod execution_and_formats {
         use super::*;
         use std::fs;
-        use std::path::PathBuf;
-        use std::time::{SystemTime, UNIX_EPOCH};
 
         struct TempDiscoverWorkspace {
-            path: PathBuf,
+            dir: tempfile::TempDir,
         }
 
         impl TempDiscoverWorkspace {
             fn new(label: &str) -> Self {
-                let unique = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .expect("clock")
-                    .as_nanos();
-                let path = std::env::temp_dir().join(format!(
-                    "canon-clerk-discover-ut-{label}-{unique}-{}",
-                    std::process::id()
-                ));
-                let _ = fs::remove_dir_all(&path);
+                let dir = tempfile::Builder::new()
+                    .prefix(&format!("canon-clerk-discover-ut-{label}-"))
+                    .tempdir()
+                    .expect("create temp dir");
+                let path = dir.path();
                 fs::create_dir_all(path.join(".canons")).expect("create .canons");
                 fs::create_dir_all(path.join("src")).expect("create src");
                 fs::write(
@@ -339,13 +333,11 @@ mod tests {
                 .expect("write non-canon .canons/README.md");
                 fs::write(path.join("src/lib.rs"), "pub fn fixture() {}\n")
                     .expect("write src/lib.rs");
-                Self { path }
+                Self { dir }
             }
-        }
 
-        impl Drop for TempDiscoverWorkspace {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir_all(&self.path);
+            fn path(&self) -> &std::path::Path {
+                self.dir.path()
             }
         }
 
@@ -365,7 +357,7 @@ mod tests {
             };
             let mut stdin = Cursor::new(b"");
             let mut stdout = Vec::new();
-            let caseload = run_discover_in_workspace(&args, &mut stdin, &mut stdout, &ws.path)
+            let caseload = run_discover_in_workspace(&args, &mut stdin, &mut stdout, ws.path())
                 .expect("discover --all-canons");
             let disc = caseload.discovery.expect("discovery populated");
             assert_eq!(disc.mode.as_str(), "all-canons");
@@ -403,7 +395,7 @@ mod tests {
             };
             let mut stdin = Cursor::new(b"");
             let mut stdout = Vec::new();
-            let err = run_discover_in_workspace(&args, &mut stdin, &mut stdout, &ws.path)
+            let err = run_discover_in_workspace(&args, &mut stdin, &mut stdout, ws.path())
                 .expect_err("zero matches in -q must fail");
             assert_eq!(err.exit_code(), 1);
             assert!(err.is_silent());
@@ -427,7 +419,7 @@ mod tests {
             };
             let mut stdin = Cursor::new(b"");
             let mut stdout = Vec::new();
-            let caseload = run_discover_in_workspace(&args, &mut stdin, &mut stdout, &ws.path)
+            let caseload = run_discover_in_workspace(&args, &mut stdin, &mut stdout, ws.path())
                 .expect("discover compact");
             let disc = caseload.discovery.expect("discovery populated");
             assert_eq!(
@@ -443,13 +435,13 @@ mod tests {
             let ws = TempDiscoverWorkspace::new("policy-file-cli");
             // Create a valid root policy file and an ignored nested policy file inside `.canons/security/`
             std::fs::write(
-                ws.path.join(".canons/policy-chains.yaml"),
+                ws.path().join(".canons/policy-chains.yaml"),
                 "canon-policy-chain:\n  - deny: \"builtin:**\"\n  - deny: \"readme-must-be-concise\"\n",
             )
             .expect("write root policy file");
-            std::fs::create_dir_all(ws.path.join(".canons/security")).expect("mkdir security");
+            std::fs::create_dir_all(ws.path().join(".canons/security")).expect("mkdir security");
             std::fs::write(
-                ws.path.join(".canons/security/policy-chains.yaml"),
+                ws.path().join(".canons/security/policy-chains.yaml"),
                 "this is invalid yaml: [unclosed",
             )
             .expect("write nested policy file");
@@ -464,7 +456,7 @@ mod tests {
             };
             let mut stdin = Cursor::new(b"");
             let mut stdout = Vec::new();
-            let caseload = run_discover_in_workspace(&args, &mut stdin, &mut stdout, &ws.path)
+            let caseload = run_discover_in_workspace(&args, &mut stdin, &mut stdout, ws.path())
                 .expect("valid root policy file with ignored nested policy file must succeed");
             let disc = caseload.discovery.expect("discovery");
             assert_eq!(
@@ -478,13 +470,13 @@ mod tests {
 
             // Now write a forbidden credential key in root `.canons/policy-chains.yaml` -> exit code 2
             std::fs::write(
-                ws.path.join(".canons/policy-chains.yaml"),
+                ws.path().join(".canons/policy-chains.yaml"),
                 "providers:\n  gemini:\n    apiKey: secret\n",
             )
             .expect("write invalid root policy file");
             let mut stdin2 = Cursor::new(b"");
             let mut stdout2 = Vec::new();
-            let err = run_discover_in_workspace(&args, &mut stdin2, &mut stdout2, &ws.path)
+            let err = run_discover_in_workspace(&args, &mut stdin2, &mut stdout2, ws.path())
                 .expect_err("credential key in .canons/policy-chains.yaml must fail fast");
             assert_eq!(err.exit_code(), 2);
             assert!(err.to_string().contains("config.json"));
@@ -494,7 +486,7 @@ mod tests {
         fn test_validate_all_canons_respects_unconditional_policy_file() {
             let ws = TempDiscoverWorkspace::new("policy-validate-all-canons");
             std::fs::write(
-                ws.path.join(".canons/policy-chains.yaml"),
+                ws.path().join(".canons/policy-chains.yaml"),
                 "canon-policy-chain:\n  - deny: \"builtin:**\"\n  - deny: \"readme-must-be-concise\"\n",
             )
             .expect("write policy file");
@@ -512,7 +504,7 @@ mod tests {
                 &args,
                 &mut stdin,
                 &mut stdout,
-                &ws.path,
+                ws.path(),
                 &std::collections::BTreeMap::new(),
                 &TelemetrySession::noop(),
             )

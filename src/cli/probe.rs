@@ -904,7 +904,7 @@ mod tests {
         use std::net::TcpListener;
         use std::os::unix::fs::PermissionsExt;
         use std::thread;
-        use std::time::{Duration, SystemTime, UNIX_EPOCH};
+        use std::time::Duration;
 
         fn spawn_probe_ok_server(
             body: &'static str,
@@ -937,12 +937,11 @@ mod tests {
             let (gemini_addr, gemini_srv) =
                 spawn_probe_ok_server(r#"{"modelVersion":"gemini-4-carbon-001"}"#);
 
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let xdg_dir = std::env::temp_dir().join(format!("canon-clerk-probe-custom-{unique}"));
-            let cfg_dir = xdg_dir.join("canon-clerk");
+            let xdg_dir = tempfile::Builder::new()
+                .prefix("canon-clerk-probe-custom-")
+                .tempdir()
+                .expect("create xdg dir");
+            let cfg_dir = xdg_dir.path().join("canon-clerk");
             fs::create_dir_all(&cfg_dir).expect("create xdg dir");
             let cfg_file = cfg_dir.join("config.json");
             let cfg_json = format!(
@@ -951,8 +950,10 @@ mod tests {
             fs::write(&cfg_file, cfg_json).expect("write config");
             fs::set_permissions(&cfg_file, fs::Permissions::from_mode(0o600)).expect("chmod 0600");
 
-            let env =
-                BTreeMap::from([("XDG_CONFIG_HOME".to_string(), xdg_dir.display().to_string())]);
+            let env = BTreeMap::from([(
+                "XDG_CONFIG_HOME".to_string(),
+                xdg_dir.path().display().to_string(),
+            )]);
             let args = ProbeArgs {
                 provider: ProviderConfigArgs {
                     gemini_base_url: Some(format!("http://{gemini_addr}/v1beta")),
@@ -997,8 +998,6 @@ mod tests {
                 probe.targets[1].resolved_model.as_deref(),
                 Some("gemini-4-carbon-001")
             );
-
-            let _ = fs::remove_dir_all(&xdg_dir);
         }
     }
 }

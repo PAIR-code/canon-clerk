@@ -425,7 +425,6 @@ mod tests {
     use std::fs;
     use std::io::Cursor;
     use std::sync::Mutex;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     struct FullCascadeProvider {
         calls: Mutex<usize>,
@@ -1013,12 +1012,11 @@ mod tests {
             let provider = FullCascadeProvider::new(json!({}), json!({}), json!({}));
             let payload = mixed_audit_caseload_bytes();
 
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let tmp_dir = std::env::temp_dir().join(format!("canon-clerk-audit-mixed-ci-{nanos}"));
-            let step_summary = tmp_dir.join("step-summary.md");
+            let tmp_dir = tempfile::Builder::new()
+                .prefix("canon-clerk-audit-mixed-ci-")
+                .tempdir()
+                .expect("create temp dir");
+            let step_summary = tmp_dir.path().join("step-summary.md");
             let gh_env = BTreeMap::from([
                 ("GITHUB_ACTIONS".to_string(), "true".to_string()),
                 (
@@ -1045,7 +1043,6 @@ mod tests {
                 .find("<details>\n<summary><strong>PASS (0.96)</strong> — <code>.canons/cli/cli-help-grouping.md</code></summary>")
                 .expect("collapses passing trial behind <details>");
             assert!(fail_idx < pass_idx);
-            let _ = fs::remove_dir_all(&tmp_dir);
         }
 
         #[test]
@@ -1082,13 +1079,12 @@ mod tests {
                 }),
             );
 
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let tmp_dir = std::env::temp_dir().join(format!("canon-clerk-audit-ci-{nanos}"));
-            let step_summary = tmp_dir.join("step-summary.md");
-            let archived_caseload = tmp_dir.join("caseload.json");
+            let tmp_dir = tempfile::Builder::new()
+                .prefix("canon-clerk-audit-ci-")
+                .tempdir()
+                .expect("create temp dir");
+            let step_summary = tmp_dir.path().join("step-summary.md");
+            let archived_caseload = tmp_dir.path().join("caseload.json");
 
             let mut env = BTreeMap::new();
             env.insert(ENV_GEMINI_API_KEY.to_string(), "test-key".to_string());
@@ -1144,8 +1140,6 @@ mod tests {
                 archived.verdict.expect("verdict").status,
                 VerdictStatus::Fail
             );
-
-            let _ = fs::remove_dir_all(&tmp_dir);
         }
 
         #[test]
@@ -1678,14 +1672,12 @@ mod tests {
             use crate::caseload::{DEFAULT_GOOGLE_GENERATOR_MODEL, HeuristicNode};
             use std::fs;
             use std::os::unix::fs::PermissionsExt;
-            use std::time::{SystemTime, UNIX_EPOCH};
 
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let xdg_dir = std::env::temp_dir().join(format!("canon-clerk-audit-custom-{unique}"));
-            let cfg_dir = xdg_dir.join("canon-clerk");
+            let xdg_dir = tempfile::Builder::new()
+                .prefix("canon-clerk-audit-custom-")
+                .tempdir()
+                .expect("create xdg dir");
+            let cfg_dir = xdg_dir.path().join("canon-clerk");
             fs::create_dir_all(&cfg_dir).expect("create xdg dir");
             let cfg_file = cfg_dir.join("config.json");
             fs::write(
@@ -1714,8 +1706,10 @@ mod tests {
 
             let ws = sample_workspace();
             let diff = "--- a/src/cli/audit.rs\n+++ b/src/cli/audit.rs\n@@ -1,3 +1,4 @@\n pub struct AuditArgs {\n+    // comment\n     #[arg(long = \"audit-threshold\")]\n     pub threshold: f64,\n";
-            let env =
-                BTreeMap::from([("XDG_CONFIG_HOME".to_string(), xdg_dir.display().to_string())]);
+            let env = BTreeMap::from([(
+                "XDG_CONFIG_HOME".to_string(),
+                xdg_dir.path().display().to_string(),
+            )]);
             let hybrid_provider = HybridCascadeProvider {
                 decision_calls: Mutex::new(0),
                 audit_calls: Mutex::new(0),
@@ -1752,8 +1746,6 @@ mod tests {
             );
             assert_eq!(*hybrid_provider.decision_calls.lock().expect("lock"), 3);
             assert_eq!(*hybrid_provider.audit_calls.lock().expect("lock"), 1);
-
-            let _ = fs::remove_dir_all(&xdg_dir);
         }
     }
 
@@ -2135,12 +2127,11 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                 "--github-check-name",
                 "Custom Audit Check",
             ]);
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let summary_path =
-                std::env::temp_dir().join(format!("cc-check-step-summary-{unique}.md"));
+            let tmp_dir = tempfile::Builder::new()
+                .prefix("cc-check-step-summary-")
+                .tempdir()
+                .expect("create temp dir");
+            let summary_path = tmp_dir.path().join("step-summary.md");
             let mut env = mock_github_env(addr);
             env.insert(
                 "GITHUB_STEP_SUMMARY".to_string(),
@@ -2209,7 +2200,6 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                 fs::read_to_string(path).expect("step summary written alongside check");
             assert!(step_summary.contains("# Canon Clerk Report — FAIL"));
             assert!(step_summary.contains("## Forensic Trial Records"));
-            let _ = fs::remove_file(path);
         }
 
         #[test]
@@ -2276,12 +2266,11 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                 write_mock_github_response(&mut stream, "201 Created", r#"{"id":777}"#);
             });
 
-            let nanos = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let summary_path =
-                std::env::temp_dir().join(format!("canon-clerk-report-url-summary-{nanos}.md"));
+            let tmp_dir = tempfile::Builder::new()
+                .prefix("canon-clerk-report-url-summary-")
+                .tempdir()
+                .expect("create temp dir");
+            let summary_path = tmp_dir.path().join("step-summary.md");
 
             let env = BTreeMap::from([
                 ("GITHUB_ACTIONS".to_string(), "true".to_string()),
@@ -2323,7 +2312,6 @@ diff --git a/.github/settings.yml b/.github/settings.yml
             let step_md = fs::read_to_string(&summary_path).expect("read step summary");
             assert!(step_md.contains(&expected_link));
             assert!(step_md.contains("```mermaid\nflowchart LR"));
-            let _ = fs::remove_file(&summary_path);
 
             let reqs = captured.lock().expect("lock");
             assert_eq!(reqs.len(), 1);
@@ -2439,11 +2427,11 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                 );
             });
 
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let out_path = std::env::temp_dir().join(format!("cc-gh-forensics-{unique}.json"));
+            let tmp_dir = tempfile::Builder::new()
+                .prefix("cc-gh-forensics-")
+                .tempdir()
+                .expect("create temp dir");
+            let out_path = tmp_dir.path().join("forensics.json");
             let out_str = out_path.display().to_string();
 
             let mut env = BTreeMap::new();
@@ -2485,7 +2473,6 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                 out_path.exists(),
                 "--output-caseload must be flushed to disk prior to GitHub API publication"
             );
-            let _ = fs::remove_file(&out_path);
         }
 
         fn spawn_pr_and_check_mock_server() -> (
@@ -2570,12 +2557,12 @@ diff --git a/.github/settings.yml b/.github/settings.yml
         fn test_github_pr_with_on_missing_credentials_skip_publishes_skipped_check_and_exits_0() {
             let (addr, captured_check_post, server) = spawn_pr_and_check_mock_server();
 
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let summary_path = std::env::temp_dir().join(format!("cc-skip-summary-{unique}.md"));
-            let out_path = std::env::temp_dir().join(format!("cc-skip-caseload-{unique}.json"));
+            let tmp_dir = tempfile::Builder::new()
+                .prefix("cc-skip-")
+                .tempdir()
+                .expect("create temp dir");
+            let summary_path = tmp_dir.path().join("summary.md");
+            let out_path = tmp_dir.path().join("caseload.json");
             let out_str = out_path.display().to_string();
 
             // Notice: NO GEMINI_API_KEY, NO GITHUB_EVENT_PATH, NO GITHUB_SHA!
@@ -2631,9 +2618,6 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                 .expect("Check Run POST captured");
             assert_eq!(check_body["conclusion"], "skipped");
             assert_eq!(check_body["head_sha"], "pr-api-sha-358");
-
-            let _ = fs::remove_file(&summary_path);
-            let _ = fs::remove_file(&out_path);
         }
 
         #[test]
@@ -2813,13 +2797,13 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                 ("201 Created", "application/json", r#"{"id":901}"#.to_string()),
             ]);
 
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let event_path = std::env::temp_dir().join(format!("cc-bypass-e2e-{unique}.json"));
-            let summary_path = std::env::temp_dir().join(format!("cc-bypass-summary-{unique}.md"));
-            let out_path = std::env::temp_dir().join(format!("cc-bypass-caseload-{unique}.json"));
+            let tmp_dir = tempfile::Builder::new()
+                .prefix("cc-bypass-e2e-")
+                .tempdir()
+                .expect("create temp dir");
+            let event_path = tmp_dir.path().join("event.json");
+            let summary_path = tmp_dir.path().join("summary.md");
+            let out_path = tmp_dir.path().join("caseload.json");
             let out_str = out_path.display().to_string();
 
             fs::write(
@@ -2892,10 +2876,6 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                 "Canon-Clerk: Skip",
                 "@maintainer-bob",
             );
-
-            let _ = fs::remove_file(&event_path);
-            let _ = fs::remove_file(&summary_path);
-            let _ = fs::remove_file(&out_path);
         }
 
         #[test]
@@ -2972,20 +2952,19 @@ diff --git a/.github/settings.yml b/.github/settings.yml
 
             // When label is absent, audit does NOT bypass (proceeds to missing-credentials exit 2).
             let mut no_match_env = BTreeMap::new();
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let no_label_event =
-                std::env::temp_dir().join(format!("cc-no-bypass-event-{unique}.json"));
+            let no_label_event = tempfile::Builder::new()
+                .prefix("cc-no-bypass-event-")
+                .suffix(".json")
+                .tempfile()
+                .expect("create temp event");
             fs::write(
-                &no_label_event,
+                no_label_event.path(),
                 r#"{"pull_request":{"number":360,"head":{"sha":"sha1"},"labels":[{"name":"type: feat"}]}}"#,
             )
             .expect("write event");
             no_match_env.insert(
                 ENV_GITHUB_EVENT_PATH.to_string(),
-                no_label_event.display().to_string(),
+                no_label_event.path().display().to_string(),
             );
             let non_bypass_args = parse_audit(&[
                 "canon-clerk",
@@ -3004,7 +2983,6 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                 &provider,
             )
             .expect_err("non-matching label must not bypass");
-            let _ = fs::remove_file(&no_label_event);
             assert_eq!(err.exit_code(), 2);
             assert_eq!(provider.call_count(), 0);
         }
@@ -3018,12 +2996,11 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                 r#"{"id":999}"#.to_string(),
             )]);
 
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let summary_path =
-                std::env::temp_dir().join(format!("cc-telemetry-step-summary-{unique}.md"));
+            let tmp_dir = tempfile::Builder::new()
+                .prefix("cc-telemetry-step-summary-")
+                .tempdir()
+                .expect("create temp dir");
+            let summary_path = tmp_dir.path().join("step-summary.md");
 
             let mut env = BTreeMap::new();
             env.insert(ENV_GEMINI_API_KEY.to_string(), "test-key".to_string());
@@ -3088,7 +3065,6 @@ diff --git a/.github/settings.yml b/.github/settings.yml
             assert_eq!(posts.len(), 1);
             let check_summary = posts[0]["output"]["summary"].as_str().unwrap_or("");
             let step_summary = fs::read_to_string(&summary_path).expect("step summary written");
-            let _ = fs::remove_file(&summary_path);
 
             for (label, md) in [
                 ("check_run_summary", check_summary),

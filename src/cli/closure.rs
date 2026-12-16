@@ -456,35 +456,22 @@ mod tests {
     fn test_live_disk_closure_discover_evaluates_content_riders() {
         use std::fs;
         use std::io::Cursor;
-        use std::path::PathBuf;
-        use std::time::{SystemTime, UNIX_EPOCH};
-
-        struct TempWorkspace(PathBuf);
+        struct TempWorkspace(tempfile::TempDir);
         impl TempWorkspace {
             fn new(label: &str) -> Self {
-                let unique = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .expect("clock")
-                    .as_nanos();
-                let path = std::env::temp_dir().join(format!(
-                    "canon-clerk-closure-{label}-{unique}-{}",
-                    std::process::id()
-                ));
-                fs::create_dir_all(&path).expect("create temp workspace");
-                Self(path)
+                let dir = tempfile::Builder::new()
+                    .prefix(&format!("canon-clerk-closure-{label}-"))
+                    .tempdir()
+                    .expect("create temp workspace");
+                Self(dir)
             }
 
             fn write(&self, rel: &str, content: &str) {
-                let full = self.0.join(rel);
+                let full = self.0.path().join(rel);
                 if let Some(parent) = full.parent() {
                     fs::create_dir_all(parent).expect("create parent dirs");
                 }
                 fs::write(full, content).expect("write fixture file");
-            }
-        }
-        impl Drop for TempWorkspace {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir_all(&self.0);
             }
         }
 
@@ -526,7 +513,7 @@ Shell scripts MUST set strict error handling.
         ws.write("scripts/helper", "#!/bin/sh\necho ok\n");
 
         let backend = ClosureBackend::LiveDisk {
-            workspace_root: &ws.0,
+            workspace_root: ws.0.path(),
         };
 
         let canons = CanonSelectionArgs {
@@ -564,7 +551,7 @@ Shell scripts MUST set strict error handling.
         let (snapshot, inline_canons) =
             materialize_closure_snapshot(&backend, &canons, &mut Cursor::new(b""), &caseload)
                 .expect("materialize live-disk snapshot");
-        assert_eq!(snapshot.disk_root.as_deref(), Some(ws.0.as_path()));
+        assert_eq!(snapshot.disk_root.as_deref(), Some(ws.0.path()));
         assert!(
             snapshot.file_contents.is_empty(),
             "materialize_closure_snapshot must not eagerly load target files"
