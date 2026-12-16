@@ -609,8 +609,8 @@ mod tests {
         assert_eq!(
             [&vet_direct[0].4, &vet_direct[1].4, &vet_direct[2].4],
             [
-                &"var(--success)".to_string(),
-                &"var(--success)".to_string(),
+                &"var(--muted)".to_string(),
+                &"var(--muted)".to_string(),
                 &"var(--chart-1)".to_string()
             ]
         );

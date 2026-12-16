@@ -96,6 +96,15 @@ impl VetJointOutcome {
         }
     }
 
+    /// Returns `false` when an earlier gate (`absent` or `exc sat`) already cleared the case,
+    /// so its dot on the `compliant` row renders as muted `Neutral` gray instead of green on the left.
+    const fn decided_by_compliant_gate(self) -> bool {
+        !matches!(
+            self,
+            Self::Pass(VetClearance::ConstructAbsent | VetClearance::VerifiedException)
+        )
+    }
+
     const fn label(self) -> &'static str {
         match self {
             Self::Pass(clearance) => clearance.label(),
@@ -324,7 +333,7 @@ fn push_vet_section(model: &ReportModel, sections: &mut Vec<PolarizationSection>
         direct_dots.push(vet_gate_dot(VetGateDotInput {
             canon_path: &c.canon_path,
             score: direct,
-            active: true,
+            active: outcome.decided_by_compliant_gate(),
             active_color: outcome.color(),
             tip: tip.clone(),
             trial_anchor: anchor.clone(),
