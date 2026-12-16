@@ -23,6 +23,30 @@ pub(super) const C_MUTED: &str = "var(--muted)";
 pub(super) const C_PASS: &str = "var(--success)";
 pub(super) const C_FAIL: &str = "var(--error)";
 
+#[derive(Clone, Copy)]
+struct SankeyCol(usize);
+
+#[derive(Clone, Copy)]
+enum SankeyColor {
+    Active,
+    Warn,
+    Muted,
+    Pass,
+    Fail,
+}
+
+impl SankeyColor {
+    const fn css(self) -> &'static str {
+        match self {
+            Self::Active => C_ACTIVE,
+            Self::Warn => C_WARN,
+            Self::Muted => C_MUTED,
+            Self::Pass => C_PASS,
+            Self::Fail => C_FAIL,
+        }
+    }
+}
+
 pub(super) struct SankeyNode {
     pub(super) col: usize,
     pub(super) y: f64,
@@ -110,11 +134,31 @@ fn push_leading_nodes(nodes: &mut Vec<SankeyNode>, model: &ReportModel, has_corp
         let ut = f
             .untriggered
             .unwrap_or_else(|| corpus.saturating_sub(f.candidates));
-        nodes.push(count_node(0, corpus, "canons", C_ACTIVE));
-        nodes.push(count_node(1, f.candidates, "candidates", C_ACTIVE));
-        nodes.push(count_node(1, ut, "un-triggered", C_MUTED));
+        nodes.push(count_node(
+            SankeyCol(0),
+            corpus,
+            "canons",
+            SankeyColor::Active,
+        ));
+        nodes.push(count_node(
+            SankeyCol(1),
+            f.candidates,
+            "candidates",
+            SankeyColor::Active,
+        ));
+        nodes.push(count_node(
+            SankeyCol(1),
+            ut,
+            "un-triggered",
+            SankeyColor::Muted,
+        ));
     } else {
-        nodes.push(count_node(0, f.candidates, "candidates", C_ACTIVE));
+        nodes.push(count_node(
+            SankeyCol(0),
+            f.candidates,
+            "candidates",
+            SankeyColor::Active,
+        ));
     }
 }
 
@@ -126,252 +170,266 @@ pub(super) fn build_sankey_nodes(model: &ReportModel, has_corpus: bool) -> Vec<S
     push_leading_nodes(&mut nodes, model, has_corpus);
     let adm_sub = format!("{} exhibits", f.admitted_exhibits);
     nodes.extend([
-        count_node(1 + c, f.docketed, "docketed", C_ACTIVE),
-        count_node(1 + c, f.dismissed, "dismissed", C_MUTED),
-        count_node(2 + c, f.admitted_cases, &adm_sub, C_ACTIVE),
-        count_node(2 + c, f.excluded_cases, "0 exhibits", C_MUTED),
         count_node(
-            3 + c,
+            SankeyCol(1 + c),
+            f.docketed,
+            "docketed",
+            SankeyColor::Active,
+        ),
+        count_node(
+            SankeyCol(1 + c),
+            f.dismissed,
+            "dismissed",
+            SankeyColor::Muted,
+        ),
+        count_node(
+            SankeyCol(2 + c),
+            f.admitted_cases,
+            &adm_sub,
+            SankeyColor::Active,
+        ),
+        count_node(
+            SankeyCol(2 + c),
+            f.excluded_cases,
+            "0 exhibits",
+            SankeyColor::Muted,
+        ),
+        count_node(
+            SankeyCol(3 + c),
             vb.insufficient_evidence,
             "insufficient evidence",
-            C_ACTIVE,
+            SankeyColor::Active,
         ),
         count_node(
-            3 + c,
+            SankeyCol(3 + c),
             vb.unverified_exception,
             "unverified exception",
-            C_WARN,
+            SankeyColor::Warn,
         ),
         count_node(
-            3 + c,
+            SankeyCol(3 + c),
             vb.prima_facie_compliant,
             "prima facie compliant",
-            C_PASS,
+            SankeyColor::Pass,
         ),
-        count_node(3 + c, vb.exception_satisfied, "exception satisfied", C_PASS),
-        count_node(3 + c, vb.de_facto_compliant, "de facto compliant", C_PASS),
+        count_node(
+            SankeyCol(3 + c),
+            vb.exception_satisfied,
+            "exception satisfied",
+            SankeyColor::Pass,
+        ),
+        count_node(
+            SankeyCol(3 + c),
+            vb.de_facto_compliant,
+            "de facto compliant",
+            SankeyColor::Pass,
+        ),
         sankey_node(
-            4 + c,
+            SankeyCol(4 + c),
             f.audit_failed,
             format!("{} FAIL", f.audit_failed),
             "violation",
-            C_FAIL,
+            SankeyColor::Fail,
         ),
         sankey_node(
-            4 + c,
+            SankeyCol(4 + c),
             f.audit_passed,
             format!("{} PASS", f.audit_passed),
             "audited",
-            C_PASS,
+            SankeyColor::Pass,
         ),
     ]);
     nodes
 }
 
-fn push_corpus_links(
-    specs: &mut Vec<(usize, usize, usize, &'static str, String)>,
-    f: &FunnelCounts,
-) {
+fn push_corpus_links(links: &mut Vec<SankeyLink>, f: &FunnelCounts) {
     let Some(corpus) = f.corpus_count.filter(|&n| n > 0) else {
         return;
     };
     let ut = f
         .untriggered
         .unwrap_or_else(|| corpus.saturating_sub(f.candidates));
-    specs.push((
-        0,
-        1,
-        f.candidates,
-        C_ACTIVE,
-        format!(
+    links.push(SankeyLink {
+        src: 0,
+        dst: 1,
+        val: f.candidates,
+        color: C_ACTIVE,
+        tip: format!(
             "{} candidate canon(s) matched in discover (out of {corpus})",
             f.candidates
         ),
-    ));
-    specs.push((
-        0,
-        2,
-        ut,
-        C_MUTED,
-        format!("{ut} canon(s) pruned deterministically in discover (0 tokens)"),
-    ));
+    });
+    links.push(SankeyLink {
+        src: 0,
+        dst: 2,
+        val: ut,
+        color: C_MUTED,
+        tip: format!("{ut} canon(s) pruned deterministically in discover (0 tokens)"),
+    });
 }
 
-fn push_vet_and_audit_links(
-    specs: &mut Vec<(usize, usize, usize, &'static str, String)>,
-    b: usize,
-    vb: &VetSankeyBuckets,
-) {
-    specs.extend([
-        (
-            b + 3,
-            b + 5,
-            vb.insufficient_evidence,
-            C_ACTIVE,
-            format!(
+fn push_vet_and_audit_links(links: &mut Vec<SankeyLink>, b: usize, vb: &VetSankeyBuckets) {
+    links.extend([
+        SankeyLink {
+            src: b + 3,
+            dst: b + 5,
+            val: vb.insufficient_evidence,
+            color: C_ACTIVE,
+            tip: format!(
                 "{} case(s) contested in vet (insufficient evidence) -> audit",
                 vb.insufficient_evidence
             ),
-        ),
-        (
-            b + 3,
-            b + 6,
-            vb.unverified_exception,
-            C_WARN,
-            format!(
+        },
+        SankeyLink {
+            src: b + 3,
+            dst: b + 6,
+            val: vb.unverified_exception,
+            color: C_WARN,
+            tip: format!(
                 "{} case(s) contested in vet (unverified exception) -> audit",
                 vb.unverified_exception
             ),
-        ),
-        (
-            b + 3,
-            b + 7,
-            vb.prima_facie_compliant,
-            C_PASS,
-            format!(
+        },
+        SankeyLink {
+            src: b + 3,
+            dst: b + 7,
+            val: vb.prima_facie_compliant,
+            color: C_PASS,
+            tip: format!(
                 "{} case(s) cleared in vet (prima facie compliant)",
                 vb.prima_facie_compliant
             ),
-        ),
-        (
-            b + 3,
-            b + 8,
-            vb.exception_satisfied,
-            C_PASS,
-            format!(
+        },
+        SankeyLink {
+            src: b + 3,
+            dst: b + 8,
+            val: vb.exception_satisfied,
+            color: C_PASS,
+            tip: format!(
                 "{} case(s) cleared in vet (exception satisfied)",
                 vb.exception_satisfied
             ),
-        ),
-        (
-            b + 3,
-            b + 9,
-            vb.de_facto_compliant,
-            C_PASS,
-            format!(
+        },
+        SankeyLink {
+            src: b + 3,
+            dst: b + 9,
+            val: vb.de_facto_compliant,
+            color: C_PASS,
+            tip: format!(
                 "{} case(s) cleared in vet (de facto compliant: construct absent)",
                 vb.de_facto_compliant
             ),
-        ),
-        (
-            b + 5,
-            b + 10,
-            vb.insuff_failed,
-            C_FAIL,
-            format!(
+        },
+        SankeyLink {
+            src: b + 5,
+            dst: b + 10,
+            val: vb.insuff_failed,
+            color: C_FAIL,
+            tip: format!(
                 "{} insufficient-evidence trial(s) failed compliance",
                 vb.insuff_failed
             ),
-        ),
-        (
-            b + 5,
-            b + 11,
-            vb.insuff_passed,
-            C_PASS,
-            format!(
+        },
+        SankeyLink {
+            src: b + 5,
+            dst: b + 11,
+            val: vb.insuff_passed,
+            color: C_PASS,
+            tip: format!(
                 "{} insufficient-evidence trial(s) passed compliance",
                 vb.insuff_passed
             ),
-        ),
-        (
-            b + 6,
-            b + 10,
-            vb.exc_failed,
-            C_FAIL,
-            format!(
+        },
+        SankeyLink {
+            src: b + 6,
+            dst: b + 10,
+            val: vb.exc_failed,
+            color: C_FAIL,
+            tip: format!(
                 "{} unverified-exception trial(s) failed compliance",
                 vb.exc_failed
             ),
-        ),
-        (
-            b + 6,
-            b + 11,
-            vb.exc_passed,
-            C_PASS,
-            format!(
+        },
+        SankeyLink {
+            src: b + 6,
+            dst: b + 11,
+            val: vb.exc_passed,
+            color: C_PASS,
+            tip: format!(
                 "{} unverified-exception trial(s) passed compliance",
                 vb.exc_passed
             ),
-        ),
+        },
     ]);
 }
 
 pub(super) fn build_sankey_links(model: &ReportModel, has_corpus: bool) -> Vec<SankeyLink> {
     let f = &model.funnel;
     let vb = resolve_vet_buckets(f);
-    let mut specs = Vec::with_capacity(if has_corpus { 15 } else { 13 });
+    let mut links = Vec::with_capacity(if has_corpus { 15 } else { 13 });
     if has_corpus {
-        push_corpus_links(&mut specs, f);
+        push_corpus_links(&mut links, f);
     }
     let (cand, b) = if has_corpus { (1, 2) } else { (0, 0) };
-    specs.extend([
-        (
-            cand,
-            b + 1,
-            f.docketed,
-            C_ACTIVE,
-            format!("{} case(s) opened in docket (>= 0.50)", f.docketed),
-        ),
-        (
-            cand,
-            b + 2,
-            f.dismissed,
-            C_MUTED,
-            format!("{} candidate(s) dismissed in docket (< 0.50)", f.dismissed),
-        ),
-        (
-            b + 1,
-            b + 3,
-            f.admitted_cases,
-            C_ACTIVE,
-            format!(
+    links.extend([
+        SankeyLink {
+            src: cand,
+            dst: b + 1,
+            val: f.docketed,
+            color: C_ACTIVE,
+            tip: format!("{} case(s) opened in docket (>= 0.50)", f.docketed),
+        },
+        SankeyLink {
+            src: cand,
+            dst: b + 2,
+            val: f.dismissed,
+            color: C_MUTED,
+            tip: format!("{} candidate(s) dismissed in docket (< 0.50)", f.dismissed),
+        },
+        SankeyLink {
+            src: b + 1,
+            dst: b + 3,
+            val: f.admitted_cases,
+            color: C_ACTIVE,
+            tip: format!(
                 "{} active case(s) with {} admitted exhibit(s)",
                 f.admitted_cases, f.admitted_exhibits
             ),
-        ),
-        (
-            b + 1,
-            b + 4,
-            f.excluded_cases,
-            C_MUTED,
-            format!(
+        },
+        SankeyLink {
+            src: b + 1,
+            dst: b + 4,
+            val: f.excluded_cases,
+            color: C_MUTED,
+            tip: format!(
                 "{} docketed case(s) excluded with 0 admitted exhibits",
                 f.excluded_cases
             ),
-        ),
+        },
     ]);
-    push_vet_and_audit_links(&mut specs, b, &vb);
-    specs
-        .into_iter()
-        .filter(|(_, _, val, _, _)| *val > 0)
-        .map(|(src, dst, val, color, tip)| SankeyLink {
-            src,
-            dst,
-            val,
-            color,
-            tip,
-        })
-        .collect()
+    push_vet_and_audit_links(&mut links, b, &vb);
+    links.retain(|l| l.val > 0);
+    links
 }
 
-fn count_node(col: usize, val: usize, sub: &str, color: &'static str) -> SankeyNode {
+fn count_node(col: SankeyCol, val: usize, sub: &str, color: SankeyColor) -> SankeyNode {
     sankey_node(col, val, val.to_string(), sub, color)
 }
 
 fn sankey_node(
-    col: usize,
+    col: SankeyCol,
     val: usize,
     label: String,
     sub: &str,
-    color: &'static str,
+    color: SankeyColor,
 ) -> SankeyNode {
     SankeyNode {
-        col,
+        col: col.0,
         y: 0.0,
         h: 0.0,
         val,
         label,
         sub: sub.to_string(),
-        color,
+        color: color.css(),
     }
 }

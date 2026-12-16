@@ -237,9 +237,9 @@ pub struct FunnelCounts {
     pub vetted: usize,
     /// Cases bound over for generative `audit` trials.
     pub contested: usize,
-    /// Contested cases escalated for insufficient direct-compliance evidence (blue).
+    /// Contested cases escalated for insufficient direct-compliance evidence.
     pub vet_insufficient_evidence: usize,
-    /// Contested cases escalated for an unverified exception claim (amber; takes precedence on dual triggers).
+    /// Contested cases escalated for an unverified exception claim (takes precedence on dual triggers).
     pub vet_unverified_exception: usize,
     /// Vetted cases cleared via direct compliance (including multi-slice mixed clearance paths).
     pub vet_prima_facie_compliant: usize,

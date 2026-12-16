@@ -797,4 +797,78 @@ mod tests {
             assert_eq!(parsed.map(|v| v.len()).unwrap_or(0), 1);
         }
     }
+
+    mod vet_truth_table {
+        use super::*;
+        use std::path::PathBuf;
+
+        fn load_truth_table_caseload() -> Caseload {
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests")
+                .join("fixtures")
+                .join("caseload-vet-truth-table.json");
+            let raw = std::fs::read_to_string(&path).expect("read vet truth-table fixture");
+            serde_json::from_str(&raw).expect("deserialize vet truth-table Caseload")
+        }
+
+        #[test]
+        fn test_vet_truth_table_fixture_projects_all_24_cases_into_five_buckets() {
+            let caseload = load_truth_table_caseload();
+            let model = build_report_model(&caseload, None);
+            let with_exception = model
+                .canons
+                .iter()
+                .filter(|c| c.vet_exception_satisfied_score.is_some())
+                .count();
+            assert_eq!((model.canons.len(), with_exception), (24, 16));
+            assert_eq!(
+                model.funnel,
+                FunnelCounts {
+                    corpus_count: Some(30),
+                    untriggered: Some(6),
+                    candidates: 24,
+                    docketed: 24,
+                    dismissed: 0,
+                    admitted_cases: 24,
+                    excluded_cases: 0,
+                    admitted_exhibits: 24,
+                    excluded_exhibits: 0,
+                    vetted: 18,
+                    contested: 6,
+                    vet_insufficient_evidence: 2,
+                    vet_unverified_exception: 4,
+                    vet_prima_facie_compliant: 3,
+                    vet_exception_satisfied: 3,
+                    vet_de_facto_compliant: 12,
+                    audit_passed: 3,
+                    audit_failed: 3,
+                    audit_insufficient_passed: 1,
+                    audit_insufficient_failed: 1,
+                    audit_exception_passed: 2,
+                    audit_exception_failed: 2,
+                }
+            );
+        }
+
+        #[test]
+        fn test_vet_truth_table_fixture_renders_all_five_sankey_bars_and_split_audit_links() {
+            let caseload = load_truth_table_caseload();
+            let model = build_report_model(&caseload, None);
+            let html = render_html(&model);
+            assert!(html.contains("aria-label=\"Caseload Sieve Sankey\""));
+            for needle in [
+                ">insufficient evidence<",
+                ">unverified exception<",
+                ">prima facie compliant<",
+                ">exception satisfied<",
+                ">de facto compliant<",
+                "1 insufficient-evidence trial(s) failed compliance",
+                "1 insufficient-evidence trial(s) passed compliance",
+                "2 unverified-exception trial(s) failed compliance",
+                "2 unverified-exception trial(s) passed compliance",
+            ] {
+                assert!(html.contains(needle), "HTML Sankey missing {needle}");
+            }
+        }
+    }
 }
