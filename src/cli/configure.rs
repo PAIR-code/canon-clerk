@@ -616,19 +616,20 @@ mod tests {
         fn test_retired_env_var_and_legacy_flat_config_json_keys_exit_2() {
             use std::fs;
             use std::os::unix::fs::PermissionsExt;
-            use std::time::{SystemTime, UNIX_EPOCH};
 
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let xdg_dir = std::env::temp_dir().join(format!("canon-clerk-cfg-retired-{unique}"));
-            let cfg_dir = xdg_dir.join("canon-clerk");
+            let xdg_dir = tempfile::Builder::new()
+                .prefix("canon-clerk-cfg-retired-")
+                .tempdir()
+                .expect("create xdg dir");
+            let cfg_dir = xdg_dir.path().join("canon-clerk");
             fs::create_dir_all(&cfg_dir).expect("create xdg dir");
             let cfg_file = cfg_dir.join("config.json");
 
             let mut retired_env = BTreeMap::from([
-                ("XDG_CONFIG_HOME".to_string(), xdg_dir.display().to_string()),
+                (
+                    "XDG_CONFIG_HOME".to_string(),
+                    xdg_dir.path().display().to_string(),
+                ),
                 (ENV_GEMINI_API_KEY.to_string(), "test-key".to_string()),
                 (
                     "CANON_CLERK_SCREENER_MODEL".to_string(),
@@ -661,8 +662,6 @@ mod tests {
             .expect_err("legacy flat config.json key must fail exit 2");
             assert_eq!(legacy_err.exit_code(), 2);
             assert!(legacy_err.to_string().contains("Hint:"));
-
-            let _ = fs::remove_dir_all(&xdg_dir);
         }
 
         #[test]
@@ -670,18 +669,18 @@ mod tests {
             use crate::caseload::ThinkingLevel;
             use std::fs;
             use std::os::unix::fs::PermissionsExt;
-            use std::time::{SystemTime, UNIX_EPOCH};
 
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let xdg_dir = std::env::temp_dir().join(format!("canon-clerk-cfg-struct-{unique}"));
-            let cfg_dir = xdg_dir.join("canon-clerk");
+            let xdg_dir = tempfile::Builder::new()
+                .prefix("canon-clerk-cfg-struct-")
+                .tempdir()
+                .expect("create xdg dir");
+            let cfg_dir = xdg_dir.path().join("canon-clerk");
             fs::create_dir_all(&cfg_dir).expect("create xdg dir");
             let cfg_file = cfg_dir.join("config.json");
-            let xdg_env =
-                BTreeMap::from([("XDG_CONFIG_HOME".to_string(), xdg_dir.display().to_string())]);
+            let xdg_env = BTreeMap::from([(
+                "XDG_CONFIG_HOME".to_string(),
+                xdg_dir.path().display().to_string(),
+            )]);
             fs::write(
                 &cfg_file,
                 r#"{
@@ -730,8 +729,6 @@ mod tests {
                     .and_then(|n| n.thinking_level),
                 Some(ThinkingLevel::High)
             );
-
-            let _ = fs::remove_dir_all(&xdg_dir);
         }
     }
 
@@ -739,16 +736,14 @@ mod tests {
         use super::*;
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
-        use std::time::{SystemTime, UNIX_EPOCH};
 
         #[test]
         fn test_keyless_custom_systemone_profile_and_malformed_base_url_validation() {
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let xdg_dir = std::env::temp_dir().join(format!("canon-clerk-cfg-custom-{unique}"));
-            let cfg_dir = xdg_dir.join("canon-clerk");
+            let xdg_dir = tempfile::Builder::new()
+                .prefix("canon-clerk-cfg-custom-")
+                .tempdir()
+                .expect("create xdg dir");
+            let cfg_dir = xdg_dir.path().join("canon-clerk");
             fs::create_dir_all(&cfg_dir).expect("create xdg dir");
             let cfg_file = cfg_dir.join("config.json");
             fs::write(
@@ -769,8 +764,10 @@ mod tests {
             .expect("write keyless custom config");
             fs::set_permissions(&cfg_file, fs::Permissions::from_mode(0o600)).expect("chmod 0600");
 
-            let xdg_env =
-                BTreeMap::from([("XDG_CONFIG_HOME".to_string(), xdg_dir.display().to_string())]);
+            let xdg_env = BTreeMap::from([(
+                "XDG_CONFIG_HOME".to_string(),
+                xdg_dir.path().display().to_string(),
+            )]);
 
             let mut stylish_out = Vec::new();
             run_configure_with_env(
@@ -836,8 +833,6 @@ mod tests {
             .expect_err("malformed CANON_CLERK_LOCAL_DEV_BASE_URL must exit 2");
             assert_eq!(env_err.exit_code(), 2);
             assert!(env_err.to_string().contains("Hint:"));
-
-            let _ = fs::remove_dir_all(&xdg_dir);
         }
     }
 }

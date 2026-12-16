@@ -500,7 +500,6 @@ pub(crate) fn env_non_empty<'a>(env: &'a BTreeMap<String, String>, key: &str) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     mod annotation_sanitization_and_truncation {
         use super::*;
@@ -583,13 +582,13 @@ mod tests {
 
         #[test]
         fn test_resolves_pr_head_sha_from_event_path_before_github_sha() {
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let event_file = std::env::temp_dir().join(format!("cc-gh-event-{unique}.json"));
+            let event_file = tempfile::Builder::new()
+                .prefix("cc-gh-event-")
+                .suffix(".json")
+                .tempfile()
+                .expect("create temp event file");
             fs::write(
-                &event_file,
+                event_file.path(),
                 r#"{"pull_request":{"head":{"sha":"pr-head-sha-123"}}}"#,
             )
             .expect("write event file");
@@ -603,7 +602,7 @@ mod tests {
             env.insert(ENV_GITHUB_SHA.to_string(), "base-sha-999".to_string());
             env.insert(
                 ENV_GITHUB_EVENT_PATH.to_string(),
-                event_file.display().to_string(),
+                event_file.path().display().to_string(),
             );
             env.insert(
                 ENV_GITHUB_API_URL.to_string(),
@@ -617,8 +616,6 @@ mod tests {
             assert_eq!(target.token, "ghp_fallback_token");
             assert_eq!(target.api_base_url, "https://github.example.com/api/v3");
             assert!(!format!("{target:?}").contains("ghp_fallback_token"));
-
-            let _ = fs::remove_file(&event_file);
         }
 
         #[test]

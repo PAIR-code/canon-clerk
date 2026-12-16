@@ -450,44 +450,30 @@ mod tests {
     mod execution_and_formats {
         use super::*;
         use std::fs;
-        use std::path::PathBuf;
-        use std::time::{SystemTime, UNIX_EPOCH};
 
         struct TempDir {
-            path: PathBuf,
+            dir: tempfile::TempDir,
         }
 
         impl TempDir {
             fn new(label: &str) -> Self {
-                let unique = SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .expect("clock")
-                    .as_nanos();
-                let path = env::temp_dir().join(format!(
-                    "canon-clerk-validate-cli-{label}-{unique}-{}",
-                    std::process::id()
-                ));
-                let _ = fs::remove_dir_all(&path);
-                fs::create_dir_all(&path).expect("create temp dir");
-                Self { path }
+                let dir = tempfile::Builder::new()
+                    .prefix(&format!("canon-clerk-validate-cli-{label}-"))
+                    .tempdir()
+                    .expect("create temp dir");
+                Self { dir }
             }
 
             fn path(&self) -> &Path {
-                &self.path
+                self.dir.path()
             }
 
             fn write_file(&self, rel_path: &str, content: &str) {
-                let full_path = self.path.join(rel_path);
+                let full_path = self.dir.path().join(rel_path);
                 if let Some(parent) = full_path.parent() {
                     fs::create_dir_all(parent).expect("create parent dir");
                 }
                 fs::write(full_path, content).expect("write fixture file");
-            }
-        }
-
-        impl Drop for TempDir {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir_all(&self.path);
             }
         }
 

@@ -13,9 +13,9 @@
 // limitations under the License.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
+use tempfile::TempDir;
 
 fn bin_path() -> &'static str {
     env!("CARGO_BIN_EXE_canon-clerk")
@@ -40,20 +40,16 @@ pub(crate) fn hermetic_command() -> Command {
 
 /// Self-contained temporary workspace populated with hermetic `.canons/` and `src/` fixtures.
 pub(crate) struct TempCanonWorkspace {
-    path: PathBuf,
+    dir: TempDir,
 }
 
 impl TempCanonWorkspace {
     pub(crate) fn new(label: &str) -> Self {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!(
-            "canon-clerk-cli-it-{label}-{unique}-{}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&path);
+        let dir = tempfile::Builder::new()
+            .prefix(&format!("canon-clerk-cli-it-{label}-"))
+            .tempdir()
+            .expect("create temp workspace");
+        let path = dir.path();
         fs::create_dir_all(path.join(".canons/cli")).expect("create .canons/cli");
         fs::create_dir_all(path.join(".canons/docs")).expect("create .canons/docs");
         fs::create_dir_all(path.join("src")).expect("create src");
@@ -73,16 +69,10 @@ impl TempCanonWorkspace {
         )
         .expect("write non-canon .canons/README.md");
         fs::write(path.join("src/lib.rs"), "pub fn fixture() {}\n").expect("write fixture target");
-        Self { path }
+        Self { dir }
     }
 
     pub(crate) fn path(&self) -> &Path {
-        &self.path
-    }
-}
-
-impl Drop for TempCanonWorkspace {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.path);
+        self.dir.path()
     }
 }

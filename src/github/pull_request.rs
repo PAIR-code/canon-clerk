@@ -363,7 +363,6 @@ pub fn resolve_github_pr_filing(
 mod tests {
     use super::*;
     use std::sync::Mutex;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     struct StubPrFetcher {
         metadata: GithubPullRequestMetadata,
@@ -403,13 +402,13 @@ mod tests {
 
     #[test]
     fn test_bare_github_pr_reads_event_payload_and_skips_metadata_api_call() {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let event_path = std::env::temp_dir().join(format!("cc-pr-event-{unique}.json"));
+        let event_file = tempfile::Builder::new()
+            .prefix("cc-pr-event-")
+            .suffix(".json")
+            .tempfile()
+            .expect("create temp event file");
         fs::write(
-            &event_path,
+            event_file.path(),
             r#"{"pull_request":{"number":358,"title":"feat(intake): native PR","body":"PR body text","head":{"sha":"abc123"}}}"#,
         )
         .expect("write event file");
@@ -422,7 +421,7 @@ mod tests {
         );
         env.insert(
             ENV_GITHUB_EVENT_PATH.to_string(),
-            event_path.display().to_string(),
+            event_file.path().display().to_string(),
         );
         env.insert(
             ENV_GITHUB_EVENT_NAME.to_string(),
@@ -432,7 +431,6 @@ mod tests {
         let fetcher =
             StubPrFetcher::new(GithubPullRequestMetadata::default(), "diff --git a/a b/a\n");
         let resolved = resolve_github_pr_filing(None, None, &env, &fetcher).expect("resolve PR");
-        let _ = fs::remove_file(&event_path);
 
         assert_eq!(resolved.target.pull_number, 358);
         assert_eq!(resolved.target.owner, "PAIR-code");
@@ -550,13 +548,13 @@ mod tests {
 
         #[test]
         fn test_detect_bypass_label_falls_back_to_github_event_path_when_not_fetched() {
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let event_path = std::env::temp_dir().join(format!("cc-bypass-event-{unique}.json"));
+            let event_file = tempfile::Builder::new()
+                .prefix("cc-bypass-event-")
+                .suffix(".json")
+                .tempfile()
+                .expect("create temp event file");
             fs::write(
-                &event_path,
+                event_file.path(),
                 r#"{"sender":{"login":"octo-maintainer"},"pull_request":{"number":360,"head":{"sha":"deadbeef"},"labels":[{"name":"canon-clerk: skip"}]}}"#,
             )
             .expect("write event file");
@@ -564,13 +562,12 @@ mod tests {
             let mut env = BTreeMap::new();
             env.insert(
                 ENV_GITHUB_EVENT_PATH.to_string(),
-                event_path.display().to_string(),
+                event_file.path().display().to_string(),
             );
 
             let matched =
                 detect_github_bypass_label(Some(DEFAULT_GITHUB_BYPASS_LABEL), None, None, &env)
                     .expect("fallback event path should match bypass label");
-            let _ = fs::remove_file(&event_path);
 
             assert_eq!(matched.label, DEFAULT_GITHUB_BYPASS_LABEL);
             assert_eq!(matched.actor.as_deref(), Some("octo-maintainer"));

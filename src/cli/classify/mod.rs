@@ -502,7 +502,6 @@ mod tests {
     use std::fs;
     use std::io::Cursor;
     use std::sync::Mutex;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     struct StubClassifyProvider {
         scores: BTreeMap<String, f64>,
@@ -563,21 +562,18 @@ mod tests {
         ])
     }
 
-    fn make_temp_dir(label: &str) -> std::path::PathBuf {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("canon-clerk-classify-{label}-{unique}"));
-        fs::create_dir_all(&dir).expect("mkdir");
-        dir
+    fn make_temp_dir(label: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("canon-clerk-classify-{label}-"))
+            .tempdir()
+            .expect("mkdir")
     }
 
     #[test]
     fn test_classify_grounded_with_survey_and_formats() {
         let root = make_temp_dir("grounded");
         fs::write(
-            root.join("README.md"),
+            root.path().join("README.md"),
             "# Canon Clerk\nAutomated review gate for engineering canons.\n",
         )
         .expect("write README");
@@ -603,7 +599,7 @@ mod tests {
             &args,
             &mut Cursor::new(b""),
             &mut stdout,
-            Some(&root),
+            Some(root.path()),
             &test_env(),
             &provider,
             &session,
@@ -651,7 +647,7 @@ mod tests {
             &compact_args,
             &mut Cursor::new(b""),
             &mut compact_out,
-            Some(&root),
+            Some(root.path()),
             &test_env(),
             &provider,
             &TelemetrySession::noop(),
@@ -661,8 +657,6 @@ mod tests {
         assert!(compact_text.contains("outcome\teligible"));
         assert!(compact_text.contains("kind\tchange_proposal"));
         assert!(compact_text.contains("in_scope\t0.93"));
-
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -688,7 +682,7 @@ mod tests {
             &args,
             &mut Cursor::new(b""),
             &mut stdout,
-            Some(&root),
+            Some(root.path()),
             &test_env(),
             &provider,
             &TelemetrySession::noop(),
@@ -719,7 +713,7 @@ mod tests {
             &replay_args,
             &mut Cursor::new(json_str.into_bytes()),
             &mut replay_out,
-            Some(&root),
+            Some(root.path()),
             &BTreeMap::new(),
             &provider,
             &TelemetrySession::noop(),
@@ -727,8 +721,6 @@ mod tests {
         .expect("caseload replay must succeed without credentials or provider calls");
         assert_eq!(provider.call_count(), calls_before);
         assert_eq!(replayed.classification, caseload.classification);
-
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

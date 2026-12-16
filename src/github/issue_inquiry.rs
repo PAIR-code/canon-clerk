@@ -345,7 +345,6 @@ pub fn resolve_github_issue_inquiry(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     struct StubIssueFetcher {
         result: Result<GithubIssueInquiry, GithubChecksError>,
@@ -441,13 +440,13 @@ mod tests {
 
     #[test]
     fn test_bare_github_issue_reads_event_path_without_token_or_repo() {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let path = std::env::temp_dir().join(format!("canon-clerk-issue-event-{stamp}.json"));
+        let event_file = tempfile::Builder::new()
+            .prefix("canon-clerk-issue-event-")
+            .suffix(".json")
+            .tempfile()
+            .expect("create temp event file");
         fs::write(
-            &path,
+            event_file.path(),
             r#"{"issue":{"number":397,"title":"Issue inquiry","body":"Design body","labels":[{"name":"scope: cli"}]}}"#,
         )
         .expect("write event fixture");
@@ -455,7 +454,7 @@ mod tests {
         let mut env = BTreeMap::new();
         env.insert(
             ENV_GITHUB_EVENT_PATH.to_string(),
-            path.to_string_lossy().into_owned(),
+            event_file.path().to_string_lossy().into_owned(),
         );
         // Deliberately no GITHUB_TOKEN / GH_TOKEN / GITHUB_REPOSITORY.
         let fetcher = StubIssueFetcher {
@@ -468,7 +467,6 @@ mod tests {
             resolve_github_issue_inquiry(None, None, &env, &fetcher).expect("resolve bare issue");
         assert_eq!(resolved.number, 397);
         assert_eq!(resolved.title.as_deref(), Some("Issue inquiry"));
-        let _ = fs::remove_file(&path);
     }
 
     #[test]

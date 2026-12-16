@@ -446,27 +446,20 @@ fn walk_survey_candidates(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn make_temp_workspace(label: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("time")
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!("canon_clerk_survey_{label}_{nanos}"));
-        fs::create_dir_all(&dir).expect("create temp workspace");
-        dir
+    fn make_temp_workspace(label: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(&format!("canon_clerk_survey_{label}_"))
+            .tempdir()
+            .expect("create temp workspace")
     }
 
     #[test]
     fn test_greenfield_zero_match_returns_empty_survey() {
         let root = make_temp_workspace("greenfield");
-        fs::write(root.join("src_notes.txt"), "not a default file").unwrap();
+        fs::write(root.path().join("src_notes.txt"), "not a default file").unwrap();
 
         let caseload =
-            execute_survey_on_disk(&SurveyOptions::default(), None, &root).expect("survey");
-        let _ = fs::remove_dir_all(&root);
+            execute_survey_on_disk(&SurveyOptions::default(), None, root.path()).expect("survey");
 
         let survey = caseload.survey.expect("survey namespace populated");
         assert!(survey.files.is_empty());
@@ -480,17 +473,16 @@ mod tests {
     #[test]
     fn test_default_stack_and_lexicographical_truncation_ceilings() {
         let root = make_temp_workspace("ceilings");
-        fs::write(root.join("Cargo.toml"), "abcdefghij").unwrap(); // 10 chars
-        fs::write(root.join("README.md"), "0123456789").unwrap(); // 10 chars
-        fs::write(root.join("llms.txt"), "zzzzzzzzzz").unwrap(); // 10 chars
+        fs::write(root.path().join("Cargo.toml"), "abcdefghij").unwrap(); // 10 chars
+        fs::write(root.path().join("README.md"), "0123456789").unwrap(); // 10 chars
+        fs::write(root.path().join("llms.txt"), "zzzzzzzzzz").unwrap(); // 10 chars
 
         let opts = SurveyOptions {
             max_file_chars: NonZeroUsize::new(6).expect("non-zero"),
             max_total_chars: NonZeroUsize::new(10).expect("non-zero"),
             ..SurveyOptions::default()
         };
-        let caseload = execute_survey_on_disk(&opts, None, &root).expect("survey");
-        let _ = fs::remove_dir_all(&root);
+        let caseload = execute_survey_on_disk(&opts, None, root.path()).expect("survey");
 
         let survey = caseload.survey.expect("survey");
         let keys: Vec<String> = survey.files.keys().cloned().collect();
@@ -517,17 +509,15 @@ mod tests {
     fn test_binary_and_symlink_escape_omissions() {
         let root = make_temp_workspace("omissions");
         let outside = make_temp_workspace("outside");
-        let secret_file = outside.join("secret.txt");
+        let secret_file = outside.path().join("secret.txt");
         fs::write(&secret_file, "outside secret").unwrap();
 
-        fs::write(root.join("README.md"), b"binary\0payload").unwrap();
+        fs::write(root.path().join("README.md"), b"binary\0payload").unwrap();
         #[cfg(unix)]
-        std::os::unix::fs::symlink(&secret_file, root.join("llms.txt")).unwrap();
+        std::os::unix::fs::symlink(&secret_file, root.path().join("llms.txt")).unwrap();
 
         let caseload =
-            execute_survey_on_disk(&SurveyOptions::default(), None, &root).expect("survey");
-        let _ = fs::remove_dir_all(&root);
-        let _ = fs::remove_dir_all(&outside);
+            execute_survey_on_disk(&SurveyOptions::default(), None, root.path()).expect("survey");
 
         let survey = caseload.survey.expect("survey");
         assert!(survey.files.is_empty());
@@ -545,26 +535,27 @@ mod tests {
     #[test]
     fn test_nested_policy_chains_and_subordinate_overrides() {
         let root = make_temp_workspace("policy");
-        fs::create_dir_all(root.join(".canons")).unwrap();
-        fs::create_dir_all(root.join("docs")).unwrap();
-        fs::create_dir_all(root.join("packages/vendored/.canons")).unwrap();
+        fs::create_dir_all(root.path().join(".canons")).unwrap();
+        fs::create_dir_all(root.path().join("docs")).unwrap();
+        fs::create_dir_all(root.path().join("packages/vendored/.canons")).unwrap();
 
-        fs::write(root.join("README.md"), "root readme").unwrap();
-        fs::write(root.join("docs/arch.md"), "arch doc").unwrap();
-        fs::write(root.join("packages/vendored/README.md"), "vendored").unwrap();
+        fs::write(root.path().join("README.md"), "root readme").unwrap();
+        fs::write(root.path().join("docs/arch.md"), "arch doc").unwrap();
+        fs::write(root.path().join("packages/vendored/README.md"), "vendored").unwrap();
         fs::write(
-            root.join(".canons/policy-chains.yaml"),
+            root.path().join(".canons/policy-chains.yaml"),
             "survey-context-chain:\n  - allow: 'docs/arch.md'\n  - allow: 'packages/*/README.md'\n",
         )
         .unwrap();
         fs::write(
-            root.join("packages/vendored/.canons/policy-chains.yaml"),
+            root.path()
+                .join("packages/vendored/.canons/policy-chains.yaml"),
             "survey-context-chain:\n  - deny: all\n",
         )
         .unwrap();
 
-        let caseload =
-            execute_survey_on_disk(&SurveyOptions::default(), None, &root).expect("policy survey");
+        let caseload = execute_survey_on_disk(&SurveyOptions::default(), None, root.path())
+            .expect("policy survey");
         let survey = caseload.survey.expect("survey");
         let keys: Vec<String> = survey.files.keys().cloned().collect();
         assert_eq!(keys, vec!["README.md", "docs/arch.md"]);
@@ -582,7 +573,7 @@ mod tests {
             ..SurveyOptions::default()
         };
         let override_caseload =
-            execute_survey_on_disk(&override_opts, None, &root).expect("override survey");
+            execute_survey_on_disk(&override_opts, None, root.path()).expect("override survey");
         let override_survey = override_caseload.survey.expect("override survey");
         assert_eq!(
             override_survey.files.keys().cloned().collect::<Vec<_>>(),
@@ -596,12 +587,10 @@ mod tests {
             ..SurveyOptions::default()
         };
         let disabled_caseload =
-            execute_survey_on_disk(&disabled_opts, None, &root).expect("disabled survey");
+            execute_survey_on_disk(&disabled_opts, None, root.path()).expect("disabled survey");
         let disabled_survey = disabled_caseload.survey.expect("disabled survey");
         assert!(disabled_survey.files.is_empty());
         assert_eq!(disabled_survey.total_chars, 0);
-
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -613,7 +602,7 @@ mod tests {
             ..SurveyOptions::default()
         };
         assert!(matches!(
-            execute_survey_on_disk(&traversal, None, &root),
+            execute_survey_on_disk(&traversal, None, root.path()),
             Err(SurveyError::PathEscapesWorkspace { .. })
         ));
 
@@ -622,7 +611,7 @@ mod tests {
             ..SurveyOptions::default()
         };
         assert!(matches!(
-            execute_survey_on_disk(&absolute, None, &root),
+            execute_survey_on_disk(&absolute, None, root.path()),
             Err(SurveyError::PathEscapesWorkspace { .. })
         ));
 
@@ -639,10 +628,8 @@ mod tests {
             ..SurveyOptions::default()
         };
         assert!(matches!(
-            execute_survey_on_disk(&conflict, None, &root),
+            execute_survey_on_disk(&conflict, None, root.path()),
             Err(SurveyError::ConflictingContextFlags)
         ));
-
-        let _ = fs::remove_dir_all(&root);
     }
 }

@@ -1182,13 +1182,12 @@ index 0000000..1111111
 
         #[test]
         fn test_log_file_jsonl_and_output_caseload_write_cleanly_without_polluting_stdout() {
-            let unique = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("clock")
-                .as_nanos();
-            let temp_dir = std::env::temp_dir().join(format!("canon-clerk-docket-test-{unique}"));
-            let log_path = temp_dir.join("docket-events.jsonl");
-            let out_caseload_path = temp_dir.join("docket-caseload.json");
+            let temp_dir = tempfile::Builder::new()
+                .prefix("canon-clerk-docket-test-")
+                .tempdir()
+                .expect("create temp dir");
+            let log_path = temp_dir.path().join("docket-events.jsonl");
+            let out_caseload_path = temp_dir.path().join("docket-caseload.json");
 
             let ws = sample_workspace();
             let provider = StubProvider::succeeding(two_canon_payload());
@@ -1250,8 +1249,6 @@ index 0000000..1111111
                     ..
                 }
             )));
-
-            let _ = std::fs::remove_dir_all(&temp_dir);
         }
 
         #[test]

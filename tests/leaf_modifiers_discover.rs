@@ -23,28 +23,6 @@ mod discover_modifiers {
     };
     use std::collections::BTreeMap;
     use std::fs;
-    use std::path::PathBuf;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    struct TempDirGuard(PathBuf);
-
-    impl TempDirGuard {
-        fn new(prefix: &str) -> Self {
-            static COUNTER: AtomicUsize = AtomicUsize::new(0);
-            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir()
-                .join(format!("canon-clerk-{prefix}-{}-{n}", std::process::id()));
-            let _ = fs::remove_dir_all(&path);
-            fs::create_dir_all(&path).expect("create tempdir");
-            Self(path)
-        }
-    }
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
 
     #[test]
     fn test_match_shebang_with_extensions_versions_wildcard_and_composition() {
@@ -129,27 +107,30 @@ mod discover_modifiers {
 
     #[test]
     fn test_content_class_text_and_binary_from_disk_and_deleted_fail_closed() {
-        let dir = TempDirGuard::new("leaf-modifiers");
-        fs::create_dir_all(dir.0.join(".canons")).expect("mkdir .canons");
-        fs::create_dir_all(dir.0.join("bin")).expect("mkdir bin");
-        fs::create_dir_all(dir.0.join("src")).expect("mkdir src");
-        fs::write(dir.0.join("src/app.txt"), b"hello world\n").expect("write text");
-        fs::write(dir.0.join("src/empty.dat"), b"").expect("write empty");
-        fs::write(dir.0.join("bin/elf"), b"\x7fELF\x00\x01\x02").expect("write elf");
-        fs::write(dir.0.join("bin/badutf8.raw"), [0xff, 0xfe, 0x41]).expect("write raw");
-        fs::write(dir.0.join("bin/shebang_nul"), b"#!/bin/sh\n\x00\x01").expect("write nul");
+        let dir = tempfile::Builder::new()
+            .prefix("canon-clerk-leaf-modifiers-")
+            .tempdir()
+            .expect("create tempdir");
+        fs::create_dir_all(dir.path().join(".canons")).expect("mkdir .canons");
+        fs::create_dir_all(dir.path().join("bin")).expect("mkdir bin");
+        fs::create_dir_all(dir.path().join("src")).expect("mkdir src");
+        fs::write(dir.path().join("src/app.txt"), b"hello world\n").expect("write text");
+        fs::write(dir.path().join("src/empty.dat"), b"").expect("write empty");
+        fs::write(dir.path().join("bin/elf"), b"\x7fELF\x00\x01\x02").expect("write elf");
+        fs::write(dir.path().join("bin/badutf8.raw"), [0xff, 0xfe, 0x41]).expect("write raw");
+        fs::write(dir.path().join("bin/shebang_nul"), b"#!/bin/sh\n\x00\x01").expect("write nul");
         fs::write(
-            dir.0.join(".canons/text-only.canon.md"),
+            dir.path().join(".canons/text-only.canon.md"),
             "---\ntrigger-policy-chain:\n  - allow: all\n    content-class: text\n---\nText files MUST stay clean.\n",
         )
         .expect("write text canon");
         fs::write(
-            dir.0.join(".canons/binary-only.canon.md"),
+            dir.path().join(".canons/binary-only.canon.md"),
             "---\ntrigger-policy-chain:\n  - allow: all\n    content-class: binary\n---\nBinary files MUST be tracked via LFS.\n",
         )
         .expect("write binary canon");
         fs::write(
-            dir.0.join(".canons/shebang-only.canon.md"),
+            dir.path().join(".canons/shebang-only.canon.md"),
             "---\ntrigger-policy-chain:\n  - allow: all\n    match-shebang: \"*\"\n---\nShebang files MUST be valid UTF-8.\n",
         )
         .expect("write shebang canon");
@@ -192,7 +173,7 @@ mod discover_modifiers {
                 diffs,
                 ..CaseloadIntake::default()
             }),
-            &dir.0,
+            dir.path(),
         )
         .expect("discover")
         .discovery

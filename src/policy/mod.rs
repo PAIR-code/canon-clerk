@@ -501,7 +501,6 @@ fn is_strict_ancestor_scope(ancestor: Option<&str>, child: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     #[test]
     fn test_classify_policy_file_paths() {
@@ -654,36 +653,34 @@ mod tests {
 
     #[test]
     fn test_discover_policy_files_on_disk_loads_direct_and_records_nested() {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("time")
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("canon_clerk_policy_disk_{nanos}"));
-        fs::create_dir_all(root.join(".canons/security")).unwrap();
-        fs::create_dir_all(root.join("packages/ui/.canons")).unwrap();
+        let root = tempfile::Builder::new()
+            .prefix("canon_clerk_policy_disk_")
+            .tempdir()
+            .expect("create temp dir");
+        fs::create_dir_all(root.path().join(".canons/security")).unwrap();
+        fs::create_dir_all(root.path().join("packages/ui/.canons")).unwrap();
         fs::write(
-            root.join(".canons/policy-chains.yaml"),
+            root.path().join(".canons/policy-chains.yaml"),
             "canon-policy-chain: []\n",
         )
         .unwrap();
         fs::write(
-            root.join(".canons/config.yaml"),
+            root.path().join(".canons/config.yaml"),
             "canon-policy-chain:\n  - deny: all\n",
         )
         .unwrap();
         fs::write(
-            root.join(".canons/security/policy-chains.yaml"),
+            root.path().join(".canons/security/policy-chains.yaml"),
             "canon-policy-chain:\n  - deny: all\n",
         )
         .unwrap();
         fs::write(
-            root.join("packages/ui/.canons/policy-chains.yaml"),
+            root.path().join("packages/ui/.canons/policy-chains.yaml"),
             "canon-policy-chain:\n  - allow: all\n",
         )
         .unwrap();
 
-        let discovered = discover_policy_files_on_disk(&root).expect("discover on disk");
-        let _ = fs::remove_dir_all(&root);
+        let discovered = discover_policy_files_on_disk(root.path()).expect("discover on disk");
 
         let keys: Vec<String> = discovered.files.keys().cloned().collect();
         assert_eq!(

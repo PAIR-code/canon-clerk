@@ -19,10 +19,8 @@ use canon_clerk::{
 };
 use clap::Parser;
 use std::collections::BTreeMap;
-use std::env;
 use std::fs;
 use std::io::Cursor;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 mod cli_surface_and_exit_codes {
     use super::*;
@@ -125,13 +123,12 @@ mod live_disk_zero_candidate_and_artifact_io {
 
     #[test]
     fn test_live_disk_zero_candidate_run_writes_json_and_caseload_artifacts_offline() {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos();
-        let dir = env::temp_dir().join(format!("canon-clerk-bench-it-{unique}"));
-        let report_path = dir.join("nested").join("bench-report.json");
-        let caseload_path = dir.join("prepared-caseload.json");
+        let dir = tempfile::Builder::new()
+            .prefix("canon-clerk-bench-it-")
+            .tempdir()
+            .expect("create temp dir");
+        let report_path = dir.path().join("nested").join("bench-report.json");
+        let caseload_path = dir.path().join("prepared-caseload.json");
 
         let cli = ConsistencyBenchCli::try_parse_from([
             "consistency_bench",
@@ -210,7 +207,5 @@ mod live_disk_zero_candidate_and_artifact_io {
         .expect("live disk vet zero-candidate run");
         assert_eq!(vet_report.stage, canon_clerk::BenchmarkStage::Vet);
         assert_eq!(vet_report.configs[0].threshold, 0.80);
-
-        let _ = fs::remove_dir_all(&dir);
     }
 }
