@@ -1,19 +1,7 @@
 ---
 trigger-policy-chain:
-  - allow: "**/*.test.*"
-  - allow: "**/*.spec.*"
-  - allow: "**/*_test.*"
-  - allow: "**/test_*.*"
-  - allow: "**/*Test.*"
-  - allow: "**/*Tests.*"
-  - allow: "**/*IT.*"
-  - allow: "**/*.bats"
-  - allow: "**/tests/**"
-  - allow: "**/test/**"
-  - allow: "**/__tests__/**"
-  - allow: "**/spec/**"
-  - allow: "**/*.rs"
-    match-str: ["#[cfg(test)]", "#[test]"]
+  - allow: all
+    file-type: test-code
 inspect:
   - diff
 tags:
