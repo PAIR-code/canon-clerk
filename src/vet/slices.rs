@@ -290,8 +290,10 @@ pub(super) fn build_discriminative_case_plan(
             &shared_header,
             &group_items,
             &canon.exceptions,
-            slice_idx,
-            total_slices,
+            SlicePosition {
+                index: slice_idx,
+                total: total_slices,
+            },
             profile,
             max_state_chars,
         );
@@ -343,6 +345,12 @@ fn prepare_multi_slice_header_and_files(
     (header, all_prepared)
 }
 
+#[derive(Debug, Clone, Copy)]
+struct SlicePosition {
+    index: usize,
+    total: usize,
+}
+
 fn try_single_slice_plan(
     base_header: &str,
     all_prepared: &[PreparedFileExhibit],
@@ -371,8 +379,7 @@ fn try_single_slice_plan(
             base_header,
             all_prepared,
             exceptions,
-            0,
-            1,
+            SlicePosition { index: 0, total: 1 },
             profile,
             max_state_chars,
         );
@@ -387,8 +394,7 @@ fn assemble_slice(
     shared_header: &str,
     items: &[PreparedFileExhibit],
     exceptions: &[String],
-    slice_idx: usize,
-    total_slices: usize,
+    position: SlicePosition,
     profile: DecisionBudgetProfile,
     max_state_chars: usize,
 ) -> VettingExhibitSlice {
@@ -397,23 +403,17 @@ fn assemble_slice(
         shared_header,
         &refs,
         exceptions,
-        slice_idx,
-        total_slices,
+        position,
         profile,
         max_state_chars,
     )
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Internal slice assembler threading shared header, exhibits, declared exceptions, slice indices, and budget profile"
-)]
 fn assemble_slice_refs(
     shared_header: &str,
     items: &[&PreparedFileExhibit],
     exceptions: &[String],
-    slice_idx: usize,
-    total_slices: usize,
+    position: SlicePosition,
     profile: DecisionBudgetProfile,
     max_state_chars: usize,
 ) -> VettingExhibitSlice {
@@ -422,21 +422,20 @@ fn assemble_slice_refs(
     if span_count > 0
         && per_unit_nouls * (1 + items.len()) + 2 * span_count <= profile.max_nouls_per_call
     {
-        let fenced = render_slice_refs(shared_header, items, slice_idx, total_slices, true);
+        let fenced = render_slice_refs(shared_header, items, position, true);
         if fenced.state.len() <= max_state_chars
             && slice_fits_single_batch(&fenced, exceptions, profile)
         {
             return fenced;
         }
     }
-    render_slice_refs(shared_header, items, slice_idx, total_slices, false)
+    render_slice_refs(shared_header, items, position, false)
 }
 
 fn render_slice_refs(
     shared_header: &str,
     items: &[&PreparedFileExhibit],
-    slice_idx: usize,
-    total_slices: usize,
+    position: SlicePosition,
     include_spans: bool,
 ) -> VettingExhibitSlice {
     let body_est: usize = if include_spans {
@@ -447,12 +446,12 @@ fn render_slice_refs(
     let mut state =
         String::with_capacity(shared_header.len() + body_est + SLICE_FRAME_RESERVE_CHARS);
     state.push_str(shared_header);
-    if total_slices > 1 {
+    if position.total > 1 {
         let _ = writeln!(
             state,
             "## Admitted Exhibits (Slice {} of {}, {} file exhibit(s))\n",
-            slice_idx + 1,
-            total_slices,
+            position.index + 1,
+            position.total,
             items.len()
         );
     } else {

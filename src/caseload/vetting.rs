@@ -295,10 +295,9 @@ pub struct CanonVettingAssessment {
 }
 
 impl CanonVettingAssessment {
-    /// Effective compliance score in `[0.0, 1.0]` used when carrying a `vetted` case forward into
-    /// downstream `audit` `.verdict.adjudications`: preserves `vetting_score` for direct-compliance
-    /// clearances while reflecting the clearing signal (`1.0 - construct_present_score` or
-    /// `exception_satisfied_score`) when a case cleared via construct absence or verified exception.
+    /// Returns the effective compliance score in `[0.0, 1.0]` for carrying a vetted case forward
+    /// into downstream `audit` verdicts, reflecting the strongest clearing signal across direct
+    /// compliance, construct absence, and verified exception satisfaction.
     pub fn folded_compliance_score(&self) -> f64 {
         let mut score = self.vetting_score;
         if let Some(present) = self.construct_present_score {
