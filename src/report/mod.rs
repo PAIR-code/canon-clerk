@@ -820,19 +820,19 @@ mod tests {
                 .iter()
                 .filter(|c| c.vet_exception_satisfied_score.is_some())
                 .count();
-            assert_eq!((model.canons.len(), with_exception), (24, 16));
+            assert_eq!((model.canons.len(), with_exception), (30, 16));
             assert_eq!(
                 model.funnel,
                 FunnelCounts {
-                    corpus_count: Some(30),
-                    untriggered: Some(6),
-                    candidates: 24,
-                    docketed: 24,
-                    dismissed: 0,
+                    corpus_count: Some(38),
+                    untriggered: Some(8),
+                    candidates: 30,
+                    docketed: 27,
+                    dismissed: 3,
                     admitted_cases: 24,
-                    excluded_cases: 0,
+                    excluded_cases: 3,
                     admitted_exhibits: 24,
-                    excluded_exhibits: 0,
+                    excluded_exhibits: 3,
                     vetted: 18,
                     contested: 6,
                     vet_insufficient_evidence: 2,
