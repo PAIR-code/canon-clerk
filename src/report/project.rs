@@ -16,6 +16,7 @@
 
 use super::model::{
     CanonFate, CanonLifecycle, ExhibitEntry, FunnelCounts, ReportModel, StageThresholds,
+    VetClearance, VetContestation,
 };
 use super::telemetry_join::summarize_telemetry;
 use crate::caseload::{
@@ -82,6 +83,8 @@ pub fn build_report_model(
         ..FunnelCounts::default()
     };
 
+    let thresholds = StageThresholds::from_caseload(caseload);
+
     for id in candidate_ids {
         let lc = project_canon(
             &id,
@@ -90,7 +93,7 @@ pub fn build_report_model(
             &audit_calls,
             &mut exhibit_set,
         );
-        accumulate_funnel(&lc, &mut funnel);
+        accumulate_funnel(&lc, &thresholds, &mut funnel);
         canons.push(lc);
     }
 
@@ -104,8 +107,6 @@ pub fn build_report_model(
             })
             .then_with(|| a.canon_path.cmp(&b.canon_path))
     });
-
-    let thresholds = StageThresholds::from_caseload(caseload);
 
     ReportModel {
         pr_title,
@@ -249,7 +250,7 @@ fn derive_fate(
     CanonFate::Pending
 }
 
-fn accumulate_funnel(lc: &CanonLifecycle, funnel: &mut FunnelCounts) {
+fn accumulate_funnel(lc: &CanonLifecycle, thresholds: &StageThresholds, funnel: &mut FunnelCounts) {
     if lc.docketed {
         funnel.docketed += 1;
     } else if lc.docket_score.is_some() {
@@ -267,8 +268,43 @@ fn accumulate_funnel(lc: &CanonLifecycle, funnel: &mut FunnelCounts) {
         }
     }
     match lc.vetted {
-        Some(true) => funnel.vetted += 1,
-        Some(false) => funnel.contested += 1,
+        Some(true) => {
+            funnel.vetted += 1;
+            match lc
+                .vet_clearance(thresholds)
+                .unwrap_or(VetClearance::DirectCompliance)
+            {
+                VetClearance::ConstructAbsent => funnel.vet_de_facto_compliant += 1,
+                VetClearance::VerifiedException => funnel.vet_exception_satisfied += 1,
+                VetClearance::DirectCompliance | VetClearance::Mixed => {
+                    funnel.vet_prima_facie_compliant += 1;
+                }
+            }
+        }
+        Some(false) => {
+            funnel.contested += 1;
+            match lc
+                .vet_contestation(thresholds)
+                .unwrap_or(VetContestation::InsufficientEvidence)
+            {
+                VetContestation::UnverifiedException => {
+                    funnel.vet_unverified_exception += 1;
+                    match lc.audit_status {
+                        Some(VerdictStatus::Pass) => funnel.audit_exception_passed += 1,
+                        Some(VerdictStatus::Fail) => funnel.audit_exception_failed += 1,
+                        None => {}
+                    }
+                }
+                VetContestation::InsufficientEvidence => {
+                    funnel.vet_insufficient_evidence += 1;
+                    match lc.audit_status {
+                        Some(VerdictStatus::Pass) => funnel.audit_insufficient_passed += 1,
+                        Some(VerdictStatus::Fail) => funnel.audit_insufficient_failed += 1,
+                        None => {}
+                    }
+                }
+            }
+        }
         None => {}
     }
     match lc.audit_status {

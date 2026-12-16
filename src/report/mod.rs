@@ -24,6 +24,7 @@ mod project;
 mod svg_charts;
 mod svg_polarization_data;
 mod svg_sankey;
+mod svg_sankey_data;
 mod svg_telemetry_charts;
 mod telemetry_join;
 
@@ -675,7 +676,7 @@ mod tests {
             assert!(!md.contains("corpus<br/>"));
             assert!(!md.contains("Un-triggered"));
             let html = render_html(&model);
-            assert!(html.contains("viewBox=\"0 0 740 "));
+            assert!(html.contains("viewBox=\"0 0 794 "));
             assert!(!html.contains("un-triggered"));
         }
 
@@ -694,8 +695,94 @@ mod tests {
             assert!(md.contains("C -.->|170| UT[\"Un-triggered<br/>0 tokens\"]"));
             assert!(md.contains("*170* un-triggered"));
             let html = render_html(&model);
-            assert!(html.contains("viewBox=\"0 0 860 "));
+            assert!(html.contains("viewBox=\"0 0 926 "));
             assert!(html.contains("170 of 172 un-triggered"));
+        }
+
+        #[test]
+        fn test_report_folds_mixed_vet_clearance_and_applies_dual_trigger_precedence() {
+            let mut caseload = sample_caseload();
+            let mixed_id = "builtin:test/rule-mixed".to_string();
+            let dual_id = "builtin:test/rule-dual".to_string();
+            if let Some(disc) = caseload.discovery.as_mut() {
+                disc.candidate_canons.push(mixed_id.clone());
+                disc.candidate_canons.push(dual_id.clone());
+            }
+            if let Some(dock) = caseload.docket.as_mut() {
+                for id in [&mixed_id, &dual_id] {
+                    dock.cases.insert(
+                        id.clone(),
+                        CanonDocketAssessment {
+                            colorability_summary: "docketed".to_string(),
+                            colorability_score: 0.9,
+                            colorability_status: ColorabilityStatus::Docketed,
+                        },
+                    );
+                    dock.active_docket.push(id.clone());
+                }
+            }
+            if let Some(ev) = caseload.evidence.as_mut() {
+                for id in [&mixed_id, &dual_id] {
+                    ev.exhibits.insert(
+                        id.clone(),
+                        vec![ExhibitAssessment {
+                            file_path: "src/app.rs".to_string(),
+                            admissibility_summary: "admitted".to_string(),
+                            admissibility_score: 0.9,
+                            admissibility_status: crate::caseload::AdmissibilityStatus::Admitted,
+                        }],
+                    );
+                    ev.active_cases.push(id.clone());
+                }
+            }
+            if let Some(vt) = caseload.vetting.as_mut() {
+                // Multi-slice mixed clearance: vetted=true, but no single aggregate gate fires.
+                vt.cases.insert(
+                    mixed_id.clone(),
+                    CanonVettingAssessment {
+                        vetting_summary: "mixed slice clearance".to_string(),
+                        vetting_score: 0.55,
+                        exception_claim_score: Some(0.75),
+                        construct_present_score: Some(0.85),
+                        exception_satisfied_score: Some(0.40),
+                        vetting_status: VettingStatus::Vetted,
+                        contested_exhibits: Vec::new(),
+                        contested_spans: Vec::new(),
+                    },
+                );
+                vt.vetted_cases.push(mixed_id);
+                // Dual-trigger contested: direct < 0.80 AND exception_claim >= 0.50 -> UnverifiedException.
+                vt.cases.insert(
+                    dual_id.clone(),
+                    CanonVettingAssessment {
+                        vetting_summary: "dual trigger".to_string(),
+                        vetting_score: 0.20,
+                        exception_claim_score: Some(0.88),
+                        construct_present_score: Some(0.90),
+                        exception_satisfied_score: None,
+                        vetting_status: VettingStatus::Contested,
+                        contested_exhibits: Vec::new(),
+                        contested_spans: Vec::new(),
+                    },
+                );
+                vt.contested_cases.push(dual_id.clone());
+            }
+            if let Some(verd) = caseload.verdict.as_mut() {
+                verd.adjudications.push(CanonAdjudication {
+                    canon_path: dual_id,
+                    compliance_summary: "passed on review".to_string(),
+                    compliance_score: 0.92,
+                    status: VerdictStatus::Pass,
+                    remediation: None,
+                    annotations: Vec::new(),
+                });
+            }
+            let model = build_report_model(&caseload, None);
+            assert_eq!(model.funnel.vet_prima_facie_compliant, 1);
+            assert_eq!(model.funnel.vet_insufficient_evidence, 1);
+            assert_eq!(model.funnel.vet_unverified_exception, 1);
+            assert_eq!(model.funnel.audit_insufficient_failed, 1);
+            assert_eq!(model.funnel.audit_exception_passed, 1);
         }
     }
 
@@ -708,6 +795,80 @@ mod tests {
             let parsed = parse_telemetry_jsonl(line);
             assert!(parsed.is_ok());
             assert_eq!(parsed.map(|v| v.len()).unwrap_or(0), 1);
+        }
+    }
+
+    mod vet_truth_table {
+        use super::*;
+        use std::path::PathBuf;
+
+        fn load_truth_table_caseload() -> Caseload {
+            let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("tests")
+                .join("fixtures")
+                .join("caseload-vet-truth-table.json");
+            let raw = std::fs::read_to_string(&path).expect("read vet truth-table fixture");
+            serde_json::from_str(&raw).expect("deserialize vet truth-table Caseload")
+        }
+
+        #[test]
+        fn test_vet_truth_table_fixture_projects_all_24_cases_into_five_buckets() {
+            let caseload = load_truth_table_caseload();
+            let model = build_report_model(&caseload, None);
+            let with_exception = model
+                .canons
+                .iter()
+                .filter(|c| c.vet_exception_satisfied_score.is_some())
+                .count();
+            assert_eq!((model.canons.len(), with_exception), (30, 16));
+            assert_eq!(
+                model.funnel,
+                FunnelCounts {
+                    corpus_count: Some(38),
+                    untriggered: Some(8),
+                    candidates: 30,
+                    docketed: 27,
+                    dismissed: 3,
+                    admitted_cases: 24,
+                    excluded_cases: 3,
+                    admitted_exhibits: 24,
+                    excluded_exhibits: 3,
+                    vetted: 18,
+                    contested: 6,
+                    vet_insufficient_evidence: 2,
+                    vet_unverified_exception: 4,
+                    vet_prima_facie_compliant: 3,
+                    vet_exception_satisfied: 3,
+                    vet_de_facto_compliant: 12,
+                    audit_passed: 3,
+                    audit_failed: 3,
+                    audit_insufficient_passed: 1,
+                    audit_insufficient_failed: 1,
+                    audit_exception_passed: 2,
+                    audit_exception_failed: 2,
+                }
+            );
+        }
+
+        #[test]
+        fn test_vet_truth_table_fixture_renders_all_five_sankey_bars_and_split_audit_links() {
+            let caseload = load_truth_table_caseload();
+            let model = build_report_model(&caseload, None);
+            let html = render_html(&model);
+            assert!(html.contains("aria-label=\"Caseload Sieve Sankey\""));
+            for needle in [
+                ">insufficient evidence<",
+                ">unverified exception<",
+                ">prima facie compliant<",
+                ">exception satisfied<",
+                ">de facto compliant<",
+                "1 insufficient-evidence trial(s) failed compliance",
+                "1 insufficient-evidence trial(s) passed compliance",
+                "2 unverified-exception trial(s) failed compliance",
+                "2 unverified-exception trial(s) passed compliance",
+            ] {
+                assert!(html.contains(needle), "HTML Sankey missing {needle}");
+            }
         }
     }
 }

@@ -154,6 +154,17 @@ impl VetClearance {
     }
 }
 
+/// Derived `vet` contestation provenance for a contested canon, inferred purely
+/// from typed scores and effective [`StageThresholds`] (never by parsing prose).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VetContestation {
+    /// Contested because `vet_exception_score >= vet_exception` without a satisfied exception.
+    /// Takes precedence when both `direct < vet` and `exception_claim >= vet_exception` fire.
+    UnverifiedException,
+    /// Contested because `vet_score < vet` without an unverified exception claim.
+    InsufficientEvidence,
+}
+
 impl CanonLifecycle {
     /// Derives clearance provenance when `self.vetted == Some(true)` using typed scores and `thresholds`.
     pub(crate) fn vet_clearance(&self, thresholds: &StageThresholds) -> Option<VetClearance> {
@@ -182,6 +193,20 @@ impl CanonLifecycle {
             return Some(VetClearance::VerifiedException);
         }
         Some(VetClearance::Mixed)
+    }
+
+    /// Derives contestation provenance when `self.vetted == Some(false)` using typed scores and `thresholds`.
+    pub(crate) fn vet_contestation(&self, thresholds: &StageThresholds) -> Option<VetContestation> {
+        if self.vetted != Some(false) {
+            return None;
+        }
+        if self
+            .vet_exception_score
+            .is_some_and(|exc| exc >= thresholds.vet_exception)
+        {
+            return Some(VetContestation::UnverifiedException);
+        }
+        Some(VetContestation::InsufficientEvidence)
     }
 }
 
@@ -212,10 +237,28 @@ pub struct FunnelCounts {
     pub vetted: usize,
     /// Cases bound over for generative `audit` trials.
     pub contested: usize,
+    /// Contested cases escalated for insufficient direct-compliance evidence.
+    pub vet_insufficient_evidence: usize,
+    /// Contested cases escalated for an unverified exception claim (takes precedence on dual triggers).
+    pub vet_unverified_exception: usize,
+    /// Vetted cases cleared via direct compliance (including multi-slice mixed clearance paths).
+    pub vet_prima_facie_compliant: usize,
+    /// Vetted cases cleared via verified declared exception satisfaction.
+    pub vet_exception_satisfied: usize,
+    /// Vetted cases cleared because the governed construct was absent.
+    pub vet_de_facto_compliant: usize,
     /// Contested trials that passed `audit`.
     pub audit_passed: usize,
     /// Contested trials that failed `audit`.
     pub audit_failed: usize,
+    /// Insufficient-evidence contested trials that passed `audit`.
+    pub audit_insufficient_passed: usize,
+    /// Insufficient-evidence contested trials that failed `audit`.
+    pub audit_insufficient_failed: usize,
+    /// Unverified-exception contested trials that passed `audit`.
+    pub audit_exception_passed: usize,
+    /// Unverified-exception contested trials that failed `audit`.
+    pub audit_exception_failed: usize,
 }
 
 /// Resolved effective decision thresholds for heuristic pipeline stages,

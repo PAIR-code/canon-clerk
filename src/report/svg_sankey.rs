@@ -16,31 +16,11 @@
 
 use super::model::ReportModel;
 use super::svg_charts::{escape_xml, format_ms};
+use super::svg_sankey_data::{
+    C_MUTED, SankeyLink, SankeyNode, build_sankey_links, build_sankey_nodes,
+};
 use crate::telemetry::PipelineStage;
 use std::fmt::Write as _;
-
-const C_ACTIVE: &str = "var(--chart-1)";
-const C_MUTED: &str = "var(--muted)";
-const C_PASS: &str = "var(--success)";
-const C_FAIL: &str = "var(--error)";
-
-struct SankeyNode {
-    col: usize,
-    y: f64,
-    h: f64,
-    val: usize,
-    label: String,
-    sub: String,
-    color: &'static str,
-}
-
-struct SankeyLink {
-    src: usize,
-    dst: usize,
-    val: usize,
-    color: &'static str,
-    tip: String,
-}
 
 const TOP_RAIL_Y: f64 = 42.0;
 const MIN_NODE_GAP: f64 = 20.0;
@@ -48,10 +28,10 @@ const BASE_VIEWBOX_H: f64 = 292.0;
 const BOTTOM_PADDING: f64 = 24.0;
 const MAX_BAR_H: f64 = 150.0;
 const MIN_BAR_H: f64 = 10.0;
-const LEGACY_VIEWBOX_W: f64 = 740.0;
-const CORPUS_VIEWBOX_W: f64 = 860.0;
-const LEGACY_COL_X: [f64; 5] = [16.0, 188.0, 360.0, 532.0, 706.0];
-const CORPUS_COL_X: [f64; 6] = [16.0, 178.0, 340.0, 502.0, 664.0, 826.0];
+const LEGACY_VIEWBOX_W: f64 = 794.0;
+const CORPUS_VIEWBOX_W: f64 = 926.0;
+const LEGACY_COL_X: [f64; 5] = [16.0, 188.0, 360.0, 532.0, 760.0];
+const CORPUS_COL_X: [f64; 6] = [16.0, 178.0, 340.0, 502.0, 664.0, 892.0];
 
 /// Emits a responsive inline `<svg>` Sankey funnel for the Caseload Sieve.
 pub(crate) fn render_sankey_svg(model: &ReportModel) -> String {
@@ -129,189 +109,6 @@ where
         }
     }
     max_bottom.ceil().max(BASE_VIEWBOX_H)
-}
-
-fn push_leading_nodes(nodes: &mut Vec<SankeyNode>, model: &ReportModel, has_corpus: bool) {
-    let f = &model.funnel;
-    if let Some(corpus) = f.corpus_count.filter(|&n| has_corpus && n > 0) {
-        let ut = f
-            .untriggered
-            .unwrap_or_else(|| corpus.saturating_sub(f.candidates));
-        nodes.push(count_node(0, corpus, "canons", C_ACTIVE));
-        nodes.push(count_node(1, f.candidates, "candidates", C_ACTIVE));
-        nodes.push(count_node(1, ut, "un-triggered", C_MUTED));
-    } else {
-        nodes.push(count_node(0, f.candidates, "candidates", C_ACTIVE));
-    }
-}
-
-fn build_sankey_nodes(model: &ReportModel, has_corpus: bool) -> Vec<SankeyNode> {
-    let f = &model.funnel;
-    let c = usize::from(has_corpus);
-    let mut nodes = Vec::with_capacity(if has_corpus { 11 } else { 9 });
-    push_leading_nodes(&mut nodes, model, has_corpus);
-    let adm_sub = format!("{} exhibits", f.admitted_exhibits);
-    nodes.extend([
-        count_node(1 + c, f.docketed, "docketed", C_ACTIVE),
-        count_node(1 + c, f.dismissed, "dismissed", C_MUTED),
-        count_node(2 + c, f.admitted_cases, &adm_sub, C_ACTIVE),
-        count_node(2 + c, f.excluded_cases, "0 exhibits", C_MUTED),
-        count_node(3 + c, f.contested, "contested", C_ACTIVE),
-        count_node(3 + c, f.vetted, "vetted (pass)", C_PASS),
-        sankey_node(
-            4 + c,
-            f.audit_failed,
-            format!("{} FAIL", f.audit_failed),
-            "violation",
-            C_FAIL,
-        ),
-        sankey_node(
-            4 + c,
-            f.audit_passed,
-            format!("{} PASS", f.audit_passed),
-            "audited",
-            C_PASS,
-        ),
-    ]);
-    nodes
-}
-
-fn push_corpus_links(
-    specs: &mut Vec<(usize, usize, usize, &'static str, String)>,
-    f: &super::model::FunnelCounts,
-) {
-    let Some(corpus) = f.corpus_count.filter(|&n| n > 0) else {
-        return;
-    };
-    let ut = f
-        .untriggered
-        .unwrap_or_else(|| corpus.saturating_sub(f.candidates));
-    specs.push((
-        0,
-        1,
-        f.candidates,
-        C_ACTIVE,
-        format!(
-            "{} candidate canon(s) matched in discover (out of {corpus})",
-            f.candidates
-        ),
-    ));
-    specs.push((
-        0,
-        2,
-        ut,
-        C_MUTED,
-        format!("{ut} canon(s) pruned deterministically in discover (0 tokens)"),
-    ));
-}
-
-fn build_sankey_links(model: &ReportModel, has_corpus: bool) -> Vec<SankeyLink> {
-    let f = &model.funnel;
-    let mut specs = Vec::with_capacity(if has_corpus { 10 } else { 8 });
-    if has_corpus {
-        push_corpus_links(&mut specs, f);
-    }
-    let (cand, b) = if has_corpus { (1, 2) } else { (0, 0) };
-    specs.extend([
-        (
-            cand,
-            b + 1,
-            f.docketed,
-            C_ACTIVE,
-            format!("{} case(s) opened in docket (>= 0.50)", f.docketed),
-        ),
-        (
-            cand,
-            b + 2,
-            f.dismissed,
-            C_MUTED,
-            format!("{} candidate(s) dismissed in docket (< 0.50)", f.dismissed),
-        ),
-        (
-            b + 1,
-            b + 3,
-            f.admitted_cases,
-            C_ACTIVE,
-            format!(
-                "{} active case(s) with {} admitted exhibit(s)",
-                f.admitted_cases, f.admitted_exhibits
-            ),
-        ),
-        (
-            b + 1,
-            b + 4,
-            f.excluded_cases,
-            C_MUTED,
-            format!(
-                "{} docketed case(s) excluded with 0 admitted exhibits",
-                f.excluded_cases
-            ),
-        ),
-        (
-            b + 3,
-            b + 5,
-            f.contested,
-            C_ACTIVE,
-            format!("{} case(s) contested in vet (< 0.80) -> audit", f.contested),
-        ),
-        (
-            b + 3,
-            b + 6,
-            f.vetted,
-            C_PASS,
-            format!(
-                "{} case(s) cleared on the papers in vet (>= 0.80)",
-                f.vetted
-            ),
-        ),
-        (
-            b + 5,
-            b + 7,
-            f.audit_failed,
-            C_FAIL,
-            format!("{} contested trial(s) failed compliance", f.audit_failed),
-        ),
-        (
-            b + 5,
-            b + 8,
-            f.audit_passed,
-            C_PASS,
-            format!("{} contested trial(s) passed compliance", f.audit_passed),
-        ),
-    ]);
-    specs
-        .into_iter()
-        .filter(|(_, _, val, _, _)| *val > 0)
-        .map(|(src, dst, val, color, tip)| SankeyLink {
-            src,
-            dst,
-            val,
-            color,
-            tip,
-        })
-        .collect()
-}
-
-fn count_node(col: usize, val: usize, sub: &str, color: &'static str) -> SankeyNode {
-    sankey_node(col, val, val.to_string(), sub, color)
-}
-
-fn sankey_node(
-    col: usize,
-    val: usize,
-    label: String,
-    sub: &str,
-    color: &'static str,
-) -> SankeyNode {
-    SankeyNode {
-        col,
-        y: 0.0,
-        h: 0.0,
-        val,
-        label,
-        sub: sub.to_string(),
-        color,
-    }
 }
 
 fn write_sankey_headers(
@@ -560,7 +357,7 @@ mod tests {
         assert!(!svg.contains("un-triggered"));
         let col4_rects: Vec<_> = extract_svg_rects(&svg)
             .into_iter()
-            .filter(|(x, _, _)| (*x - 706.0).abs() < 0.5)
+            .filter(|(x, _, _)| (*x - LEGACY_COL_X[4]).abs() < 0.5)
             .collect();
         assert_eq!(
             col4_rects.len(),
@@ -576,7 +373,7 @@ mod tests {
             !svg.contains("on papers"),
             "redundant PASS on papers node should not appear in column 4"
         );
-        assert!(svg.contains("vetted (pass)"));
+        assert!(svg.contains("prima facie compliant"));
     }
 
     #[test]
@@ -598,7 +395,7 @@ mod tests {
         let svg = render_sankey_svg(&model);
         let col4_rects: Vec<_> = extract_svg_rects(&svg)
             .into_iter()
-            .filter(|(x, _, _)| (*x - 706.0).abs() < 0.5)
+            .filter(|(x, _, _)| (*x - LEGACY_COL_X[4]).abs() < 0.5)
             .collect();
         assert_eq!(col4_rects.len(), 2);
         assert!((col4_rects[0].1 - TOP_RAIL_Y).abs() < 0.1);
@@ -656,6 +453,7 @@ mod tests {
                 contested: 1,
                 audit_passed: 1,
                 audit_failed: 0,
+                ..FunnelCounts::default()
             },
             // Extreme skewed corpus ratio: 172 -> 2 -> 1
             FunnelCounts {
@@ -672,6 +470,32 @@ mod tests {
                 contested: 1,
                 audit_passed: 0,
                 audit_failed: 1,
+                ..FunnelCounts::default()
+            },
+            // All 5 vet bars populated simultaneously (24-case truth table)
+            FunnelCounts {
+                corpus_count: Some(30),
+                untriggered: Some(6),
+                candidates: 24,
+                docketed: 24,
+                dismissed: 0,
+                admitted_cases: 24,
+                excluded_cases: 0,
+                admitted_exhibits: 24,
+                excluded_exhibits: 0,
+                vetted: 18,
+                contested: 6,
+                vet_insufficient_evidence: 2,
+                vet_unverified_exception: 4,
+                vet_prima_facie_compliant: 3,
+                vet_exception_satisfied: 3,
+                vet_de_facto_compliant: 12,
+                audit_passed: 3,
+                audit_failed: 3,
+                audit_insufficient_passed: 1,
+                audit_insufficient_failed: 1,
+                audit_exception_passed: 2,
+                audit_exception_failed: 2,
             },
             // Zero-candidate corpus pruning: 172 -> 0 candidates (172 un-triggered)
             FunnelCounts {
@@ -704,6 +528,7 @@ mod tests {
             contested: 1,
             audit_passed: 0,
             audit_failed: 1,
+            ..FunnelCounts::default()
         });
         let svg = render_sankey_svg(&model);
         let (view_w, _) = extract_viewbox(&svg);
@@ -750,5 +575,96 @@ mod tests {
             col1_cand.2,
             col5_fail.2
         );
+    }
+
+    #[test]
+    fn test_sankey_renders_five_vet_bars_with_semantic_colors_and_split_audit_links() {
+        let model = model_with_funnel(FunnelCounts {
+            candidates: 24,
+            docketed: 24,
+            admitted_cases: 24,
+            admitted_exhibits: 24,
+            vetted: 18,
+            contested: 6,
+            vet_insufficient_evidence: 2,
+            vet_unverified_exception: 4,
+            vet_prima_facie_compliant: 3,
+            vet_exception_satisfied: 3,
+            vet_de_facto_compliant: 12,
+            audit_passed: 3,
+            audit_failed: 3,
+            audit_insufficient_passed: 1,
+            audit_insufficient_failed: 1,
+            audit_exception_passed: 2,
+            audit_exception_failed: 2,
+            ..FunnelCounts::default()
+        });
+        let svg = render_sankey_svg(&model);
+        assert_no_vertical_overlap(&svg);
+
+        let vet_rects: Vec<_> = extract_svg_rects(&svg)
+            .into_iter()
+            .filter(|(x, _, _)| (*x - LEGACY_COL_X[3]).abs() < 0.5)
+            .collect();
+        assert_eq!(vet_rects.len(), 5, "all 5 vet bars should render");
+
+        for label in [
+            "insufficient evidence",
+            "unverified exception",
+            "prima facie compliant",
+            "exception satisfied",
+            "de facto compliant",
+        ] {
+            assert!(svg.contains(label), "missing vet bar label '{label}'");
+        }
+        assert!(svg.contains("fill=\"var(--chart-1)\""));
+        assert!(svg.contains("fill=\"var(--warning)\""));
+        assert!(svg.contains("fill=\"var(--success)\""));
+
+        for tip in [
+            "1 insufficient-evidence trial(s) failed compliance",
+            "1 insufficient-evidence trial(s) passed compliance",
+            "2 unverified-exception trial(s) failed compliance",
+            "2 unverified-exception trial(s) passed compliance",
+        ] {
+            assert!(svg.contains(tip), "missing split audit ribbon '{tip}'");
+        }
+    }
+
+    #[test]
+    fn test_sankey_omits_zero_count_vet_bars_dynamically() {
+        let model = model_with_funnel(FunnelCounts {
+            candidates: 5,
+            docketed: 5,
+            admitted_cases: 5,
+            admitted_exhibits: 5,
+            vetted: 3,
+            contested: 2,
+            vet_insufficient_evidence: 0,
+            vet_unverified_exception: 2,
+            vet_prima_facie_compliant: 0,
+            vet_exception_satisfied: 0,
+            vet_de_facto_compliant: 3,
+            audit_passed: 1,
+            audit_failed: 1,
+            audit_insufficient_passed: 0,
+            audit_insufficient_failed: 0,
+            audit_exception_passed: 1,
+            audit_exception_failed: 1,
+            ..FunnelCounts::default()
+        });
+        let svg = render_sankey_svg(&model);
+        assert_no_vertical_overlap(&svg);
+
+        let vet_rects: Vec<_> = extract_svg_rects(&svg)
+            .into_iter()
+            .filter(|(x, _, _)| (*x - LEGACY_COL_X[3]).abs() < 0.5)
+            .collect();
+        assert_eq!(vet_rects.len(), 2, "only non-zero vet bars should render");
+        assert!(svg.contains("unverified exception"));
+        assert!(svg.contains("de facto compliant"));
+        assert!(!svg.contains("insufficient evidence"));
+        assert!(!svg.contains("prima facie compliant"));
+        assert!(!svg.contains("exception satisfied"));
     }
 }
