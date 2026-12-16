@@ -14,7 +14,7 @@
 
 //! HTML matrix, forensic trial cards, diff-anchored annotations, and safe Markdown rendering.
 
-use super::model::{CanonFate, CanonLifecycle, ReportModel};
+use super::model::{CanonFate, CanonLifecycle, ReportModel, StageThresholds, VetClearance};
 use super::svg_charts::{escape_xml, format_ms, short_path};
 use super::telemetry_join::extract_diff_context;
 use crate::caseload::CodeAnnotation;
@@ -95,10 +95,6 @@ fn write_compact_matrix(out: &mut String, model: &ReportModel) {
             .docket_score
             .map(|s| format!("{s:.2}"))
             .unwrap_or_else(|| "—".to_string());
-        let vt = c
-            .vet_score
-            .map(|s| format!("{s:.2}"))
-            .unwrap_or_else(|| "—".to_string());
         let _ = write!(
             out,
             "<tr class=\"matrix-row\" data-fate=\"{}\"{trial_attr}>\
@@ -128,8 +124,9 @@ fn write_compact_matrix(out: &mut String, model: &ReportModel) {
         }
         let _ = write!(
             out,
-            "</div></td><td class=\"num mono\">{vt}</td><td class=\"num\">{}</td></tr>",
-            fate_badge_html(c)
+            "</div></td>{}<td class=\"num\">{}</td></tr>",
+            vet_cell_html(c),
+            fate_badge_html(c, &model.thresholds)
         );
     }
     out.push_str("</tbody></table>");
@@ -164,10 +161,6 @@ fn write_grid_matrix(out: &mut String, model: &ReportModel) {
             .docket_score
             .map(|s| format!("{s:.2}"))
             .unwrap_or_else(|| "—".to_string());
-        let vt = c
-            .vet_score
-            .map(|s| format!("{s:.2}"))
-            .unwrap_or_else(|| "—".to_string());
         let _ = write!(
             out,
             "<tr class=\"matrix-row\" data-fate=\"{}\">\
@@ -198,8 +191,9 @@ fn write_grid_matrix(out: &mut String, model: &ReportModel) {
         }
         let _ = write!(
             out,
-            "<td class=\"num mono\">{vt}</td><td class=\"num\">{}</td></tr>",
-            fate_badge_html(c)
+            "{}<td class=\"num\">{}</td></tr>",
+            vet_cell_html(c),
+            fate_badge_html(c, &model.thresholds)
         );
     }
     out.push_str("</tbody></table>");
@@ -231,7 +225,7 @@ pub(crate) fn write_trials_card(out: &mut String, model: &ReportModel) {
              <div style=\"display:flex;align-items:center;gap:8px;min-width:0\">{}<span class=\"mono\" style=\"font-weight:600;word-break:break-all\">{}</span></div>\
              <div class=\"sub mono\">",
             escape_xml(&c.anchor_id),
-            fate_badge_html(c),
+            fate_badge_html(c, &model.thresholds),
             escape_xml(&c.canon_path)
         );
         if let Some(dk) = c.docket_score {
@@ -239,6 +233,12 @@ pub(crate) fn write_trials_card(out: &mut String, model: &ReportModel) {
         }
         if let Some(vt) = c.vet_score {
             let _ = write!(out, "&middot; vet {vt:.2} ");
+        }
+        if let Some(p) = c.vet_construct_present_score {
+            let _ = write!(out, "&middot; present {p:.2} ");
+        }
+        if let Some(s) = c.vet_exception_satisfied_score {
+            let _ = write!(out, "&middot; exc_sat {s:.2} ");
         }
         if let Some(ms) = c.audit_latency_ms {
             let _ = write!(out, "&middot; {}", format_ms(ms));
@@ -329,7 +329,39 @@ fn write_html_annotation(out: &mut String, ann: &CodeAnnotation, patch: Option<&
     );
 }
 
-fn fate_badge_html(c: &CanonLifecycle) -> String {
+fn vet_cell_html(c: &CanonLifecycle) -> String {
+    let Some(direct) = c.vet_score else {
+        return "<td class=\"num mono\">—</td>".to_string();
+    };
+    let mut tip_parts = vec![format!("direct {direct:.3}")];
+    if let Some(exc) = c.vet_exception_score {
+        tip_parts.push(format!("exc {exc:.3}"));
+    }
+    let mut sub_parts = Vec::new();
+    if let Some(present) = c.vet_construct_present_score {
+        tip_parts.push(format!("present {present:.3}"));
+        sub_parts.push(format!("pres {present:.2}"));
+    }
+    if let Some(exc_sat) = c.vet_exception_satisfied_score {
+        tip_parts.push(format!("exc_sat {exc_sat:.3}"));
+        sub_parts.push(format!("sat {exc_sat:.2}"));
+    }
+    let title_attr = if tip_parts.len() > 1 {
+        format!(" title=\"{}\"", escape_xml(&tip_parts.join(" · ")))
+    } else {
+        String::new()
+    };
+    if sub_parts.is_empty() {
+        format!("<td class=\"num mono\"{title_attr}>{direct:.2}</td>")
+    } else {
+        format!(
+            "<td class=\"num mono\"{title_attr}><div>{direct:.2}</div><div class=\"sub mono\">{}</div></td>",
+            sub_parts.join(" · ")
+        )
+    }
+}
+
+fn fate_badge_html(c: &CanonLifecycle, thresholds: &StageThresholds) -> String {
     match c.fate {
         CanonFate::Fail => format!(
             "<span class=\"badge badge-fail mono\">FAIL {:.2}</span>",
@@ -339,7 +371,13 @@ fn fate_badge_html(c: &CanonLifecycle) -> String {
             "<span class=\"badge badge-pass mono\">PASS {:.2}</span>",
             c.audit_score.unwrap_or(1.0)
         ),
-        CanonFate::Vetted => "<span class=\"badge badge-pass mono\">vetted</span>".to_string(),
+        CanonFate::Vetted => {
+            let label = c
+                .vet_clearance(thresholds)
+                .map(VetClearance::label)
+                .unwrap_or("vetted");
+            format!("<span class=\"badge badge-pass mono\">{label}</span>")
+        }
         CanonFate::AdmitExcluded => {
             "<span class=\"badge badge-muted mono\">0 exhibits</span>".to_string()
         }

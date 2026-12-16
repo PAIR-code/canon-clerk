@@ -14,7 +14,7 @@
 
 //! Pure Rust inline SVG score polarization emitter plus XML/formatting helpers.
 
-use super::model::{CanonLifecycle, ReportModel};
+use super::model::{CanonLifecycle, ReportModel, VetClearance};
 use crate::caseload::VerdictStatus;
 use std::fmt::Write as _;
 
@@ -70,7 +70,7 @@ struct PolarizationRow {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum VetJointOutcome {
-    Pass,
+    Pass(VetClearance),
     Exception,
     Active,
 }
@@ -78,7 +78,7 @@ enum VetJointOutcome {
 impl VetJointOutcome {
     const fn color(self) -> &'static str {
         match self {
-            Self::Pass => "var(--success)",
+            Self::Pass(_) => "var(--success)",
             Self::Exception => "var(--warning)",
             Self::Active => "var(--chart-1)",
         }
@@ -86,7 +86,7 @@ impl VetJointOutcome {
 
     const fn label(self) -> &'static str {
         match self {
-            Self::Pass => "vetted",
+            Self::Pass(clearance) => clearance.label(),
             Self::Exception => "exception",
             Self::Active => "contested",
         }
@@ -94,8 +94,8 @@ impl VetJointOutcome {
 }
 
 fn classify_vet_outcome(canon: &CanonLifecycle, model: &ReportModel) -> VetJointOutcome {
-    if canon.vetted == Some(true) {
-        return VetJointOutcome::Pass;
+    if let Some(clearance) = canon.vet_clearance(&model.thresholds) {
+        return VetJointOutcome::Pass(clearance);
     }
     if canon
         .vet_score
@@ -243,7 +243,8 @@ fn write_polarization_row(
 fn collect_polarization_rows(model: &ReportModel) -> Vec<PolarizationRow> {
     let mut rows = Vec::new();
     push_docket_admit_rows(model, &mut rows);
-    push_vet_audit_rows(model, &mut rows);
+    push_vet_rows(model, &mut rows);
+    push_audit_row(model, &mut rows);
     for row in &mut rows {
         row.dots.sort_by(|a, b| a.sort_key.cmp(&b.sort_key));
     }
@@ -271,16 +272,14 @@ fn push_docket_admit_rows(model: &ReportModel, rows: &mut Vec<PolarizationRow>) 
             })
         })
         .collect();
-    if !docket_dots.is_empty() {
-        rows.push(PolarizationRow {
-            name: "docket",
-            sub: format!("n={}", docket_dots.len()),
-            thresh: model.thresholds.docket,
-            left_label: "dismiss",
-            right_label: "active",
-            dots: docket_dots,
-        });
-    }
+    push_non_empty_row(
+        rows,
+        "docket",
+        model.thresholds.docket,
+        "dismiss",
+        "active",
+        docket_dots,
+    );
 
     let admit_dots: Vec<ScoreDot> = model
         .canons
@@ -306,89 +305,166 @@ fn push_docket_admit_rows(model: &ReportModel, rows: &mut Vec<PolarizationRow>) 
             })
         })
         .collect();
-    if !admit_dots.is_empty() {
+    push_non_empty_row(
+        rows,
+        "admit",
+        model.thresholds.admit,
+        "exclude",
+        "admit",
+        admit_dots,
+    );
+}
+
+fn format_vet_tip(canon: &CanonLifecycle, direct: f64, outcome: VetJointOutcome) -> String {
+    let has_aux = canon.vet_exception_score.is_some()
+        || canon.vet_construct_present_score.is_some()
+        || canon.vet_exception_satisfied_score.is_some();
+    if !has_aux {
+        return format!("{} — vet {:.3}", canon.short_name, direct);
+    }
+    let mut tip = format!("{} — vet {:.3}", canon.short_name, direct);
+    if let Some(exc) = canon.vet_exception_score {
+        let _ = write!(tip, " · exc {exc:.3}");
+    }
+    if let Some(present) = canon.vet_construct_present_score {
+        let _ = write!(tip, " · present {present:.3}");
+    }
+    if let Some(exc_sat) = canon.vet_exception_satisfied_score {
+        let _ = write!(tip, " · exc_sat {exc_sat:.3}");
+    }
+    let _ = write!(tip, " ({})", outcome.label());
+    tip
+}
+
+fn vet_gate_dot(
+    canon_path: &str,
+    score: f64,
+    active: bool,
+    active_color: &'static str,
+    tip: String,
+    trial_anchor: Option<String>,
+) -> ScoreDot {
+    ScoreDot {
+        sort_key: (canon_path.to_string(), String::new()),
+        score,
+        color: if active { active_color } else { "var(--muted)" },
+        opacity: if active { "0.9" } else { "0.45" },
+        radius: 4.5,
+        tip,
+        trial_anchor,
+    }
+}
+
+fn push_non_empty_row(
+    rows: &mut Vec<PolarizationRow>,
+    name: &'static str,
+    thresh: f64,
+    left_label: &'static str,
+    right_label: &'static str,
+    dots: Vec<ScoreDot>,
+) {
+    if !dots.is_empty() {
         rows.push(PolarizationRow {
-            name: "admit",
-            sub: format!("n={}", admit_dots.len()),
-            thresh: model.thresholds.admit,
-            left_label: "exclude",
-            right_label: "admit",
-            dots: admit_dots,
+            name,
+            sub: format!("n={}", dots.len()),
+            thresh,
+            left_label,
+            right_label,
+            dots,
         });
     }
 }
 
-fn format_vet_tip(canon: &CanonLifecycle, direct: f64, outcome: VetJointOutcome) -> String {
-    match canon.vet_exception_score {
-        Some(exc) => format!(
-            "{} — vet {:.3} · exc {:.3} ({})",
-            canon.short_name,
-            direct,
-            exc,
-            outcome.label()
-        ),
-        None => format!("{} — vet {:.3}", canon.short_name, direct),
-    }
-}
-
-fn push_vet_audit_rows(model: &ReportModel, rows: &mut Vec<PolarizationRow>) {
-    let mut vet_direct_dots = Vec::new();
-    let mut vet_exc_dots = Vec::new();
+fn push_vet_rows(model: &ReportModel, rows: &mut Vec<PolarizationRow>) {
+    let mut direct_dots = Vec::new();
+    let mut exc_dots = Vec::new();
+    let mut present_dots = Vec::new();
+    let mut exc_sat_dots = Vec::new();
     for c in &model.canons {
         let Some(direct) = c.vet_score else {
             continue;
         };
         let outcome = classify_vet_outcome(c, model);
         let tip = format_vet_tip(c, direct, outcome);
-        let trial_anchor = c.audit_summary.as_ref().map(|_| c.anchor_id.clone());
-        vet_direct_dots.push(ScoreDot {
+        let anchor = c.audit_summary.as_ref().map(|_| c.anchor_id.clone());
+        direct_dots.push(ScoreDot {
             sort_key: (c.canon_path.clone(), String::new()),
             score: direct,
             color: outcome.color(),
             opacity: "0.9",
             radius: 4.5,
             tip: tip.clone(),
-            trial_anchor: trial_anchor.clone(),
+            trial_anchor: anchor.clone(),
         });
         if let Some(exc) = c.vet_exception_score {
-            let exc_flagged = exc >= model.thresholds.vet_exception;
-            vet_exc_dots.push(ScoreDot {
-                sort_key: (c.canon_path.clone(), String::new()),
-                score: exc,
-                color: if exc_flagged {
-                    "var(--warning)"
-                } else {
-                    "var(--muted)"
-                },
-                opacity: if exc_flagged { "0.9" } else { "0.45" },
-                radius: 4.5,
+            exc_dots.push(vet_gate_dot(
+                &c.canon_path,
+                exc,
+                exc >= model.thresholds.vet_exception,
+                "var(--warning)",
+                tip.clone(),
+                anchor.clone(),
+            ));
+        }
+        if let Some(present) = c.vet_construct_present_score {
+            present_dots.push(vet_gate_dot(
+                &c.canon_path,
+                present,
+                present < model.thresholds.vet_construct_present,
+                "var(--success)",
+                tip.clone(),
+                anchor.clone(),
+            ));
+        }
+        if let Some(exc_sat) = c.vet_exception_satisfied_score {
+            exc_sat_dots.push(vet_gate_dot(
+                &c.canon_path,
+                exc_sat,
+                exc_sat >= model.thresholds.vet_exception_satisfied,
+                "var(--success)",
                 tip,
-                trial_anchor,
-            });
+                anchor,
+            ));
         }
     }
-    let has_exc = !vet_exc_dots.is_empty();
-    if !vet_direct_dots.is_empty() {
-        rows.push(PolarizationRow {
-            name: if has_exc { "vet (direct)" } else { "vet" },
-            sub: format!("n={}", vet_direct_dots.len()),
-            thresh: model.thresholds.vet,
-            left_label: "contested",
-            right_label: "compliant",
-            dots: vet_direct_dots,
-        });
-    }
-    if has_exc {
-        rows.push(PolarizationRow {
-            name: "vet (exc)",
-            sub: format!("n={}", vet_exc_dots.len()),
-            thresh: model.thresholds.vet_exception,
-            left_label: "none",
-            right_label: "exception",
-            dots: vet_exc_dots,
-        });
-    }
+    let multi = !exc_dots.is_empty() || !present_dots.is_empty() || !exc_sat_dots.is_empty();
+    let direct_name = if multi { "vet (direct)" } else { "vet" };
+    let th = &model.thresholds;
+    push_non_empty_row(
+        rows,
+        direct_name,
+        th.vet,
+        "contested",
+        "compliant",
+        direct_dots,
+    );
+    push_non_empty_row(
+        rows,
+        "vet (exc)",
+        th.vet_exception,
+        "none",
+        "exception",
+        exc_dots,
+    );
+    push_non_empty_row(
+        rows,
+        "vet (present)",
+        th.vet_construct_present,
+        "absent",
+        "present",
+        present_dots,
+    );
+    push_non_empty_row(
+        rows,
+        "vet (exc sat)",
+        th.vet_exception_satisfied,
+        "unsatisfied",
+        "satisfied",
+        exc_sat_dots,
+    );
+}
 
+fn push_audit_row(model: &ReportModel, rows: &mut Vec<PolarizationRow>) {
     let audit_dots: Vec<ScoreDot> = model
         .canons
         .iter()
@@ -410,16 +486,14 @@ fn push_vet_audit_rows(model: &ReportModel, rows: &mut Vec<PolarizationRow>) {
             })
         })
         .collect();
-    if !audit_dots.is_empty() {
-        rows.push(PolarizationRow {
-            name: "audit",
-            sub: format!("n={}", audit_dots.len()),
-            thresh: model.thresholds.audit,
-            left_label: "fail",
-            right_label: "pass",
-            dots: audit_dots,
-        });
-    }
+    push_non_empty_row(
+        rows,
+        "audit",
+        model.thresholds.audit,
+        "fail",
+        "pass",
+        audit_dots,
+    );
 }
 
 #[cfg(test)]
@@ -447,6 +521,8 @@ mod tests {
             exhibits,
             vet_score: None,
             vet_exception_score: None,
+            vet_construct_present_score: None,
+            vet_exception_satisfied_score: None,
             vetted: None,
             audit_score: None,
             audit_status: None,
@@ -560,6 +636,8 @@ mod tests {
             admit: 0.75,
             vet: 0.70,
             vet_exception: 0.40,
+            vet_construct_present: 0.20,
+            vet_exception_satisfied: 0.90,
             audit: 0.60,
         };
         let svg = render_polarization_svg(&model);
@@ -686,5 +764,119 @@ mod tests {
         assert!(svg.contains(">vet</text>"));
         assert!(!svg.contains("vet (direct)"));
         assert!(!svg.contains("vet (exc)"));
+        assert!(!svg.contains("vet (present)"));
+        assert!(!svg.contains("vet (exc sat)"));
+    }
+
+    fn multi_gate_vet_sample_model() -> ReportModel {
+        let mut absent_canon =
+            sample_canon("builtin:a/absent-rule", "absent-rule", 0.9, Vec::new());
+        absent_canon.vet_score = Some(0.103);
+        absent_canon.vet_exception_score = Some(0.040);
+        absent_canon.vet_construct_present_score = Some(0.080);
+        absent_canon.vet_exception_satisfied_score = None;
+        absent_canon.vetted = Some(true);
+
+        let mut exc_sat_canon =
+            sample_canon("builtin:b/exc-sat-rule", "exc-sat-rule", 0.9, Vec::new());
+        exc_sat_canon.vet_score = Some(0.250);
+        exc_sat_canon.vet_exception_score = Some(0.850);
+        exc_sat_canon.vet_construct_present_score = Some(0.920);
+        exc_sat_canon.vet_exception_satisfied_score = Some(0.960);
+        exc_sat_canon.vetted = Some(true);
+
+        let mut contested_canon = sample_canon(
+            "builtin:c/contested-rule",
+            "contested-rule",
+            0.9,
+            Vec::new(),
+        );
+        contested_canon.vet_score = Some(0.300);
+        contested_canon.vet_exception_score = Some(0.820);
+        contested_canon.vet_construct_present_score = Some(0.910);
+        contested_canon.vet_exception_satisfied_score = Some(0.420);
+        contested_canon.vetted = Some(false);
+        contested_canon.audit_score = Some(0.15);
+        contested_canon.audit_status = Some(VerdictStatus::Fail);
+
+        ReportModel {
+            pr_title: None,
+            verdict_status: Some(VerdictStatus::Fail),
+            verdict_summary: None,
+            exhibit_columns: Vec::new(),
+            diff_patches: BTreeMap::new(),
+            modified_files: 1,
+            thresholds: StageThresholds::default(),
+            funnel: FunnelCounts::default(),
+            canons: vec![absent_canon, exc_sat_canon, contested_canon],
+            telemetry: None,
+        }
+    }
+
+    #[test]
+    fn test_polarization_renders_construct_present_and_exc_sat_row_labels() {
+        let svg = render_polarization_svg(&multi_gate_vet_sample_model());
+        for expected in [
+            ">vet (direct)</text>",
+            ">vet (exc)</text>",
+            ">vet (present)</text>",
+            ">vet (exc sat)</text>",
+            "\u{2190} absent",
+            "present \u{2192}",
+            "\u{2190} unsatisfied",
+            "satisfied \u{2192}",
+        ] {
+            assert!(
+                svg.contains(expected),
+                "missing expected fragment: {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_polarization_colors_and_tooltips_for_construct_present_and_exc_sat() {
+        let svg = render_polarization_svg(&multi_gate_vet_sample_model());
+        // 3 docket + 3 vet (direct) + 3 vet (exc) + 3 vet (present) + 2 vet (exc sat) + 1 audit = 15
+        let circles = extract_circles(&svg);
+        assert_eq!(circles.len(), 15);
+
+        let vet_direct = &circles[3..6];
+        let vet_present = &circles[9..12];
+        let vet_exc_sat = &circles[12..14];
+
+        assert_eq!(
+            [&vet_direct[0].4, &vet_direct[1].4, &vet_direct[2].4],
+            [
+                &"var(--success)".to_string(),
+                &"var(--success)".to_string(),
+                &"var(--chart-1)".to_string()
+            ]
+        );
+        assert_eq!(
+            vet_direct[0].3,
+            "absent-rule — vet 0.103 · exc 0.040 · present 0.080 (vetted · absent)"
+        );
+        assert_eq!(
+            vet_direct[1].3,
+            "exc-sat-rule — vet 0.250 · exc 0.850 · present 0.920 · exc_sat 0.960 (vetted · exc sat)"
+        );
+        assert_eq!(
+            vet_direct[2].3,
+            "contested-rule — vet 0.300 · exc 0.820 · present 0.910 · exc_sat 0.420 (contested)"
+        );
+        assert_eq!(
+            [&vet_present[0].4, &vet_present[1].4, &vet_present[2].4],
+            [
+                &"var(--success)".to_string(),
+                &"var(--muted)".to_string(),
+                &"var(--muted)".to_string()
+            ]
+        );
+        assert_eq!(
+            [&vet_exc_sat[0].4, &vet_exc_sat[1].4],
+            [&"var(--success)".to_string(), &"var(--muted)".to_string()]
+        );
+        assert!(vet_exc_sat[0].3.starts_with("exc-sat-rule"));
+        assert!(vet_exc_sat[1].3.starts_with("contested-rule"));
     }
 }

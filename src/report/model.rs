@@ -19,7 +19,10 @@ use crate::admit::DEFAULT_ADMIT_THRESHOLD;
 use crate::audit::DEFAULT_AUDIT_THRESHOLD;
 use crate::caseload::{Caseload, CodeAnnotation, VerdictStatus};
 use crate::docket::DEFAULT_DOCKET_THRESHOLD;
-use crate::vet::{DEFAULT_VET_EXCEPTION_THRESHOLD, DEFAULT_VET_THRESHOLD};
+use crate::vet::{
+    DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD, DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD,
+    DEFAULT_VET_EXCEPTION_THRESHOLD, DEFAULT_VET_THRESHOLD,
+};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -99,6 +102,12 @@ pub struct CanonLifecycle {
     pub vet_score: Option<f64>,
     /// Optional discriminative exception-claim score from `vet`.
     pub vet_exception_score: Option<f64>,
+    /// Optional discriminative governed-construct presence score from `vet`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vet_construct_present_score: Option<f64>,
+    /// Optional statute-aware exception-satisfaction score from `vet`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vet_exception_satisfied_score: Option<f64>,
     /// Whether `vet` cleared (`true`) or contested (`false`) this case.
     pub vetted: Option<bool>,
     /// Substantive `audit` compliance score, if adjudicated in `audit`.
@@ -118,6 +127,62 @@ pub struct CanonLifecycle {
     pub audit_latency_ms: Option<u64>,
     /// Per-canon `audit` total token count from `--telemetry`, if joined.
     pub audit_total_tokens: Option<u64>,
+}
+
+/// Derived prima facie `vet` clearance provenance for a vetted canon, inferred purely
+/// from typed scores and effective [`StageThresholds`] (never by parsing prose).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum VetClearance {
+    /// Cleared because governed construct presence fell below `vet_construct_present`.
+    ConstructAbsent,
+    /// Cleared via direct compliance (`vet_score >= vet`) without exception escalation.
+    DirectCompliance,
+    /// Cleared via verified declared exception (`vet_exception_satisfied_score >= vet_exception_satisfied`).
+    VerifiedException,
+    /// Vetted case where no single aggregate gate fired (e.g., multi-slice mixed clearance paths).
+    Mixed,
+}
+
+impl VetClearance {
+    /// Concise human-readable clearance label for badges and chart tooltips.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Self::ConstructAbsent => "vetted · absent",
+            Self::VerifiedException => "vetted · exc sat",
+            Self::DirectCompliance | Self::Mixed => "vetted",
+        }
+    }
+}
+
+impl CanonLifecycle {
+    /// Derives clearance provenance when `self.vetted == Some(true)` using typed scores and `thresholds`.
+    pub(crate) fn vet_clearance(&self, thresholds: &StageThresholds) -> Option<VetClearance> {
+        if self.vetted != Some(true) {
+            return None;
+        }
+        if self
+            .vet_construct_present_score
+            .is_some_and(|present| present < thresholds.vet_construct_present)
+        {
+            return Some(VetClearance::ConstructAbsent);
+        }
+        if self
+            .vet_score
+            .is_some_and(|direct| direct >= thresholds.vet)
+            && self
+                .vet_exception_score
+                .is_none_or(|exc| exc < thresholds.vet_exception)
+        {
+            return Some(VetClearance::DirectCompliance);
+        }
+        if self
+            .vet_exception_satisfied_score
+            .is_some_and(|sat| sat >= thresholds.vet_exception_satisfied)
+        {
+            return Some(VetClearance::VerifiedException);
+        }
+        Some(VetClearance::Mixed)
+    }
 }
 
 /// Aggregate funnel counts across pipeline stages.
@@ -166,6 +231,10 @@ pub struct StageThresholds {
     pub vet: f64,
     /// Effective `vet` exception-claim escalation threshold in `[0.0, 1.0]`.
     pub vet_exception: f64,
+    /// Effective `vet` governed-construct absence clearance threshold in `[0.0, 1.0]`.
+    pub vet_construct_present: f64,
+    /// Effective `vet` statute-aware exception-satisfaction clearance threshold in `[0.0, 1.0]`.
+    pub vet_exception_satisfied: f64,
     /// Effective `audit` substantive compliance threshold in `[0.0, 1.0]`.
     pub audit: f64,
 }
@@ -193,6 +262,16 @@ impl StageThresholds {
                 .as_ref()
                 .and_then(|x| x.exception_threshold)
                 .unwrap_or(DEFAULT_VET_EXCEPTION_THRESHOLD),
+            vet_construct_present: caseload
+                .vetting
+                .as_ref()
+                .and_then(|x| x.construct_present_threshold)
+                .unwrap_or(DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD),
+            vet_exception_satisfied: caseload
+                .vetting
+                .as_ref()
+                .and_then(|x| x.exception_satisfied_threshold)
+                .unwrap_or(DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD),
             audit: caseload
                 .verdict
                 .as_ref()
