@@ -85,7 +85,9 @@ Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [-
 Runs Canon Clerk shift-left pre-flight checks in fail-fast order: PR title
 validation, offline CI parity checks, conditional metadata/workflow checks,
 and live canon-clerk vet (default) or opt-in canon-clerk audit against the
-upstream/main merge-base.
+upstream/main merge-base (automatically forwarding branch commit messages
+in <merge-base>..HEAD unless --commit-message / --commit-messages-file is
+passed after '--').
 
 PR Metadata Options:
   --pr-title <title>          Validate PR title against pr-title-lint.yml and forward to vet/audit
@@ -326,21 +328,38 @@ if [ ! -s "$DIFF_FILE" ]; then
 fi
 
 # Preserve any extra args passed after `--` while prepending PR metadata,
-# default score-asc sorting, and caseload/telemetry capture flags
+# branch commit messages, default score-asc sorting, and caseload/telemetry capture flags
 HAS_OUTPUT_CASELOAD=false
 HAS_LOG_FILE=false
 HAS_SORT=false
+HAS_COMMIT_MESSAGES=false
 for ARG in "$@"; do
   case "$ARG" in
     --output-caseload|--output-caseload=*) HAS_OUTPUT_CASELOAD=true ;;
     --log-file|--log-file=*) HAS_LOG_FILE=true ;;
     --sort|--sort=*) HAS_SORT=true ;;
+    --commit-message|--commit-message=*|--commit-messages-file|--commit-messages-file=*) HAS_COMMIT_MESSAGES=true ;;
   esac
 done
 
 set -- --diff - "$@"
 if [ "$HAS_SORT" = false ]; then
   set -- --sort score-asc "$@"
+fi
+if [ "$HAS_COMMIT_MESSAGES" = false ]; then
+  echo_cmd git rev-list "${BASE_COMMIT}..HEAD"
+  BRANCH_COMMITS="$(git rev-list "${BASE_COMMIT}..HEAD")"
+  WS_CHARS="$(printf ' \t\r\n')"
+  # Iterate newest-first while prepending so flags arrive in chronological order.
+  for COMMIT_SHA in $BRANCH_COMMITS; do
+    echo_cmd git show -s --format=%B "$COMMIT_SHA"
+    COMMIT_MSG="$(git show -s --format=%B "$COMMIT_SHA")"
+    case "$COMMIT_MSG" in
+      *[!"$WS_CHARS"]*)
+        set -- --commit-message "$COMMIT_MSG" "$@"
+        ;;
+    esac
+  done
 fi
 if [ "$LIVE_MODE" = "audit" ]; then
   if [ "$HAS_OUTPUT_CASELOAD" = false ]; then
