@@ -1,0 +1,798 @@
+{
+  "version": "1.0",
+  "intake": {
+    "pr_title": "Synthetic 24-case vet truth table (all clearance & contestation gates)",
+    "target_paths": [
+      "src/fixture.rs"
+    ],
+    "diffs": {
+      "src/fixture.rs": {
+        "path": "src/fixture.rs",
+        "status": "modified",
+        "lines_added": 1,
+        "lines_deleted": 0,
+        "patch": "@@ -1,3 +1,5 @@\n pub fn fixture() {\n+    // synthetic vet truth-table fixture\n }\n"
+      }
+    }
+  },
+  "discovery": {
+    "corpus_count": 30,
+    "target_files": [
+      "src/fixture.rs"
+    ],
+    "candidate_canons": [
+      "fixture/vet-tt-p0-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p1-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e1-snone.canon.md"
+    ]
+  },
+  "docket": {
+    "cases": {
+      "fixture/vet-tt-p0-d0-e0-s0.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p0-d0-e0-s1.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p0-d0-e0-snone.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p0-d0-e1-s0.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p0-d0-e1-s1.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p0-d0-e1-snone.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p0-d1-e0-s0.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p0-d1-e0-s1.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p0-d1-e0-snone.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p0-d1-e1-s0.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p0-d1-e1-s1.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p0-d1-e1-snone.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d0-e0-s0.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d0-e0-s1.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d0-e0-snone.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d0-e1-s0.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d0-e1-s1.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d0-e1-snone.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d1-e0-s0.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d1-e0-s1.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d1-e0-snone.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d1-e1-s0.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d1-e1-s1.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      },
+      "fixture/vet-tt-p1-d1-e1-snone.canon.md": {
+        "colorability_summary": "Synthetic truth-table case docketed.",
+        "colorability_score": 0.92,
+        "colorability_status": "docketed"
+      }
+    },
+    "active_docket": [
+      "fixture/vet-tt-p0-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p1-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e1-snone.canon.md"
+    ],
+    "threshold": 0.5
+  },
+  "evidence": {
+    "exhibits": {
+      "fixture/vet-tt-p0-d0-e0-s0.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p0-d0-e0-s1.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p0-d0-e0-snone.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p0-d0-e1-s0.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p0-d0-e1-s1.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p0-d0-e1-snone.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p0-d1-e0-s0.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p0-d1-e0-s1.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p0-d1-e0-snone.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p0-d1-e1-s0.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p0-d1-e1-s1.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p0-d1-e1-snone.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d0-e0-s0.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d0-e0-s1.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d0-e0-snone.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d0-e1-s0.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d0-e1-s1.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d0-e1-snone.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d1-e0-s0.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d1-e0-s1.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d1-e0-snone.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d1-e1-s0.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d1-e1-s1.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ],
+      "fixture/vet-tt-p1-d1-e1-snone.canon.md": [
+        {
+          "file_path": "src/fixture.rs",
+          "admissibility_summary": "Synthetic exhibit admitted.",
+          "admissibility_score": 0.9,
+          "admissibility_status": "admitted"
+        }
+      ]
+    },
+    "active_cases": [
+      "fixture/vet-tt-p0-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p1-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e1-snone.canon.md"
+    ],
+    "threshold": 0.5
+  },
+  "vetting": {
+    "cases": {
+      "fixture/vet-tt-p0-d0-e0-s0.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d0, e0, s0): de facto compliant (governed construct absent).",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.18
+      },
+      "fixture/vet-tt-p0-d0-e0-s1.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d0, e0, s1): de facto compliant (governed construct absent).",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.93
+      },
+      "fixture/vet-tt-p0-d0-e0-snone.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d0, e0, snone): de facto compliant (governed construct absent).",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted"
+      },
+      "fixture/vet-tt-p0-d0-e1-s0.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d0, e1, s0): de facto compliant (governed construct absent).",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.18
+      },
+      "fixture/vet-tt-p0-d0-e1-s1.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d0, e1, s1): de facto compliant (governed construct absent).",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.93
+      },
+      "fixture/vet-tt-p0-d0-e1-snone.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d0, e1, snone): de facto compliant (governed construct absent).",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted"
+      },
+      "fixture/vet-tt-p0-d1-e0-s0.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d1, e0, s0): de facto compliant (governed construct absent).",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.18
+      },
+      "fixture/vet-tt-p0-d1-e0-s1.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d1, e0, s1): de facto compliant (governed construct absent).",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.93
+      },
+      "fixture/vet-tt-p0-d1-e0-snone.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d1, e0, snone): de facto compliant (governed construct absent).",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted"
+      },
+      "fixture/vet-tt-p0-d1-e1-s0.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d1, e1, s0): de facto compliant (governed construct absent).",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.18
+      },
+      "fixture/vet-tt-p0-d1-e1-s1.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d1, e1, s1): de facto compliant (governed construct absent).",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.93
+      },
+      "fixture/vet-tt-p0-d1-e1-snone.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p0, d1, e1, snone): de facto compliant (governed construct absent).",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.12,
+        "vetting_status": "vetted"
+      },
+      "fixture/vet-tt-p1-d0-e0-s0.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d0, e0, s0): insufficient evidence.",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.91,
+        "vetting_status": "contested",
+        "exception_satisfied_score": 0.18
+      },
+      "fixture/vet-tt-p1-d0-e0-s1.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d0, e0, s1): exception satisfied.",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.91,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.93
+      },
+      "fixture/vet-tt-p1-d0-e0-snone.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d0, e0, snone): insufficient evidence.",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.91,
+        "vetting_status": "contested"
+      },
+      "fixture/vet-tt-p1-d0-e1-s0.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d0, e1, s0): unverified exception.",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.91,
+        "vetting_status": "contested",
+        "exception_satisfied_score": 0.18
+      },
+      "fixture/vet-tt-p1-d0-e1-s1.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d0, e1, s1): exception satisfied.",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.91,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.93
+      },
+      "fixture/vet-tt-p1-d0-e1-snone.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d0, e1, snone): unverified exception.",
+        "vetting_score": 0.22,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.91,
+        "vetting_status": "contested"
+      },
+      "fixture/vet-tt-p1-d1-e0-s0.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d1, e0, s0): prima facie compliant.",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.91,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.18
+      },
+      "fixture/vet-tt-p1-d1-e0-s1.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d1, e0, s1): prima facie compliant.",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.91,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.93
+      },
+      "fixture/vet-tt-p1-d1-e0-snone.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d1, e0, snone): prima facie compliant.",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.08,
+        "construct_present_score": 0.91,
+        "vetting_status": "vetted"
+      },
+      "fixture/vet-tt-p1-d1-e1-s0.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d1, e1, s0): unverified exception.",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.91,
+        "vetting_status": "contested",
+        "exception_satisfied_score": 0.18
+      },
+      "fixture/vet-tt-p1-d1-e1-s1.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d1, e1, s1): exception satisfied.",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.91,
+        "vetting_status": "vetted",
+        "exception_satisfied_score": 0.93
+      },
+      "fixture/vet-tt-p1-d1-e1-snone.canon.md": {
+        "vetting_summary": "Synthetic truth-table case (p1, d1, e1, snone): unverified exception.",
+        "vetting_score": 0.94,
+        "exception_claim_score": 0.84,
+        "construct_present_score": 0.91,
+        "vetting_status": "contested"
+      }
+    },
+    "vetted_cases": [
+      "fixture/vet-tt-p0-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s1.canon.md"
+    ],
+    "contested_cases": [
+      "fixture/vet-tt-p1-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e1-snone.canon.md"
+    ],
+    "threshold": 0.8,
+    "exception_threshold": 0.5,
+    "construct_present_threshold": 0.3,
+    "exception_satisfied_threshold": 0.8
+  },
+  "verdict": {
+    "status": "fail",
+    "summary": "3 of 24 adjudicated case(s) failed.",
+    "threshold": 0.5,
+    "adjudications": [
+      {
+        "canon_path": "fixture/vet-tt-p0-d0-e0-s0.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.88,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p0-d0-e0-s1.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.93,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p0-d0-e0-snone.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.88,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p0-d0-e1-s0.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.88,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p0-d0-e1-s1.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.93,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p0-d0-e1-snone.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.88,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p0-d1-e0-s0.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.94,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p0-d1-e0-s1.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.94,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p0-d1-e0-snone.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.94,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p0-d1-e1-s0.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.94,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p0-d1-e1-s1.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.94,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p0-d1-e1-snone.canon.md",
+        "compliance_summary": "Cleared in vet (de facto compliant (governed construct absent)).",
+        "compliance_score": 0.94,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d0-e0-s0.canon.md",
+        "compliance_summary": "Audited after insufficient evidence: compliant on full review.",
+        "compliance_score": 0.91,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d0-e0-s1.canon.md",
+        "compliance_summary": "Cleared in vet (exception satisfied).",
+        "compliance_score": 0.93,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d0-e0-snone.canon.md",
+        "compliance_summary": "Audited after insufficient evidence: violation confirmed.",
+        "compliance_score": 0.16,
+        "status": "fail",
+        "remediation": "Resolve the violation flagged by `fixture/vet-tt-p1-d0-e0-snone.canon.md`."
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d0-e1-s0.canon.md",
+        "compliance_summary": "Audited after unverified exception: violation confirmed.",
+        "compliance_score": 0.16,
+        "status": "fail",
+        "remediation": "Resolve the violation flagged by `fixture/vet-tt-p1-d0-e1-s0.canon.md`."
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d0-e1-s1.canon.md",
+        "compliance_summary": "Cleared in vet (exception satisfied).",
+        "compliance_score": 0.93,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d0-e1-snone.canon.md",
+        "compliance_summary": "Audited after unverified exception: violation confirmed.",
+        "compliance_score": 0.16,
+        "status": "fail",
+        "remediation": "Resolve the violation flagged by `fixture/vet-tt-p1-d0-e1-snone.canon.md`."
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d1-e0-s0.canon.md",
+        "compliance_summary": "Cleared in vet (prima facie compliant).",
+        "compliance_score": 0.94,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d1-e0-s1.canon.md",
+        "compliance_summary": "Cleared in vet (prima facie compliant).",
+        "compliance_score": 0.94,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d1-e0-snone.canon.md",
+        "compliance_summary": "Cleared in vet (prima facie compliant).",
+        "compliance_score": 0.94,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d1-e1-s0.canon.md",
+        "compliance_summary": "Audited after unverified exception: compliant on full review.",
+        "compliance_score": 0.91,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d1-e1-s1.canon.md",
+        "compliance_summary": "Cleared in vet (exception satisfied).",
+        "compliance_score": 0.94,
+        "status": "pass"
+      },
+      {
+        "canon_path": "fixture/vet-tt-p1-d1-e1-snone.canon.md",
+        "compliance_summary": "Audited after unverified exception: compliant on full review.",
+        "compliance_score": 0.91,
+        "status": "pass"
+      }
+    ]
+  }
+}

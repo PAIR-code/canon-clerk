@@ -17,6 +17,7 @@ mod cli;
 mod common;
 mod consistency_bench;
 mod content_riders_cli;
+mod report_vet_sankey;
 mod sort_cli;
 mod verbose_cli;
 mod vet_cli;

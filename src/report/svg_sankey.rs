@@ -20,6 +20,7 @@ use crate::telemetry::PipelineStage;
 use std::fmt::Write as _;
 
 const C_ACTIVE: &str = "var(--chart-1)";
+const C_WARN: &str = "var(--warning)";
 const C_MUTED: &str = "var(--muted)";
 const C_PASS: &str = "var(--success)";
 const C_FAIL: &str = "var(--error)";
@@ -48,10 +49,10 @@ const BASE_VIEWBOX_H: f64 = 292.0;
 const BOTTOM_PADDING: f64 = 24.0;
 const MAX_BAR_H: f64 = 150.0;
 const MIN_BAR_H: f64 = 10.0;
-const LEGACY_VIEWBOX_W: f64 = 740.0;
-const CORPUS_VIEWBOX_W: f64 = 860.0;
-const LEGACY_COL_X: [f64; 5] = [16.0, 188.0, 360.0, 532.0, 706.0];
-const CORPUS_COL_X: [f64; 6] = [16.0, 178.0, 340.0, 502.0, 664.0, 826.0];
+const LEGACY_VIEWBOX_W: f64 = 794.0;
+const CORPUS_VIEWBOX_W: f64 = 926.0;
+const LEGACY_COL_X: [f64; 5] = [16.0, 188.0, 360.0, 532.0, 760.0];
+const CORPUS_COL_X: [f64; 6] = [16.0, 178.0, 340.0, 502.0, 664.0, 892.0];
 
 /// Emits a responsive inline `<svg>` Sankey funnel for the Caseload Sieve.
 pub(crate) fn render_sankey_svg(model: &ReportModel) -> String {
@@ -145,10 +146,74 @@ fn push_leading_nodes(nodes: &mut Vec<SankeyNode>, model: &ReportModel, has_corp
     }
 }
 
+struct VetSankeyBuckets {
+    insufficient_evidence: usize,
+    unverified_exception: usize,
+    prima_facie_compliant: usize,
+    exception_satisfied: usize,
+    de_facto_compliant: usize,
+    insuff_failed: usize,
+    insuff_passed: usize,
+    exc_failed: usize,
+    exc_passed: usize,
+}
+
+fn resolve_vet_buckets(f: &super::model::FunnelCounts) -> VetSankeyBuckets {
+    let contested_sum = f.vet_insufficient_evidence + f.vet_unverified_exception;
+    let (insufficient_evidence, unverified_exception) = if contested_sum == 0 && f.contested > 0 {
+        (f.contested, 0)
+    } else {
+        (f.vet_insufficient_evidence, f.vet_unverified_exception)
+    };
+    let cleared_sum =
+        f.vet_prima_facie_compliant + f.vet_exception_satisfied + f.vet_de_facto_compliant;
+    let (prima_facie_compliant, exception_satisfied, de_facto_compliant) =
+        if cleared_sum == 0 && f.vetted > 0 {
+            (f.vetted, 0, 0)
+        } else {
+            (
+                f.vet_prima_facie_compliant,
+                f.vet_exception_satisfied,
+                f.vet_de_facto_compliant,
+            )
+        };
+    let split_audit_sum = f.audit_insufficient_failed
+        + f.audit_insufficient_passed
+        + f.audit_exception_failed
+        + f.audit_exception_passed;
+    let (insuff_failed, insuff_passed, exc_failed, exc_passed) =
+        if split_audit_sum == 0 && (f.audit_failed > 0 || f.audit_passed > 0) {
+            if unverified_exception > 0 && insufficient_evidence == 0 {
+                (0, 0, f.audit_failed, f.audit_passed)
+            } else {
+                (f.audit_failed, f.audit_passed, 0, 0)
+            }
+        } else {
+            (
+                f.audit_insufficient_failed,
+                f.audit_insufficient_passed,
+                f.audit_exception_failed,
+                f.audit_exception_passed,
+            )
+        };
+    VetSankeyBuckets {
+        insufficient_evidence,
+        unverified_exception,
+        prima_facie_compliant,
+        exception_satisfied,
+        de_facto_compliant,
+        insuff_failed,
+        insuff_passed,
+        exc_failed,
+        exc_passed,
+    }
+}
+
 fn build_sankey_nodes(model: &ReportModel, has_corpus: bool) -> Vec<SankeyNode> {
     let f = &model.funnel;
+    let vb = resolve_vet_buckets(f);
     let c = usize::from(has_corpus);
-    let mut nodes = Vec::with_capacity(if has_corpus { 11 } else { 9 });
+    let mut nodes = Vec::with_capacity(if has_corpus { 14 } else { 12 });
     push_leading_nodes(&mut nodes, model, has_corpus);
     let adm_sub = format!("{} exhibits", f.admitted_exhibits);
     nodes.extend([
@@ -156,8 +221,26 @@ fn build_sankey_nodes(model: &ReportModel, has_corpus: bool) -> Vec<SankeyNode> 
         count_node(1 + c, f.dismissed, "dismissed", C_MUTED),
         count_node(2 + c, f.admitted_cases, &adm_sub, C_ACTIVE),
         count_node(2 + c, f.excluded_cases, "0 exhibits", C_MUTED),
-        count_node(3 + c, f.contested, "contested", C_ACTIVE),
-        count_node(3 + c, f.vetted, "vetted (pass)", C_PASS),
+        count_node(
+            3 + c,
+            vb.insufficient_evidence,
+            "insufficient evidence",
+            C_ACTIVE,
+        ),
+        count_node(
+            3 + c,
+            vb.unverified_exception,
+            "unverified exception",
+            C_WARN,
+        ),
+        count_node(
+            3 + c,
+            vb.prima_facie_compliant,
+            "prima facie compliant",
+            C_PASS,
+        ),
+        count_node(3 + c, vb.exception_satisfied, "exception satisfied", C_PASS),
+        count_node(3 + c, vb.de_facto_compliant, "de facto compliant", C_PASS),
         sankey_node(
             4 + c,
             f.audit_failed,
@@ -207,7 +290,8 @@ fn push_corpus_links(
 
 fn build_sankey_links(model: &ReportModel, has_corpus: bool) -> Vec<SankeyLink> {
     let f = &model.funnel;
-    let mut specs = Vec::with_capacity(if has_corpus { 10 } else { 8 });
+    let vb = resolve_vet_buckets(f);
+    let mut specs = Vec::with_capacity(if has_corpus { 15 } else { 13 });
     if has_corpus {
         push_corpus_links(&mut specs, f);
     }
@@ -250,33 +334,92 @@ fn build_sankey_links(model: &ReportModel, has_corpus: bool) -> Vec<SankeyLink> 
         (
             b + 3,
             b + 5,
-            f.contested,
+            vb.insufficient_evidence,
             C_ACTIVE,
-            format!("{} case(s) contested in vet (< 0.80) -> audit", f.contested),
+            format!(
+                "{} case(s) contested in vet (insufficient evidence) -> audit",
+                vb.insufficient_evidence
+            ),
         ),
         (
             b + 3,
             b + 6,
-            f.vetted,
+            vb.unverified_exception,
+            C_WARN,
+            format!(
+                "{} case(s) contested in vet (unverified exception) -> audit",
+                vb.unverified_exception
+            ),
+        ),
+        (
+            b + 3,
+            b + 7,
+            vb.prima_facie_compliant,
             C_PASS,
             format!(
-                "{} case(s) cleared on the papers in vet (>= 0.80)",
-                f.vetted
+                "{} case(s) cleared in vet (prima facie compliant)",
+                vb.prima_facie_compliant
+            ),
+        ),
+        (
+            b + 3,
+            b + 8,
+            vb.exception_satisfied,
+            C_PASS,
+            format!(
+                "{} case(s) cleared in vet (exception satisfied)",
+                vb.exception_satisfied
+            ),
+        ),
+        (
+            b + 3,
+            b + 9,
+            vb.de_facto_compliant,
+            C_PASS,
+            format!(
+                "{} case(s) cleared in vet (de facto compliant: construct absent)",
+                vb.de_facto_compliant
             ),
         ),
         (
             b + 5,
-            b + 7,
-            f.audit_failed,
+            b + 10,
+            vb.insuff_failed,
             C_FAIL,
-            format!("{} contested trial(s) failed compliance", f.audit_failed),
+            format!(
+                "{} insufficient-evidence trial(s) failed compliance",
+                vb.insuff_failed
+            ),
         ),
         (
             b + 5,
-            b + 8,
-            f.audit_passed,
+            b + 11,
+            vb.insuff_passed,
             C_PASS,
-            format!("{} contested trial(s) passed compliance", f.audit_passed),
+            format!(
+                "{} insufficient-evidence trial(s) passed compliance",
+                vb.insuff_passed
+            ),
+        ),
+        (
+            b + 6,
+            b + 10,
+            vb.exc_failed,
+            C_FAIL,
+            format!(
+                "{} unverified-exception trial(s) failed compliance",
+                vb.exc_failed
+            ),
+        ),
+        (
+            b + 6,
+            b + 11,
+            vb.exc_passed,
+            C_PASS,
+            format!(
+                "{} unverified-exception trial(s) passed compliance",
+                vb.exc_passed
+            ),
         ),
     ]);
     specs
@@ -560,7 +703,7 @@ mod tests {
         assert!(!svg.contains("un-triggered"));
         let col4_rects: Vec<_> = extract_svg_rects(&svg)
             .into_iter()
-            .filter(|(x, _, _)| (*x - 706.0).abs() < 0.5)
+            .filter(|(x, _, _)| (*x - LEGACY_COL_X[4]).abs() < 0.5)
             .collect();
         assert_eq!(
             col4_rects.len(),
@@ -576,7 +719,7 @@ mod tests {
             !svg.contains("on papers"),
             "redundant PASS on papers node should not appear in column 4"
         );
-        assert!(svg.contains("vetted (pass)"));
+        assert!(svg.contains("prima facie compliant"));
     }
 
     #[test]
@@ -598,7 +741,7 @@ mod tests {
         let svg = render_sankey_svg(&model);
         let col4_rects: Vec<_> = extract_svg_rects(&svg)
             .into_iter()
-            .filter(|(x, _, _)| (*x - 706.0).abs() < 0.5)
+            .filter(|(x, _, _)| (*x - LEGACY_COL_X[4]).abs() < 0.5)
             .collect();
         assert_eq!(col4_rects.len(), 2);
         assert!((col4_rects[0].1 - TOP_RAIL_Y).abs() < 0.1);
@@ -656,6 +799,7 @@ mod tests {
                 contested: 1,
                 audit_passed: 1,
                 audit_failed: 0,
+                ..FunnelCounts::default()
             },
             // Extreme skewed corpus ratio: 172 -> 2 -> 1
             FunnelCounts {
@@ -672,6 +816,32 @@ mod tests {
                 contested: 1,
                 audit_passed: 0,
                 audit_failed: 1,
+                ..FunnelCounts::default()
+            },
+            // All 5 vet bars populated simultaneously (24-case truth table)
+            FunnelCounts {
+                corpus_count: Some(30),
+                untriggered: Some(6),
+                candidates: 24,
+                docketed: 24,
+                dismissed: 0,
+                admitted_cases: 24,
+                excluded_cases: 0,
+                admitted_exhibits: 24,
+                excluded_exhibits: 0,
+                vetted: 18,
+                contested: 6,
+                vet_insufficient_evidence: 2,
+                vet_unverified_exception: 4,
+                vet_prima_facie_compliant: 3,
+                vet_exception_satisfied: 3,
+                vet_de_facto_compliant: 12,
+                audit_passed: 3,
+                audit_failed: 3,
+                audit_insufficient_passed: 1,
+                audit_insufficient_failed: 1,
+                audit_exception_passed: 2,
+                audit_exception_failed: 2,
             },
             // Zero-candidate corpus pruning: 172 -> 0 candidates (172 un-triggered)
             FunnelCounts {
@@ -704,6 +874,7 @@ mod tests {
             contested: 1,
             audit_passed: 0,
             audit_failed: 1,
+            ..FunnelCounts::default()
         });
         let svg = render_sankey_svg(&model);
         let (view_w, _) = extract_viewbox(&svg);
@@ -750,5 +921,96 @@ mod tests {
             col1_cand.2,
             col5_fail.2
         );
+    }
+
+    #[test]
+    fn test_sankey_renders_five_vet_bars_with_semantic_colors_and_split_audit_links() {
+        let model = model_with_funnel(FunnelCounts {
+            candidates: 24,
+            docketed: 24,
+            admitted_cases: 24,
+            admitted_exhibits: 24,
+            vetted: 18,
+            contested: 6,
+            vet_insufficient_evidence: 2,
+            vet_unverified_exception: 4,
+            vet_prima_facie_compliant: 3,
+            vet_exception_satisfied: 3,
+            vet_de_facto_compliant: 12,
+            audit_passed: 3,
+            audit_failed: 3,
+            audit_insufficient_passed: 1,
+            audit_insufficient_failed: 1,
+            audit_exception_passed: 2,
+            audit_exception_failed: 2,
+            ..FunnelCounts::default()
+        });
+        let svg = render_sankey_svg(&model);
+        assert_no_vertical_overlap(&svg);
+
+        let vet_rects: Vec<_> = extract_svg_rects(&svg)
+            .into_iter()
+            .filter(|(x, _, _)| (*x - LEGACY_COL_X[3]).abs() < 0.5)
+            .collect();
+        assert_eq!(vet_rects.len(), 5, "all 5 vet bars should render");
+
+        for label in [
+            "insufficient evidence",
+            "unverified exception",
+            "prima facie compliant",
+            "exception satisfied",
+            "de facto compliant",
+        ] {
+            assert!(svg.contains(label), "missing vet bar label '{label}'");
+        }
+        assert!(svg.contains("fill=\"var(--chart-1)\""));
+        assert!(svg.contains("fill=\"var(--warning)\""));
+        assert!(svg.contains("fill=\"var(--success)\""));
+
+        for tip in [
+            "1 insufficient-evidence trial(s) failed compliance",
+            "1 insufficient-evidence trial(s) passed compliance",
+            "2 unverified-exception trial(s) failed compliance",
+            "2 unverified-exception trial(s) passed compliance",
+        ] {
+            assert!(svg.contains(tip), "missing split audit ribbon '{tip}'");
+        }
+    }
+
+    #[test]
+    fn test_sankey_omits_zero_count_vet_bars_dynamically() {
+        let model = model_with_funnel(FunnelCounts {
+            candidates: 5,
+            docketed: 5,
+            admitted_cases: 5,
+            admitted_exhibits: 5,
+            vetted: 3,
+            contested: 2,
+            vet_insufficient_evidence: 0,
+            vet_unverified_exception: 2,
+            vet_prima_facie_compliant: 0,
+            vet_exception_satisfied: 0,
+            vet_de_facto_compliant: 3,
+            audit_passed: 1,
+            audit_failed: 1,
+            audit_insufficient_passed: 0,
+            audit_insufficient_failed: 0,
+            audit_exception_passed: 1,
+            audit_exception_failed: 1,
+            ..FunnelCounts::default()
+        });
+        let svg = render_sankey_svg(&model);
+        assert_no_vertical_overlap(&svg);
+
+        let vet_rects: Vec<_> = extract_svg_rects(&svg)
+            .into_iter()
+            .filter(|(x, _, _)| (*x - LEGACY_COL_X[3]).abs() < 0.5)
+            .collect();
+        assert_eq!(vet_rects.len(), 2, "only non-zero vet bars should render");
+        assert!(svg.contains("unverified exception"));
+        assert!(svg.contains("de facto compliant"));
+        assert!(!svg.contains("insufficient evidence"));
+        assert!(!svg.contains("prima facie compliant"));
+        assert!(!svg.contains("exception satisfied"));
     }
 }

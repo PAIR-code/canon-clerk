@@ -675,7 +675,7 @@ mod tests {
             assert!(!md.contains("corpus<br/>"));
             assert!(!md.contains("Un-triggered"));
             let html = render_html(&model);
-            assert!(html.contains("viewBox=\"0 0 740 "));
+            assert!(html.contains("viewBox=\"0 0 794 "));
             assert!(!html.contains("un-triggered"));
         }
 
@@ -694,8 +694,94 @@ mod tests {
             assert!(md.contains("C -.->|170| UT[\"Un-triggered<br/>0 tokens\"]"));
             assert!(md.contains("*170* un-triggered"));
             let html = render_html(&model);
-            assert!(html.contains("viewBox=\"0 0 860 "));
+            assert!(html.contains("viewBox=\"0 0 926 "));
             assert!(html.contains("170 of 172 un-triggered"));
+        }
+
+        #[test]
+        fn test_report_folds_mixed_vet_clearance_and_applies_dual_trigger_precedence() {
+            let mut caseload = sample_caseload();
+            let mixed_id = "builtin:test/rule-mixed".to_string();
+            let dual_id = "builtin:test/rule-dual".to_string();
+            if let Some(disc) = caseload.discovery.as_mut() {
+                disc.candidate_canons.push(mixed_id.clone());
+                disc.candidate_canons.push(dual_id.clone());
+            }
+            if let Some(dock) = caseload.docket.as_mut() {
+                for id in [&mixed_id, &dual_id] {
+                    dock.cases.insert(
+                        id.clone(),
+                        CanonDocketAssessment {
+                            colorability_summary: "docketed".to_string(),
+                            colorability_score: 0.9,
+                            colorability_status: ColorabilityStatus::Docketed,
+                        },
+                    );
+                    dock.active_docket.push(id.clone());
+                }
+            }
+            if let Some(ev) = caseload.evidence.as_mut() {
+                for id in [&mixed_id, &dual_id] {
+                    ev.exhibits.insert(
+                        id.clone(),
+                        vec![ExhibitAssessment {
+                            file_path: "src/app.rs".to_string(),
+                            admissibility_summary: "admitted".to_string(),
+                            admissibility_score: 0.9,
+                            admissibility_status: crate::caseload::AdmissibilityStatus::Admitted,
+                        }],
+                    );
+                    ev.active_cases.push(id.clone());
+                }
+            }
+            if let Some(vt) = caseload.vetting.as_mut() {
+                // Multi-slice mixed clearance: vetted=true, but no single aggregate gate fires.
+                vt.cases.insert(
+                    mixed_id.clone(),
+                    CanonVettingAssessment {
+                        vetting_summary: "mixed slice clearance".to_string(),
+                        vetting_score: 0.55,
+                        exception_claim_score: Some(0.75),
+                        construct_present_score: Some(0.85),
+                        exception_satisfied_score: Some(0.40),
+                        vetting_status: VettingStatus::Vetted,
+                        contested_exhibits: Vec::new(),
+                        contested_spans: Vec::new(),
+                    },
+                );
+                vt.vetted_cases.push(mixed_id);
+                // Dual-trigger contested: direct < 0.80 AND exception_claim >= 0.50 -> UnverifiedException.
+                vt.cases.insert(
+                    dual_id.clone(),
+                    CanonVettingAssessment {
+                        vetting_summary: "dual trigger".to_string(),
+                        vetting_score: 0.20,
+                        exception_claim_score: Some(0.88),
+                        construct_present_score: Some(0.90),
+                        exception_satisfied_score: None,
+                        vetting_status: VettingStatus::Contested,
+                        contested_exhibits: Vec::new(),
+                        contested_spans: Vec::new(),
+                    },
+                );
+                vt.contested_cases.push(dual_id.clone());
+            }
+            if let Some(verd) = caseload.verdict.as_mut() {
+                verd.adjudications.push(CanonAdjudication {
+                    canon_path: dual_id,
+                    compliance_summary: "passed on review".to_string(),
+                    compliance_score: 0.92,
+                    status: VerdictStatus::Pass,
+                    remediation: None,
+                    annotations: Vec::new(),
+                });
+            }
+            let model = build_report_model(&caseload, None);
+            assert_eq!(model.funnel.vet_prima_facie_compliant, 1);
+            assert_eq!(model.funnel.vet_insufficient_evidence, 1);
+            assert_eq!(model.funnel.vet_unverified_exception, 1);
+            assert_eq!(model.funnel.audit_insufficient_failed, 1);
+            assert_eq!(model.funnel.audit_exception_passed, 1);
         }
     }
 
