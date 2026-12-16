@@ -238,24 +238,14 @@ pub(super) fn build_discriminative_case_plan(
         };
     }
 
-    let total_all_spans: usize = all_prepared
-        .iter()
-        .map(PreparedFileExhibit::span_noul_count)
-        .sum();
-    let single_slice_body_est: usize =
-        if 2 * (1 + all_prepared.len() + total_all_spans) <= profile.max_nouls_per_call {
-            all_prepared.iter().map(|p| p.estimated_chars).sum()
-        } else {
-            all_prepared
-                .iter()
-                .map(|p| p.estimated_unfenced_chars)
-                .sum()
-        };
-    if base_header.len() + SLICE_FRAME_RESERVE_CHARS + single_slice_body_est <= max_state_chars {
-        let slice = assemble_slice(&base_header, &all_prepared, 0, 1, profile, max_state_chars);
-        if slice.state.len() <= max_state_chars {
-            return DiscriminativeCasePlan::Slices(vec![slice]);
-        }
+    if let Some(single_slice) = try_single_slice_plan(
+        &base_header,
+        &all_prepared,
+        &canon.exceptions,
+        profile,
+        max_state_chars,
+    ) {
+        return DiscriminativeCasePlan::Slices(vec![single_slice]);
     }
 
     // Multi-slice path: pin admitted reference diffs in the shared header when budget permits.
@@ -299,6 +289,7 @@ pub(super) fn build_discriminative_case_plan(
         let slice = assemble_slice_refs(
             &shared_header,
             &group_items,
+            &canon.exceptions,
             slice_idx,
             total_slices,
             profile,
@@ -352,9 +343,50 @@ fn prepare_multi_slice_header_and_files(
     (header, all_prepared)
 }
 
+fn try_single_slice_plan(
+    base_header: &str,
+    all_prepared: &[PreparedFileExhibit],
+    exceptions: &[String],
+    profile: DecisionBudgetProfile,
+    max_state_chars: usize,
+) -> Option<VettingExhibitSlice> {
+    let total_all_spans: usize = all_prepared
+        .iter()
+        .map(PreparedFileExhibit::span_noul_count)
+        .sum();
+    let per_unit_nouls = 3 + exceptions.len();
+    let single_slice_body_est: usize = if per_unit_nouls * (1 + all_prepared.len())
+        + 2 * total_all_spans
+        <= profile.max_nouls_per_call
+    {
+        all_prepared.iter().map(|p| p.estimated_chars).sum()
+    } else {
+        all_prepared
+            .iter()
+            .map(|p| p.estimated_unfenced_chars)
+            .sum()
+    };
+    if base_header.len() + SLICE_FRAME_RESERVE_CHARS + single_slice_body_est <= max_state_chars {
+        let slice = assemble_slice(
+            base_header,
+            all_prepared,
+            exceptions,
+            0,
+            1,
+            profile,
+            max_state_chars,
+        );
+        if slice.state.len() <= max_state_chars {
+            return Some(slice);
+        }
+    }
+    None
+}
+
 fn assemble_slice(
     shared_header: &str,
     items: &[PreparedFileExhibit],
+    exceptions: &[String],
     slice_idx: usize,
     total_slices: usize,
     profile: DecisionBudgetProfile,
@@ -364,6 +396,7 @@ fn assemble_slice(
     assemble_slice_refs(
         shared_header,
         &refs,
+        exceptions,
         slice_idx,
         total_slices,
         profile,
@@ -371,18 +404,28 @@ fn assemble_slice(
     )
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Internal slice assembler threading shared header, exhibits, declared exceptions, slice indices, and budget profile"
+)]
 fn assemble_slice_refs(
     shared_header: &str,
     items: &[&PreparedFileExhibit],
+    exceptions: &[String],
     slice_idx: usize,
     total_slices: usize,
     profile: DecisionBudgetProfile,
     max_state_chars: usize,
 ) -> VettingExhibitSlice {
     let span_count: usize = items.iter().map(|i| i.span_noul_count()).sum();
-    if span_count > 0 && 2 * (1 + items.len() + span_count) <= profile.max_nouls_per_call {
+    let per_unit_nouls = 3 + exceptions.len();
+    if span_count > 0
+        && per_unit_nouls * (1 + items.len()) + 2 * span_count <= profile.max_nouls_per_call
+    {
         let fenced = render_slice_refs(shared_header, items, slice_idx, total_slices, true);
-        if fenced.state.len() <= max_state_chars && slice_fits_single_batch(&fenced, profile) {
+        if fenced.state.len() <= max_state_chars
+            && slice_fits_single_batch(&fenced, exceptions, profile)
+        {
             return fenced;
         }
     }

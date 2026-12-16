@@ -253,6 +253,25 @@ pub struct CanonVettingAssessment {
         deserialize_with = "deserialize_optional_vetting_score"
     )]
     pub exception_claim_score: Option<f64>,
+    /// Optional discriminative governed-construct presence score in `[0.0, 1.0]` (disjunctive max
+    /// across slices); omitted on legacy caseloads or oversized fail-safe contests.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_vetting_score",
+        deserialize_with = "deserialize_optional_vetting_score"
+    )]
+    pub construct_present_score: Option<f64>,
+    /// Optional statute-aware exception-satisfaction score in `[0.0, 1.0]` (conjunctive min across
+    /// slices of each slice's per-clause max); omitted when the canon declares zero `Exception`
+    /// clauses, on legacy caseloads, or on oversized fail-safe contests.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_vetting_score",
+        deserialize_with = "deserialize_optional_vetting_score"
+    )]
+    pub exception_satisfied_score: Option<f64>,
     /// Deterministically derived prima facie compliance status (`"vetted"` or `"contested"`).
     pub vetting_status: VettingStatus,
     /// Stably sorted contested file exhibit paths when discriminative vetting cleared a proper subset of
@@ -275,12 +294,33 @@ pub struct CanonVettingAssessment {
     pub contested_spans: Vec<ContestedSpan>,
 }
 
+impl CanonVettingAssessment {
+    /// Effective compliance score in `[0.0, 1.0]` used when carrying a `vetted` case forward into
+    /// downstream `audit` `.verdict.adjudications`: preserves `vetting_score` for direct-compliance
+    /// clearances while reflecting the clearing signal (`1.0 - construct_present_score` or
+    /// `exception_satisfied_score`) when a case cleared via construct absence or verified exception.
+    pub fn folded_compliance_score(&self) -> f64 {
+        let mut score = self.vetting_score;
+        if let Some(present) = self.construct_present_score {
+            score = score.max((1.0 - present).clamp(0.0, 1.0));
+        }
+        if let Some(exc_sat) = self.exception_satisfied_score {
+            score = score.max(exc_sat);
+        }
+        if score == 0.0 { 0.0 } else { score }
+    }
+}
+
 impl PartialEq for CanonVettingAssessment {
     fn eq(&self, other: &Self) -> bool {
         self.vetting_summary == other.vetting_summary
             && canonical_score_bits(self.vetting_score) == canonical_score_bits(other.vetting_score)
             && self.exception_claim_score.map(canonical_score_bits)
                 == other.exception_claim_score.map(canonical_score_bits)
+            && self.construct_present_score.map(canonical_score_bits)
+                == other.construct_present_score.map(canonical_score_bits)
+            && self.exception_satisfied_score.map(canonical_score_bits)
+                == other.exception_satisfied_score.map(canonical_score_bits)
             && self.vetting_status == other.vetting_status
             && self.contested_exhibits == other.contested_exhibits
             && self.contested_spans == other.contested_spans
@@ -317,6 +357,22 @@ pub struct CaseloadVetting {
         deserialize_with = "deserialize_optional_vetting_score"
     )]
     pub exception_threshold: Option<f64>,
+    /// Optional effective governed-construct absence clearance threshold in `[0.0, 1.0]` applied during `vet`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_vetting_score",
+        deserialize_with = "deserialize_optional_vetting_score"
+    )]
+    pub construct_present_threshold: Option<f64>,
+    /// Optional effective statute-aware exception-satisfaction clearance threshold in `[0.0, 1.0]` applied during `vet`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_vetting_score",
+        deserialize_with = "deserialize_optional_vetting_score"
+    )]
+    pub exception_satisfied_threshold: Option<f64>,
 }
 
 impl PartialEq for CaseloadVetting {
@@ -327,6 +383,12 @@ impl PartialEq for CaseloadVetting {
             && self.threshold.map(canonical_score_bits) == other.threshold.map(canonical_score_bits)
             && self.exception_threshold.map(canonical_score_bits)
                 == other.exception_threshold.map(canonical_score_bits)
+            && self.construct_present_threshold.map(canonical_score_bits)
+                == other.construct_present_threshold.map(canonical_score_bits)
+            && self.exception_satisfied_threshold.map(canonical_score_bits)
+                == other
+                    .exception_satisfied_threshold
+                    .map(canonical_score_bits)
     }
 }
 
@@ -359,6 +421,8 @@ impl CaseloadVetting {
             contested_cases,
             threshold: None,
             exception_threshold: None,
+            construct_present_threshold: None,
+            exception_satisfied_threshold: None,
         }
     }
 
@@ -378,6 +442,33 @@ impl CaseloadVetting {
             0.0
         } else {
             exception_threshold
+        });
+        self
+    }
+
+    /// Attaches the effective governed-construct absence clearance threshold applied during `vet`.
+    ///
+    /// `construct_present_threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_construct_present_threshold(mut self, construct_present_threshold: f64) -> Self {
+        self.construct_present_threshold = Some(if construct_present_threshold == 0.0 {
+            0.0
+        } else {
+            construct_present_threshold
+        });
+        self
+    }
+
+    /// Attaches the effective statute-aware exception-satisfaction clearance threshold applied during `vet`.
+    ///
+    /// `exception_satisfied_threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_exception_satisfied_threshold(
+        mut self,
+        exception_satisfied_threshold: f64,
+    ) -> Self {
+        self.exception_satisfied_threshold = Some(if exception_satisfied_threshold == 0.0 {
+            0.0
+        } else {
+            exception_satisfied_threshold
         });
         self
     }
@@ -422,6 +513,8 @@ mod tests {
                         .to_string(),
                     vetting_score: 0.94,
                     exception_claim_score: Some(0.08),
+                    construct_present_score: None,
+                    exception_satisfied_score: None,
                     vetting_status: VettingStatus::Vetted,
                     contested_exhibits: Vec::new(),
                     contested_spans: Vec::new(),
@@ -435,6 +528,8 @@ mod tests {
                             .to_string(),
                     vetting_score: 0.42,
                     exception_claim_score: Some(0.12),
+                    construct_present_score: None,
+                    exception_satisfied_score: None,
                     vetting_status: VettingStatus::Contested,
                     contested_exhibits: Vec::new(),
                     contested_spans: Vec::new(),
@@ -446,6 +541,8 @@ mod tests {
                     vetting_summary: "All flags follow kebab-case.".to_string(),
                     vetting_score: 0.98,
                     exception_claim_score: None,
+                    construct_present_score: None,
+                    exception_satisfied_score: None,
                     vetting_status: VettingStatus::Vetted,
                     contested_exhibits: Vec::new(),
                     contested_spans: Vec::new(),
@@ -513,6 +610,8 @@ mod tests {
                 vetting_summary: "Contested.".to_string(),
                 vetting_score: -0.0,
                 exception_claim_score: None,
+                construct_present_score: None,
+                exception_satisfied_score: None,
                 vetting_status: VettingStatus::Contested,
                 contested_exhibits: Vec::new(),
                 contested_spans: Vec::new(),
@@ -521,6 +620,8 @@ mod tests {
                 vetting_summary: "Contested.".to_string(),
                 vetting_score: 0.0,
                 exception_claim_score: None,
+                construct_present_score: None,
+                exception_satisfied_score: None,
                 vetting_status: VettingStatus::Contested,
                 contested_exhibits: Vec::new(),
                 contested_spans: Vec::new(),
@@ -543,6 +644,8 @@ mod tests {
                     vetting_summary: "All slices cleared.".to_string(),
                     vetting_score: 0.91,
                     exception_claim_score: None,
+                    construct_present_score: None,
+                    exception_satisfied_score: None,
                     vetting_status: VettingStatus::Vetted,
                     contested_exhibits: vec!["src/should_be_cleared.rs".to_string()],
                     contested_spans: vec![ContestedSpan {
@@ -559,6 +662,8 @@ mod tests {
                     vetting_summary: "1 of 3 slices contested.".to_string(),
                     vetting_score: 0.34,
                     exception_claim_score: None,
+                    construct_present_score: None,
+                    exception_satisfied_score: None,
                     vetting_status: VettingStatus::Contested,
                     contested_exhibits: vec![
                         "src/z_mod.rs".to_string(),
@@ -635,27 +740,90 @@ mod tests {
         fn test_vetting_thresholds_round_trip_legacy_fallback_and_validation() {
             let vetting = CaseloadVetting::default()
                 .with_threshold(0.70)
-                .with_exception_threshold(0.45);
+                .with_exception_threshold(0.45)
+                .with_construct_present_threshold(0.20)
+                .with_exception_satisfied_threshold(0.90);
             let encoded = serde_json::to_string(&vetting).expect("serialize thresholds");
             assert!(encoded.contains(r#""threshold":0.7"#));
             assert!(encoded.contains(r#""exception_threshold":0.45"#));
+            assert!(encoded.contains(r#""construct_present_threshold":0.2"#));
+            assert!(encoded.contains(r#""exception_satisfied_threshold":0.9"#));
 
             let decoded: CaseloadVetting =
                 serde_json::from_str(&encoded).expect("deserialize thresholds");
             assert_eq!(decoded, vetting);
 
-            // Legacy JSON omitting threshold fields deserializes with None.
-            let legacy: CaseloadVetting =
-                serde_json::from_str(r#"{"cases":{},"vetted_cases":[],"contested_cases":[]}"#)
-                    .expect("deserialize legacy vetting");
+            // Legacy JSON omitting threshold and new score fields deserializes with None.
+            let legacy: CaseloadVetting = serde_json::from_str(
+                r#"{
+                    "cases": {
+                        ".canons/legacy.md": {
+                            "vetting_summary": "Legacy vetted.",
+                            "vetting_score": 0.92,
+                            "vetting_status": "vetted"
+                        }
+                    },
+                    "vetted_cases": [".canons/legacy.md"],
+                    "contested_cases": []
+                }"#,
+            )
+            .expect("deserialize legacy vetting");
             assert_eq!(legacy.threshold, None);
             assert_eq!(legacy.exception_threshold, None);
+            assert_eq!(legacy.construct_present_threshold, None);
+            assert_eq!(legacy.exception_satisfied_threshold, None);
+            let legacy_case = &legacy.cases[".canons/legacy.md"];
+            assert_eq!(legacy_case.construct_present_score, None);
+            assert_eq!(legacy_case.exception_satisfied_score, None);
 
             // Out-of-bounds thresholds are rejected on deserialization.
-            assert!(serde_json::from_str::<CaseloadVetting>(r#"{"threshold":1.2}"#).is_err());
-            assert!(
-                serde_json::from_str::<CaseloadVetting>(r#"{"exception_threshold":-0.1}"#).is_err()
-            );
+            for bad in [
+                r#"{"threshold":1.2}"#,
+                r#"{"exception_threshold":-0.1}"#,
+                r#"{"construct_present_threshold":1.5}"#,
+                r#"{"exception_satisfied_threshold":-0.2}"#,
+            ] {
+                assert!(serde_json::from_str::<CaseloadVetting>(bad).is_err());
+            }
+        }
+
+        #[test]
+        fn test_folded_compliance_score_reflects_clearing_signal() {
+            let direct = CanonVettingAssessment {
+                vetting_summary: "Direct.".to_string(),
+                vetting_score: 0.92,
+                exception_claim_score: Some(0.05),
+                construct_present_score: Some(0.85),
+                exception_satisfied_score: None,
+                vetting_status: VettingStatus::Vetted,
+                contested_exhibits: Vec::new(),
+                contested_spans: Vec::new(),
+            };
+            assert!((direct.folded_compliance_score() - 0.92).abs() < 1e-9);
+
+            let absent_cleared = CanonVettingAssessment {
+                vetting_summary: "Construct absent.".to_string(),
+                vetting_score: 0.103,
+                exception_claim_score: Some(0.787),
+                construct_present_score: Some(0.08),
+                exception_satisfied_score: None,
+                vetting_status: VettingStatus::Vetted,
+                contested_exhibits: Vec::new(),
+                contested_spans: Vec::new(),
+            };
+            assert!((absent_cleared.folded_compliance_score() - 0.92).abs() < 1e-9);
+
+            let exception_cleared = CanonVettingAssessment {
+                vetting_summary: "Exception #1 satisfied.".to_string(),
+                vetting_score: 0.25,
+                exception_claim_score: Some(0.90),
+                construct_present_score: Some(0.90),
+                exception_satisfied_score: Some(0.96),
+                vetting_status: VettingStatus::Vetted,
+                contested_exhibits: Vec::new(),
+                contested_spans: Vec::new(),
+            };
+            assert!((exception_cleared.folded_compliance_score() - 0.96).abs() < 1e-9);
         }
     }
 

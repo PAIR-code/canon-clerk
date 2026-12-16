@@ -16,6 +16,7 @@
 
 mod decision;
 mod prompts;
+mod scoring;
 mod slices;
 
 use crate::canon::Canon;
@@ -41,6 +42,12 @@ pub const DEFAULT_VET_THRESHOLD: f64 = 0.80;
 /// Default discriminative exception-claim escalation threshold for `vet` (`docs/architecture/nodes/vet.md` §3).
 pub const DEFAULT_VET_EXCEPTION_THRESHOLD: f64 = 0.50;
 
+/// Default conservative low-confidence governed-construct absence clearance threshold for `vet` (`docs/architecture/nodes/vet.md` §3).
+pub const DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD: f64 = 0.20;
+
+/// Default strict high-confidence statute-aware exception-satisfaction clearance threshold for `vet` (`docs/architecture/nodes/vet.md` §3).
+pub const DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD: f64 = 0.90;
+
 /// Default maximum concurrent in-flight per-case vetting calls during `vet`.
 pub const DEFAULT_VET_MAX_CONCURRENT_CALLS: usize = 4;
 
@@ -57,6 +64,10 @@ pub struct VetOptions {
     pub threshold: f64,
     /// Discriminative exception-claim escalation threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_EXCEPTION_THRESHOLD`]).
     pub exception_threshold: f64,
+    /// Discriminative governed-construct absence clearance threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD`]).
+    pub construct_present_threshold: f64,
+    /// Statute-aware exception-satisfaction clearance threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD`]).
+    pub exception_satisfied_threshold: f64,
     /// Per-request timeout ceiling in milliseconds (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`]).
     pub timeout_ms: u64,
     /// Optional maximum concurrent in-flight per-case vetting calls (`>= 1`; defaults to [`DEFAULT_VET_MAX_CONCURRENT_CALLS`]).
@@ -70,6 +81,8 @@ impl Default for VetOptions {
         Self {
             threshold: DEFAULT_VET_THRESHOLD,
             exception_threshold: DEFAULT_VET_EXCEPTION_THRESHOLD,
+            construct_present_threshold: DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD,
+            exception_satisfied_threshold: DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD,
             timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
             max_concurrent_calls: None,
             diff_head_lines: DEFAULT_DIFF_HEAD_LINES,
@@ -171,14 +184,27 @@ impl From<ProviderError> for VetError {
 
 struct PreparedVettingCase {
     canon_ref: String,
+    exceptions: Vec<String>,
     discriminative_plan: DiscriminativeCasePlan,
 }
 
-fn validate_vet_options(options: &VetOptions) -> Result<(f64, f64), VetError> {
+struct ValidatedVetThresholds {
+    threshold: f64,
+    exception_threshold: f64,
+    construct_present_threshold: f64,
+    exception_satisfied_threshold: f64,
+}
+
+fn validate_vet_options(options: &VetOptions) -> Result<ValidatedVetThresholds, VetError> {
     let threshold = normalize_vetting_score(options.threshold)
         .map_err(|detail| VetError::InvalidThreshold { detail })?;
     let exception_threshold = normalize_vetting_score(options.exception_threshold)
         .map_err(|detail| VetError::InvalidThreshold { detail })?;
+    let construct_present_threshold = normalize_vetting_score(options.construct_present_threshold)
+        .map_err(|detail| VetError::InvalidThreshold { detail })?;
+    let exception_satisfied_threshold =
+        normalize_vetting_score(options.exception_satisfied_threshold)
+            .map_err(|detail| VetError::InvalidThreshold { detail })?;
     if options.max_concurrent_calls == Some(0) {
         return Err(VetError::InvalidConcurrency {
             detail: format!(
@@ -186,7 +212,23 @@ fn validate_vet_options(options: &VetOptions) -> Result<(f64, f64), VetError> {
             ),
         });
     }
-    Ok((threshold, exception_threshold))
+    Ok(ValidatedVetThresholds {
+        threshold,
+        exception_threshold,
+        construct_present_threshold,
+        exception_satisfied_threshold,
+    })
+}
+
+fn attach_vet_thresholds(
+    vetting: CaseloadVetting,
+    thresholds: &ValidatedVetThresholds,
+) -> CaseloadVetting {
+    vetting
+        .with_threshold(thresholds.threshold)
+        .with_exception_threshold(thresholds.exception_threshold)
+        .with_construct_present_threshold(thresholds.construct_present_threshold)
+        .with_exception_satisfied_threshold(thresholds.exception_satisfied_threshold)
 }
 
 /// Executes the pure `vet` domain stage against an in-memory [`WorkspaceSnapshot`] and
@@ -197,7 +239,7 @@ pub fn execute_vet(
     workspace: &WorkspaceSnapshot,
     provider: &dyn StructuredModelProvider,
 ) -> Result<Caseload, VetError> {
-    let (threshold, exception_threshold) = validate_vet_options(options)?;
+    let thresholds = validate_vet_options(options)?;
 
     if caseload.vetting.is_some() {
         return Ok(caseload);
@@ -222,11 +264,10 @@ pub fn execute_vet(
         .as_ref()
         .ok_or(VetError::MissingEvidence)?;
     if evidence.active_cases.is_empty() {
-        return Ok(caseload.with_vetting(
-            CaseloadVetting::default()
-                .with_threshold(threshold)
-                .with_exception_threshold(exception_threshold),
-        ));
+        return Ok(caseload.with_vetting(attach_vet_thresholds(
+            CaseloadVetting::default(),
+            &thresholds,
+        )));
     }
 
     let mut active_entries = Vec::new();
@@ -245,11 +286,10 @@ pub fn execute_vet(
     }
 
     if active_entries.is_empty() {
-        return Ok(caseload.with_vetting(
-            CaseloadVetting::default()
-                .with_threshold(threshold)
-                .with_exception_threshold(exception_threshold),
-        ));
+        return Ok(caseload.with_vetting(attach_vet_thresholds(
+            CaseloadVetting::default(),
+            &thresholds,
+        )));
     }
 
     let node_cfg = caseload
@@ -279,19 +319,20 @@ pub fn execute_vet(
         &prepared_cases,
         &decision::DiscriminativeVetParams {
             vet_model: &node_cfg.model,
-            threshold,
-            exception_threshold,
+            threshold: thresholds.threshold,
+            exception_threshold: thresholds.exception_threshold,
+            construct_present_threshold: thresholds.construct_present_threshold,
+            exception_satisfied_threshold: thresholds.exception_satisfied_threshold,
             concurrency_limit,
             timeout_ms: options.timeout_ms,
         },
         provider,
     )?;
 
-    Ok(caseload.with_vetting(
-        CaseloadVetting::from_cases(cases)
-            .with_threshold(threshold)
-            .with_exception_threshold(exception_threshold),
-    ))
+    Ok(caseload.with_vetting(attach_vet_thresholds(
+        CaseloadVetting::from_cases(cases),
+        &thresholds,
+    )))
 }
 
 fn prepare_vetting_cases<'a>(
@@ -318,6 +359,7 @@ fn prepare_vetting_cases<'a>(
             );
             PreparedVettingCase {
                 canon_ref,
+                exceptions: canon.exceptions.clone(),
                 discriminative_plan,
             }
         })
@@ -424,8 +466,14 @@ mod tests {
                 let fallback = if key == "claims_exception"
                     || key.starts_with("file_exception:")
                     || key.starts_with("span_exception:")
+                    || key.starts_with("exception_satisfied:")
+                    || key.starts_with("file_exception_satisfied:")
                 {
                     0.05
+                } else if key == "governed_construct_present"
+                    || key.starts_with("file_construct_present:")
+                {
+                    0.95
                 } else {
                     default_score
                 };
@@ -1072,8 +1120,8 @@ mod tests {
             );
             assert_eq!(
                 reqs[0].questions.len(),
-                2 * (1 + 8),
-                "fallback slice must retain paired whole-slice + per-file Noul questions"
+                3 * (1 + 8),
+                "fallback slice must retain whole-slice + per-file Noul questions"
             );
 
             let assessment = &out.vetting.unwrap().cases[canon_ref];
@@ -1181,7 +1229,7 @@ mod tests {
                     .any(|k| k.starts_with("span:") || k.starts_with("span_exception:")),
                 "char-budget fallback slice must not emit per-span Noul questions"
             );
-            assert_eq!(reqs[0].questions.len(), 2 * (1 + 2));
+            assert_eq!(reqs[0].questions.len(), 3 * (1 + 2));
 
             let assessment = &out.vetting.unwrap().cases[canon_ref];
             assert_eq!(assessment.vetting_status, VettingStatus::Contested);
@@ -1317,6 +1365,527 @@ mod tests {
                 err,
                 VetError::Provider(ProviderError::SchemaDecode { .. })
             ));
+        }
+
+        #[test]
+        fn test_construct_absent_clears_case_even_with_low_direct_and_high_exception_claim() {
+            let canon_ref = ".canons/cli/stage-qualified-flags.md";
+            let ws = WorkspaceSnapshot::new()
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: \"src/**\"\n---\nStage-specific CLI flags MUST be stage-qualified.\n",
+                    &ParseCanonOptions::with_source_ref(canon_ref),
+                )
+                .with_file_content("src/cli/sort.rs", "pub enum SortOrder { Canon, ScoreAsc }\n");
+
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    target_paths: vec!["src/cli/sort.rs".to_string()],
+                    ..CaseloadIntake::default()
+                })
+                .with_discovery(CaseloadDiscovery {
+                    mode: DiscoveryMode::Triggered,
+                    candidate_canons: vec![canon_ref.to_string()],
+                    ..CaseloadDiscovery::default()
+                })
+                .with_validation(CaseloadValidation::default())
+                .with_config(
+                    CaseloadConfig::default()
+                        .with_node_model(HeuristicNode::Vet, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
+                )
+                .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    CanonDocketAssessment {
+                        colorability_summary: "docketed".to_string(),
+                        colorability_score: 0.90,
+                        colorability_status: ColorabilityStatus::Docketed,
+                    },
+                )])))
+                .with_evidence(CaseloadEvidence::from_exhibits(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    vec![ExhibitAssessment {
+                        file_path: "src/cli/sort.rs".to_string(),
+                        admissibility_summary: "admitted".to_string(),
+                        admissibility_score: 0.85,
+                        admissibility_status: AdmissibilityStatus::Admitted,
+                    }],
+                )])));
+
+            let mut provider = MockVetProvider::empty();
+            provider
+                .decision_scores
+                .insert(canon_ref.to_string(), 0.103);
+            provider
+                .question_scores
+                .insert("claims_exception".to_string(), 0.787);
+            provider
+                .question_scores
+                .insert("file_exception:src/cli/sort.rs".to_string(), 0.787);
+            provider
+                .question_scores
+                .insert("governed_construct_present".to_string(), 0.08);
+            provider
+                .question_scores
+                .insert("file_construct_present:src/cli/sort.rs".to_string(), 0.08);
+
+            let out = execute_vet(&VetOptions::default(), caseload, &ws, &provider)
+                .expect("construct-absent vet");
+            let reqs = provider.decision_requests.lock().unwrap();
+            assert_eq!(reqs.len(), 1);
+            assert!(
+                !reqs[0]
+                    .questions
+                    .keys()
+                    .any(|k| k.contains("exception_satisfied")),
+                "zero-exception canon must omit exception_satisfied nouls"
+            );
+
+            let vetting = out.vetting.expect("vetting");
+            assert_eq!(
+                vetting.construct_present_threshold,
+                Some(DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD)
+            );
+            assert_eq!(
+                vetting.exception_satisfied_threshold,
+                Some(DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD)
+            );
+            let assessment = &vetting.cases[canon_ref];
+            assert_eq!(assessment.vetting_status, VettingStatus::Vetted);
+            assert_eq!(assessment.construct_present_score, Some(0.08));
+            assert_eq!(assessment.exception_satisfied_score, None);
+            assert!(
+                assessment
+                    .vetting_summary
+                    .contains("governed construct absent"),
+                "summary must surface construct-absence provenance: {}",
+                assessment.vetting_summary
+            );
+        }
+
+        #[test]
+        fn test_zero_exception_canon_hard_disables_exception_satisfied_even_if_provider_injects_score()
+         {
+            struct RogueExceptionScoreProvider;
+            impl StructuredModelProvider for RogueExceptionScoreProvider {
+                fn generate_structured(
+                    &self,
+                    _request: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    unreachable!("discriminative vet must not call generate_structured")
+                }
+
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    assert!(
+                        !request
+                            .questions
+                            .keys()
+                            .any(|k| k.contains("exception_satisfied")),
+                        "zero-exception canon must never request exception_satisfied nouls"
+                    );
+                    let mut scores = BTreeMap::new();
+                    for key in request.questions.keys() {
+                        let val = if key == "claims_exception"
+                            || key.starts_with("file_exception:")
+                            || key.starts_with("span_exception:")
+                        {
+                            0.85
+                        } else {
+                            0.92
+                        };
+                        scores.insert(key.clone(), val);
+                    }
+                    // Inject an unsolicited high exception_satisfied score to verify hard-disabling.
+                    scores.insert("exception_satisfied:0".to_string(), 0.99);
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "gemini-decision-2".to_string(),
+                        latency_ms: 12,
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+
+            let (ws, caseload) = sample_fixture(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
+            let out = execute_vet(
+                &VetOptions::default(),
+                caseload,
+                &ws,
+                &RogueExceptionScoreProvider,
+            )
+            .expect("zero-exception hardened vet");
+            let vetting = out.vetting.expect("vetting");
+            for assessment in vetting.cases.values() {
+                assert_eq!(assessment.vetting_status, VettingStatus::Contested);
+                assert_eq!(assessment.exception_satisfied_score, None);
+            }
+        }
+
+        #[test]
+        fn test_statute_aware_per_clause_exception_satisfied_takes_max_and_enforces_high_bar() {
+            let canon_ref = ".canons/docs/no-unverified-constants.md";
+            let canon_md = "\
+---\n\
+trigger-policy-chain:\n\
+  - allow: \"docs/**\"\n\
+---\n\
+Architecture docs MUST NOT embed unverified numeric constants.\n\n\
+Exception: Constants MAY appear in a generated parity-tested table.\n\n\
+Exception: Well-known protocol constants (such as HTTP 400 or exit code 2) MAY be cited directly.\n";
+
+            let ws = WorkspaceSnapshot::new()
+                .with_canon_markdown(canon_md, &ParseCanonOptions::with_source_ref(canon_ref))
+                .with_file_content(
+                    "docs/architecture/vet.md",
+                    "HTTP 400 fails fast with exit code 2.\n",
+                );
+
+            let make_caseload =
+                || {
+                    Caseload::new()
+                        .with_intake(CaseloadIntake {
+                            target_paths: vec!["docs/architecture/vet.md".to_string()],
+                            ..CaseloadIntake::default()
+                        })
+                        .with_discovery(CaseloadDiscovery {
+                            mode: DiscoveryMode::Triggered,
+                            candidate_canons: vec![canon_ref.to_string()],
+                            ..CaseloadDiscovery::default()
+                        })
+                        .with_validation(CaseloadValidation::default())
+                        .with_config(CaseloadConfig::default().with_node_model(
+                            HeuristicNode::Vet,
+                            DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
+                        ))
+                        .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
+                            canon_ref.to_string(),
+                            CanonDocketAssessment {
+                                colorability_summary: "docketed".to_string(),
+                                colorability_score: 0.95,
+                                colorability_status: ColorabilityStatus::Docketed,
+                            },
+                        )])))
+                        .with_evidence(CaseloadEvidence::from_exhibits(BTreeMap::from([(
+                            canon_ref.to_string(),
+                            vec![ExhibitAssessment {
+                                file_path: "docs/architecture/vet.md".to_string(),
+                                admissibility_summary: "admitted".to_string(),
+                                admissibility_score: 0.95,
+                                admissibility_status: AdmissibilityStatus::Admitted,
+                            }],
+                        )])))
+                };
+
+            // Case A: Clause #2 clears at 0.94 >= 0.90 while Clause #1 is 0.12 -> Vetted via max.
+            let mut provider = MockVetProvider::empty();
+            provider.decision_scores.insert(canon_ref.to_string(), 0.20);
+            provider
+                .question_scores
+                .insert("claims_exception".to_string(), 0.88);
+            provider
+                .question_scores
+                .insert("file_exception:docs/architecture/vet.md".to_string(), 0.88);
+            provider
+                .question_scores
+                .insert("exception_satisfied:0".to_string(), 0.12);
+            provider
+                .question_scores
+                .insert("exception_satisfied:1".to_string(), 0.94);
+            provider.question_scores.insert(
+                "file_exception_satisfied:0:docs/architecture/vet.md".to_string(),
+                0.12,
+            );
+            provider.question_scores.insert(
+                "file_exception_satisfied:1:docs/architecture/vet.md".to_string(),
+                0.94,
+            );
+
+            let out = execute_vet(&VetOptions::default(), make_caseload(), &ws, &provider)
+                .expect("per-clause exception vet");
+            let reqs = provider.decision_requests.lock().unwrap();
+            assert!(
+                reqs[0].questions["exception_satisfied:0"]
+                    .contains("generated parity-tested table")
+            );
+            assert!(reqs[0].questions["exception_satisfied:1"].contains("HTTP 400 or exit code 2"));
+            assert!(
+                !reqs[0]
+                    .questions
+                    .keys()
+                    .any(|k| k.starts_with("span_exception_satisfied")),
+                "per-clause exception_satisfied must not be emitted at span granularity"
+            );
+
+            let assessment = &out.vetting.expect("vetting").cases[canon_ref];
+            assert_eq!(assessment.vetting_status, VettingStatus::Vetted);
+            assert_eq!(assessment.exception_satisfied_score, Some(0.94));
+            assert!(
+                assessment
+                    .vetting_summary
+                    .contains("Exception #2 satisfied"),
+                "summary must identify the winning exception clause: {}",
+                assessment.vetting_summary
+            );
+
+            // Case B: Max clause score 0.85 < 0.90 -> remains Contested.
+            let mut below_bar = MockVetProvider::empty();
+            below_bar
+                .decision_scores
+                .insert(canon_ref.to_string(), 0.20);
+            below_bar
+                .question_scores
+                .insert("claims_exception".to_string(), 0.88);
+            below_bar
+                .question_scores
+                .insert("file_exception:docs/architecture/vet.md".to_string(), 0.88);
+            below_bar
+                .question_scores
+                .insert("exception_satisfied:0".to_string(), 0.12);
+            below_bar
+                .question_scores
+                .insert("exception_satisfied:1".to_string(), 0.85);
+            below_bar.question_scores.insert(
+                "file_exception_satisfied:0:docs/architecture/vet.md".to_string(),
+                0.12,
+            );
+            below_bar.question_scores.insert(
+                "file_exception_satisfied:1:docs/architecture/vet.md".to_string(),
+                0.85,
+            );
+
+            let contested_out =
+                execute_vet(&VetOptions::default(), make_caseload(), &ws, &below_bar)
+                    .expect("below-bar exception vet");
+            let contested = &contested_out.vetting.expect("vetting").cases[canon_ref];
+            assert_eq!(contested.vetting_status, VettingStatus::Contested);
+            assert_eq!(contested.exception_satisfied_score, Some(0.85));
+        }
+
+        #[test]
+        fn test_per_file_construct_absent_and_exception_satisfied_prune_clean_files() {
+            let canon_ref = ".canons/core/no-unwrap.md";
+            let canon_md = "\
+---\n\
+trigger-policy-chain:\n\
+  - allow: \"src/**\"\n\
+---\n\
+Production code MUST NOT call unwrap.\n\n\
+Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
+
+            let ws = WorkspaceSnapshot::new()
+                .with_canon_markdown(canon_md, &ParseCanonOptions::with_source_ref(canon_ref))
+                .with_file_content("src/absent.rs", "pub const VERSION: &str = \"1\";\n")
+                .with_file_content(
+                    "src/excused.rs",
+                    "#[cfg(test)] mod tests { fn t() { Some(1).unwrap(); } }\n",
+                )
+                .with_file_content("src/violator.rs", "pub fn bad() { Some(1).unwrap(); }\n");
+
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    target_paths: vec![
+                        "src/absent.rs".to_string(),
+                        "src/excused.rs".to_string(),
+                        "src/violator.rs".to_string(),
+                    ],
+                    ..CaseloadIntake::default()
+                })
+                .with_discovery(CaseloadDiscovery {
+                    mode: DiscoveryMode::Triggered,
+                    candidate_canons: vec![canon_ref.to_string()],
+                    ..CaseloadDiscovery::default()
+                })
+                .with_validation(CaseloadValidation::default())
+                .with_config(
+                    CaseloadConfig::default()
+                        .with_node_model(HeuristicNode::Vet, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
+                )
+                .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    CanonDocketAssessment {
+                        colorability_summary: "docketed".to_string(),
+                        colorability_score: 0.95,
+                        colorability_status: ColorabilityStatus::Docketed,
+                    },
+                )])))
+                .with_evidence(CaseloadEvidence::from_exhibits(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    vec![
+                        ExhibitAssessment {
+                            file_path: "src/absent.rs".to_string(),
+                            admissibility_summary: "admitted".to_string(),
+                            admissibility_score: 0.90,
+                            admissibility_status: AdmissibilityStatus::Admitted,
+                        },
+                        ExhibitAssessment {
+                            file_path: "src/excused.rs".to_string(),
+                            admissibility_summary: "admitted".to_string(),
+                            admissibility_score: 0.90,
+                            admissibility_status: AdmissibilityStatus::Admitted,
+                        },
+                        ExhibitAssessment {
+                            file_path: "src/violator.rs".to_string(),
+                            admissibility_summary: "admitted".to_string(),
+                            admissibility_score: 0.95,
+                            admissibility_status: AdmissibilityStatus::Admitted,
+                        },
+                    ],
+                )])));
+
+            let mut provider = MockVetProvider::empty();
+            provider.decision_scores.insert(canon_ref.to_string(), 0.15);
+            provider
+                .question_scores
+                .insert("file_construct_present:src/absent.rs".to_string(), 0.05);
+            provider.question_scores.insert(
+                "file_exception_satisfied:0:src/excused.rs".to_string(),
+                0.95,
+            );
+            provider
+                .question_scores
+                .insert("file:src/violator.rs".to_string(), 0.12);
+
+            let out = execute_vet(&VetOptions::default(), caseload, &ws, &provider)
+                .expect("per-file pruning vet");
+            let assessment = &out.vetting.expect("vetting").cases[canon_ref];
+            assert_eq!(assessment.vetting_status, VettingStatus::Contested);
+            assert_eq!(
+                assessment.contested_exhibits,
+                vec!["src/violator.rs".to_string()],
+                "construct-absent and exception-satisfied files must be pruned from contested_exhibits"
+            );
+        }
+
+        #[test]
+        fn test_multi_slice_exception_satisfied_does_not_mask_unexcused_violation_in_other_slice() {
+            let canon_ref = ".canons/core/no-unwrap.md";
+            let canon_md = "\
+---\n\
+trigger-policy-chain:\n\
+  - allow: \"src/**\"\n\
+---\n\
+Production code MUST NOT call unwrap.\n\n\
+Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
+
+            // Size two files so `typesafe:jev-*` (64k batch budget) splits them into 2 slices.
+            let pad = "a".repeat(38_000);
+            let slice_a = format!("pub fn bad() {{ let _s = \"{pad}\"; Some(1).unwrap(); }}\n");
+            let slice_b = format!(
+                "#[cfg(test)] mod tests {{ fn ok() {{ let _s = \"{pad}\"; Some(1).unwrap(); }} }}\n"
+            );
+
+            let ws = WorkspaceSnapshot::new()
+                .with_canon_markdown(canon_md, &ParseCanonOptions::with_source_ref(canon_ref))
+                .with_file_content("src/slice_a.rs", &slice_a)
+                .with_file_content("src/slice_b.rs", &slice_b);
+
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    target_paths: vec!["src/slice_a.rs".to_string(), "src/slice_b.rs".to_string()],
+                    ..CaseloadIntake::default()
+                })
+                .with_discovery(CaseloadDiscovery {
+                    mode: DiscoveryMode::Triggered,
+                    candidate_canons: vec![canon_ref.to_string()],
+                    ..CaseloadDiscovery::default()
+                })
+                .with_validation(CaseloadValidation::default())
+                .with_config(
+                    CaseloadConfig::default()
+                        .with_node_model(HeuristicNode::Vet, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL),
+                )
+                .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    CanonDocketAssessment {
+                        colorability_summary: "docketed".to_string(),
+                        colorability_score: 0.95,
+                        colorability_status: ColorabilityStatus::Docketed,
+                    },
+                )])))
+                .with_evidence(CaseloadEvidence::from_exhibits(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    vec![
+                        ExhibitAssessment {
+                            file_path: "src/slice_a.rs".to_string(),
+                            admissibility_summary: "slice a".to_string(),
+                            admissibility_score: 0.95,
+                            admissibility_status: AdmissibilityStatus::Admitted,
+                        },
+                        ExhibitAssessment {
+                            file_path: "src/slice_b.rs".to_string(),
+                            admissibility_summary: "slice b".to_string(),
+                            admissibility_score: 0.95,
+                            admissibility_status: AdmissibilityStatus::Admitted,
+                        },
+                    ],
+                )])));
+
+            struct TwoSliceExceptionProvider;
+            impl StructuredModelProvider for TwoSliceExceptionProvider {
+                fn generate_structured(
+                    &self,
+                    _request: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    unreachable!("discriminative vet must not call generate_structured")
+                }
+
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    let is_slice_b = request.state.contains("src/slice_b.rs")
+                        && !request.state.contains("pub fn bad()");
+                    let mut scores = BTreeMap::new();
+                    for key in request.questions.keys() {
+                        let val = if key == "governed_construct_present"
+                            || key.starts_with("file_construct_present:")
+                        {
+                            0.95
+                        } else if key == "claims_exception"
+                            || key.starts_with("file_exception:")
+                            || key.starts_with("span_exception:")
+                        {
+                            if is_slice_b { 0.90 } else { 0.05 }
+                        } else if key.starts_with("exception_satisfied:")
+                            || key.starts_with("file_exception_satisfied:")
+                        {
+                            if is_slice_b { 0.96 } else { 0.08 }
+                        } else if is_slice_b {
+                            0.25
+                        } else {
+                            0.15
+                        };
+                        scores.insert(key.clone(), val);
+                    }
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "jev-2-flash".to_string(),
+                        latency_ms: 15,
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+
+            let out = execute_vet(
+                &VetOptions::default(),
+                caseload,
+                &ws,
+                &TwoSliceExceptionProvider,
+            )
+            .expect("multi-slice non-masking vet");
+            let assessment = &out.vetting.expect("vetting").cases[canon_ref];
+            assert_eq!(
+                assessment.vetting_status,
+                VettingStatus::Contested,
+                "verified exception in slice 2 must not mask unexcused violation in slice 1"
+            );
+            assert_eq!(assessment.exception_satisfied_score, Some(0.08));
+            assert_eq!(
+                assessment.contested_exhibits,
+                vec!["src/slice_a.rs".to_string()],
+                "slice 2 cleared via verified exception so only slice 1 remains contested"
+            );
         }
     }
 }

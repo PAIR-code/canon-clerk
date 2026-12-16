@@ -127,13 +127,16 @@ fn partition_vetted_and_trial_refs<'a>(
                 .vetted_cases
                 .iter()
                 .filter_map(|canon_ref| {
-                    vt.cases.get(canon_ref).map(|a| CanonAdjudication {
-                        canon_path: canon_ref.clone(),
-                        compliance_summary: a.vetting_summary.clone(),
-                        compliance_score: a.vetting_score,
-                        status: VerdictStatus::from_score(a.vetting_score, threshold),
-                        remediation: None,
-                        annotations: Vec::new(),
+                    vt.cases.get(canon_ref).map(|a| {
+                        let compliance_score = a.folded_compliance_score();
+                        CanonAdjudication {
+                            canon_path: canon_ref.clone(),
+                            compliance_summary: a.vetting_summary.clone(),
+                            compliance_score,
+                            status: VerdictStatus::from_score(compliance_score, threshold),
+                            remediation: None,
+                            annotations: Vec::new(),
+                        }
                     })
                 })
                 .collect();
@@ -859,6 +862,8 @@ mod tests {
                         .to_string(),
                     vetting_score: 0.96,
                     exception_claim_score: None,
+                    construct_present_score: None,
+                    exception_satisfied_score: None,
                     vetting_status: VettingStatus::Vetted,
                     contested_exhibits: Vec::new(),
                     contested_spans: Vec::new(),
@@ -870,6 +875,8 @@ mod tests {
                     vetting_summary: "Contested: missing README update.".to_string(),
                     vetting_score: 0.14,
                     exception_claim_score: None,
+                    construct_present_score: None,
+                    exception_satisfied_score: None,
                     vetting_status: VettingStatus::Contested,
                     contested_exhibits: Vec::new(),
                     contested_spans: Vec::new(),
@@ -919,6 +926,8 @@ mod tests {
                         vetting_summary: "Vetted.".to_string(),
                         vetting_score: 0.95,
                         exception_claim_score: None,
+                        construct_present_score: None,
+                        exception_satisfied_score: None,
                         vetting_status: VettingStatus::Vetted,
                         contested_exhibits: Vec::new(),
                         contested_spans: Vec::new(),
@@ -933,6 +942,50 @@ mod tests {
                 .expect("all-vetted short-circuit");
             assert!(zero_provider.captured_requests().is_empty());
             assert_eq!(clean.verdict.expect("verdict").passed_count(), 2);
+        }
+
+        #[test]
+        fn test_audit_folds_construct_absent_and_exception_satisfied_vetted_cases_as_pass() {
+            let ws = sample_workspace();
+            let mut vetting_cases = BTreeMap::new();
+            vetting_cases.insert(
+                ".canons/cli/cli-flags-kebab-case.canon.md".to_string(),
+                CanonVettingAssessment {
+                    vetting_summary: "Prima facie compliant (governed construct absent)."
+                        .to_string(),
+                    vetting_score: 0.103,
+                    exception_claim_score: Some(0.787),
+                    construct_present_score: Some(0.08),
+                    exception_satisfied_score: None,
+                    vetting_status: VettingStatus::Vetted,
+                    contested_exhibits: Vec::new(),
+                    contested_spans: Vec::new(),
+                },
+            );
+            vetting_cases.insert(
+                ".canons/readme/feat-updates-readme.canon.md".to_string(),
+                CanonVettingAssessment {
+                    vetting_summary: "Prima facie compliant (Exception #1 satisfied).".to_string(),
+                    vetting_score: 0.25,
+                    exception_claim_score: Some(0.88),
+                    construct_present_score: Some(0.90),
+                    exception_satisfied_score: Some(0.96),
+                    vetting_status: VettingStatus::Vetted,
+                    contested_exhibits: Vec::new(),
+                    contested_spans: Vec::new(),
+                },
+            );
+
+            let mut caseload =
+                sample_admitted_caseload().with_vetting(CaseloadVetting::from_cases(vetting_cases));
+            caseload.config = None;
+            let zero_provider = RoutingAuditProvider::empty();
+            let out = execute_audit(&AuditOptions::default(), caseload, &ws, &zero_provider)
+                .expect("audit fold-forward of construct-absent and exception-satisfied cases");
+            assert!(zero_provider.captured_requests().is_empty());
+            let verdict = out.verdict.expect("verdict");
+            assert_eq!(verdict.passed_count(), 2);
+            assert_eq!(verdict.failed_count(), 0);
         }
 
         struct DualStageMockProvider {
@@ -952,11 +1005,26 @@ mod tests {
                 } else {
                     0.94
                 };
+                let mut scores = BTreeMap::new();
+                for key in request.questions.keys() {
+                    let val = if key == "governed_construct_present"
+                        || key.starts_with("file_construct_present:")
+                    {
+                        0.95
+                    } else if key == "claims_exception"
+                        || key.starts_with("file_exception:")
+                        || key.starts_with("span_exception:")
+                        || key.starts_with("exception_satisfied:")
+                        || key.starts_with("file_exception_satisfied:")
+                    {
+                        0.05
+                    } else {
+                        score
+                    };
+                    scores.insert(key.clone(), val);
+                }
                 Ok(DecisionResponse {
-                    scores: BTreeMap::from([
-                        ("compliant".to_string(), score),
-                        ("claims_exception".to_string(), 0.05),
-                    ]),
+                    scores,
                     resolved_model: "jev-1.14.0".to_string(),
                     latency_ms: 40,
                     usage: TokenUsage {
@@ -1441,6 +1509,8 @@ mod tests {
                     vetting_summary: "Localized unwrap violation.".to_string(),
                     vetting_score: 0.12,
                     exception_claim_score: None,
+                    construct_present_score: None,
+                    exception_satisfied_score: None,
                     vetting_status: VettingStatus::Contested,
                     contested_exhibits: Vec::new(),
                     contested_spans: vec![ContestedSpan {
