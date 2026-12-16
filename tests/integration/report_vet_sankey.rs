@@ -23,16 +23,15 @@ fn fixture_path() -> PathBuf {
         .join("caseload-vet-truth-table.json")
 }
 
-#[test]
-fn test_vet_truth_table_fixture_projects_all_24_cases_into_five_sankey_buckets() {
-    let fixture = fixture_path();
-    assert!(
-        fixture.is_file(),
-        "expected committed fixture at {}",
-        fixture.display()
-    );
+fn assert_funnel_fields(funnel: &Value, expected: &[(&str, u64)]) {
+    for &(field, count) in expected {
+        assert_eq!(funnel[field], count, "unexpected funnel.{field}");
+    }
+}
 
-    // 1. Verify structured JSON projection (--json) and exact 24-case counts.
+#[test]
+fn test_vet_truth_table_fixture_json_funnel_counts() {
+    let fixture = fixture_path();
     let json_out = hermetic_command()
         .args(["report", fixture.to_str().expect("utf8 path"), "--json"])
         .output()
@@ -46,49 +45,43 @@ fn test_vet_truth_table_fixture_projects_all_24_cases_into_five_sankey_buckets()
         serde_json::from_slice(&json_out.stdout).expect("valid ReportModel JSON on stdout");
 
     let canons = model["canons"].as_array().expect("canons array");
-    assert_eq!(
-        canons.len(),
-        24,
-        "fixture must contain all 24 truth-table cases"
-    );
-    let with_exception_clause = canons
+    let with_exception = canons
         .iter()
         .filter(|c| {
             c.get("vet_exception_satisfied_score")
                 .is_some_and(|v| !v.is_null())
         })
         .count();
-    let without_exception_clause = canons.len() - with_exception_clause;
-    assert_eq!(
-        with_exception_clause, 16,
-        "16 cases declare Exception clauses"
-    );
-    assert_eq!(
-        without_exception_clause, 8,
-        "8 cases omit Exception clauses"
-    );
+    assert_eq!((canons.len(), with_exception), (24, 16));
 
-    let funnel = &model["funnel"];
-    assert_eq!(funnel["corpus_count"], 30);
-    assert_eq!(funnel["untriggered"], 6);
-    assert_eq!(funnel["candidates"], 24);
-    assert_eq!(funnel["docketed"], 24);
-    assert_eq!(funnel["admitted_cases"], 24);
-    assert_eq!(funnel["vetted"], 18);
-    assert_eq!(funnel["contested"], 6);
-    assert_eq!(funnel["vet_insufficient_evidence"], 2);
-    assert_eq!(funnel["vet_unverified_exception"], 4);
-    assert_eq!(funnel["vet_prima_facie_compliant"], 3);
-    assert_eq!(funnel["vet_exception_satisfied"], 3);
-    assert_eq!(funnel["vet_de_facto_compliant"], 12);
-    assert_eq!(funnel["audit_passed"], 3);
-    assert_eq!(funnel["audit_failed"], 3);
-    assert_eq!(funnel["audit_insufficient_passed"], 1);
-    assert_eq!(funnel["audit_insufficient_failed"], 1);
-    assert_eq!(funnel["audit_exception_passed"], 2);
-    assert_eq!(funnel["audit_exception_failed"], 2);
+    assert_funnel_fields(
+        &model["funnel"],
+        &[
+            ("corpus_count", 30),
+            ("untriggered", 6),
+            ("candidates", 24),
+            ("docketed", 24),
+            ("admitted_cases", 24),
+            ("vetted", 18),
+            ("contested", 6),
+            ("vet_insufficient_evidence", 2),
+            ("vet_unverified_exception", 4),
+            ("vet_prima_facie_compliant", 3),
+            ("vet_exception_satisfied", 3),
+            ("vet_de_facto_compliant", 12),
+            ("audit_passed", 3),
+            ("audit_failed", 3),
+            ("audit_insufficient_passed", 1),
+            ("audit_insufficient_failed", 1),
+            ("audit_exception_passed", 2),
+            ("audit_exception_failed", 2),
+        ],
+    );
+}
 
-    // 2. Verify self-contained HTML Sankey renders all 5 vet bars, semantic colors, and 4 audit ribbons.
+#[test]
+fn test_vet_truth_table_fixture_html_sankey_bars_and_links() {
+    let fixture = fixture_path();
     let html_out = hermetic_command()
         .args(["report", fixture.to_str().expect("utf8 path")])
         .output()
@@ -100,21 +93,17 @@ fn test_vet_truth_table_fixture_projects_all_24_cases_into_five_sankey_buckets()
     );
     let html = String::from_utf8(html_out.stdout).expect("utf8 html");
     assert!(html.contains("aria-label=\"Caseload Sieve Sankey\""));
-    for label in [
+    for needle in [
         ">insufficient evidence<",
         ">unverified exception<",
         ">prima facie compliant<",
         ">exception satisfied<",
         ">de facto compliant<",
-    ] {
-        assert!(html.contains(label), "HTML Sankey missing vet bar {label}");
-    }
-    for tip in [
         "1 insufficient-evidence trial(s) failed compliance",
         "1 insufficient-evidence trial(s) passed compliance",
         "2 unverified-exception trial(s) failed compliance",
         "2 unverified-exception trial(s) passed compliance",
     ] {
-        assert!(html.contains(tip), "HTML Sankey missing audit link {tip}");
+        assert!(html.contains(needle), "HTML Sankey missing {needle}");
     }
 }

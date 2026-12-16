@@ -24,6 +24,7 @@ mod project;
 mod svg_charts;
 mod svg_polarization_data;
 mod svg_sankey;
+mod svg_sankey_data;
 mod svg_telemetry_charts;
 mod telemetry_join;
 
