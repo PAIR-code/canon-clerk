@@ -4,7 +4,9 @@ trigger-policy-chain:
 tags:
   - canon-authoring
 ---
-A canon Markdown body MUST NOT repeat or paraphrase the invariant established by its filename or heading unless introducing qualifying constraints.
+A canon Markdown body MUST NOT repeat or paraphrase the invariant established by its filename or heading.
+
+Exception: A canon body MAY restate the invariant IFF it introduces qualifying constraints or scope boundaries not expressed in the filename or heading.
 
 Precedent: Canon Format Specification (§4.2.8).
 
