@@ -167,6 +167,8 @@ fn project_canon(
     let vt = caseload.vetting.as_ref().and_then(|v| v.cases.get(id));
     let vet_score = vt.map(|x| x.vetting_score);
     let vet_exception_score = vt.and_then(|x| x.exception_claim_score);
+    let vet_construct_present_score = vt.and_then(|x| x.construct_present_score);
+    let vet_exception_satisfied_score = vt.and_then(|x| x.exception_satisfied_score);
     let vetted = vt.map(|x| x.vetting_status == VettingStatus::Vetted);
 
     let adj = adjudications.get(id).copied();
@@ -206,6 +208,8 @@ fn project_canon(
         exhibits,
         vet_score,
         vet_exception_score,
+        vet_construct_present_score,
+        vet_exception_satisfied_score,
         vetted,
         audit_score,
         audit_status,

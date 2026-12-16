@@ -22,6 +22,7 @@ mod markdown_sections;
 mod model;
 mod project;
 mod svg_charts;
+mod svg_polarization_data;
 mod svg_sankey;
 mod svg_telemetry_charts;
 mod telemetry_join;
@@ -243,8 +244,8 @@ mod tests {
                 }),
             }];
             let with_tel = render_html(&build_report_model(&caseload, Some(&events)));
-            assert!(with_tel.contains("4. Token Volume by Stage"));
-            assert!(with_tel.contains("5. Effective Burst Rate (TPM) by Stage"));
+            assert!(with_tel.contains("Token Volume by Stage</h2>"));
+            assert!(with_tel.contains("Effective Burst Rate (TPM) by Stage</h2>"));
 
             let without_tel = render_html(&build_report_model(&caseload, None));
             assert!(!without_tel.contains("Token Volume by Stage"));
@@ -569,9 +570,12 @@ mod tests {
 
             caseload.docket = caseload.docket.map(|d| d.with_threshold(0.40));
             caseload.evidence = caseload.evidence.map(|e| e.with_threshold(0.65));
-            caseload.vetting = caseload
-                .vetting
-                .map(|v| v.with_threshold(0.72).with_exception_threshold(0.35));
+            caseload.vetting = caseload.vetting.map(|v| {
+                v.with_threshold(0.72)
+                    .with_exception_threshold(0.35)
+                    .with_construct_present_threshold(0.18)
+                    .with_exception_satisfied_threshold(0.88)
+            });
             caseload.verdict = caseload.verdict.map(|v| v.with_threshold(0.60));
 
             let custom_model = build_report_model(&caseload, None);
@@ -582,9 +586,66 @@ mod tests {
                     admit: 0.65,
                     vet: 0.72,
                     vet_exception: 0.35,
+                    vet_construct_present: 0.18,
+                    vet_exception_satisfied: 0.88,
                     audit: 0.60,
                 }
             );
+        }
+
+        #[test]
+        fn test_html_report_surfaces_construct_present_and_exc_sat_provenance() {
+            let mut caseload = sample_caseload();
+            if let Some(vetting) = caseload.vetting.as_mut() {
+                vetting.cases.insert(
+                    "builtin:test/rule-b".to_string(),
+                    CanonVettingAssessment {
+                        vetting_summary: "Cleared via construct absence.".to_string(),
+                        vetting_score: 0.103,
+                        exception_claim_score: Some(0.04),
+                        construct_present_score: Some(0.08),
+                        exception_satisfied_score: None,
+                        vetting_status: VettingStatus::Vetted,
+                        contested_exhibits: Vec::new(),
+                        contested_spans: Vec::new(),
+                    },
+                );
+                if let Some(case) = vetting.cases.get_mut("builtin:test/rule-a") {
+                    case.vetting_score = 0.25;
+                    case.exception_claim_score = Some(0.85);
+                    case.construct_present_score = Some(0.92);
+                    case.exception_satisfied_score = Some(0.96);
+                    case.vetting_status = VettingStatus::Vetted;
+                }
+            }
+            if let Some(verdict) = caseload.verdict.as_mut() {
+                verdict.adjudications.clear();
+            }
+
+            let model = build_report_model(&caseload, None);
+            let rule_b = model
+                .canons
+                .iter()
+                .find(|c| c.canon_path == "builtin:test/rule-b")
+                .expect("rule-b");
+            assert_eq!(rule_b.vet_construct_present_score, Some(0.08));
+            assert_eq!(rule_b.vet_exception_satisfied_score, None);
+
+            let rule_a = model
+                .canons
+                .iter()
+                .find(|c| c.canon_path == "builtin:test/rule-a")
+                .expect("rule-a");
+            assert_eq!(rule_a.vet_construct_present_score, Some(0.92));
+            assert_eq!(rule_a.vet_exception_satisfied_score, Some(0.96));
+
+            let html = render_html(&model);
+            assert!(html.contains(">present</text>"));
+            assert!(html.contains(">exc sat</text>"));
+            assert!(html.contains("vetted · absent"));
+            assert!(html.contains("vetted · exc sat"));
+            assert!(html.contains("pres 0.08"));
+            assert!(html.contains("pres 0.92 · sat 0.96"));
         }
 
         #[test]
@@ -599,8 +660,9 @@ mod tests {
             }
             let exc_html = render_html(&build_report_model(&caseload, None));
             assert!(exc_html.contains("></span>Exception</span>"));
-            assert!(exc_html.contains(">vet (direct)</text>"));
-            assert!(exc_html.contains(">vet (exc)</text>"));
+            assert!(exc_html.contains("<h2>4. Vet Scores</h2>"));
+            assert!(exc_html.contains(">exception</text>"));
+            assert!(exc_html.contains(">compliant</text>"));
         }
 
         #[test]

@@ -11,7 +11,7 @@ inspect:
 tags:
   - code-comments
 ---
-Public doc comments for functions returning ordered or sortable collections MUST state whether element ordering is guaranteed and by what criterion when callers depend on order.
+Doc comments on exported public API functions returning ordered or sortable collections MUST state whether element ordering is guaranteed and by what criterion when callers depend on order.
 
 Exception: Functions returning inherently unordered sets or maps MAY omit ordering documentation IFF the return type itself conveys unordered iteration semantics.
 
