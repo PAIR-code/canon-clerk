@@ -22,6 +22,7 @@ mod markdown_sections;
 mod model;
 mod project;
 mod svg_charts;
+mod svg_polarization_data;
 mod svg_sankey;
 mod svg_telemetry_charts;
 mod telemetry_join;
@@ -243,8 +244,8 @@ mod tests {
                 }),
             }];
             let with_tel = render_html(&build_report_model(&caseload, Some(&events)));
-            assert!(with_tel.contains("4. Token Volume by Stage"));
-            assert!(with_tel.contains("5. Effective Burst Rate (TPM) by Stage"));
+            assert!(with_tel.contains("Token Volume by Stage</h2>"));
+            assert!(with_tel.contains("Effective Burst Rate (TPM) by Stage</h2>"));
 
             let without_tel = render_html(&build_report_model(&caseload, None));
             assert!(!without_tel.contains("Token Volume by Stage"));
@@ -639,8 +640,8 @@ mod tests {
             assert_eq!(rule_a.vet_exception_satisfied_score, Some(0.96));
 
             let html = render_html(&model);
-            assert!(html.contains(">vet (present)</text>"));
-            assert!(html.contains(">vet (exc sat)</text>"));
+            assert!(html.contains(">present</text>"));
+            assert!(html.contains(">exc sat</text>"));
             assert!(html.contains("vetted · absent"));
             assert!(html.contains("vetted · exc sat"));
             assert!(html.contains("pres 0.08"));
@@ -659,8 +660,9 @@ mod tests {
             }
             let exc_html = render_html(&build_report_model(&caseload, None));
             assert!(exc_html.contains("></span>Exception</span>"));
-            assert!(exc_html.contains(">vet (direct)</text>"));
-            assert!(exc_html.contains(">vet (exc)</text>"));
+            assert!(exc_html.contains("<h2>4. Vet Scores</h2>"));
+            assert!(exc_html.contains(">exception</text>"));
+            assert!(exc_html.contains(">compliant</text>"));
         }
 
         #[test]

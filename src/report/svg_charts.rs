@@ -14,8 +14,10 @@
 
 //! Pure Rust inline SVG score polarization emitter plus XML/formatting helpers.
 
-use super::model::{CanonLifecycle, ReportModel, VetClearance};
-use crate::caseload::VerdictStatus;
+use super::model::ReportModel;
+use super::svg_polarization_data::{
+    PolarizationRow, PolarizationSection, PolarizationStage, collect_polarization_sections,
+};
 use std::fmt::Write as _;
 
 /// Escapes special HTML/XML characters for safe text and attribute interpolation.
@@ -46,89 +48,56 @@ pub(crate) fn short_path(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
 }
 
-const TRACK_INSET_X: f64 = 8.0;
+const TRACK_INSET_X: f64 = 10.0;
 const MAX_DOT_JITTER_Y: f64 = 12.0;
+const SECTION_AXIS_H: f64 = 24.0;
+const ROW_H: f64 = 68.0;
 
-struct ScoreDot {
-    sort_key: (String, String),
-    score: f64,
-    color: &'static str,
-    opacity: &'static str,
-    radius: f64,
-    tip: String,
-    trial_anchor: Option<String>,
+struct RowLayout {
+    top: f64,
+    pad_l: f64,
+    plot_w: f64,
 }
 
-struct PolarizationRow {
-    name: &'static str,
-    sub: String,
-    thresh: f64,
-    left_label: &'static str,
-    right_label: &'static str,
-    dots: Vec<ScoreDot>,
+/// Rendered per-stage score polarization SVG paired with its stage identity and description.
+pub(crate) struct RenderedScoreSection {
+    pub(crate) stage: PolarizationStage,
+    pub(crate) description: String,
+    pub(crate) svg: String,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum VetJointOutcome {
-    Pass(VetClearance),
-    Exception,
-    Active,
+/// Emits one full-width inline `<svg>` strip plot per populated pipeline stage (`docket`, `admit`, `vet`, `audit`).
+pub(crate) fn render_score_sections(model: &ReportModel) -> Vec<RenderedScoreSection> {
+    collect_polarization_sections(model)
+        .into_iter()
+        .map(|section| {
+            let svg = render_single_section_svg(&section);
+            RenderedScoreSection {
+                stage: section.stage,
+                description: section.description,
+                svg,
+            }
+        })
+        .collect()
 }
 
-impl VetJointOutcome {
-    const fn color(self) -> &'static str {
-        match self {
-            Self::Pass(_) => "var(--success)",
-            Self::Exception => "var(--warning)",
-            Self::Active => "var(--chart-1)",
-        }
-    }
-
-    const fn label(self) -> &'static str {
-        match self {
-            Self::Pass(clearance) => clearance.label(),
-            Self::Exception => "exception",
-            Self::Active => "contested",
-        }
-    }
-}
-
-fn classify_vet_outcome(canon: &CanonLifecycle, model: &ReportModel) -> VetJointOutcome {
-    if let Some(clearance) = canon.vet_clearance(&model.thresholds) {
-        return VetJointOutcome::Pass(clearance);
-    }
-    if canon
-        .vet_score
-        .is_some_and(|direct| direct >= model.thresholds.vet)
-        && canon
-            .vet_exception_score
-            .is_some_and(|exc| exc >= model.thresholds.vet_exception)
-    {
-        return VetJointOutcome::Exception;
-    }
-    VetJointOutcome::Active
-}
-
-/// Emits a pure inline `<svg>` multi-stage score polarization strip plot with threshold lines and polarity labels.
-pub(crate) fn render_polarization_svg(model: &ReportModel) -> String {
-    let rows = collect_polarization_rows(model);
-    if rows.is_empty() {
-        return "<p class=\"sub\">No heuristic stage scores present in this Caseload.</p>"
-            .to_string();
-    }
-    let width = 540.0_f64;
-    let pad_l = 96.0_f64;
+fn render_single_section_svg(section: &PolarizationSection) -> String {
+    let width = 720.0_f64;
+    let pad_l = 108.0_f64;
     let pad_r = 18.0_f64;
-    let pad_t = 16.0_f64;
-    let pad_b = 32.0_f64;
-    let row_h = 62.0_f64;
-    let height = pad_t + pad_b + (rows.len() as f64) * row_h;
+    let pad_t = 6.0_f64;
+    let pad_b = 4.0_f64;
+    let rows_h = (section.rows.len() as f64) * ROW_H;
+    let height = pad_t + rows_h + SECTION_AXIS_H + pad_b;
     let plot_w = width - pad_l - pad_r;
     let sx = |v: f64| (pad_l + TRACK_INSET_X) + v.clamp(0.0, 1.0) * (plot_w - 2.0 * TRACK_INSET_X);
 
     let mut svg = format!(
-        "<svg viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"Score Polarization\">"
+        "<svg viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"{}\">",
+        section.stage.title()
     );
+    let grid_top = pad_t + 14.0;
+    let grid_bot = pad_t + rows_h - 4.0;
     for tick in [0.0_f64, 0.25, 0.50, 0.75, 1.0] {
         let x = sx(tick);
         let dash = if tick == 0.0 || tick == 1.0 {
@@ -138,50 +107,51 @@ pub(crate) fn render_polarization_svg(model: &ReportModel) -> String {
         };
         let _ = write!(
             svg,
-            "<line x1=\"{x:.1}\" y1=\"{pad_t:.1}\" x2=\"{x:.1}\" y2=\"{:.1}\" stroke=\"var(--border)\" stroke-width=\"1\"{dash} />",
-            height - pad_b
+            "<line x1=\"{x:.1}\" y1=\"{grid_top:.1}\" x2=\"{x:.1}\" y2=\"{grid_bot:.1}\" stroke=\"var(--border)\" stroke-width=\"1\"{dash} />"
         );
         let _ = write!(
             svg,
-            "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"var(--muted)\" font-size=\"10.5\" font-family=\"ui-monospace,monospace\">{tick:.2}</text>",
-            height - 11.0
+            "<text x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"var(--muted)\" font-size=\"11.5\" font-family=\"ui-monospace,monospace\">{tick:.2}</text>",
+            grid_bot + 16.0
         );
     }
 
-    for (ri, row) in rows.iter().enumerate() {
-        write_polarization_row(&mut svg, row, ri, pad_l, plot_w, pad_t, row_h);
+    let mut row_y = pad_t;
+    for row in &section.rows {
+        write_polarization_row(
+            &mut svg,
+            row,
+            RowLayout {
+                top: row_y,
+                pad_l,
+                plot_w,
+            },
+        );
+        row_y += ROW_H;
     }
 
     svg.push_str("</svg>");
     svg
 }
 
-fn write_polarization_row(
-    svg: &mut String,
-    row: &PolarizationRow,
-    ri: usize,
-    pad_l: f64,
-    plot_w: f64,
-    pad_t: f64,
-    row_h: f64,
-) {
+fn write_polarization_row(svg: &mut String, row: &PolarizationRow, layout: RowLayout) {
+    let RowLayout { top, pad_l, plot_w } = layout;
     let sx = |v: f64| (pad_l + TRACK_INSET_X) + v.clamp(0.0, 1.0) * (plot_w - 2.0 * TRACK_INSET_X);
-    let top = pad_t + (ri as f64) * row_h;
-    let track_y = top + 14.0;
-    let track_h = 42.0;
+    let track_y = top + 16.0;
+    let track_h = 44.0;
     let cy = track_y + track_h / 2.0;
     let _ = write!(
         svg,
-        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"start\" fill=\"var(--muted)\" opacity=\"0.85\" font-size=\"9.5\" font-family=\"ui-monospace,monospace\">\u{2190} {}</text>",
+        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"start\" fill=\"var(--muted)\" opacity=\"0.85\" font-size=\"11\" font-family=\"ui-monospace,monospace\">\u{2190} {}</text>",
         pad_l + 2.0,
-        top + 10.5,
+        top + 11.5,
         row.left_label
     );
     let _ = write!(
         svg,
-        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--muted)\" opacity=\"0.85\" font-size=\"9.5\" font-family=\"ui-monospace,monospace\">{} \u{2192}</text>",
+        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--muted)\" opacity=\"0.85\" font-size=\"11\" font-family=\"ui-monospace,monospace\">{} \u{2192}</text>",
         pad_l + plot_w - 2.0,
-        top + 10.5,
+        top + 11.5,
         row.right_label
     );
     let _ = write!(
@@ -204,16 +174,16 @@ fn write_polarization_row(
     );
     let _ = write!(
         svg,
-        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--fg)\" font-size=\"11.5\" font-weight=\"600\" font-family=\"ui-monospace,monospace\">{}</text>",
-        pad_l - 8.0,
+        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--fg)\" font-size=\"13\" font-weight=\"600\" font-family=\"ui-monospace,monospace\">{}</text>",
+        pad_l - 10.0,
         cy - 2.0,
         row.name
     );
     let _ = write!(
         svg,
-        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--muted)\" font-size=\"10\" font-family=\"ui-monospace,monospace\">{}</text>",
-        pad_l - 8.0,
-        cy + 11.0,
+        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--muted)\" font-size=\"11.5\" font-family=\"ui-monospace,monospace\">{}</text>",
+        pad_l - 10.0,
+        cy + 13.0,
         row.sub
     );
 
@@ -240,265 +210,10 @@ fn write_polarization_row(
     }
 }
 
-fn collect_polarization_rows(model: &ReportModel) -> Vec<PolarizationRow> {
-    let mut rows = Vec::new();
-    push_docket_admit_rows(model, &mut rows);
-    push_vet_rows(model, &mut rows);
-    push_audit_row(model, &mut rows);
-    for row in &mut rows {
-        row.dots.sort_by(|a, b| a.sort_key.cmp(&b.sort_key));
-    }
-    rows
-}
-
-fn push_docket_admit_rows(model: &ReportModel, rows: &mut Vec<PolarizationRow>) {
-    let docket_dots: Vec<ScoreDot> = model
-        .canons
-        .iter()
-        .filter_map(|c| {
-            let s = c.docket_score?;
-            Some(ScoreDot {
-                sort_key: (c.canon_path.clone(), String::new()),
-                score: s,
-                color: if c.docketed {
-                    "var(--chart-1)"
-                } else {
-                    "var(--muted)"
-                },
-                opacity: if c.docketed { "0.85" } else { "0.45" },
-                radius: 3.5,
-                tip: format!("{} — docket {:.3}", c.short_name, s),
-                trial_anchor: c.audit_summary.as_ref().map(|_| c.anchor_id.clone()),
-            })
-        })
-        .collect();
-    push_non_empty_row(
-        rows,
-        "docket",
-        model.thresholds.docket,
-        "dismiss",
-        "active",
-        docket_dots,
-    );
-
-    let admit_dots: Vec<ScoreDot> = model
-        .canons
-        .iter()
-        .flat_map(|c| {
-            c.exhibits.iter().map(move |e| ScoreDot {
-                sort_key: (c.canon_path.clone(), e.exhibit_path.clone()),
-                score: e.admissibility_score,
-                color: if e.admitted {
-                    "var(--chart-1)"
-                } else {
-                    "var(--muted)"
-                },
-                opacity: if e.admitted { "0.85" } else { "0.45" },
-                radius: 3.5,
-                tip: format!(
-                    "{} x {} — admit {:.3}",
-                    c.short_name,
-                    short_path(&e.exhibit_path),
-                    e.admissibility_score
-                ),
-                trial_anchor: c.audit_summary.as_ref().map(|_| c.anchor_id.clone()),
-            })
-        })
-        .collect();
-    push_non_empty_row(
-        rows,
-        "admit",
-        model.thresholds.admit,
-        "exclude",
-        "admit",
-        admit_dots,
-    );
-}
-
-fn format_vet_tip(canon: &CanonLifecycle, direct: f64, outcome: VetJointOutcome) -> String {
-    let has_aux = canon.vet_exception_score.is_some()
-        || canon.vet_construct_present_score.is_some()
-        || canon.vet_exception_satisfied_score.is_some();
-    if !has_aux {
-        return format!("{} — vet {:.3}", canon.short_name, direct);
-    }
-    let mut tip = format!("{} — vet {:.3}", canon.short_name, direct);
-    if let Some(exc) = canon.vet_exception_score {
-        let _ = write!(tip, " · exc {exc:.3}");
-    }
-    if let Some(present) = canon.vet_construct_present_score {
-        let _ = write!(tip, " · present {present:.3}");
-    }
-    if let Some(exc_sat) = canon.vet_exception_satisfied_score {
-        let _ = write!(tip, " · exc_sat {exc_sat:.3}");
-    }
-    let _ = write!(tip, " ({})", outcome.label());
-    tip
-}
-
-fn vet_gate_dot(
-    canon_path: &str,
-    score: f64,
-    active: bool,
-    active_color: &'static str,
-    tip: String,
-    trial_anchor: Option<String>,
-) -> ScoreDot {
-    ScoreDot {
-        sort_key: (canon_path.to_string(), String::new()),
-        score,
-        color: if active { active_color } else { "var(--muted)" },
-        opacity: if active { "0.9" } else { "0.45" },
-        radius: 4.5,
-        tip,
-        trial_anchor,
-    }
-}
-
-fn push_non_empty_row(
-    rows: &mut Vec<PolarizationRow>,
-    name: &'static str,
-    thresh: f64,
-    left_label: &'static str,
-    right_label: &'static str,
-    dots: Vec<ScoreDot>,
-) {
-    if !dots.is_empty() {
-        rows.push(PolarizationRow {
-            name,
-            sub: format!("n={}", dots.len()),
-            thresh,
-            left_label,
-            right_label,
-            dots,
-        });
-    }
-}
-
-fn push_vet_rows(model: &ReportModel, rows: &mut Vec<PolarizationRow>) {
-    let mut direct_dots = Vec::new();
-    let mut exc_dots = Vec::new();
-    let mut present_dots = Vec::new();
-    let mut exc_sat_dots = Vec::new();
-    for c in &model.canons {
-        let Some(direct) = c.vet_score else {
-            continue;
-        };
-        let outcome = classify_vet_outcome(c, model);
-        let tip = format_vet_tip(c, direct, outcome);
-        let anchor = c.audit_summary.as_ref().map(|_| c.anchor_id.clone());
-        direct_dots.push(ScoreDot {
-            sort_key: (c.canon_path.clone(), String::new()),
-            score: direct,
-            color: outcome.color(),
-            opacity: "0.9",
-            radius: 4.5,
-            tip: tip.clone(),
-            trial_anchor: anchor.clone(),
-        });
-        if let Some(exc) = c.vet_exception_score {
-            exc_dots.push(vet_gate_dot(
-                &c.canon_path,
-                exc,
-                exc >= model.thresholds.vet_exception,
-                "var(--warning)",
-                tip.clone(),
-                anchor.clone(),
-            ));
-        }
-        if let Some(present) = c.vet_construct_present_score {
-            present_dots.push(vet_gate_dot(
-                &c.canon_path,
-                present,
-                present < model.thresholds.vet_construct_present,
-                "var(--success)",
-                tip.clone(),
-                anchor.clone(),
-            ));
-        }
-        if let Some(exc_sat) = c.vet_exception_satisfied_score {
-            exc_sat_dots.push(vet_gate_dot(
-                &c.canon_path,
-                exc_sat,
-                exc_sat >= model.thresholds.vet_exception_satisfied,
-                "var(--success)",
-                tip,
-                anchor,
-            ));
-        }
-    }
-    let multi = !exc_dots.is_empty() || !present_dots.is_empty() || !exc_sat_dots.is_empty();
-    let direct_name = if multi { "vet (direct)" } else { "vet" };
-    let th = &model.thresholds;
-    push_non_empty_row(
-        rows,
-        direct_name,
-        th.vet,
-        "contested",
-        "compliant",
-        direct_dots,
-    );
-    push_non_empty_row(
-        rows,
-        "vet (exc)",
-        th.vet_exception,
-        "none",
-        "exception",
-        exc_dots,
-    );
-    push_non_empty_row(
-        rows,
-        "vet (present)",
-        th.vet_construct_present,
-        "absent",
-        "present",
-        present_dots,
-    );
-    push_non_empty_row(
-        rows,
-        "vet (exc sat)",
-        th.vet_exception_satisfied,
-        "unsatisfied",
-        "satisfied",
-        exc_sat_dots,
-    );
-}
-
-fn push_audit_row(model: &ReportModel, rows: &mut Vec<PolarizationRow>) {
-    let audit_dots: Vec<ScoreDot> = model
-        .canons
-        .iter()
-        .filter_map(|c| {
-            let s = c.audit_score?;
-            let is_fail = c.audit_status == Some(VerdictStatus::Fail);
-            Some(ScoreDot {
-                sort_key: (c.canon_path.clone(), String::new()),
-                score: s,
-                color: if is_fail {
-                    "var(--error)"
-                } else {
-                    "var(--success)"
-                },
-                opacity: "0.95",
-                radius: 5.5,
-                tip: format!("{} — audit {:.2}", c.short_name, s),
-                trial_anchor: Some(c.anchor_id.clone()),
-            })
-        })
-        .collect();
-    push_non_empty_row(
-        rows,
-        "audit",
-        model.thresholds.audit,
-        "fail",
-        "pass",
-        audit_dots,
-    );
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::caseload::VerdictStatus;
     use crate::report::model::{
         CanonFate, CanonLifecycle, ExhibitEntry, FunnelCounts, StageThresholds,
     };
@@ -595,19 +310,30 @@ mod tests {
         }
     }
 
+    fn combined_svgs(model: &ReportModel) -> String {
+        render_score_sections(model)
+            .into_iter()
+            .map(|s| s.svg)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     #[test]
     fn test_polarization_uses_deterministic_alphabetical_y() {
-        let svg = render_polarization_svg(&sample_polarization_model());
-        let circles = extract_circles(&svg);
-        assert_eq!(circles.len(), 5);
+        let sections = render_score_sections(&sample_polarization_model());
+        assert_eq!(sections.len(), 2);
+        assert_eq!(sections[0].stage, PolarizationStage::Docket);
+        assert_eq!(sections[1].stage, PolarizationStage::Admit);
 
-        let docket = &circles[0..3];
+        let docket = extract_circles(&sections[0].svg);
+        assert_eq!(docket.len(), 3);
         assert!(docket[0].3.starts_with("rule-a"));
         assert!(docket[1].3.starts_with("rule-m"));
         assert!(docket[2].3.starts_with("rule-z"));
         assert!(docket[0].1 < docket[1].1 && docket[1].1 < docket[2].1);
 
-        let admit = &circles[3..5];
+        let admit = extract_circles(&sections[1].svg);
+        assert_eq!(admit.len(), 2);
         assert!(admit[0].3.contains("a.rs"));
         assert!(admit[1].3.contains("b.rs"));
         assert!(admit[0].1 < admit[1].1);
@@ -615,17 +341,18 @@ mod tests {
 
     #[test]
     fn test_polarization_insets_track_bounds_for_extreme_scores() {
-        let svg = render_polarization_svg(&sample_polarization_model());
-        let circles = extract_circles(&svg);
+        let sections = render_score_sections(&sample_polarization_model());
+        let svg = &sections[0].svg;
+        let circles = extract_circles(svg);
 
-        // Track bounds: pad_l = 96.0, plot_w = 540 - 96 - 18 = 426.0 => [96.0, 522.0]
-        // Inset sx(0.0) = 104.0, sx(1.0) = 514.0
-        assert!((circles[0].0 - 104.0).abs() < 0.1);
-        assert!((circles[2].0 - 514.0).abs() < 0.1);
+        // Track bounds: pad_l = 108.0, plot_w = 720 - 108 - 18 = 594.0 => [108.0, 702.0]
+        // Inset sx(0.0) = 118.0, sx(1.0) = 692.0
+        assert!((circles[0].0 - 118.0).abs() < 0.1);
+        assert!((circles[2].0 - 692.0).abs() < 0.1);
         for (cx, _, r, _, _) in &circles {
-            assert!(cx - r > 96.0 && cx + r < 522.0);
+            assert!(cx - r > 108.0 && cx + r < 702.0);
         }
-        assert!(svg.contains("x1=\"104.0\"") && svg.contains("x1=\"514.0\""));
+        assert!(svg.contains("x1=\"118.0\"") && svg.contains("x1=\"692.0\""));
     }
 
     #[test]
@@ -640,16 +367,20 @@ mod tests {
             vet_exception_satisfied: 0.90,
             audit: 0.60,
         };
-        let svg = render_polarization_svg(&model);
+        let sections = render_score_sections(&model);
 
-        // sx(0.25) = 104.0 + 0.25 * 410.0 = 206.5; sx(0.75) = 104.0 + 0.75 * 410.0 = 411.5
-        // row 0 threshold y1 = pad_t (16) + 12 = 28.0; row 1 threshold y1 = 16 + 62 + 12 = 90.0
+        // sx(0.25) = 118.0 + 0.25 * 574.0 = 261.5; sx(0.75) = 118.0 + 0.75 * 574.0 = 548.5
+        // Each section's first row threshold y1 = pad_t (6) + 16 - 2 = 20.0
         assert!(
-            svg.contains("x1=\"206.5\" y1=\"28.0\" x2=\"206.5\""),
+            sections[0]
+                .svg
+                .contains("x1=\"261.5\" y1=\"20.0\" x2=\"261.5\""),
             "docket threshold line should reflect model.thresholds.docket (0.25)"
         );
         assert!(
-            svg.contains("x1=\"411.5\" y1=\"90.0\" x2=\"411.5\""),
+            sections[1]
+                .svg
+                .contains("x1=\"548.5\" y1=\"20.0\" x2=\"548.5\""),
             "admit threshold line should reflect model.thresholds.admit (0.75)"
         );
     }
@@ -690,10 +421,19 @@ mod tests {
 
     #[test]
     fn test_polarization_renders_dual_vet_rows_and_polarity_labels() {
-        let svg = render_polarization_svg(&dual_vet_sample_model());
-
-        assert!(svg.contains(">vet (direct)</text>"));
-        assert!(svg.contains(">vet (exc)</text>"));
+        let sections = render_score_sections(&dual_vet_sample_model());
+        assert_eq!(
+            sections.iter().map(|s| s.stage).collect::<Vec<_>>(),
+            vec![
+                PolarizationStage::Docket,
+                PolarizationStage::Vet,
+                PolarizationStage::Audit
+            ]
+        );
+        let svg = combined_svgs(&dual_vet_sample_model());
+        assert!(svg.contains(">exception</text>"));
+        assert!(svg.contains(">compliant</text>"));
+        assert!(svg.contains(">verdict</text>"));
         for label in [
             "\u{2190} dismiss",
             "active \u{2192}",
@@ -710,12 +450,12 @@ mod tests {
 
     #[test]
     fn test_polarization_colors_vet_direct_and_vet_exc_with_dual_tooltips() {
-        let svg = render_polarization_svg(&dual_vet_sample_model());
+        let svg = combined_svgs(&dual_vet_sample_model());
         let circles = extract_circles(&svg);
         assert_eq!(circles.len(), 11);
 
-        let vet_direct = &circles[3..6];
-        let vet_exc = &circles[6..9];
+        let vet_exc = &circles[3..6];
+        let vet_direct = &circles[6..9];
         assert_eq!(
             [&vet_direct[0].4, &vet_direct[1].4, &vet_direct[2].4],
             [
@@ -724,7 +464,7 @@ mod tests {
                 &"var(--chart-1)".to_string()
             ]
         );
-        // vet (exc) uses muted gray below threshold (< 0.50) and amber at/above threshold (>= 0.50).
+        // exception row uses muted gray below threshold (< 0.50) and amber at/above threshold (>= 0.50).
         assert_eq!(
             [&vet_exc[0].4, &vet_exc[1].4, &vet_exc[2].4],
             [
@@ -760,12 +500,15 @@ mod tests {
             telemetry: None,
         };
 
-        let svg = render_polarization_svg(&model);
-        assert!(svg.contains(">vet</text>"));
-        assert!(!svg.contains("vet (direct)"));
-        assert!(!svg.contains("vet (exc)"));
-        assert!(!svg.contains("vet (present)"));
-        assert!(!svg.contains("vet (exc sat)"));
+        let sections = render_score_sections(&model);
+        let vet = sections
+            .iter()
+            .find(|s| s.stage == PolarizationStage::Vet)
+            .expect("vet section");
+        assert!(vet.svg.contains(">compliant</text>"));
+        assert!(!vet.svg.contains(">exception</text>"));
+        assert!(!vet.svg.contains(">present</text>"));
+        assert!(!vet.svg.contains(">exc sat</text>"));
     }
 
     fn multi_gate_vet_sample_model() -> ReportModel {
@@ -815,34 +558,53 @@ mod tests {
 
     #[test]
     fn test_polarization_renders_construct_present_and_exc_sat_row_labels() {
-        let svg = render_polarization_svg(&multi_gate_vet_sample_model());
-        for expected in [
-            ">vet (direct)</text>",
-            ">vet (exc)</text>",
-            ">vet (present)</text>",
-            ">vet (exc sat)</text>",
+        let sections = render_score_sections(&multi_gate_vet_sample_model());
+        assert_eq!(
+            sections.iter().map(|s| s.stage).collect::<Vec<_>>(),
+            vec![
+                PolarizationStage::Docket,
+                PolarizationStage::Vet,
+                PolarizationStage::Audit
+            ]
+        );
+        let vet = &sections[1];
+        let ordered_labels = [
+            ">present</text>",
+            ">exception</text>",
+            ">exc sat</text>",
+            ">compliant</text>",
+        ];
+        let mut last_pos = 0;
+        for expected in ordered_labels {
+            let pos = vet.svg[last_pos..]
+                .find(expected)
+                .map(|p| last_pos + p)
+                .unwrap_or_else(|| panic!("missing or out-of-order label: {expected}"));
+            last_pos = pos + expected.len();
+        }
+        for polarity in [
             "\u{2190} absent",
             "present \u{2192}",
             "\u{2190} unsatisfied",
             "satisfied \u{2192}",
         ] {
             assert!(
-                svg.contains(expected),
-                "missing expected fragment: {expected}"
+                vet.svg.contains(polarity),
+                "missing polarity label: {polarity}"
             );
         }
     }
 
     #[test]
     fn test_polarization_colors_and_tooltips_for_construct_present_and_exc_sat() {
-        let svg = render_polarization_svg(&multi_gate_vet_sample_model());
-        // 3 docket + 3 vet (direct) + 3 vet (exc) + 3 vet (present) + 2 vet (exc sat) + 1 audit = 15
+        let svg = combined_svgs(&multi_gate_vet_sample_model());
+        // 3 docket + 3 present + 3 exception + 2 exc sat + 3 compliant + 1 audit = 15
         let circles = extract_circles(&svg);
         assert_eq!(circles.len(), 15);
 
-        let vet_direct = &circles[3..6];
-        let vet_present = &circles[9..12];
-        let vet_exc_sat = &circles[12..14];
+        let vet_present = &circles[3..6];
+        let vet_exc_sat = &circles[9..11];
+        let vet_direct = &circles[11..14];
 
         assert_eq!(
             [&vet_direct[0].4, &vet_direct[1].4, &vet_direct[2].4],
