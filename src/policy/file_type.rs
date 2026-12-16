@@ -123,9 +123,9 @@ where
     FileTypeCatalog::builtin().matches_tags(scope_rel_path, required_tags, load_raw_head)
 }
 
-/// Evaluates whether `scope_rel_path` matches any canonical tag in `required_tags` using a
-/// [`FileExhibitContentProvider`] for separate lazy 8 KiB raw-head peeks and full UTF-8 content
-/// scans (`SPEC.md` §4.2.3).
+/// Returns `true` when `scope_rel_path` matches any canonical tag in `required_tags` using
+/// `provider` for lazy raw-head and full UTF-8 content lookups, and `false` otherwise
+/// (`SPEC.md` §4.2.3).
 pub fn matches_file_types_with_provider<P: FileExhibitContentProvider>(
     scope_rel_path: &str,
     required_tags: &[String],

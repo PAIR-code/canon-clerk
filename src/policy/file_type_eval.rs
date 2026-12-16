@@ -73,10 +73,9 @@ impl FileTypeCatalog {
         self.matches_tags_with_provider(scope_rel_path, required_tags, &mut provider)
     }
 
-    /// Evaluates whether `scope_rel_path` matches any canonical tag in `required_tags`,
-    /// preserving strict short-circuit I/O cost order: zero-I/O static path/glob pass first,
-    /// then lazy 8 KiB raw-head peeks (`match-shebang:` / `content-class:`), and finally lazy
-    /// full UTF-8 content scans (`match-str:` / `match-regex:`).
+    /// Returns `true` when `scope_rel_path` matches any canonical tag in `required_tags` using
+    /// `provider` for lazy raw-head and full UTF-8 content lookups, and `false` otherwise
+    /// (`SPEC.md` §4.2.3).
     pub fn matches_tags_with_provider<P: FileExhibitContentProvider>(
         &self,
         scope_rel_path: &str,
