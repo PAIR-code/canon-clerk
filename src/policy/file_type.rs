@@ -17,6 +17,7 @@
 
 use super::file_type_catalog::FileTypeCatalog;
 use super::path_chain::PathPolicyEntryError;
+use super::path_chain_eval::FileExhibitContentProvider;
 use serde_yaml::Value;
 
 /// Maximum raw byte prefix inspected for lazy `text`/`binary` sniffing (`identify` / Git heuristic).
@@ -120,6 +121,17 @@ where
     F: FnMut() -> Option<Vec<u8>>,
 {
     FileTypeCatalog::builtin().matches_tags(scope_rel_path, required_tags, load_raw_head)
+}
+
+/// Returns `true` when `scope_rel_path` matches any canonical tag in `required_tags` using
+/// `provider` for lazy raw-head and full UTF-8 content lookups, and `false` otherwise
+/// (`SPEC.md` §4.2.3).
+pub fn matches_file_types_with_provider<P: FileExhibitContentProvider>(
+    scope_rel_path: &str,
+    required_tags: &[String],
+    provider: &mut P,
+) -> bool {
+    FileTypeCatalog::builtin().matches_tags_with_provider(scope_rel_path, required_tags, provider)
 }
 
 /// Parses an optional `file-type:` field from a policy chain YAML mapping.
@@ -243,9 +255,10 @@ mod tests {
             assert!(catalog.contains("rust"));
             assert!(catalog.contains("programming"));
             assert!(catalog.contains("ci-config"));
+            assert!(catalog.contains("test-code"));
             assert!(!catalog.contains("text"));
             assert!(!catalog.contains("binary"));
-            assert_eq!(catalog.slugs().count(), 60);
+            assert_eq!(catalog.slugs().count(), 61);
         }
 
         #[test]
@@ -483,6 +496,162 @@ file-types:
             assert!(glob_implies_ci_config("Jenkinsfile"));
             assert!(glob_implies_ci_config("**/Jenkinsfile"));
             assert!(!glob_implies_ci_config(".github/workflows/**"));
+        }
+    }
+
+    mod test_code {
+        use super::*;
+
+        #[test]
+        fn test_test_code_static_positive_and_negative() {
+            let tc = vec!["test-code".to_string()];
+            assert!(is_valid_file_type("test-code"));
+            for alias in ["test", "tests", "test-file", "test-source"] {
+                assert_eq!(suggest_file_type(alias), Some("test-code"));
+            }
+
+            let positive_zero_io = [
+                "web/app.test.ts",
+                "web/app.spec.tsx",
+                "pkg/api_test.go",
+                "py/test_api.py",
+                "java/UserTest.java",
+                "dotnet/OrderTests.cs",
+                "java/PaymentIT.java",
+                "scripts/cli.bats",
+                "tests/integration/common.rs",
+                "test/helper.py",
+                "__tests__/widget.js",
+                "spec/models/user_spec.rb",
+            ];
+            for path in positive_zero_io {
+                let mut io_called = false;
+                assert!(
+                    matches_file_types(path, &tc, &mut || {
+                        io_called = true;
+                        None
+                    }),
+                    "expected zero-I/O test-code match for {path}"
+                );
+                assert!(!io_called, "test-code must not trigger I/O for {path}");
+            }
+
+            let negative_zero_io = [
+                "src/main.py",
+                "web/app.ts",
+                "pkg/api.go",
+                "src/attest.py",
+                "tests/README.md",
+                "tests/fixtures/sample.rs",
+                "tests/__fixtures__/helper.ts",
+                "pkg/testdata/golden.go",
+                "web/__snapshots__/app.test.ts.snap",
+                "web/app.test.snap",
+                "tests/data.json",
+                "tests/logo.png",
+                "tests/page.html",
+                "src/foo.test.json",
+                "src/foo.test.md",
+            ];
+            for path in negative_zero_io {
+                let mut io_called = false;
+                assert!(
+                    !matches_file_types(path, &tc, &mut || {
+                        io_called = true;
+                        None
+                    }),
+                    "unexpected test-code match for {path}"
+                );
+                assert!(!io_called, "test-code must not trigger I/O for {path}");
+            }
+        }
+
+        #[test]
+        fn test_test_code_lazy_head_and_rust_inline_beyond_8kib() {
+            struct SplitProvider {
+                head: Option<Vec<u8>>,
+                content: Option<String>,
+                head_calls: usize,
+                content_calls: usize,
+            }
+            impl FileExhibitContentProvider for SplitProvider {
+                fn load_raw_head(&mut self) -> Option<Vec<u8>> {
+                    self.head_calls += 1;
+                    self.head.clone()
+                }
+                fn load_content(&mut self) -> Option<&str> {
+                    self.content_calls += 1;
+                    self.content.as_deref()
+                }
+            }
+
+            let tc = vec!["test-code".to_string()];
+
+            // Unknown-extension binary file inside tests/ is denied via 8 KiB head only.
+            let mut bin_prov = SplitProvider {
+                head: Some(vec![0x7f, b'E', b'L', b'F', 0x00]),
+                content: None,
+                head_calls: 0,
+                content_calls: 0,
+            };
+            assert!(!matches_file_types_with_provider(
+                "tests/blob.bin",
+                &tc,
+                &mut bin_prov
+            ));
+            assert_eq!(bin_prov.head_calls, 1);
+            assert_eq!(bin_prov.content_calls, 0);
+
+            // Unknown-extension UTF-8 script inside tests/ is allowed via 8 KiB head only.
+            let mut dsl_prov = SplitProvider {
+                head: Some(b"assert_eq 1 1\n".to_vec()),
+                content: None,
+                head_calls: 0,
+                content_calls: 0,
+            };
+            assert!(matches_file_types_with_provider(
+                "tests/custom.dsl",
+                &tc,
+                &mut dsl_prov
+            ));
+            assert_eq!(dsl_prov.head_calls, 1);
+            assert_eq!(dsl_prov.content_calls, 0);
+
+            // Rust file > 8 KiB with #[cfg(test)] at the bottom must match via full content scan.
+            let padding = "// production line\n".repeat(600); // > 11 KiB
+            let full_rs = format!("{padding}\n#[cfg(test)]\nmod tests {{}}\n");
+            let mut rs_prov = SplitProvider {
+                head: Some(full_rs.as_bytes()[..MAX_BINARY_SNIFF_BYTES].to_vec()),
+                content: Some(full_rs),
+                head_calls: 0,
+                content_calls: 0,
+            };
+            assert!(matches_file_types_with_provider(
+                "src/policy/mod.rs",
+                &tc,
+                &mut rs_prov
+            ));
+            assert_eq!(rs_prov.head_calls, 0);
+            assert_eq!(rs_prov.content_calls, 1);
+
+            // Rust production-only file without #[cfg(test)] / #[test] does not match.
+            let mut prod_rs = SplitProvider {
+                head: Some(b"pub fn add(a: i32, b: i32) -> i32 { a + b }\n".to_vec()),
+                content: Some("pub fn add(a: i32, b: i32) -> i32 { a + b }\n".to_string()),
+                head_calls: 0,
+                content_calls: 0,
+            };
+            assert!(!matches_file_types_with_provider(
+                "src/math.rs",
+                &tc,
+                &mut prod_rs
+            ));
+            assert_eq!(prod_rs.content_calls, 1);
+
+            // Orthogonality & subsumption: test-code is orthogonal to programming/rust.
+            assert!(file_type_subsumes("test-code", "test-code"));
+            assert!(!file_type_subsumes("programming", "test-code"));
+            assert!(!file_type_subsumes("test-code", "rust"));
         }
     }
 }

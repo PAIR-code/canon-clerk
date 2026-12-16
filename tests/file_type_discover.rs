@@ -215,6 +215,69 @@ mod discover_parity {
         assert!(yaml_hits.contains(&".github/dependabot.yml".to_string()));
         assert!(!yaml_hits.contains(&"Jenkinsfile".to_string()));
     }
+
+    #[test]
+    fn test_test_code_discover_across_ecosystems_and_large_rust_inline_tests() {
+        let large_inline_rs = format!(
+            "{}\n#[cfg(test)]\nmod tests {{\n    #[test]\n    fn works() {{}}\n}}\n",
+            "// production line\n".repeat(600)
+        );
+        let ws = WorkspaceSnapshot::new()
+            .with_file_content("web/app.test.ts", "test('ok', () => {});\n")
+            .with_file_content("pkg/api_test.go", "package pkg\n")
+            .with_file_content("tests/integration/cli.rs", "fn helper() {}\n")
+            .with_file_content("src/large_inline.rs", &large_inline_rs)
+            .with_file_content("src/prod_only.rs", "pub fn f() {}\n")
+            .with_file_content("tests/README.md", "# Test docs\n")
+            .with_file_content("tests/fixtures/sample.rs", "pub fn fixture() {}\n")
+            .with_file_content("tests/data.json", "{}\n")
+            .with_canon_markdown(
+                "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: test-code\n---\nTests MUST remain hermetic.",
+                &ParseCanonOptions::with_source_ref(".canons/test-only.canon.md"),
+            );
+
+        let targets: Vec<String> = [
+            "web/app.test.ts",
+            "pkg/api_test.go",
+            "tests/integration/cli.rs",
+            "src/large_inline.rs",
+            "src/prod_only.rs",
+            "tests/README.md",
+            "tests/fixtures/sample.rs",
+            "tests/data.json",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+
+        let result = execute_discover(
+            &DiscoverOptions {
+                include_builtins: false,
+                ..DiscoverOptions::default()
+            },
+            Caseload::new().with_intake(CaseloadIntake {
+                target_paths: targets,
+                ..CaseloadIntake::default()
+            }),
+            &ws,
+        );
+        assert!(result.is_ok(), "discover failed: {result:?}");
+        if let Ok(out) = result {
+            let matched = out
+                .discovery
+                .as_ref()
+                .and_then(|d| d.triggers_join.get(".canons/test-only.canon.md"));
+            assert_eq!(
+                matched,
+                Some(&vec![
+                    "pkg/api_test.go".to_string(),
+                    "src/large_inline.rs".to_string(),
+                    "tests/integration/cli.rs".to_string(),
+                    "web/app.test.ts".to_string(),
+                ])
+            );
+        }
+    }
 }
 
 mod validate_lints {
@@ -275,5 +338,21 @@ mod validate_lints {
                 .collect::<Vec<_>>(),
             vec!["no-subsumed-globs"]
         );
+
+        for alias in ["test", "tests", "test-file", "test-source"] {
+            let tc_diags = lint_canon_source(
+                &format!(
+                    "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: {alias}\n---\nTests MUST be hermetic.\n"
+                ),
+                &opts,
+            )
+            .diagnostics;
+            assert_eq!(tc_diags.len(), 1);
+            assert!(
+                tc_diags[0].message.contains("Did you mean 'test-code'?"),
+                "unexpected diagnostic for alias `{alias}`: {}",
+                tc_diags[0].message
+            );
+        }
     }
 }

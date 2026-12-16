@@ -1,13 +1,7 @@
 ---
 trigger-policy-chain:
-  - allow: "**/*.test.*"
-  - allow: "**/*.spec.*"
-  - allow: "**/*_test.*"
-  - allow: "**/test_*.py"
-  - allow: "**/tests/**"
-  - allow: "**/*.rs"
-    match-str: ["#[cfg(test)]", "#[test]"]
-  - allow: ".github/workflows/**"
+  - allow: all
+    file-type: [test-code, ci-config]
 inspect:
   - diff
 tags:
