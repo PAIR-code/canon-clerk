@@ -346,17 +346,17 @@ pub(super) fn fold_vetted_to_verdict(
         .vetted_cases
         .iter()
         .filter_map(|canon_ref| {
-            vetting
-                .cases
-                .get(canon_ref)
-                .map(|assessment| CanonAdjudication {
+            vetting.cases.get(canon_ref).map(|assessment| {
+                let compliance_score = assessment.folded_compliance_score();
+                CanonAdjudication {
                     canon_path: canon_ref.clone(),
                     compliance_summary: assessment.vetting_summary.clone(),
-                    compliance_score: assessment.vetting_score,
-                    status: VerdictStatus::from_score(assessment.vetting_score, audit_threshold),
+                    compliance_score,
+                    status: VerdictStatus::from_score(compliance_score, audit_threshold),
                     remediation: None,
                     annotations: Vec::new(),
-                })
+                }
+            })
         })
         .collect();
     CaseloadVerdict::from_adjudications(adjudications).with_threshold(audit_threshold)

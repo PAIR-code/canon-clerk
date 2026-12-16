@@ -788,9 +788,26 @@ mod tests {
             assert!(tsv.starts_with(".canons/cli/kebab.md\tcontested\t0.42\t"));
         }
 
+        fn test_vet_assessment(
+            summary: &str,
+            score: f64,
+            status: crate::caseload::VettingStatus,
+        ) -> crate::caseload::CanonVettingAssessment {
+            crate::caseload::CanonVettingAssessment {
+                vetting_summary: summary.to_string(),
+                vetting_score: score,
+                exception_claim_score: None,
+                construct_present_score: None,
+                exception_satisfied_score: None,
+                vetting_status: status,
+                contested_exhibits: Vec::new(),
+                contested_spans: Vec::new(),
+            }
+        }
+
         #[test]
         fn test_mixed_vet_suppresses_vetted_rows_by_default_and_expands_under_verbose() {
-            use crate::caseload::{CanonVettingAssessment, CaseloadIntake, VettingStatus};
+            use crate::caseload::{CaseloadIntake, VettingStatus};
 
             let ws = sample_ws();
             let provider = HermeticJevProvider {
@@ -806,25 +823,19 @@ mod tests {
                 .with_vetting(CaseloadVetting::from_cases(BTreeMap::from([
                     (
                         vetted_canon.to_string(),
-                        CanonVettingAssessment {
-                            vetting_summary: "Help headings grouped cleanly.".to_string(),
-                            vetting_score: 0.94,
-                            exception_claim_score: None,
-                            vetting_status: VettingStatus::Vetted,
-                            contested_exhibits: Vec::new(),
-                            contested_spans: Vec::new(),
-                        },
+                        test_vet_assessment(
+                            "Help headings grouped cleanly.",
+                            0.94,
+                            VettingStatus::Vetted,
+                        ),
                     ),
                     (
                         contested_canon.to_string(),
-                        CanonVettingAssessment {
-                            vetting_summary: "CamelCase flag suspected.".to_string(),
-                            vetting_score: 0.38,
-                            exception_claim_score: None,
-                            vetting_status: VettingStatus::Contested,
-                            contested_exhibits: Vec::new(),
-                            contested_spans: Vec::new(),
-                        },
+                        test_vet_assessment(
+                            "CamelCase flag suspected.",
+                            0.38,
+                            VettingStatus::Contested,
+                        ),
                     ),
                 ])));
             let serialized = serde_json::to_vec(&caseload).expect("serialize mixed vet caseload");
@@ -918,6 +929,8 @@ mod tests {
                         vetting_summary: "CamelCase flag suspected.".to_string(),
                         vetting_score: 0.38,
                         exception_claim_score: None,
+                        construct_present_score: None,
+                        exception_satisfied_score: None,
                         vetting_status: VettingStatus::Contested,
                         contested_exhibits: Vec::new(),
                         contested_spans: vec![ContestedSpan {

@@ -122,6 +122,8 @@ mod tests {
                 vetting_summary: "contested".to_string(),
                 vetting_score: 0.25,
                 exception_claim_score: Some(0.1),
+                construct_present_score: None,
+                exception_satisfied_score: None,
                 vetting_status: VettingStatus::Contested,
                 contested_exhibits: vec!["src/app.rs".to_string()],
                 contested_spans: Vec::new(),
@@ -155,6 +157,8 @@ mod tests {
                 contested_cases: vec!["builtin:test/rule-a".to_string()],
                 threshold: None,
                 exception_threshold: None,
+                construct_present_threshold: None,
+                exception_satisfied_threshold: None,
             }),
             verdict: Some(CaseloadVerdict {
                 status: VerdictStatus::Fail,

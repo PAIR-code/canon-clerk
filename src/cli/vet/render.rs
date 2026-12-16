@@ -324,6 +324,8 @@ mod sort_tests {
                 vetting_summary: summary.to_string(),
                 vetting_score: score,
                 exception_claim_score: None,
+                construct_present_score: None,
+                exception_satisfied_score: None,
                 vetting_status: VettingStatus::Contested,
                 contested_exhibits: vec![],
                 contested_spans: spans,
@@ -363,6 +365,8 @@ mod sort_tests {
             contested_cases,
             threshold: Some(0.80),
             exception_threshold: None,
+            construct_present_threshold: None,
+            exception_satisfied_threshold: None,
         });
         let wm = VetWatermarks::pre_populated(0.50, 0.50, 0.80);
         let env = BTreeMap::new();
