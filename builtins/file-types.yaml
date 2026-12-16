@@ -17,7 +17,7 @@
 # Reference alignment:
 # - GitHub Linguist `languages.yml` coarse format classes (`programming`, `markup`, `data`, `prose`)
 # - `pre-commit`/`identify` composable lowercase language/format tags
-# - Canon Clerk role traits (`ci-config`)
+# - Canon Clerk role traits (`ci-config`, `test-code`)
 #
 # Byte-level `text`/`binary` classification is owned by `content-class:` rather than `file-type:`.
 
@@ -69,7 +69,7 @@ file-types:
     - allow: all
       file-type: [bash, fish, sh, zsh]
 
-  # Role traits (Canon Clerk, orthogonal to format/language tags, strictly zero-I/O)
+  # Role traits (Canon Clerk, orthogonal to format/language tags)
   ci-config:
     - allow: ".github/workflows/*.{yml,yaml}"
     - allow: ".github/actions/**/action.{yml,yaml}"
@@ -83,6 +83,24 @@ file-types:
     - allow: ".woodpecker.yml"
     - allow: ".drone.yml"
     - allow: ".travis.yml"
+
+  test-code:
+    - deny: "**/__snapshots__/**"
+    - deny: "**/*.snap"
+    - deny: "**/{fixtures,__fixtures__,testdata}/**"
+    - deny: all
+      file-type: [prose, data, markup, archive, font, image, pdf, wasm]
+    - allow: "**/*.{test,spec}.*"
+    - allow: "**/*_test.*"
+    - allow: "**/test_*.*"
+    - allow: "**/*{Test,Tests,IT}.*"
+    - allow: "**/*.bats"
+    - allow: "**/{tests,test,__tests__,spec}/**"
+      file-type: programming
+    - allow: "**/{tests,test,__tests__,spec}/**"
+      content-class: text
+    - allow: "**/*.rs"
+      match-str: ["#[cfg(test)]", "#[test]"]
 
   # Static-typed programming languages
   c:
@@ -335,3 +353,7 @@ aliases:
   docs: prose
   config: data
   ci: ci-config
+  test: test-code
+  tests: test-code
+  test-file: test-code
+  test-source: test-code

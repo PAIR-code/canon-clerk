@@ -14,7 +14,7 @@
 
 //! Short-circuit evaluation engine for compiled path policy chains (`SPEC.md` §4.2.3, §7.2).
 
-use super::file_type::matches_file_types;
+use super::file_type::{matches_file_types, matches_file_types_with_provider};
 use super::leaf_modifiers::{matches_content_class_bytes, matches_shebang_bytes};
 use super::path_chain::{CompiledPathPolicyRule, PolicyAction};
 use std::borrow::Cow;
@@ -129,11 +129,7 @@ pub fn evaluate_path_policy_chain_with_exhibits<P: FileExhibitContentProvider>(
             continue;
         }
         if let Some(tags) = &rule.file_types
-            && !matches_file_types(&scope_rel_path, tags, &mut || {
-                cached_head
-                    .get_or_insert_with(|| provider.load_raw_head())
-                    .clone()
-            })
+            && !matches_file_types_with_provider(&scope_rel_path, tags, provider)
         {
             continue;
         }

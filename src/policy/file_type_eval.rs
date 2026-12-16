@@ -12,12 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Two-phase (zero-I/O static fast path + lazy cached head) evaluator for declarative
-//! `file-types.yaml` policy chains (`SPEC.md` §4.2.3).
+//! Short-circuit evaluator (zero-I/O static fast path + lazy cached 8 KiB head +
+//! lazy full UTF-8 content scan) for declarative `file-types.yaml` policy chains (`SPEC.md` §4.2.3).
 
 use super::file_type_catalog::FileTypeCatalog;
 use super::leaf_modifiers::{matches_content_class_bytes, matches_shebang_bytes};
 use super::path_chain::PolicyAction;
+use super::path_chain_eval::FileExhibitContentProvider;
 use std::borrow::Cow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +26,30 @@ enum StaticEval {
     Allow,
     Deny,
     Indeterminate,
+}
+
+struct HeadOnlyProvider<'a, F> {
+    load_raw_head: &'a mut F,
+    cached_head: Option<Option<Vec<u8>>>,
+}
+
+impl<F> FileExhibitContentProvider for HeadOnlyProvider<'_, F>
+where
+    F: FnMut() -> Option<Vec<u8>>,
+{
+    fn load_raw_head(&mut self) -> Option<Vec<u8>> {
+        self.cached_head
+            .get_or_insert_with(&mut *self.load_raw_head)
+            .clone()
+    }
+
+    fn load_content(&mut self) -> Option<&str> {
+        let head = self
+            .cached_head
+            .get_or_insert_with(&mut *self.load_raw_head);
+        head.as_deref()
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+    }
 }
 
 impl FileTypeCatalog {
@@ -41,6 +66,23 @@ impl FileTypeCatalog {
     where
         F: FnMut() -> Option<Vec<u8>>,
     {
+        let mut provider = HeadOnlyProvider {
+            load_raw_head,
+            cached_head: None,
+        };
+        self.matches_tags_with_provider(scope_rel_path, required_tags, &mut provider)
+    }
+
+    /// Evaluates whether `scope_rel_path` matches any canonical tag in `required_tags`,
+    /// preserving strict short-circuit I/O cost order: zero-I/O static path/glob pass first,
+    /// then lazy 8 KiB raw-head peeks (`match-shebang:` / `content-class:`), and finally lazy
+    /// full UTF-8 content scans (`match-str:` / `match-regex:`).
+    pub fn matches_tags_with_provider<P: FileExhibitContentProvider>(
+        &self,
+        scope_rel_path: &str,
+        required_tags: &[String],
+        provider: &mut P,
+    ) -> bool {
         let norm_path = lowercase_extension_in_path(scope_rel_path);
         let mut needs_io = Vec::new();
         for tag in required_tags {
@@ -56,7 +98,7 @@ impl FileTypeCatalog {
         let mut cached_head: Option<Option<Vec<u8>>> = None;
         needs_io
             .into_iter()
-            .any(|tag| self.eval_chain_with_head(tag, &norm_path, &mut cached_head, load_raw_head))
+            .any(|tag| self.eval_chain_with_provider(tag, &norm_path, &mut cached_head, provider))
     }
 
     fn eval_chain_static(&self, slug: &str, norm_path: &str) -> StaticEval {
@@ -101,16 +143,13 @@ impl FileTypeCatalog {
         StaticEval::Deny
     }
 
-    fn eval_chain_with_head<F>(
+    fn eval_chain_with_provider<P: FileExhibitContentProvider>(
         &self,
         slug: &str,
         norm_path: &str,
         cached_head: &mut Option<Option<Vec<u8>>>,
-        load_raw_head: &mut F,
-    ) -> bool
-    where
-        F: FnMut() -> Option<Vec<u8>>,
-    {
+        provider: &mut P,
+    ) -> bool {
         let Some(rules) = self.rules_for(slug) else {
             return false;
         };
@@ -120,13 +159,13 @@ impl FileTypeCatalog {
             }
             if let Some(tags) = &rule.file_types
                 && !tags.iter().any(|child| {
-                    self.eval_chain_with_head(child, norm_path, cached_head, load_raw_head)
+                    self.eval_chain_with_provider(child, norm_path, cached_head, provider)
                 })
             {
                 continue;
             }
             if let Some(shebangs) = &rule.match_shebang {
-                let head = cached_head.get_or_insert_with(&mut *load_raw_head);
+                let head = cached_head.get_or_insert_with(|| provider.load_raw_head());
                 if !head
                     .as_deref()
                     .is_some_and(|bytes| matches_shebang_bytes(bytes, shebangs))
@@ -135,7 +174,7 @@ impl FileTypeCatalog {
                 }
             }
             if let Some(class) = rule.content_class {
-                let head = cached_head.get_or_insert_with(&mut *load_raw_head);
+                let head = cached_head.get_or_insert_with(|| provider.load_raw_head());
                 if !head
                     .as_deref()
                     .is_some_and(|bytes| matches_content_class_bytes(bytes, class))
@@ -144,10 +183,8 @@ impl FileTypeCatalog {
                 }
             }
             if let Some(matcher) = &rule.content_matcher {
-                let head = cached_head.get_or_insert_with(&mut *load_raw_head);
-                let matched = head
-                    .as_deref()
-                    .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                let matched = provider
+                    .load_content()
                     .is_some_and(|text| matcher.matches(text));
                 if !matched {
                     continue;
