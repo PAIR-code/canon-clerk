@@ -29,11 +29,7 @@ Executes in fail-fast order:
 4. Runs live **`canon-clerk vet --sort score-asc --diff -`** (default, ~3–5s) against the `upstream/main` merge-base with `--pr-title` and `--pr-body` / `--pr-body-file` forwarded, streaming `vet`'s native stylish provenance funnel and contested shortlist ordered lowest-score first (scores, exception scores, and localized spans) for immediate agent self-adjudication (override ordering via `-- --sort <order>`). Pass `--audit` to opt into full **`canon-clerk audit --sort score-asc --diff -`** + interactive HTML report at `/tmp/pr-preflight-report-<timestamp>.html` via `canon-clerk report` on both pass and fail verdicts.
 
 ```bash
-# Default pre-flight (PR title lint + offline checks + fast live `canon-clerk vet` shortlist):
-./.agents/skills/pr-preflight/scripts/preflight.sh \
-  --pr-title "feat(cli): add output format flag (#123)"
-
-# Include drafted PR body so PR-description canons evaluate locally:
+# Default pre-flight (PR title lint + offline checks + fast live `canon-clerk vet` with PR metadata):
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
   --pr-title "feat(cli): add output format flag (#123)" \
   --pr-body-file /tmp/pr-body.md
@@ -41,11 +37,13 @@ Executes in fail-fast order:
 # Opt into full local `canon-clerk audit` + interactive HTML report:
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
   --pr-title "feat(cli): add output format flag (#123)" \
+  --pr-body-file /tmp/pr-body.md \
   --audit
 
 # Forward extra arguments directly to `canon-clerk vet` (or `audit` with `--audit`):
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
   --pr-title "feat(cli): add output format flag (#123)" \
+  --pr-body-file /tmp/pr-body.md \
   -- --provider google
 
 # Inner-loop deterministic checks only (NOT a substitute for pre-PR live vet):
@@ -57,6 +55,7 @@ Executes in fail-fast order:
 # e.g. retrying unsandboxed after a sandboxed `--no-live` run; add `--audit` for full audit):
 ./.agents/skills/pr-preflight/scripts/preflight.sh \
   --pr-title "feat(cli): add output format flag (#123)" \
+  --pr-body-file /tmp/pr-body.md \
   --no-checks
 ```
 
@@ -79,7 +78,7 @@ To validate a candidate PR title alone before calling `gh pr create` or `gh pr e
    - **Escalate uncertain borderline cases** via a targeted `git diff upstream/main | cargo run --locked -- audit --diff - --canon <path>` (with `--pr-title`/`--pr-body` if relevant) or full `preflight.sh --no-checks --audit` for an independent second opinion.
    - **Benign false positives:** If after reading the canon you are confident a contested item is compliant, you do not need to force `vet` to exit `0`—CI enforces full `canon-clerk audit` as the authoritative gate on every PR.
 3. **Stage or Commit New Files First:** `preflight.sh` diffs tracked files against the `upstream/main` merge-base (`git diff <merge-base>`). Stage new files with `git add` (or commit them) before running `preflight.sh` so they are included in the diff.
-4. **Always Pass `--pr-title` Before Opening a PR:** Passing `--pr-title` catches invalid Conventional Commit types/scopes locally and prevents PR-title canons from being pruned during live `vet` or `audit`.
+4. **Draft PR Body to a File and Forward Both `--pr-title` and `--pr-body-file` Before Opening a PR:** Draft the candidate PR body to a file (for example `/tmp/pr-body.md`) first, pass both `--pr-title` and `--pr-body-file` to `preflight.sh` so PR-title and PR-body canons evaluate locally (omitting `--pr-body` / `--pr-body-file` emits a warning and skips PR-body canons), and reuse that exact `--body-file` when calling `gh pr create`.
 5. **Inspect Shunted Logs on Failure:** Output exceeding 8KB is automatically shunted to `/tmp/pr-preflight-<step>-<timestamp>.log`; passing intermediate steps (`check`, `zizmor`) emit a short 5-line raw tail plus the shunted path to preserve stdout budget for the final `vet`/`audit` output, while failures and live output include a 60-line raw tail plus the full log path. Inspect the full file rather than re-running individual commands blindly.
 6. **Surface Interactive HTML Audit Reports as Artifacts (`--audit` mode):** When `--audit` is used, `preflight.sh` writes a self-contained HTML report to `/tmp/pr-preflight-report-<timestamp>.html` and prints its path for user inspection. If the host harness supports rendered HTML artifact storage/previews, publish the generated HTML verbatim (preserving its inline-script CSP hash) as a user-facing artifact rather than merely linking the `/tmp` file (which opens raw HTML source in most IDEs); otherwise, share the `/tmp` path directly.
 7. **PR Body Hygiene:** Before running `gh pr create`, ensure the PR body omits CI checklists and file-by-file diff narration.
