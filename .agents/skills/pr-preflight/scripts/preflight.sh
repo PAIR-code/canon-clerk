@@ -359,6 +359,8 @@ if [ -n "$PR_BODY" ]; then
   set -- --pr-body "$PR_BODY" "$@"
 elif [ -n "$PR_BODY_FILE" ]; then
   set -- --pr-body-file "$PR_BODY_FILE" "$@"
+else
+  echo "Warning: Neither --pr-body nor --pr-body-file was supplied; PR-body canons will be skipped locally. Draft the candidate PR body to a file and pass --pr-body-file <path> before opening a PR." >&2
 fi
 
 ACTIVE_TMP="$(mktemp "/tmp/pr-preflight-${LIVE_MODE}.XXXXXX")"
