@@ -16,8 +16,9 @@ set -eu
 # limitations under the License.
 
 # Deterministically enforces language allowlist, canonical placement, shebangs,
-# executable permissions, Apache-2.0 headers, 500-line ceiling, shell/Python
-# syntax, and stdlib-only Python imports for scripts/ and .github/scripts/.
+# executable permissions, Apache-2.0 headers (for repo scripts), 500-line
+# ceiling, shell/Python syntax, and stdlib-only Python imports for scripts/,
+# .github/scripts/, and .agents/skills/*/scripts/.
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 MAX_SCRIPT_LINES=500
@@ -36,8 +37,9 @@ while [ "$#" -gt 0 ]; do
 Usage: $0 [--allow-missing-shellcheck]
 
 Validates language allowlist, canonical script placement, shebangs, executable
-bits, Apache-2.0 headers, line-count bounds, shell syntax/shellcheck, and
-stdlib-only Python imports across scripts/ and .github/scripts/.
+bits, Apache-2.0 headers (scripts/ and .github/scripts/), line-count bounds,
+shell syntax/shellcheck, and stdlib-only Python imports across scripts/,
+.github/scripts/, and .agents/skills/*/scripts/.
 
 Options:
   --allow-missing-shellcheck  Warn instead of failing when shellcheck is not installed
@@ -80,11 +82,11 @@ for file in $ALL_SCRIPTS; do
     esac
 done
 
-# 2. Governed script directories: scripts/ and .github/scripts/
+# 2. Governed script directories: scripts/, .github/scripts/, and .agents/skills/*/scripts/
 if command -v git >/dev/null 2>&1 && [ -e "$REPO_ROOT/.git" ]; then
-    GOVERNED_FILES="$(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard -- scripts .github/scripts 2>/dev/null || true)"
+    GOVERNED_FILES="$(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard -- scripts .github/scripts '.agents/skills/*/scripts/*' 2>/dev/null || true)"
 else
-    GOVERNED_FILES="$(cd "$REPO_ROOT" && find scripts .github/scripts -type f 2>/dev/null || true)"
+    GOVERNED_FILES="$(cd "$REPO_ROOT" && { find scripts .github/scripts -type f 2>/dev/null || true; find .agents/skills -path '.agents/skills/*/scripts/*' -type f 2>/dev/null || true; })"
 fi
 
 HAS_SHELLCHECK=0
@@ -107,20 +109,40 @@ for file in $GOVERNED_FILES; do
 
     CHECKED=$((CHECKED + 1))
 
-    # 2a. Extension allowlist
+    IS_SKILL_SCRIPT=0
     case "$file" in
-        *.sh)
-            KIND="sh"
-            ;;
-        *.py)
-            KIND="py"
-            ;;
-        *)
-            echo "FAIL: $file (unsupported script extension; only *.sh and *.py are permitted in scripts/ and .github/scripts/)" >&2
-            FAILED=1
-            continue
+        .agents/skills/*/scripts/*)
+            IS_SKILL_SCRIPT=1
             ;;
     esac
+
+    # 2a. Extension allowlist
+    if [ "$IS_SKILL_SCRIPT" -eq 1 ]; then
+        case "$file" in
+            *.sh)
+                KIND="sh"
+                ;;
+            *)
+                echo "FAIL: $file (unsupported skill script extension; only *.sh is permitted in .agents/skills/*/scripts/ — rename to a POSIX *.sh script)" >&2
+                FAILED=1
+                continue
+                ;;
+        esac
+    else
+        case "$file" in
+            *.sh)
+                KIND="sh"
+                ;;
+            *.py)
+                KIND="py"
+                ;;
+            *)
+                echo "FAIL: $file (unsupported script extension; only *.sh and *.py are permitted in scripts/ and .github/scripts/)" >&2
+                FAILED=1
+                continue
+                ;;
+        esac
+    fi
 
     # 2b. Executable bit
     if [ ! -x "$full_path" ]; then
@@ -130,7 +152,12 @@ for file in $GOVERNED_FILES; do
 
     # 2c. Approved shebang
     shebang="$(sed -n '1p' "$full_path")"
-    if [ "$KIND" = "sh" ]; then
+    if [ "$IS_SKILL_SCRIPT" -eq 1 ]; then
+        if [ "$shebang" != "#!/bin/sh" ]; then
+            echo "FAIL: $file (invalid skill script shebang '$shebang'; update line 1 to '#!/bin/sh')" >&2
+            FAILED=1
+        fi
+    elif [ "$KIND" = "sh" ]; then
         case "$shebang" in
             "#!/bin/sh"|"#!/usr/bin/env bash")
                 ;;
@@ -146,15 +173,17 @@ for file in $GOVERNED_FILES; do
         fi
     fi
 
-    # 2d. Apache-2.0 license header within top 20 lines
-    header="$(head -n 20 "$full_path")"
-    if ! printf '%s\n' "$header" | grep -Eq '^# Copyright [0-9]{4} Google LLC$'; then
-        echo "FAIL: $file (missing Apache-2.0 copyright header in top 20 lines)" >&2
-        FAILED=1
-    fi
-    if ! printf '%s\n' "$header" | grep -Fq '# Licensed under the Apache License, Version 2.0 (the "License");'; then
-        echo "FAIL: $file (missing Apache-2.0 license notice in top 20 lines)" >&2
-        FAILED=1
+    # 2d. Apache-2.0 license header within top 20 lines (repo scripts)
+    if [ "$IS_SKILL_SCRIPT" -eq 0 ]; then
+        header="$(head -n 20 "$full_path")"
+        if ! printf '%s\n' "$header" | grep -Eq '^# Copyright [0-9]{4} Google LLC$'; then
+            echo "FAIL: $file (missing Apache-2.0 copyright header in top 20 lines)" >&2
+            FAILED=1
+        fi
+        if ! printf '%s\n' "$header" | grep -Fq '# Licensed under the Apache License, Version 2.0 (the "License");'; then
+            echo "FAIL: $file (missing Apache-2.0 license notice in top 20 lines)" >&2
+            FAILED=1
+        fi
     fi
 
     # 2e. Line-count ceiling
@@ -197,5 +226,5 @@ if [ "$FAILED" -ne 0 ]; then
     exit 1
 fi
 
-echo "Script governance check passed: $CHECKED script(s) validated across scripts/ and .github/scripts/."
+echo "Script governance check passed: $CHECKED script(s) validated across scripts/, .github/scripts/, and .agents/skills/*/scripts/."
 exit 0

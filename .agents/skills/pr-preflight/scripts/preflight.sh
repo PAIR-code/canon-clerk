@@ -38,6 +38,8 @@ ACTIVE_TMP=""
 DIFF_FILE=""
 CASELOAD_FILE=""
 TELEMETRY_FILE=""
+# Invoked indirectly via trap handlers below.
+# shellcheck disable=SC2329
 cleanup_tmp() {
   rm -f "$ACTIVE_TMP" "$DIFF_FILE" "$CASELOAD_FILE" "$TELEMETRY_FILE"
 }
