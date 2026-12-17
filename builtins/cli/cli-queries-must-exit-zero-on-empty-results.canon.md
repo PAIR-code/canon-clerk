@@ -1,5 +1,7 @@
 ---
 trigger-policy-chain:
+  - deny: all
+    file-type: shell
   - allow: all
     file-type: programming
 inspect:
