@@ -14,6 +14,6 @@ Exception: A shell script MAY retain a temporary file after normal completion IF
 
 Precedent: POSIX.1-2017 Signal Handling (IEEE Std 1003.1 §2.4, `trap`).
 
-Rationale: Untrapped temporary files accumulate orphaned scratch state after early failures or user interrupts.
+Rationale: In POSIX `sh` implementations, an `EXIT` trap alone does not reliably execute on fatal `INT` or `TERM` signals unless those signals are trapped explicitly, risking sensitive scratch-data exposure in shared `/tmp` and inode exhaustion on persistent CI runners.
 
 **Remediation:** Register cleanup traps immediately after initializing temp-path variables (`trap cleanup EXIT; trap 'cleanup; exit 130' INT; trap 'cleanup; exit 143' TERM`) and clear the tracked variable once a file is intentionally promoted to a persisted output path.
