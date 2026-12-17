@@ -15,7 +15,7 @@
 //! Scoped workspace `<scope>/.canons/file-types.yaml` discovery, downward visibility merging,
 //! and per-scope [`FileTypeCatalog`] resolution (`SPEC.md` §7.5, `docs/architecture/policy.md` §6).
 
-use super::file_type_catalog::FileTypeCatalog;
+use super::file_type_catalog::{FileTypeCatalog, FileTypeLayer};
 use super::{PolicyError, PolicyFilePathKind};
 use crate::canon::{Canon, CanonSourceKind};
 use crate::discover::glob_matcher::normalize_workspace_path;
@@ -52,7 +52,8 @@ pub fn classify_file_types_file_path(rel_path: &str) -> PolicyFilePathKind {
     }
 }
 
-/// Returns `true` if `rel_path` is a canonical direct-child `<scope>/.canons/file-types.yaml` path.
+/// Returns `true` when `rel_path` is a canonical direct-child `<scope>/.canons/file-types.yaml`
+/// path, and `false` otherwise.
 pub fn is_direct_file_types_file_path(rel_path: &str) -> bool {
     matches!(
         classify_file_types_file_path(rel_path),
@@ -60,7 +61,8 @@ pub fn is_direct_file_types_file_path(rel_path: &str) -> bool {
     )
 }
 
-/// Returns all ignored nested `file-types.yaml` paths inside `.canons/` subdirectories in sorted order.
+/// Returns all ignored nested `file-types.yaml` paths inside `.canons/` subdirectories in
+/// ascending lexicographical order.
 pub fn detect_nested_file_types_files(existing_files: &BTreeSet<String>) -> Vec<String> {
     existing_files
         .iter()
@@ -103,7 +105,6 @@ impl WorkspaceFileTypeRegistry {
         }
         file_type_files.sort();
 
-        // Sort top-down: root (`None`) first, then shallower scopes before deeper descendants.
         entries.sort_by(|(scope_a, path_a, _), (scope_b, path_b, _)| {
             scope_depth(scope_a.as_deref())
                 .cmp(&scope_depth(scope_b.as_deref()))
@@ -115,7 +116,11 @@ impl WorkspaceFileTypeRegistry {
         for (scope, path, raw_yaml) in entries {
             let parent_catalog = find_ancestor_catalog(&scope_catalogs, scope.as_deref());
             let merged = parent_catalog
-                .extend(scope.as_deref(), path, raw_yaml)
+                .extend(FileTypeLayer {
+                    defining_scope: scope.as_deref(),
+                    origin_path: path,
+                    raw_yaml,
+                })
                 .map_err(|err| PolicyError::InvalidPolicyFile {
                     path: path.to_string(),
                     message: err.to_string(),
@@ -129,13 +134,17 @@ impl WorkspaceFileTypeRegistry {
         })
     }
 
-    /// Returns stably sorted workspace-relative paths of all compiled direct `<scope>/.canons/file-types.yaml` files.
+    /// Returns workspace-relative paths of all compiled direct `<scope>/.canons/file-types.yaml`
+    /// files in ascending lexicographical order.
     pub fn file_type_files(&self) -> &[String] {
         &self.file_type_files
     }
 
-    /// Resolves the [`FileTypeCatalog`] visible to canons at `scope` (`None` for repository root),
-    /// walking `[scope -> parent -> ... -> root]` and falling back to [`FileTypeCatalog::builtin`].
+    /// Resolves the [`FileTypeCatalog`] visible to canons at `scope`, walking
+    /// `[scope -> parent -> ... -> root]` and falling back to [`FileTypeCatalog::builtin`].
+    ///
+    /// When `scope` is `None` (or empty), resolves directly at the repository root
+    /// (`.canons/file-types.yaml` if present, otherwise [`FileTypeCatalog::builtin`]).
     pub fn catalog_for_scope(&self, scope: Option<&str>) -> &FileTypeCatalog {
         let normalized = scope
             .map(str::trim)
@@ -366,7 +375,6 @@ aliases:
 
     #[test]
     fn test_non_shadowing_traversal_cycles_and_empty_noop() {
-        // Empty / comment-only file is a valid no-op
         let empty = BTreeMap::from([(
             ".canons/file-types.yaml".to_string(),
             "# comment\n".to_string(),
@@ -379,7 +387,6 @@ aliases:
         );
         assert!(reg.catalog_for_scope(None).contains("rust"));
 
-        // Shadowing built-in slug
         let shadow_builtin_slug = BTreeMap::from([(
             ".canons/file-types.yaml".to_string(),
             "file-types:\n  rust:\n    - allow: '**/*.rs'\n".to_string(),
@@ -388,7 +395,6 @@ aliases:
             .expect_err("must reject shadowing built-in slug");
         assert!(err.to_string().contains("cannot shadow"));
 
-        // Shadowing built-in alias with a slug or alias
         let shadow_builtin_alias = BTreeMap::from([(
             ".canons/file-types.yaml".to_string(),
             "file-types:\n  py:\n    - allow: '**/*.py'\n".to_string(),
@@ -412,7 +418,6 @@ aliases:
                 .contains("cannot shadow")
         );
 
-        // Shadowing ancestor slug and ancestor alias
         let shadow_ancestor_slug = BTreeMap::from([
             (
                 ".canons/file-types.yaml".to_string(),
@@ -447,7 +452,6 @@ aliases:
                 .contains("cannot shadow")
         );
 
-        // Directory traversal and leading slash fail fast
         let traversal = BTreeMap::from([(
             "packages/api/.canons/file-types.yaml".to_string(),
             "file-types:\n  bad:\n    - allow: '../other/**'\n".to_string(),

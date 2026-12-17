@@ -23,9 +23,9 @@ use crate::caseload::{
     CaseloadIntake, FileArtifact, FileChangeStatus, PatchOmissionReason, WorkspaceState,
 };
 use crate::policy::{
-    CompiledPathPolicyRule, FileExhibitContentProvider, MAX_BINARY_SNIFF_BYTES, PolicyAction,
-    WorkspaceFileTypeRegistry, WorkspacePolicySet, compile_path_policy_entry_with_catalog,
-    evaluate_path_policy_chain_with_catalog,
+    CompiledPathPolicyRule, FileExhibitContentProvider, MAX_BINARY_SNIFF_BYTES, PathPolicyTarget,
+    PolicyAction, WorkspaceFileTypeRegistry, WorkspacePolicySet,
+    compile_path_policy_entry_with_catalog, evaluate_path_policy_chain_with_catalog,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -190,8 +190,10 @@ fn match_canon_triggers(
         let mut provider = DiscoverFileContentProvider { ctx, file };
         let decision = evaluate_path_policy_chain_with_catalog(
             &compiled_rules,
-            &rel_in_scope,
-            file,
+            PathPolicyTarget {
+                scope_rel_path: Path::new(&rel_in_scope),
+                workspace_rel_path: Path::new(file),
+            },
             catalog,
             &mut provider,
         );

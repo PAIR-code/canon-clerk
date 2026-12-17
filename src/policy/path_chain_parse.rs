@@ -49,8 +49,8 @@ pub fn parse_trigger_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathP
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`]
-/// without checking `file-type:` membership against any catalog (used by pure single-file canon
-/// parsing so scoped `<scope>/.canons/file-types.yaml` slugs are preserved for `discover` and `validate`).
+/// without validating `file-type:` slugs against any catalog, deferring membership checks to
+/// scope-aware resolution (`SPEC.md` §4.2.3, §7.5).
 ///
 /// # Errors
 ///

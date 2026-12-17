@@ -36,7 +36,9 @@ pub use file_type::{
     infer_glob_file_types, is_binary_bytes, is_valid_file_type, matches_file_types,
     matches_file_types_with_provider, suggest_file_type,
 };
-pub use file_type_catalog::{BUILTIN_FILE_TYPES_YAML, FileTypeCatalog, FileTypeCatalogError};
+pub use file_type_catalog::{
+    BUILTIN_FILE_TYPES_YAML, FileTypeCatalog, FileTypeCatalogError, FileTypeLayer,
+};
 pub use file_type_registry::{
     FILE_TYPES_FILENAME, WorkspaceFileTypeRegistry, classify_file_types_file_path,
     detect_nested_file_types_files, is_direct_file_types_file_path,
@@ -47,7 +49,7 @@ pub use leaf_modifiers::{
 };
 pub use path_chain::{
     CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyEntry, PathPolicyEntryError,
-    PathPolicySelector, PolicyAction, compile_path_policy_entry,
+    PathPolicySelector, PathPolicyTarget, PolicyAction, compile_path_policy_entry,
     compile_path_policy_entry_with_catalog, evaluate_path_policy_chain,
     evaluate_path_policy_chain_with_catalog, evaluate_path_policy_chain_with_content,
     evaluate_path_policy_chain_with_exhibits, format_path_policy_chain,

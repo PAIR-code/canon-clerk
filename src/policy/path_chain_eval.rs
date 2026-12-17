@@ -112,6 +112,15 @@ where
     None
 }
 
+/// Target file path pair for evaluating a scoped `trigger-policy-chain:` against a [`FileTypeCatalog`].
+#[derive(Debug, Clone, Copy)]
+pub struct PathPolicyTarget<'a> {
+    /// Target file path relative to the evaluating canon's scope (matched by rule path selectors).
+    pub scope_rel_path: &'a Path,
+    /// Target file path relative to the repository root (anchored to each `file-type`'s defining scope).
+    pub workspace_rel_path: &'a Path,
+}
+
 /// Evaluates an ordered path, `file-type:`, `match-shebang:`, `content-class:`, and content policy
 /// chain top-to-bottom (first match wins) using a [`FileExhibitContentProvider`] for separate lazy
 /// raw-head byte loading and full UTF-8 content loading.
@@ -123,24 +132,31 @@ pub fn evaluate_path_policy_chain_with_exhibits<P: FileExhibitContentProvider>(
     provider: &mut P,
 ) -> Option<PolicyAction> {
     let path = scope_rel_path.as_ref();
-    evaluate_path_policy_chain_with_catalog(rules, path, path, FileTypeCatalog::builtin(), provider)
+    evaluate_path_policy_chain_with_catalog(
+        rules,
+        PathPolicyTarget {
+            scope_rel_path: path,
+            workspace_rel_path: path,
+        },
+        FileTypeCatalog::builtin(),
+        provider,
+    )
 }
 
 /// Evaluates an ordered path, `file-type:`, `match-shebang:`, `content-class:`, and content policy
-/// chain top-to-bottom (first match wins) against a resolved [`FileTypeCatalog`], matching rule
-/// path selectors against `scope_rel_path` and `file-type:` chains against `workspace_rel_path`
-/// (anchored to each `file-type`'s defining scope per `SPEC.md` §7.5).
+/// chain top-to-bottom (first match wins) against `catalog` and `target`, matching rule path
+/// selectors against `target.scope_rel_path` and `file-type:` chains against
+/// `target.workspace_rel_path` (anchored to each `file-type`'s defining scope per `SPEC.md` §7.5).
 ///
 /// Returns `Some(PolicyAction)` on the first matching rule, or `None` when no rule matches.
 pub fn evaluate_path_policy_chain_with_catalog<P: FileExhibitContentProvider>(
     rules: &[CompiledPathPolicyRule],
-    scope_rel_path: impl AsRef<Path>,
-    workspace_rel_path: impl AsRef<Path>,
+    target: PathPolicyTarget<'_>,
     catalog: &FileTypeCatalog,
     provider: &mut P,
 ) -> Option<PolicyAction> {
-    let scope_rel_path = scope_rel_path.as_ref().to_string_lossy();
-    let workspace_rel_path = workspace_rel_path.as_ref().to_string_lossy();
+    let scope_rel_path = target.scope_rel_path.to_string_lossy();
+    let workspace_rel_path = target.workspace_rel_path.to_string_lossy();
     let mut cached_head: Option<Option<Vec<u8>>> = None;
 
     for rule in rules {

@@ -20,7 +20,7 @@
 use super::content_matcher::{CompiledContentMatcher, ContentMatcher};
 use super::leaf_modifiers::ContentClass;
 pub use super::path_chain_eval::{
-    FileExhibitContentProvider, evaluate_path_policy_chain,
+    FileExhibitContentProvider, PathPolicyTarget, evaluate_path_policy_chain,
     evaluate_path_policy_chain_with_catalog, evaluate_path_policy_chain_with_content,
     evaluate_path_policy_chain_with_exhibits,
 };
