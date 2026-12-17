@@ -8,6 +8,10 @@ set -eu
 # - Unadorned plain text output
 # - Output shunting when output exceeds 8KB
 
+export NO_COLOR=1
+export TERM=dumb
+export GH_FORCE_TTY=false
+
 TMP_OUT=""
 # Invoked indirectly via trap handlers below.
 # shellcheck disable=SC2329
@@ -144,6 +148,9 @@ set +e
 ( set -eu; run_status "$@" ) > "$TMP_OUT"
 EXIT_CODE=$?
 set -e
+
+# Strip terminal escape sequences and carriage returns before emitting
+sed -i -e 's/\x1b\[[0-9;]*[a-zA-Z]//g' -e 's/\r//g' "$TMP_OUT"
 
 SIZE="$(wc -c < "$TMP_OUT" | tr -d ' ')"
 MAX_BYTES=8192
