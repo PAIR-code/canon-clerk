@@ -63,6 +63,10 @@ impl VettingStatus {
 }
 
 /// Validates that a vetting score or threshold is finite and within `[0.0, 1.0]`, normalizing `-0.0` to `0.0`.
+///
+/// # Errors
+///
+/// Returns an `Err` message if `score` is non-finite (`NaN`, `±inf`) or outside `[0.0, 1.0]`.
 pub fn normalize_vetting_score(score: f64) -> Result<f64, String> {
     if !score.is_finite() {
         return Err("vetting_score must be a finite number in [0.0, 1.0]".to_string());

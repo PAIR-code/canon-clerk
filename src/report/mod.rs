@@ -941,6 +941,10 @@ mod tests {
                 assert!(html.contains(needle), "HTML Sankey missing {needle}");
             }
         }
+    }
+
+    mod exhibit_vet_scores {
+        use super::*;
 
         fn sample_multi_exhibit_caseload() -> Caseload {
             let mut caseload = sample_caseload();
@@ -1023,10 +1027,9 @@ mod tests {
                 "rule-a x excused.rs",
                 "vetted · exc sat",
                 "rule-a x app.rs",
-                "ex-pill ex-pill-pass",
-                "ex-pill ex-pill-contested",
-                "cell-hit cell-hit-pass",
-                "cell-hit cell-hit-contested",
+                "src/absent.rs (admit 0.720) · vet 0.300",
+                "src/excused.rs (admit 0.850) · vet 0.200",
+                "src/app.rs (admit 0.880) · vet 0.250",
             ] {
                 assert!(html.contains(needle), "HTML missing {needle}");
             }
