@@ -7,8 +7,6 @@ inspect:
 tags:
   - shell-scripts
 ---
-Inlined programs invoking secondary language interpreters MUST NOT be embedded or evaluated inside shell scripts.
-
 Exception: A shell script MAY invoke single-purpose stream-processing utilities IFF the expression performs bounded text or structured-data filtering rather than executing a general-purpose scripting runtime.
 
 Precedent: POSIX.1-2017 Shell Command Language (IEEE Std 1003.1).
