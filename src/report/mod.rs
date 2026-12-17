@@ -23,6 +23,7 @@ mod model;
 mod project;
 mod svg_charts;
 mod svg_polarization_data;
+mod svg_polarization_vet;
 mod svg_sankey;
 mod svg_sankey_data;
 mod svg_telemetry_charts;
@@ -44,10 +45,11 @@ pub use telemetry_join::{StageTiming, TelemetrySummary, parse_telemetry_jsonl};
 mod tests {
     use super::*;
     use crate::caseload::{
-        AnnotationLevel, CanonAdjudication, CanonDocketAssessment, CanonVettingAssessment,
-        Caseload, CaseloadDiscovery, CaseloadDocket, CaseloadEvidence, CaseloadIntake,
-        CaseloadVerdict, CaseloadVetting, CodeAnnotation, ColorabilityStatus, ExhibitAssessment,
-        FileArtifact, FileChangeStatus, VerdictStatus, VettingStatus,
+        AdmissibilityStatus, AnnotationLevel, CanonAdjudication, CanonDocketAssessment,
+        CanonVettingAssessment, Caseload, CaseloadDiscovery, CaseloadDocket, CaseloadEvidence,
+        CaseloadIntake, CaseloadVerdict, CaseloadVetting, CodeAnnotation, ColorabilityStatus,
+        ExhibitAssessment, ExhibitVettingScores, FileArtifact, FileChangeStatus, VerdictStatus,
+        VettingStatus,
     };
     use crate::provider::TokenUsage;
     use crate::telemetry::{PipelineStage, TelemetryEvent};
@@ -127,6 +129,7 @@ mod tests {
                 construct_present_score: None,
                 exception_satisfied_score: None,
                 vetting_status: VettingStatus::Contested,
+                exhibit_scores: BTreeMap::new(),
                 contested_exhibits: vec!["src/app.rs".to_string()],
                 contested_spans: Vec::new(),
             },
@@ -607,6 +610,7 @@ mod tests {
                         construct_present_score: Some(0.08),
                         exception_satisfied_score: None,
                         vetting_status: VettingStatus::Vetted,
+                        exhibit_scores: BTreeMap::new(),
                         contested_exhibits: Vec::new(),
                         contested_spans: Vec::new(),
                     },
@@ -746,6 +750,7 @@ mod tests {
                         construct_present_score: Some(0.85),
                         exception_satisfied_score: Some(0.40),
                         vetting_status: VettingStatus::Vetted,
+                        exhibit_scores: BTreeMap::new(),
                         contested_exhibits: Vec::new(),
                         contested_spans: Vec::new(),
                     },
@@ -761,6 +766,7 @@ mod tests {
                         construct_present_score: Some(0.90),
                         exception_satisfied_score: None,
                         vetting_status: VettingStatus::Contested,
+                        exhibit_scores: BTreeMap::new(),
                         contested_exhibits: Vec::new(),
                         contested_spans: Vec::new(),
                     },
@@ -837,6 +843,7 @@ mod tests {
                             construct_present_score: Some(0.90),
                             exception_satisfied_score: sat,
                             vetting_status: VettingStatus::Contested,
+                            exhibit_scores: BTreeMap::new(),
                             contested_exhibits: Vec::new(),
                             contested_spans: Vec::new(),
                         },
@@ -932,6 +939,96 @@ mod tests {
                 "1 unverified-exception trial(s) passed compliance",
             ] {
                 assert!(html.contains(needle), "HTML Sankey missing {needle}");
+            }
+        }
+
+        fn sample_multi_exhibit_caseload() -> Caseload {
+            let mut caseload = sample_caseload();
+            let list = caseload
+                .evidence
+                .as_mut()
+                .expect("evidence")
+                .exhibits
+                .get_mut("builtin:test/rule-a")
+                .expect("rule-a exhibits");
+            list.push(ExhibitAssessment {
+                file_path: "src/absent.rs".to_string(),
+                admissibility_score: 0.72,
+                admissibility_status: AdmissibilityStatus::Admitted,
+                admissibility_summary: "admitted".to_string(),
+            });
+            list.push(ExhibitAssessment {
+                file_path: "src/excused.rs".to_string(),
+                admissibility_score: 0.85,
+                admissibility_status: AdmissibilityStatus::Admitted,
+                admissibility_summary: "admitted".to_string(),
+            });
+            let case = caseload
+                .vetting
+                .as_mut()
+                .expect("vetting")
+                .cases
+                .get_mut("builtin:test/rule-a")
+                .expect("rule-a vetting");
+            case.construct_present_score = Some(0.92);
+            case.exception_satisfied_score = Some(0.10);
+            case.exhibit_scores.insert(
+                "src/app.rs".to_string(),
+                ExhibitVettingScores {
+                    vetting_score: 0.25,
+                    exception_claim_score: Some(0.10),
+                    construct_present_score: Some(0.92),
+                    exception_satisfied_score: Some(0.10),
+                },
+            );
+            case.exhibit_scores.insert(
+                "src/absent.rs".to_string(),
+                ExhibitVettingScores {
+                    vetting_score: 0.30,
+                    exception_claim_score: Some(0.05),
+                    construct_present_score: Some(0.04),
+                    exception_satisfied_score: Some(0.10),
+                },
+            );
+            case.exhibit_scores.insert(
+                "src/excused.rs".to_string(),
+                ExhibitVettingScores {
+                    vetting_score: 0.20,
+                    exception_claim_score: Some(0.88),
+                    construct_present_score: Some(0.90),
+                    exception_satisfied_score: Some(0.96),
+                },
+            );
+            caseload
+        }
+
+        #[test]
+        fn test_multi_exhibit_vet_scores_render_exhibit_card_before_case_card_and_enrich_matrix() {
+            let legacy_html = render_html(&build_report_model(&sample_caseload(), None));
+            assert!(!legacy_html.contains("Vet Exhibit Scores"));
+            assert!(legacy_html.contains("Vet Scores"));
+            assert!(!legacy_html.contains("Vet Case Scores"));
+
+            let html = render_html(&build_report_model(&sample_multi_exhibit_caseload(), None));
+            let admit_pos = html.find("Admit Scores").expect("Admit Scores");
+            let vet_ex_pos = html.find("Vet Exhibit Scores").expect("Vet Exhibit Scores");
+            let vet_case_pos = html.find("Vet Case Scores").expect("Vet Case Scores");
+            let audit_pos = html.find("Audit Scores").expect("Audit Scores");
+            assert!(
+                admit_pos < vet_ex_pos && vet_ex_pos < vet_case_pos && vet_case_pos < audit_pos
+            );
+            for needle in [
+                "rule-a x absent.rs",
+                "vetted · absent",
+                "rule-a x excused.rs",
+                "vetted · exc sat",
+                "rule-a x app.rs",
+                "ex-pill ex-pill-pass",
+                "ex-pill ex-pill-contested",
+                "cell-hit cell-hit-pass",
+                "cell-hit cell-hit-contested",
+            ] {
+                assert!(html.contains(needle), "HTML missing {needle}");
             }
         }
     }

@@ -190,7 +190,7 @@ fn stage_legend_html(stage: PolarizationStage) -> &'static str {
             "<span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Dismissed</span>\
              <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--chart-1)\"></span>Active</span>"
         }
-        PolarizationStage::Vet => {
+        PolarizationStage::VetExhibits | PolarizationStage::Vet => {
             "<span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Neutral</span>\
              <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--warning)\"></span>Exception</span>\
              <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--chart-1)\"></span>Contested</span>\
@@ -213,7 +213,7 @@ fn write_score_cards(out: &mut String, model: &ReportModel, start_section: usize
              <h2>{num}. {}</h2>\
              <p class=\"sub\">{}</p>\
              </div><div class=\"legend\">{}</div></div><div class=\"svg-wrap\">{}</div></section>",
-            sec.stage.title(),
+            sec.title,
             escape_xml(&sec.description),
             stage_legend_html(sec.stage),
             sec.svg

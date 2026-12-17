@@ -147,6 +147,7 @@ fn project_canon(
     let docket_score = dk.map(|x| x.colorability_score);
     let docketed = dk.is_some_and(|x| x.colorability_status == ColorabilityStatus::Docketed);
 
+    let vt = caseload.vetting.as_ref().and_then(|v| v.cases.get(id));
     let exhibits: Vec<ExhibitEntry> = caseload
         .evidence
         .as_ref()
@@ -155,17 +156,34 @@ fn project_canon(
             list.iter()
                 .map(|e| {
                     exhibit_set.insert(e.file_path.clone());
+                    let admitted = e.admissibility_status == AdmissibilityStatus::Admitted;
+                    let vet_scores = admitted
+                        .then(|| vt.and_then(|v| v.exhibit_scores.get(&e.file_path).cloned()))
+                        .flatten();
+                    let vet_contested = vet_scores.as_ref().map(|_| {
+                        vt.is_some_and(|v| {
+                            if v.vetting_status == VettingStatus::Vetted {
+                                false
+                            } else if !v.contested_exhibits.is_empty() {
+                                v.contested_exhibits.iter().any(|p| p == &e.file_path)
+                                    || v.contested_spans.iter().any(|s| s.path == e.file_path)
+                            } else {
+                                true
+                            }
+                        })
+                    });
                     ExhibitEntry {
                         exhibit_path: e.file_path.clone(),
                         admissibility_score: e.admissibility_score,
-                        admitted: e.admissibility_status == AdmissibilityStatus::Admitted,
+                        admitted,
+                        vet_scores,
+                        vet_contested,
                     }
                 })
                 .collect()
         })
         .unwrap_or_default();
 
-    let vt = caseload.vetting.as_ref().and_then(|v| v.cases.get(id));
     let vet_score = vt.map(|x| x.vetting_score);
     let vet_exception_score = vt.and_then(|x| x.exception_claim_score);
     let vet_construct_present_score = vt.and_then(|x| x.construct_present_score);
