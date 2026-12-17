@@ -22,6 +22,7 @@ use crate::canon::{
 };
 use crate::caseload::{AnnotationLevel, CodeAnnotation};
 use crate::discover::GlobPattern;
+use crate::policy::FileTypeCatalog;
 use std::collections::BTreeSet;
 
 const RECOGNIZED_KEYS: &[&str] = &[
@@ -64,6 +65,7 @@ pub(crate) fn lint_frontmatter(
     source_info: Option<&CanonSourceInfo>,
     scope: Option<&str>,
     extracted: &ExtractedFrontmatter,
+    catalog: &FileTypeCatalog,
     out: &mut Vec<CodeAnnotation>,
 ) {
     check_kebab_case_filename(path, source_info, out);
@@ -107,7 +109,7 @@ pub(crate) fn lint_frontmatter(
 
         check_entry_types(path, entry, out);
         check_id_conventions(path, source_info, entry, out);
-        check_trigger_policy_chain(path, scope, entry, out);
+        check_trigger_policy_chain(path, scope, entry, catalog, out);
         check_scope_and_globs(path, scope, entry, out);
     }
 }

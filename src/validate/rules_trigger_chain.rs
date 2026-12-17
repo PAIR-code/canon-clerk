@@ -19,8 +19,8 @@ use super::trigger_occlusion::{entry_occludes, union_occludes};
 use crate::canon::{FrontmatterKeySpan, SourceSpan};
 use crate::caseload::{AnnotationLevel, CodeAnnotation};
 use crate::policy::{
-    ContentClass, ContentMatcher, PathPolicyEntry, PathPolicyEntryError, PolicyAction,
-    parse_trigger_policy_entry,
+    ContentClass, ContentMatcher, FileTypeCatalog, PathPolicyEntry, PathPolicyEntryError,
+    PolicyAction, parse_trigger_policy_entry_with_catalog,
 };
 
 /// Validates `trigger-policy-chain:` syntax, scope containment, reachability, and adjacent same-polarity glob hygiene.
@@ -28,6 +28,7 @@ pub(crate) fn check_trigger_policy_chain(
     path: &str,
     scope: Option<&str>,
     entry: &FrontmatterKeySpan,
+    catalog: &FileTypeCatalog,
     out: &mut Vec<CodeAnnotation>,
 ) {
     if entry.key != "trigger-policy-chain" {
@@ -59,7 +60,7 @@ pub(crate) fn check_trigger_policy_chain(
     let mut valid_entries: Vec<(usize, PathPolicyEntry)> = Vec::new();
     for (idx, item) in seq.iter().enumerate() {
         let span = item_or_value_span(entry, idx);
-        match parse_trigger_policy_entry(item) {
+        match parse_trigger_policy_entry_with_catalog(item, catalog) {
             Ok(parsed) => valid_entries.push((idx, parsed)),
             Err(err) => {
                 let (rule_id, message) = map_entry_error(scope, err);
@@ -78,7 +79,8 @@ pub(crate) fn check_trigger_policy_chain(
         return;
     }
 
-    let reachable_entries = check_reachability_and_sentinels(path, entry, &valid_entries, out);
+    let reachable_entries =
+        check_reachability_and_sentinels(path, entry, &valid_entries, catalog, out);
     check_adjacent_same_polarity_hygiene(path, entry, &reachable_entries, out);
 }
 
@@ -86,6 +88,7 @@ fn check_reachability_and_sentinels<'a>(
     path: &str,
     entry: &FrontmatterKeySpan,
     valid_entries: &'a [(usize, PathPolicyEntry)],
+    catalog: &FileTypeCatalog,
     out: &mut Vec<CodeAnnotation>,
 ) -> Vec<(usize, &'a PathPolicyEntry)> {
     let mut catch_all_seen: Option<&PathPolicyEntry> = None;
@@ -106,7 +109,7 @@ fn check_reachability_and_sentinels<'a>(
             ));
         } else if let Some((_, occluder)) = reachable_entries
             .iter()
-            .find(|(_, earlier)| entry_occludes(earlier, pe))
+            .find(|(_, earlier)| entry_occludes(earlier, pe, catalog))
         {
             out.push(make_annotation(
                 path,
@@ -117,7 +120,7 @@ fn check_reachability_and_sentinels<'a>(
                     "Entry '{pe}' in 'trigger-policy-chain' is occluded by earlier entry '{occluder}'."
                 ),
             ));
-        } else if union_occludes(&reachable_entries, pe) {
+        } else if union_occludes(&reachable_entries, pe, catalog) {
             out.push(make_annotation(
                 path,
                 span,

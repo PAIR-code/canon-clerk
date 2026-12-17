@@ -23,8 +23,10 @@ use crate::caseload::{
     CaseloadIntake, FileArtifact, FileChangeStatus, PatchOmissionReason, WorkspaceState,
 };
 use crate::policy::{
-    CompiledPathPolicyRule, FileExhibitContentProvider, MAX_BINARY_SNIFF_BYTES, PolicyAction,
-    WorkspacePolicySet, compile_path_policy_entry, evaluate_path_policy_chain_with_exhibits,
+    CompiledPathPolicyRule, FileExhibitContentProvider, MAX_BINARY_SNIFF_BYTES, PathPolicyTarget,
+    PolicyAction, WorkspaceFileTypeRegistry, WorkspacePolicySet,
+    compile_path_policy_entry_with_catalog, detect_nested_file_types_files,
+    detect_nested_policy_files, evaluate_path_policy_chain_with_catalog,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -34,11 +36,27 @@ use std::path::Path;
 /// Maximum UTF-8 byte length scanned by `trigger-policy-chain` content riders (`SPEC.md` §4.2.3).
 pub(crate) const MAX_TRIGGER_SCAN_BYTES: usize = 1_048_576;
 
+pub(super) fn warn_nested_workspace_configs(existing_files: &BTreeSet<String>) {
+    for nested_path in detect_nested_policy_files(existing_files) {
+        tracing::warn!(
+            path = %nested_path,
+            "Ignoring nested `policy-chains.yaml` inside `.canons/` subdirectory; place workspace policy at `<scope>/.canons/policy-chains.yaml`"
+        );
+    }
+    for nested_path in detect_nested_file_types_files(existing_files) {
+        tracing::warn!(
+            path = %nested_path.display(),
+            "Ignoring nested `file-types.yaml` inside `.canons/` subdirectory; place scoped file types at `<scope>/.canons/file-types.yaml`"
+        );
+    }
+}
+
 pub(super) struct DiscoverEvalContext<'a> {
     pub(super) intake: &'a CaseloadIntake,
     pub(super) target_files: &'a [String],
     pub(super) target_file_tree: &'a BTreeSet<String>,
     pub(super) policy: Option<&'a WorkspacePolicySet>,
+    pub(super) file_type_registry: &'a WorkspaceFileTypeRegistry,
     pub(super) workspace: &'a WorkspaceSnapshot,
     pub(super) workspace_root: Option<&'a Path>,
     pub(super) content_cache: HashMap<String, Option<String>>,
@@ -169,10 +187,11 @@ fn match_canon_triggers(
     in_scope_targets: &[String],
     ctx: &mut DiscoverEvalContext<'_>,
 ) -> Vec<String> {
+    let catalog = ctx.file_type_registry.catalog_for_canon(canon);
     let compiled_rules: Vec<CompiledPathPolicyRule> = canon
         .trigger_policy_chain
         .iter()
-        .filter_map(|entry| compile_path_policy_entry(entry).ok())
+        .filter_map(|entry| compile_path_policy_entry_with_catalog(entry, catalog).ok())
         .collect();
 
     if compiled_rules.is_empty() {
@@ -185,8 +204,15 @@ fn match_canon_triggers(
             continue;
         };
         let mut provider = DiscoverFileContentProvider { ctx, file };
-        let decision =
-            evaluate_path_policy_chain_with_exhibits(&compiled_rules, &rel_in_scope, &mut provider);
+        let decision = evaluate_path_policy_chain_with_catalog(
+            &compiled_rules,
+            PathPolicyTarget {
+                scope_rel_path: Path::new(&rel_in_scope),
+                workspace_rel_path: Path::new(file),
+            },
+            catalog,
+            &mut provider,
+        );
         if decision == Some(PolicyAction::Allow) {
             matched.push(file.clone());
         }

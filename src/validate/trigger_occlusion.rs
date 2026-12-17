@@ -15,10 +15,7 @@
 //! Conservative set-inclusion occlusion checks for `trigger-policy-chain:` rules (`SPEC.md` §4.2.3).
 
 use super::rules_trigger_chain::is_bare_catch_all_glob;
-use crate::policy::{
-    ContentClass, PathPolicyEntry, file_type_set_subsumes, glob_implies_ci_config,
-    infer_glob_file_types, shebang_set_subsumes,
-};
+use crate::policy::{ContentClass, FileTypeCatalog, PathPolicyEntry, shebang_set_subsumes};
 
 fn path_subsumes(earlier: &PathPolicyEntry, later: &PathPolicyEntry) -> bool {
     let earlier_pat = earlier.pattern.trim().trim_start_matches("./");
@@ -38,18 +35,22 @@ fn later_requires_readable_head(later: &PathPolicyEntry) -> bool {
         || later.content_matcher.is_some()
 }
 
-fn file_types_cover_later(earlier_types: &[String], later: &PathPolicyEntry) -> bool {
+fn file_types_cover_later(
+    earlier_types: &[String],
+    later: &PathPolicyEntry,
+    catalog: &FileTypeCatalog,
+) -> bool {
     if let Some(later_types) = later.file_types.as_deref() {
-        return file_type_set_subsumes(earlier_types, later_types);
+        return catalog.subsumes_set(earlier_types, later_types);
     }
     if !later.is_all() {
-        if let Some(inferred) = infer_glob_file_types(&later.pattern)
-            && file_type_set_subsumes(earlier_types, &inferred)
+        if let Some(inferred) = catalog.infer_glob_file_types(&later.pattern)
+            && catalog.subsumes_set(earlier_types, &inferred)
         {
             return true;
         }
-        if glob_implies_ci_config(&later.pattern)
-            && file_type_set_subsumes(earlier_types, &["ci-config".to_string()])
+        if catalog.glob_implies_ci_config(&later.pattern)
+            && catalog.subsumes_set(earlier_types, &["ci-config".to_string()])
         {
             return true;
         }
@@ -58,12 +59,16 @@ fn file_types_cover_later(earlier_types: &[String], later: &PathPolicyEntry) -> 
 }
 
 /// Returns `true` when `earlier` strictly subsumes `later` across all constrained dimensions.
-pub(super) fn entry_occludes(earlier: &PathPolicyEntry, later: &PathPolicyEntry) -> bool {
+pub(super) fn entry_occludes(
+    earlier: &PathPolicyEntry,
+    later: &PathPolicyEntry,
+    catalog: &FileTypeCatalog,
+) -> bool {
     if earlier.content_matcher.is_some() || !path_subsumes(earlier, later) {
         return false;
     }
     if let Some(earlier_types) = earlier.file_types.as_deref()
-        && !file_types_cover_later(earlier_types, later)
+        && !file_types_cover_later(earlier_types, later, catalog)
     {
         return false;
     }
@@ -93,6 +98,7 @@ pub(super) fn entry_occludes(earlier: &PathPolicyEntry, later: &PathPolicyEntry)
 pub(super) fn union_occludes(
     reachable: &[(usize, &PathPolicyEntry)],
     later: &PathPolicyEntry,
+    catalog: &FileTypeCatalog,
 ) -> bool {
     let mut covered_text = false;
     let mut covered_binary = false;
@@ -129,7 +135,7 @@ pub(super) fn union_occludes(
     if covered_text && covered_binary && later_requires_readable_head(later) {
         return true;
     }
-    if !union_file_types.is_empty() && file_types_cover_later(&union_file_types, later) {
+    if !union_file_types.is_empty() && file_types_cover_later(&union_file_types, later, catalog) {
         return true;
     }
     if !union_shebangs.is_empty()

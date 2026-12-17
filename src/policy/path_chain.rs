@@ -17,21 +17,21 @@
 //! Powers both workspace `survey-context-chain:` rules in `.canons/policy-chains.yaml`
 //! and per-canon `trigger-policy-chain:` frontmatter rules.
 
-use super::content_matcher::{
-    CompiledContentMatcher, ContentMatcher, compile_content_matcher, parse_optional_content_matcher,
-};
-use super::file_type::{parse_optional_file_types, validate_file_type_list};
-use super::leaf_modifiers::{
-    ContentClass, parse_optional_content_class, parse_optional_match_shebang,
-    validate_match_shebang_list,
-};
+use super::content_matcher::{CompiledContentMatcher, ContentMatcher};
+use super::leaf_modifiers::ContentClass;
 pub use super::path_chain_eval::{
-    FileExhibitContentProvider, evaluate_path_policy_chain,
-    evaluate_path_policy_chain_with_content, evaluate_path_policy_chain_with_exhibits,
+    FileExhibitContentProvider, PathPolicyTarget, evaluate_path_policy_chain,
+    evaluate_path_policy_chain_with_catalog, evaluate_path_policy_chain_with_content,
+    evaluate_path_policy_chain_with_exhibits,
+};
+pub(super) use super::path_chain_parse::parse_and_compile_catalog_entry;
+pub use super::path_chain_parse::{
+    compile_path_policy_entry, compile_path_policy_entry_with_catalog,
+    parse_and_compile_path_policy_entry, parse_path_policy_entry, parse_trigger_policy_entry,
+    parse_trigger_policy_entry_syntax, parse_trigger_policy_entry_with_catalog,
 };
 use crate::discover::glob_matcher::GlobPattern;
 use serde::{Deserialize, Serialize};
-use serde_yaml::Value;
 use std::fmt;
 
 /// Effective action of an ordered workspace policy chain rule (`SPEC.md` §4.2.3, §7.2).
@@ -256,12 +256,12 @@ pub enum PathPolicyEntryError {
     InvalidFileTypeType,
     /// `file-type` qualifier is empty, null, or contains an empty slug.
     EmptyFileType,
-    /// `file-type` qualifier contains a slug not in the canonical v1 registry.
+    /// `file-type` qualifier contains a slug not in the visible `file-type:` catalog.
     UnknownFileType {
         /// The unrecognized slug authored in frontmatter.
         slug: String,
         /// Optional canonical suggestion (from alias hints or edit distance).
-        suggestion: Option<&'static str>,
+        suggestion: Option<String>,
     },
     /// `match-shebang` modifier is not a string or list of strings.
     InvalidMatchShebangType,
@@ -300,201 +300,10 @@ pub enum PathPolicyEntryError {
     },
 }
 
-/// Validates and parses a raw YAML mapping value into a path-only [`PathPolicyEntry`]
-/// (rejecting auxiliary keys such as `match-str` / `match-regex`, per `SPEC.md` §7.2).
-///
-/// # Errors
-///
-/// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
-/// or glob syntax violation.
-pub fn parse_path_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, false, true)
-}
-
-/// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
-/// permitting optional mutually exclusive `match-str:` / `match-regex:` content riders (`SPEC.md` §4.2.3).
-///
-/// # Errors
-///
-/// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
-/// glob syntax, content-rider exclusivity/type/emptiness, or regex syntax violation.
-pub fn parse_trigger_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, true, true)
-}
-
-/// Parses and compiles a `file-types.yaml` catalog rule entry without checking `file-type:` slugs
-/// against the global built-in registry (the catalog loader validates cross-references and DAG
-/// acyclicity across the whole catalog).
-pub(super) fn parse_and_compile_catalog_entry(
-    item: &Value,
-) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    let entry = parse_entry_impl(item, true, false)?;
-    compile_entry_impl(&entry, false)
-}
-
-fn parse_entry_impl(
-    item: &Value,
-    allow_riders: bool,
-    validate_file_types: bool,
-) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    let Some(mapping) = item.as_mapping() else {
-        return Err(PathPolicyEntryError::NotMapping);
-    };
-
-    for key in mapping.keys() {
-        let Some(key_str) = key.as_str() else {
-            return Err(PathPolicyEntryError::NonStringKey);
-        };
-        let is_allowed = matches!(key_str, "allow" | "deny")
-            || (allow_riders
-                && matches!(
-                    key_str,
-                    "file-type" | "match-shebang" | "content-class" | "match-str" | "match-regex"
-                ));
-        if !is_allowed {
-            return Err(PathPolicyEntryError::UnknownKey(key_str.to_string()));
-        }
-    }
-
-    let allow_val = mapping.get(Value::String("allow".to_string()));
-    let deny_val = mapping.get(Value::String("deny".to_string()));
-
-    let (action, selector_val) = match (allow_val, deny_val) {
-        (Some(v), None) => (PolicyAction::Allow, v),
-        (None, Some(v)) => (PolicyAction::Deny, v),
-        (Some(_), Some(_)) => return Err(PathPolicyEntryError::BothAllowAndDeny),
-        (None, None) => return Err(PathPolicyEntryError::MissingAction),
-    };
-
-    let Some(selector_str) = selector_val.as_str() else {
-        return Err(PathPolicyEntryError::NonStringPattern);
-    };
-    let trimmed = selector_str.trim();
-    if trimmed.is_empty() {
-        return Err(PathPolicyEntryError::EmptyPattern);
-    }
-
-    let file_types = if allow_riders {
-        parse_optional_file_types(mapping, validate_file_types)?
-    } else {
-        None
-    };
-
-    let match_shebang = if allow_riders {
-        parse_optional_match_shebang(mapping)?
-    } else {
-        None
-    };
-
-    let content_class = if allow_riders {
-        parse_optional_content_class(mapping)?
-    } else {
-        None
-    };
-
-    let content_matcher = if allow_riders {
-        parse_optional_content_matcher(mapping)?
-    } else {
-        None
-    };
-
-    let entry = PathPolicyEntry {
-        action,
-        pattern: trimmed.to_string(),
-        file_types,
-        match_shebang,
-        content_class,
-        content_matcher,
-    };
-    // Validate scope containment, glob syntax, regex syntax, and (when enabled) file-type slugs eagerly.
-    let _ = compile_entry_impl(&entry, validate_file_types)?;
-    Ok(entry)
-}
-
-/// Compiles a [`PathPolicyEntry`] into a [`CompiledPathPolicyRule`].
-///
-/// # Errors
-///
-/// Returns [`PathPolicyEntryError`] if `entry.pattern` is empty (`EmptyPattern`), starts
-/// with a leading `/` (`LeadingSlash`), contains a `..` traversal segment
-/// (`DirectoryTraversal`), fails glob compilation (`InvalidGlob`), or contains an empty
-/// or syntactically invalid content matcher (`EmptyContentMatcher`, `InvalidRegex`).
-pub fn compile_path_policy_entry(
-    entry: &PathPolicyEntry,
-) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    compile_entry_impl(entry, true)
-}
-
-fn compile_entry_impl(
-    entry: &PathPolicyEntry,
-    validate_file_types: bool,
-) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    let trimmed = entry.pattern.trim();
-    if trimmed.is_empty() {
-        return Err(PathPolicyEntryError::EmptyPattern);
-    }
-
-    let selector = if trimmed == "all" {
-        PathPolicySelector::All
-    } else {
-        let posix = trimmed.replace('\\', "/");
-        if posix.starts_with('/') {
-            return Err(PathPolicyEntryError::LeadingSlash(trimmed.to_string()));
-        }
-        if posix.split('/').any(|seg| seg == "..") {
-            return Err(PathPolicyEntryError::DirectoryTraversal(
-                trimmed.to_string(),
-            ));
-        }
-        let glob =
-            GlobPattern::parse(trimmed).map_err(|err| PathPolicyEntryError::InvalidGlob {
-                pattern: trimmed.to_string(),
-                message: err.message,
-            })?;
-        PathPolicySelector::Glob(glob)
-    };
-
-    if validate_file_types && let Some(tags) = &entry.file_types {
-        validate_file_type_list(tags)?;
-    }
-
-    if let Some(interpreters) = &entry.match_shebang {
-        validate_match_shebang_list(interpreters)?;
-    }
-
-    let content_matcher = entry
-        .content_matcher
-        .as_ref()
-        .map(compile_content_matcher)
-        .transpose()?;
-
-    Ok(CompiledPathPolicyRule {
-        action: entry.action,
-        selector,
-        file_types: entry.file_types.clone(),
-        match_shebang: entry.match_shebang.clone(),
-        content_class: entry.content_class,
-        content_matcher,
-    })
-}
-
-/// Parses and compiles a raw YAML path-only policy chain entry in one step.
-///
-/// # Errors
-///
-/// Returns [`PathPolicyEntryError`] for any YAML structure, polarity, scope-containment,
-/// or glob syntax violation documented by [`parse_path_policy_entry`] and
-/// [`compile_path_policy_entry`].
-pub fn parse_and_compile_path_policy_entry(
-    item: &Value,
-) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    let entry = parse_path_policy_entry(item)?;
-    compile_path_policy_entry(&entry)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_yaml::Value;
     use std::borrow::Cow;
 
     #[test]

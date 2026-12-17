@@ -32,25 +32,7 @@ pub fn is_valid_file_type(slug: &str) -> bool {
 /// curated aliases, or Levenshtein edit distance ≤ 2), or `None` when no suggestion applies
 /// (including for `"text"` and `"binary"`).
 pub fn suggest_file_type(unknown: &str) -> Option<&'static str> {
-    let lower = unknown.trim().to_ascii_lowercase();
-    if matches!(lower.as_str(), "text" | "binary") {
-        return None;
-    }
-    let catalog = FileTypeCatalog::builtin();
-    if let Some(slug) = catalog.get_slug(&lower) {
-        return Some(slug);
-    }
-    if let Some(target) = catalog.alias_target(&lower) {
-        return Some(target);
-    }
-    let mut best: Option<(&'static str, usize)> = None;
-    for slug in catalog.slugs() {
-        let dist = levenshtein(&lower, slug);
-        if dist <= 2 && best.is_none_or(|(_, best_d)| dist < best_d) {
-            best = Some((slug, dist));
-        }
-    }
-    best.map(|(slug, _)| slug)
+    FileTypeCatalog::builtin().suggest_slug(unknown)
 }
 
 /// Returns `true` when `ancestor` equals `descendant` or transitively subsumes `descendant`
@@ -61,54 +43,19 @@ pub fn file_type_subsumes(ancestor: &str, descendant: &str) -> bool {
 
 /// Returns `true` when every tag in `later` is subsumed by at least one tag in `earlier`.
 pub fn file_type_set_subsumes(earlier: &[String], later: &[String]) -> bool {
-    !later.is_empty()
-        && later
-            .iter()
-            .all(|l| earlier.iter().any(|e| file_type_subsumes(e, l)))
+    FileTypeCatalog::builtin().subsumes_set(earlier, later)
 }
 
 /// If `pattern` is a pure extension glob (e.g., `**/*.rs`, `src/**/*.{ts,tsx}`), returns
 /// the canonical `file-type` slugs for every expanded branch; otherwise returns `None`.
 pub fn infer_glob_file_types(pattern: &str) -> Option<Vec<String>> {
-    let basename = pattern.rsplit('/').next()?;
-    let (_, ext_part) = basename.rsplit_once('.')?;
-    let exts: Vec<&str> =
-        if let Some(inner) = ext_part.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
-            if inner.contains('{') || inner.contains('}') {
-                return None;
-            }
-            inner.split(',').collect()
-        } else {
-            vec![ext_part]
-        };
-    if exts.is_empty() {
-        return None;
-    }
-    let catalog = FileTypeCatalog::builtin();
-    let mut slugs = Vec::with_capacity(exts.len());
-    for ext in exts {
-        if ext.is_empty() || !ext.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            return None;
-        }
-        let slug = catalog.lookup_extension(&ext.to_ascii_lowercase())?;
-        if !slugs.iter().any(|s| s == slug) {
-            slugs.push(slug.to_string());
-        }
-    }
-    Some(slugs)
+    FileTypeCatalog::builtin().infer_glob_file_types(pattern)
 }
 
 /// Returns `true` when `pattern` unconditionally targets files classified as `ci-config`
 /// (e.g., literal CI config paths such as `.gitlab-ci.yml` or `Jenkinsfile`).
 pub fn glob_implies_ci_config(pattern: &str) -> bool {
-    let trimmed = pattern.trim().trim_start_matches("./");
-    if trimmed == "**/Jenkinsfile" {
-        return true;
-    }
-    if trimmed.contains(['*', '?', '[', '{']) {
-        return false;
-    }
-    matches_file_types(trimmed, &["ci-config".to_string()], &mut || None)
+    FileTypeCatalog::builtin().glob_implies_ci_config(pattern)
 }
 
 /// Evaluates whether `scope_rel_path` matches any canonical tag in `required_tags` (`SPEC.md` §4.2.3).
@@ -176,22 +123,7 @@ pub(super) fn parse_optional_file_types(
 
 /// Validates that every slug in `tags` is non-empty and exists in the built-in catalog.
 pub(super) fn validate_file_type_list(tags: &[String]) -> Result<(), PathPolicyEntryError> {
-    if tags.is_empty() {
-        return Err(PathPolicyEntryError::EmptyFileType);
-    }
-    for tag in tags {
-        let trimmed = tag.trim();
-        if trimmed.is_empty() {
-            return Err(PathPolicyEntryError::EmptyFileType);
-        }
-        if !is_valid_file_type(trimmed) {
-            return Err(PathPolicyEntryError::UnknownFileType {
-                slug: trimmed.to_string(),
-                suggestion: suggest_file_type(trimmed),
-            });
-        }
-    }
-    Ok(())
+    FileTypeCatalog::builtin().validate_file_type_list(tags)
 }
 
 /// Returns `true` when `bytes` (up to [`MAX_BINARY_SNIFF_BYTES`]) contain a NUL byte or invalid UTF-8.
@@ -226,7 +158,7 @@ pub(super) fn extract_shebang_interpreter(after_hashbang: &str) -> Option<&str> 
     Some(cmd)
 }
 
-fn levenshtein(a: &str, b: &str) -> usize {
+pub(super) fn levenshtein(a: &str, b: &str) -> usize {
     let b_chars: Vec<char> = b.chars().collect();
     let mut prev: Vec<usize> = (0..=b_chars.len()).collect();
     let mut curr = vec![0; b_chars.len() + 1];

@@ -19,11 +19,15 @@
 mod content_matcher;
 mod file_type;
 mod file_type_catalog;
+mod file_type_catalog_parse;
 mod file_type_eval;
+mod file_type_registry;
 mod leaf_modifiers;
 mod parse;
 mod path_chain;
 mod path_chain_eval;
+mod path_chain_parse;
+mod scope_helpers;
 mod survey;
 
 pub use content_matcher::{CompiledContentMatcher, ContentMatcher};
@@ -32,25 +36,37 @@ pub use file_type::{
     infer_glob_file_types, is_binary_bytes, is_valid_file_type, matches_file_types,
     matches_file_types_with_provider, suggest_file_type,
 };
-pub use file_type_catalog::{BUILTIN_FILE_TYPES_YAML, FileTypeCatalog, FileTypeCatalogError};
+pub use file_type_catalog::{
+    BUILTIN_FILE_TYPES_YAML, FileTypeCatalog, FileTypeCatalogError, FileTypeLayer,
+};
+pub use file_type_registry::{
+    FILE_TYPES_FILENAME, WorkspaceFileTypeRegistry, classify_file_types_file_path,
+    detect_nested_file_types_files, is_direct_file_types_file_path,
+};
 pub use leaf_modifiers::{
     ContentClass, extract_shebang_from_bytes, matches_content_class_bytes, matches_shebang_bytes,
     shebang_set_subsumes,
 };
 pub use path_chain::{
     CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyEntry, PathPolicyEntryError,
-    PathPolicySelector, PolicyAction, compile_path_policy_entry, evaluate_path_policy_chain,
-    evaluate_path_policy_chain_with_content, evaluate_path_policy_chain_with_exhibits,
-    format_path_policy_chain, parse_and_compile_path_policy_entry, parse_path_policy_entry,
-    parse_trigger_policy_entry,
+    PathPolicySelector, PathPolicyTarget, PolicyAction, compile_path_policy_entry,
+    compile_path_policy_entry_with_catalog, evaluate_path_policy_chain,
+    evaluate_path_policy_chain_with_catalog, evaluate_path_policy_chain_with_content,
+    evaluate_path_policy_chain_with_exhibits, format_path_policy_chain,
+    parse_and_compile_path_policy_entry, parse_path_policy_entry, parse_trigger_policy_entry,
+    parse_trigger_policy_entry_syntax, parse_trigger_policy_entry_with_catalog,
 };
 pub use survey::DEFAULT_SURVEY_CONTEXT_PATHS;
 
-use crate::canon::{Canon, CanonScope, CanonSourceKind, resolve_source_info};
+use crate::canon::{Canon, CanonScope};
 use crate::discover::glob_matcher::{
     GlobPattern, is_ignored_path, normalize_workspace_path, scope_relative_path,
 };
 pub(crate) use parse::parse_policy_file;
+use scope_helpers::{
+    canon_diagnostic_path, canon_scope, is_builtin_canon, is_inline_canon,
+    is_strict_ancestor_scope, is_workspace_canon,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
@@ -445,55 +461,6 @@ impl WorkspacePolicySet {
             Some(PolicyAction::Allow) => true,
             Some(PolicyAction::Deny) => false,
             None => DEFAULT_SURVEY_CONTEXT_PATHS.contains(&normalized.as_str()),
-        }
-    }
-}
-
-fn is_builtin_canon(canon_ref: &str, canon: &Canon) -> bool {
-    canon.source_kind == Some(CanonSourceKind::Builtin) || canon_ref.starts_with("builtin:")
-}
-
-fn is_inline_canon(canon_ref: &str, canon: &Canon) -> bool {
-    canon.source_kind == Some(CanonSourceKind::Inline) || canon_ref.starts_with("inline:")
-}
-
-fn is_workspace_canon(canon_ref: &str, canon: &Canon) -> bool {
-    match canon.source_kind {
-        Some(CanonSourceKind::Workspace) => true,
-        Some(CanonSourceKind::Builtin | CanonSourceKind::Inline | CanonSourceKind::Pack(_)) => {
-            false
-        }
-        None => resolve_source_info(canon_ref)
-            .is_some_and(|info| info.source_kind == CanonSourceKind::Workspace),
-    }
-}
-
-fn canon_scope(canon_ref: &str, canon: &Canon) -> Option<String> {
-    if canon.scope.is_some() {
-        return canon.scope.clone();
-    }
-    resolve_source_info(canon_ref).and_then(|info| info.scope.map(|s| s.0))
-}
-
-fn canon_diagnostic_path(canon_ref: &str, canon: &Canon) -> Option<String> {
-    if let Some(diag) = canon.diagnostic_path.as_deref()
-        && !diag.is_empty()
-    {
-        return Some(diag.to_string());
-    }
-    resolve_source_info(canon_ref)
-        .map(|info| info.diagnostic_path)
-        .filter(|p| !p.is_empty())
-}
-
-fn is_strict_ancestor_scope(ancestor: Option<&str>, child: &str) -> bool {
-    match ancestor {
-        None => true,
-        Some(anc) => {
-            let clean_anc = anc.trim_matches('/');
-            let clean_child = child.trim_matches('/');
-            clean_child.starts_with(clean_anc)
-                && clean_child.as_bytes().get(clean_anc.len()) == Some(&b'/')
         }
     }
 }
