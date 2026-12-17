@@ -158,10 +158,11 @@ impl VetClearance {
 /// from typed scores and effective [`StageThresholds`] (never by parsing prose).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum VetContestation {
-    /// Contested because `vet_exception_score >= vet_exception` without a satisfied exception.
-    /// Takes precedence when both `direct < vet` and `exception_claim >= vet_exception` fire.
+    /// Contested solely because `vet_exception_score >= vet_exception` without a satisfied
+    /// exception while direct compliance met the prima facie bar (`vet_score >= vet`).
     UnverifiedException,
-    /// Contested because `vet_score < vet` without an unverified exception claim.
+    /// Contested because `vet_score < vet` (or `None`), or because no unverified exception
+    /// alone explains the contest. Takes precedence on dual-trigger contests.
     InsufficientEvidence,
 }
 
@@ -200,10 +201,16 @@ impl CanonLifecycle {
         if self.vetted != Some(false) {
             return None;
         }
-        if self
+        let direct_ok = self
+            .vet_score
+            .is_some_and(|direct| direct >= thresholds.vet);
+        let exception_claimed = self
             .vet_exception_score
-            .is_some_and(|exc| exc >= thresholds.vet_exception)
-        {
+            .is_some_and(|exc| exc >= thresholds.vet_exception);
+        let exception_unverified = self
+            .vet_exception_satisfied_score
+            .is_none_or(|sat| sat < thresholds.vet_exception_satisfied);
+        if direct_ok && exception_claimed && exception_unverified {
             return Some(VetContestation::UnverifiedException);
         }
         Some(VetContestation::InsufficientEvidence)
@@ -237,9 +244,9 @@ pub struct FunnelCounts {
     pub vetted: usize,
     /// Cases bound over for generative `audit` trials.
     pub contested: usize,
-    /// Contested cases escalated for insufficient direct-compliance evidence.
+    /// Contested cases escalated for insufficient direct-compliance evidence (takes precedence on dual triggers).
     pub vet_insufficient_evidence: usize,
-    /// Contested cases escalated for an unverified exception claim (takes precedence on dual triggers).
+    /// Contested cases escalated solely for an unverified exception claim (direct compliance passed).
     pub vet_unverified_exception: usize,
     /// Vetted cases cleared via direct compliance (including multi-slice mixed clearance paths).
     pub vet_prima_facie_compliant: usize,
