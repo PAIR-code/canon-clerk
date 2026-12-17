@@ -26,6 +26,7 @@ mod survey;
 mod validation;
 mod verdict;
 mod vetting;
+mod vetting_types;
 
 pub use apprisal::{
     ApprisalStatus, CanonApprisalAssessment, CaseloadApprisal, normalize_unit_score,
@@ -65,7 +66,7 @@ pub use verdict::{
     CanonAdjudication, CaseloadVerdict, VerdictStatus, normalize_compliance_score, sort_annotations,
 };
 pub use vetting::{
-    CanonVettingAssessment, CaseloadVetting, ContestedSpan, VettingStatus,
+    CanonVettingAssessment, CaseloadVetting, ContestedSpan, ExhibitVettingScores, VettingStatus,
     canonicalize_contested_spans, normalize_vetting_score,
 };
 

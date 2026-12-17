@@ -800,6 +800,7 @@ mod tests {
                 construct_present_score: None,
                 exception_satisfied_score: None,
                 vetting_status: status,
+                exhibit_scores: std::collections::BTreeMap::new(),
                 contested_exhibits: Vec::new(),
                 contested_spans: Vec::new(),
             }
@@ -932,6 +933,7 @@ mod tests {
                         construct_present_score: None,
                         exception_satisfied_score: None,
                         vetting_status: VettingStatus::Contested,
+                        exhibit_scores: BTreeMap::new(),
                         contested_exhibits: Vec::new(),
                         contested_spans: vec![ContestedSpan {
                             path: "src/cli/app.rs".to_string(),

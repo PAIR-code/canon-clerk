@@ -17,7 +17,7 @@
 use super::telemetry_join::TelemetrySummary;
 use crate::admit::DEFAULT_ADMIT_THRESHOLD;
 use crate::audit::DEFAULT_AUDIT_THRESHOLD;
-use crate::caseload::{Caseload, CodeAnnotation, VerdictStatus};
+use crate::caseload::{Caseload, CodeAnnotation, ExhibitVettingScores, VerdictStatus};
 use crate::docket::DEFAULT_DOCKET_THRESHOLD;
 use crate::vet::{
     DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD, DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD,
@@ -68,7 +68,7 @@ impl CanonFate {
     }
 }
 
-/// Per-exhibit admissibility record projected for a single canon.
+/// Per-exhibit admissibility and optional vetting record projected for a single canon.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct ExhibitEntry {
     /// Exhibit file path or filing metadata plane identifier (e.g., `pr_title`).
@@ -77,6 +77,63 @@ pub struct ExhibitEntry {
     pub admissibility_score: f64,
     /// Admitted vs. excluded status.
     pub admitted: bool,
+    /// Optional per-file discriminative `vet` scores when persisted on `Caseload.vetting`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vet_scores: Option<ExhibitVettingScores>,
+    /// Whether `vet` left this exhibit contested (`true`) or cleared it (`false`); `None` when
+    /// `vet` did not record per-exhibit scores for this exhibit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vet_contested: Option<bool>,
+}
+
+impl ExhibitEntry {
+    /// Derives per-exhibit `vet` clearance provenance when `self.vet_contested == Some(false)`
+    /// using typed per-exhibit scores and `thresholds`.
+    pub(crate) fn vet_clearance(&self, thresholds: &StageThresholds) -> Option<VetClearance> {
+        if self.vet_contested != Some(false) {
+            return None;
+        }
+        let scores = self.vet_scores.as_ref()?;
+        if scores
+            .construct_present_score
+            .is_some_and(|present| present < thresholds.vet_construct_present)
+        {
+            return Some(VetClearance::ConstructAbsent);
+        }
+        if scores.vetting_score >= thresholds.vet
+            && scores
+                .exception_claim_score
+                .is_none_or(|exc| exc < thresholds.vet_exception)
+        {
+            return Some(VetClearance::DirectCompliance);
+        }
+        if scores
+            .exception_satisfied_score
+            .is_some_and(|sat| sat >= thresholds.vet_exception_satisfied)
+        {
+            return Some(VetClearance::VerifiedException);
+        }
+        Some(VetClearance::Mixed)
+    }
+
+    /// Derives per-exhibit `vet` contestation provenance when `self.vet_contested == Some(true)`.
+    pub(crate) fn vet_contestation(&self, thresholds: &StageThresholds) -> Option<VetContestation> {
+        if self.vet_contested != Some(true) {
+            return None;
+        }
+        let scores = self.vet_scores.as_ref()?;
+        let direct_ok = scores.vetting_score >= thresholds.vet;
+        let exception_claimed = scores
+            .exception_claim_score
+            .is_some_and(|exc| exc >= thresholds.vet_exception);
+        let exception_unverified = scores
+            .exception_satisfied_score
+            .is_none_or(|sat| sat < thresholds.vet_exception_satisfied);
+        if direct_ok && exception_claimed && exception_unverified {
+            return Some(VetContestation::UnverifiedException);
+        }
+        Some(VetContestation::InsufficientEvidence)
+    }
 }
 
 /// Unified lifecycle view of one candidate canon across executed stages.

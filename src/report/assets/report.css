@@ -330,6 +330,24 @@ table.matrix tr.matrix-row:hover {
   background: color-mix(in srgb, var(--chart-3) 18%, transparent);
   color: var(--fg);
 }
+.ex-pill-pass,
+.cell-hit-pass {
+  background: color-mix(in srgb, var(--success) 16%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--success) 35%, transparent);
+}
+.ex-pill-exc,
+.cell-hit-exc {
+  background: color-mix(in srgb, var(--warning) 18%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--warning) 40%, transparent);
+}
+.ex-pill-contested,
+.cell-hit-contested {
+  background: color-mix(in srgb, var(--chart-1) 18%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--chart-1) 40%, transparent);
+}
 .ex-excl {
   padding: 2px 6px;
   border-radius: 4px;

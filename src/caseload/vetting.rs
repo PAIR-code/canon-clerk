@@ -14,224 +14,17 @@
 
 //! Data plane models for the `.vetting` namespace (`docs/architecture/nodes/vet.md` §3).
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+pub use super::vetting_types::{
+    ContestedSpan, ExhibitVettingScores, VettingStatus, canonicalize_contested_spans,
+    normalize_vetting_score,
+};
+use super::vetting_types::{
+    canonical_score_bits, deserialize_optional_vetting_score, deserialize_sorted_contested_spans,
+    deserialize_sorted_string_list, deserialize_vetting_score, serialize_optional_vetting_score,
+    serialize_sorted_contested_spans, serialize_sorted_string_list, serialize_vetting_score,
+};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-/// Deterministically derived per-case prima facie compliance status (`docs/architecture/nodes/vet.md` §3).
-#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "snake_case")]
-pub enum VettingStatus {
-    /// Active case passed high-confidence prima facie compliance vetting (`vetting_score >= threshold`).
-    Vetted,
-    /// Active case requires full judicial adjudication in `audit` (`vetting_score < threshold`).
-    Contested,
-}
-
-impl VettingStatus {
-    /// Returns the canonical wire representation (`"vetted"` or `"contested"`).
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Vetted => "vetted",
-            Self::Contested => "contested",
-        }
-    }
-
-    /// Derives [`VettingStatus`] deterministically from `score` against `threshold`.
-    pub fn from_score(score: f64, threshold: f64) -> Self {
-        if score >= threshold {
-            Self::Vetted
-        } else {
-            Self::Contested
-        }
-    }
-
-    /// Derives [`VettingStatus`] deterministically from direct compliance `score` (`>= threshold`)
-    /// and optional discriminative `exception_claim_score` (`< exception_threshold`).
-    pub fn from_scores(
-        score: f64,
-        threshold: f64,
-        exception_claim_score: Option<f64>,
-        exception_threshold: f64,
-    ) -> Self {
-        let direct_ok = score >= threshold;
-        let exception_ok = exception_claim_score.is_none_or(|exc| exc < exception_threshold);
-        if direct_ok && exception_ok {
-            Self::Vetted
-        } else {
-            Self::Contested
-        }
-    }
-}
-
-/// Validates that a vetting score or threshold is finite and within `[0.0, 1.0]`, normalizing `-0.0` to `0.0`.
-pub fn normalize_vetting_score(score: f64) -> Result<f64, String> {
-    if !score.is_finite() {
-        return Err("vetting_score must be a finite number in [0.0, 1.0]".to_string());
-    }
-    if !(0.0..=1.0).contains(&score) {
-        return Err(format!(
-            "vetting_score must be within [0.0, 1.0], got {score}"
-        ));
-    }
-    Ok(if score == 0.0 { 0.0 } else { score })
-}
-
-fn serialize_vetting_score<S>(score: &f64, serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    let normalized = normalize_vetting_score(*score).map_err(serde::ser::Error::custom)?;
-    serializer.serialize_f64(normalized)
-}
-
-fn deserialize_vetting_score<'de, D>(deserializer: D) -> Result<f64, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let raw = f64::deserialize(deserializer)?;
-    normalize_vetting_score(raw).map_err(serde::de::Error::custom)
-}
-
-fn serialize_optional_vetting_score<S>(
-    score: &Option<f64>,
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    match score {
-        Some(value) => {
-            let normalized = normalize_vetting_score(*value).map_err(serde::ser::Error::custom)?;
-            serializer.serialize_some(&normalized)
-        }
-        None => serializer.serialize_none(),
-    }
-}
-
-fn deserialize_optional_vetting_score<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let raw = Option::<f64>::deserialize(deserializer)?;
-    raw.map(normalize_vetting_score)
-        .transpose()
-        .map_err(serde::de::Error::custom)
-}
-
-fn deserialize_sorted_string_list<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let mut items = Vec::<String>::deserialize(deserializer)?;
-    items.sort();
-    items.dedup();
-    Ok(items)
-}
-
-fn serialize_sorted_string_list<S>(items: &[String], serializer: S) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    let mut sorted = items.to_vec();
-    sorted.sort();
-    sorted.dedup();
-    sorted.serialize(serializer)
-}
-
-fn canonical_score_bits(score: f64) -> u64 {
-    if score == 0.0 {
-        0.0_f64.to_bits()
-    } else {
-        score.to_bits()
-    }
-}
-
-/// Localized contested line span within an admitted file exhibit (`docs/architecture/nodes/vet.md` §3).
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct ContestedSpan {
-    /// Repository-relative POSIX path of the admitted file exhibit.
-    pub path: String,
-    /// Inclusive 1-based post-image start line in the target file (`>= 1`).
-    pub start_line: usize,
-    /// Inclusive 1-based post-image end line in the target file (`>= start_line`).
-    pub end_line: usize,
-    /// Continuous prima facie compliance score in `[0.0, 1.0]` for this span.
-    #[serde(
-        serialize_with = "serialize_vetting_score",
-        deserialize_with = "deserialize_vetting_score"
-    )]
-    pub score: f64,
-}
-
-impl ContestedSpan {
-    /// Normalizes line bounds (`start_line >= 1`, `end_line >= start_line`) and `-0.0` score.
-    pub fn canonicalized(mut self) -> Self {
-        self.start_line = self.start_line.max(1);
-        self.end_line = self.end_line.max(self.start_line);
-        if self.score == 0.0 {
-            self.score = 0.0;
-        }
-        self
-    }
-}
-
-impl PartialEq for ContestedSpan {
-    fn eq(&self, other: &Self) -> bool {
-        self.path == other.path
-            && self.start_line == other.start_line
-            && self.end_line == other.end_line
-            && canonical_score_bits(self.score) == canonical_score_bits(other.score)
-    }
-}
-
-impl Eq for ContestedSpan {}
-
-/// Deterministically normalizes, sorts by `(path, start_line, end_line)`, and deduplicates
-/// contested spans (retaining the lowest score when two spans share identical coordinates).
-pub fn canonicalize_contested_spans(spans: &mut Vec<ContestedSpan>) {
-    for span in spans.iter_mut() {
-        span.start_line = span.start_line.max(1);
-        span.end_line = span.end_line.max(span.start_line);
-        if span.score == 0.0 {
-            span.score = 0.0;
-        }
-    }
-    spans.sort_by(|a, b| {
-        a.path
-            .cmp(&b.path)
-            .then_with(|| a.start_line.cmp(&b.start_line))
-            .then_with(|| a.end_line.cmp(&b.end_line))
-            .then_with(|| a.score.total_cmp(&b.score))
-    });
-    spans.dedup_by(|later, earlier| {
-        later.path == earlier.path
-            && later.start_line == earlier.start_line
-            && later.end_line == earlier.end_line
-    });
-}
-
-fn deserialize_sorted_contested_spans<'de, D>(
-    deserializer: D,
-) -> Result<Vec<ContestedSpan>, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let mut spans = Vec::<ContestedSpan>::deserialize(deserializer)?;
-    canonicalize_contested_spans(&mut spans);
-    Ok(spans)
-}
-
-fn serialize_sorted_contested_spans<S>(
-    spans: &[ContestedSpan],
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    S: Serializer,
-{
-    let mut sorted = spans.to_vec();
-    canonicalize_contested_spans(&mut sorted);
-    sorted.serialize(serializer)
-}
 
 /// Prima facie compliance vetting assessment for a single active case (`docs/architecture/nodes/vet.md` §3).
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -274,6 +67,10 @@ pub struct CanonVettingAssessment {
     pub exception_satisfied_score: Option<f64>,
     /// Deterministically derived prima facie compliance status (`"vetted"` or `"contested"`).
     pub vetting_status: VettingStatus,
+    /// Deterministic per-file discriminative vetting scores keyed by admitted file exhibit path;
+    /// omitted when empty (legacy caseloads, metadata-only cases, or oversized fail-safe contests).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub exhibit_scores: BTreeMap<String, ExhibitVettingScores>,
     /// Stably sorted contested file exhibit paths when discriminative vetting cleared a proper subset of
     /// exhibits (`vetting_status == Contested`); omitted when `"vetted"` or when all sliceable file exhibits are contested.
     #[serde(
@@ -321,6 +118,7 @@ impl PartialEq for CanonVettingAssessment {
             && self.exception_satisfied_score.map(canonical_score_bits)
                 == other.exception_satisfied_score.map(canonical_score_bits)
             && self.vetting_status == other.vetting_status
+            && self.exhibit_scores == other.exhibit_scores
             && self.contested_exhibits == other.contested_exhibits
             && self.contested_spans == other.contested_spans
     }
@@ -515,6 +313,7 @@ mod tests {
                     construct_present_score: None,
                     exception_satisfied_score: None,
                     vetting_status: VettingStatus::Vetted,
+                    exhibit_scores: BTreeMap::new(),
                     contested_exhibits: Vec::new(),
                     contested_spans: Vec::new(),
                 },
@@ -530,6 +329,7 @@ mod tests {
                     construct_present_score: None,
                     exception_satisfied_score: None,
                     vetting_status: VettingStatus::Contested,
+                    exhibit_scores: BTreeMap::new(),
                     contested_exhibits: Vec::new(),
                     contested_spans: Vec::new(),
                 },
@@ -543,6 +343,7 @@ mod tests {
                     construct_present_score: None,
                     exception_satisfied_score: None,
                     vetting_status: VettingStatus::Vetted,
+                    exhibit_scores: BTreeMap::new(),
                     contested_exhibits: Vec::new(),
                     contested_spans: Vec::new(),
                 },
@@ -612,6 +413,7 @@ mod tests {
                 construct_present_score: None,
                 exception_satisfied_score: None,
                 vetting_status: VettingStatus::Contested,
+                exhibit_scores: BTreeMap::new(),
                 contested_exhibits: Vec::new(),
                 contested_spans: Vec::new(),
             };
@@ -622,6 +424,7 @@ mod tests {
                 construct_present_score: None,
                 exception_satisfied_score: None,
                 vetting_status: VettingStatus::Contested,
+                exhibit_scores: BTreeMap::new(),
                 contested_exhibits: Vec::new(),
                 contested_spans: Vec::new(),
             };
@@ -646,6 +449,7 @@ mod tests {
                     construct_present_score: None,
                     exception_satisfied_score: None,
                     vetting_status: VettingStatus::Vetted,
+                    exhibit_scores: BTreeMap::new(),
                     contested_exhibits: vec!["src/should_be_cleared.rs".to_string()],
                     contested_spans: vec![ContestedSpan {
                         path: "src/should_be_cleared.rs".to_string(),
@@ -664,6 +468,7 @@ mod tests {
                     construct_present_score: None,
                     exception_satisfied_score: None,
                     vetting_status: VettingStatus::Contested,
+                    exhibit_scores: BTreeMap::new(),
                     contested_exhibits: vec![
                         "src/z_mod.rs".to_string(),
                         "src/a_mod.rs".to_string(),
@@ -774,6 +579,7 @@ mod tests {
             let legacy_case = &legacy.cases[".canons/legacy.md"];
             assert_eq!(legacy_case.construct_present_score, None);
             assert_eq!(legacy_case.exception_satisfied_score, None);
+            assert!(legacy_case.exhibit_scores.is_empty());
 
             // Out-of-bounds thresholds are rejected on deserialization.
             for bad in [
@@ -787,6 +593,49 @@ mod tests {
         }
 
         #[test]
+        fn test_exhibit_vetting_scores_round_trip_and_bounds() {
+            let mut exhibit_scores = BTreeMap::new();
+            exhibit_scores.insert(
+                "src/z.rs".to_string(),
+                ExhibitVettingScores {
+                    vetting_score: -0.0,
+                    exception_claim_score: Some(0.12),
+                    construct_present_score: Some(0.88),
+                    exception_satisfied_score: None,
+                },
+            );
+            exhibit_scores.insert(
+                "src/a.rs".to_string(),
+                ExhibitVettingScores {
+                    vetting_score: 0.94,
+                    exception_claim_score: Some(0.03),
+                    construct_present_score: Some(0.05),
+                    exception_satisfied_score: Some(0.97),
+                },
+            );
+            let with_exhibits = CanonVettingAssessment {
+                vetting_summary: "Mixed.".to_string(),
+                vetting_score: 0.0,
+                exception_claim_score: Some(0.12),
+                construct_present_score: Some(0.88),
+                exception_satisfied_score: Some(0.97),
+                vetting_status: VettingStatus::Contested,
+                exhibit_scores,
+                contested_exhibits: vec!["src/z.rs".to_string()],
+                contested_spans: Vec::new(),
+            };
+            let encoded_ex = serde_json::to_string(&with_exhibits).expect("serialize exhibits");
+            assert!(!encoded_ex.contains("-0.0"));
+            assert!(encoded_ex.find("src/a.rs").unwrap() < encoded_ex.find("src/z.rs").unwrap());
+            let decoded_ex: CanonVettingAssessment =
+                serde_json::from_str(&encoded_ex).expect("deserialize exhibits");
+            assert_eq!(decoded_ex, with_exhibits);
+            assert!(
+                serde_json::from_str::<ExhibitVettingScores>(r#"{"vetting_score":1.5}"#).is_err()
+            );
+        }
+
+        #[test]
         fn test_folded_compliance_score_reflects_clearing_signal() {
             let direct = CanonVettingAssessment {
                 vetting_summary: "Direct.".to_string(),
@@ -795,6 +644,7 @@ mod tests {
                 construct_present_score: Some(0.85),
                 exception_satisfied_score: None,
                 vetting_status: VettingStatus::Vetted,
+                exhibit_scores: BTreeMap::new(),
                 contested_exhibits: Vec::new(),
                 contested_spans: Vec::new(),
             };
@@ -807,6 +657,7 @@ mod tests {
                 construct_present_score: Some(0.08),
                 exception_satisfied_score: None,
                 vetting_status: VettingStatus::Vetted,
+                exhibit_scores: BTreeMap::new(),
                 contested_exhibits: Vec::new(),
                 contested_spans: Vec::new(),
             };
@@ -819,6 +670,7 @@ mod tests {
                 construct_present_score: Some(0.90),
                 exception_satisfied_score: Some(0.96),
                 vetting_status: VettingStatus::Vetted,
+                exhibit_scores: BTreeMap::new(),
                 contested_exhibits: Vec::new(),
                 contested_spans: Vec::new(),
             };

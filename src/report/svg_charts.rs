@@ -62,12 +62,13 @@ struct RowLayout {
 /// Rendered per-stage score polarization SVG paired with its stage identity and description.
 pub(crate) struct RenderedScoreSection {
     pub(crate) stage: PolarizationStage,
+    pub(crate) title: &'static str,
     pub(crate) description: String,
     pub(crate) svg: String,
 }
 
 /// Emits one full-width inline `<svg>` strip plot per populated pipeline stage, guaranteed to be
-/// ordered by canonical pipeline stage progression (`docket`, `admit`, `vet`, `audit`).
+/// ordered by canonical pipeline stage progression (`docket`, `admit`, `vet exhibits`, `vet`, `audit`).
 pub(crate) fn render_score_sections(model: &ReportModel) -> Vec<RenderedScoreSection> {
     collect_polarization_sections(model)
         .into_iter()
@@ -75,6 +76,7 @@ pub(crate) fn render_score_sections(model: &ReportModel) -> Vec<RenderedScoreSec
             let svg = render_single_section_svg(&section);
             RenderedScoreSection {
                 stage: section.stage,
+                title: section.title,
                 description: section.description,
                 svg,
             }
@@ -95,7 +97,7 @@ fn render_single_section_svg(section: &PolarizationSection) -> String {
 
     let mut svg = format!(
         "<svg viewBox=\"0 0 {width:.0} {height:.0}\" role=\"img\" aria-label=\"{}\">",
-        section.stage.title()
+        section.title
     );
     let grid_top = pad_t + 14.0;
     let grid_bot = pad_t + rows_h - 4.0;
@@ -296,11 +298,15 @@ mod tests {
                             exhibit_path: "src/b.rs".to_string(),
                             admissibility_score: 1.0,
                             admitted: true,
+                            vet_scores: None,
+                            vet_contested: None,
                         },
                         ExhibitEntry {
                             exhibit_path: "src/a.rs".to_string(),
                             admissibility_score: 0.0,
                             admitted: false,
+                            vet_scores: None,
+                            vet_contested: None,
                         },
                     ],
                 ),

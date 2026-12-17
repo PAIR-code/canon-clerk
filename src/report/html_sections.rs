@@ -14,7 +14,10 @@
 
 //! HTML matrix, forensic trial cards, diff-anchored annotations, and safe Markdown rendering.
 
-use super::model::{CanonFate, CanonLifecycle, ReportModel, StageThresholds, VetClearance};
+use super::model::{
+    CanonFate, CanonLifecycle, ExhibitEntry, ReportModel, StageThresholds, VetClearance,
+    VetContestation,
+};
 use super::svg_charts::{escape_xml, format_ms, short_path};
 use super::telemetry_join::extract_diff_context;
 use crate::caseload::CodeAnnotation;
@@ -79,6 +82,36 @@ pub(crate) fn write_matrix_card(out: &mut String, model: &ReportModel) {
     out.push_str("</div></section>\n");
 }
 
+fn exhibit_vet_style_and_tip(
+    ex: &ExhibitEntry,
+    thresholds: &StageThresholds,
+    base_cls: &str,
+) -> (String, String) {
+    let mut tip = format!("{} (admit {:.3})", ex.exhibit_path, ex.admissibility_score);
+    let Some(scores) = ex.vet_scores.as_ref() else {
+        return (base_cls.to_string(), tip);
+    };
+    let (modifier, label) = if let Some(clearance) = ex.vet_clearance(thresholds) {
+        ("pass", clearance.label())
+    } else if ex.vet_contestation(thresholds) == Some(VetContestation::UnverifiedException) {
+        ("exc", "exception")
+    } else {
+        ("contested", "contested")
+    };
+    let _ = write!(tip, " · vet {:.3}", scores.vetting_score);
+    if let Some(exc) = scores.exception_claim_score {
+        let _ = write!(tip, " · exc {exc:.3}");
+    }
+    if let Some(present) = scores.construct_present_score {
+        let _ = write!(tip, " · present {present:.3}");
+    }
+    if let Some(exc_sat) = scores.exception_satisfied_score {
+        let _ = write!(tip, " · exc_sat {exc_sat:.3}");
+    }
+    let _ = write!(tip, " ({label})");
+    (format!("{base_cls} {base_cls}-{modifier}"), tip)
+}
+
 fn write_compact_matrix(out: &mut String, model: &ReportModel) {
     out.push_str(
         "<table id=\"matrix-compact\" class=\"matrix\"><thead><tr>\
@@ -107,11 +140,11 @@ fn write_compact_matrix(out: &mut String, model: &ReportModel) {
         let mut excl_count = 0usize;
         for ex in &c.exhibits {
             if ex.admitted {
+                let (cls, tip) = exhibit_vet_style_and_tip(ex, &model.thresholds, "ex-pill");
                 let _ = write!(
                     out,
-                    "<span class=\"ex-pill mono\" title=\"{} ({:.3})\">{} {:.2}</span>",
-                    escape_xml(&ex.exhibit_path),
-                    ex.admissibility_score,
+                    "<span class=\"{cls} mono\" title=\"{}\">{} {:.2}</span>",
+                    escape_xml(&tip),
                     escape_xml(short_path(&ex.exhibit_path)),
                     ex.admissibility_score
                 );
@@ -173,9 +206,11 @@ fn write_grid_matrix(out: &mut String, model: &ReportModel) {
         for col in &model.exhibit_columns {
             match ex_map.get(col.as_str()) {
                 Some(ex) if ex.admitted => {
+                    let (cls, tip) = exhibit_vet_style_and_tip(ex, &model.thresholds, "cell-hit");
                     let _ = write!(
                         out,
-                        "<td class=\"ctr mono\"><span class=\"cell-hit\">{:.2}</span></td>",
+                        "<td class=\"ctr mono\"><span class=\"{cls}\" title=\"{}\">{:.2}</span></td>",
+                        escape_xml(&tip),
                         ex.admissibility_score
                     );
                 }
