@@ -7,7 +7,7 @@ inspect:
 tags:
   - shell-scripts
 ---
-Shell scripts MUST terminate immediately with a non-zero exit status on unhandled command or pipeline failures rather than continuing execution or masking upstream exit codes.
+Unhandled command and pipeline failures in shell scripts MUST terminate execution immediately with a non-zero exit status rather than continuing or masking upstream exit codes.
 
 Exception: A shell script MAY suppress immediate exit for a specific command IFF it explicitly captures and handles that command's exit status and either propagates a non-zero exit status on failure or degrades only under an explicit caller opt-in flag or environment variable.
 

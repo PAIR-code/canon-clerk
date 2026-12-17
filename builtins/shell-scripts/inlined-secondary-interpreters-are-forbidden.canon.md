@@ -7,7 +7,7 @@ inspect:
 tags:
   - shell-scripts
 ---
-Standalone shell script files MUST NOT embed or evaluate inlined programs in secondary language interpreters.
+Inlined programs invoking secondary language interpreters MUST NOT be embedded or evaluated inside shell scripts.
 
 Exception: A shell script MAY invoke single-purpose stream-processing utilities IFF the expression performs bounded text or structured-data filtering rather than executing a general-purpose scripting runtime.
 
