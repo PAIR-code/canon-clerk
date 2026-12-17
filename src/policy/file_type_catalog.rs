@@ -16,12 +16,13 @@
 //! subsumption engine (`SPEC.md` §4.2.3).
 
 use super::file_type::levenshtein;
-use super::path_chain::{
-    CompiledPathPolicyRule, PathPolicyEntryError, PathPolicySelector, PolicyAction,
-    parse_and_compile_catalog_entry,
+use super::file_type_catalog_parse::{
+    build_extension_index, detect_cycles, infer_direct_subsumption, parse_aliases,
+    parse_file_type_chains, validate_file_type_refs,
 };
+use super::path_chain::{CompiledPathPolicyRule, PathPolicyEntryError};
 use serde_yaml::Value;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::LazyLock;
 
@@ -149,12 +150,6 @@ pub struct FileTypeCatalog {
     alias_origins: BTreeMap<String, String>,
     direct_subsumed: BTreeMap<String, Vec<String>>,
     extension_index: BTreeMap<String, String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum VisitState {
-    Visiting,
-    Visited,
 }
 
 impl FileTypeCatalog {
@@ -467,295 +462,12 @@ impl FileTypeCatalog {
     pub(super) fn chain_for(&self, slug: &str) -> Option<&ScopedFileTypeChain> {
         self.chains.get(slug)
     }
-}
 
-fn parse_file_type_chains(
-    root: &serde_yaml::Mapping,
-    require_section: bool,
-) -> Result<BTreeMap<String, Vec<CompiledPathPolicyRule>>, FileTypeCatalogError> {
-    let Some(ft_val) = root.get(Value::String("file-types".to_string())) else {
-        if require_section {
-            return Err(FileTypeCatalogError::InvalidSchema(
-                "missing required top-level `file-types` mapping".to_string(),
-            ));
-        }
-        return Ok(BTreeMap::new());
-    };
-    if ft_val.is_null() && !require_section {
-        return Ok(BTreeMap::new());
-    }
-    let Some(ft_map) = ft_val.as_mapping() else {
-        return Err(FileTypeCatalogError::InvalidSchema(
-            "`file-types` must be a YAML mapping".to_string(),
-        ));
-    };
-
-    let mut chains: BTreeMap<String, Vec<CompiledPathPolicyRule>> = BTreeMap::new();
-    for (k, v) in ft_map {
-        let Some(slug) = k.as_str() else {
-            return Err(FileTypeCatalogError::InvalidSchema(
-                "file-type slug keys must be strings".to_string(),
-            ));
-        };
-        if !is_valid_slug_syntax(slug) {
-            return Err(FileTypeCatalogError::InvalidSlug(slug.to_string()));
-        }
-        let Some(seq) = v.as_sequence() else {
-            return Err(FileTypeCatalogError::InvalidSchema(format!(
-                "file-type `{slug}` must map to a non-empty list of policy entries"
-            )));
-        };
-        if seq.is_empty() {
-            return Err(FileTypeCatalogError::InvalidSchema(format!(
-                "file-type `{slug}` policy chain must not be empty"
-            )));
-        }
-        let mut compiled_rules = Vec::with_capacity(seq.len());
-        for (index, item) in seq.iter().enumerate() {
-            let rule = parse_and_compile_catalog_entry(item).map_err(|error| {
-                FileTypeCatalogError::InvalidRule {
-                    slug: slug.to_string(),
-                    index,
-                    error,
-                }
-            })?;
-            compiled_rules.push(rule);
-        }
-        chains.insert(slug.to_string(), compiled_rules);
-    }
-    Ok(chains)
-}
-
-fn validate_file_type_refs(
-    chains: &BTreeMap<String, ScopedFileTypeChain>,
-) -> Result<(), FileTypeCatalogError> {
-    for (slug, chain) in chains {
-        for rule in &chain.rules {
-            if let Some(refs) = &rule.file_types {
-                for target in refs {
-                    if !chains.contains_key(target) {
-                        return Err(FileTypeCatalogError::UnknownFileTypeRef {
-                            slug: slug.clone(),
-                            target: target.clone(),
-                        });
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-fn parse_aliases(
-    root: &serde_yaml::Mapping,
-    chains: &BTreeMap<String, ScopedFileTypeChain>,
-    parent: Option<&FileTypeCatalog>,
-) -> Result<BTreeMap<String, String>, FileTypeCatalogError> {
-    let mut aliases: BTreeMap<String, String> = BTreeMap::new();
-    let Some(alias_val) = root.get(Value::String("aliases".to_string())) else {
-        return Ok(aliases);
-    };
-    if alias_val.is_null() && parent.is_some() {
-        return Ok(aliases);
-    }
-    let Some(alias_map) = alias_val.as_mapping() else {
-        return Err(FileTypeCatalogError::InvalidSchema(
-            "`aliases` must be a YAML mapping".to_string(),
-        ));
-    };
-    for (k, v) in alias_map {
-        let Some(alias) = k.as_str() else {
-            return Err(FileTypeCatalogError::InvalidSchema(
-                "alias keys must be strings".to_string(),
-            ));
-        };
-        let trimmed_alias = alias.trim();
-        if trimmed_alias.is_empty() || trimmed_alias != trimmed_alias.to_ascii_lowercase() {
-            return Err(FileTypeCatalogError::InvalidAlias {
-                alias: alias.to_string(),
-                reason: "alias key must be non-empty lowercase".to_string(),
-            });
-        }
-        if let Some(parent_cat) = parent {
-            if let Some(origin) = parent_cat.slug_origins.get(trimmed_alias) {
-                return Err(FileTypeCatalogError::ShadowedAlias {
-                    alias: trimmed_alias.to_string(),
-                    defined_in: origin.clone(),
-                });
-            }
-            if let Some(origin) = parent_cat.alias_origins.get(trimmed_alias) {
-                return Err(FileTypeCatalogError::ShadowedAlias {
-                    alias: trimmed_alias.to_string(),
-                    defined_in: origin.clone(),
-                });
-            }
-        }
-        if chains.contains_key(trimmed_alias) {
-            return Err(FileTypeCatalogError::InvalidAlias {
-                alias: trimmed_alias.to_string(),
-                reason: "alias collides with canonical file-type slug".to_string(),
-            });
-        }
-        let Some(target) = v.as_str() else {
-            return Err(FileTypeCatalogError::InvalidAlias {
-                alias: trimmed_alias.to_string(),
-                reason: "alias target must be a string".to_string(),
-            });
-        };
-        if !chains.contains_key(target) {
-            return Err(FileTypeCatalogError::InvalidAlias {
-                alias: trimmed_alias.to_string(),
-                reason: format!("alias targets unknown file-type `{target}`"),
-            });
-        }
-        aliases.insert(trimmed_alias.to_string(), target.to_string());
-    }
-    Ok(aliases)
-}
-
-fn is_valid_slug_syntax(slug: &str) -> bool {
-    let mut bytes = slug.bytes();
-    let Some(first) = bytes.next() else {
-        return false;
-    };
-    if !first.is_ascii_lowercase() && !first.is_ascii_digit() {
-        return false;
-    }
-    bytes.all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
-
-fn detect_cycles(
-    chains: &BTreeMap<String, ScopedFileTypeChain>,
-) -> Result<(), FileTypeCatalogError> {
-    let mut state: BTreeMap<&str, VisitState> = BTreeMap::new();
-    let mut stack: Vec<&str> = Vec::new();
-    for slug in chains.keys() {
-        if !state.contains_key(slug.as_str()) {
-            dfs_cycle(slug.as_str(), chains, &mut state, &mut stack)?;
-        }
-    }
-    Ok(())
-}
-
-fn dfs_cycle<'a>(
-    node: &'a str,
-    chains: &'a BTreeMap<String, ScopedFileTypeChain>,
-    state: &mut BTreeMap<&'a str, VisitState>,
-    stack: &mut Vec<&'a str>,
-) -> Result<(), FileTypeCatalogError> {
-    state.insert(node, VisitState::Visiting);
-    stack.push(node);
-
-    if let Some(chain) = chains.get(node) {
-        let mut seen_deps: BTreeSet<&str> = BTreeSet::new();
-        for rule in &chain.rules {
-            if let Some(refs) = &rule.file_types {
-                for target in refs {
-                    if !seen_deps.insert(target.as_str()) {
-                        continue;
-                    }
-                    match state.get(target.as_str()).copied() {
-                        Some(VisitState::Visiting) => {
-                            let start = stack
-                                .iter()
-                                .position(|&s| s == target.as_str())
-                                .unwrap_or(0);
-                            let mut path: Vec<String> =
-                                stack[start..].iter().map(|s| (*s).to_string()).collect();
-                            path.push(target.clone());
-                            return Err(FileTypeCatalogError::Cycle { path });
-                        }
-                        Some(VisitState::Visited) => {}
-                        None => dfs_cycle(target.as_str(), chains, state, stack)?,
-                    }
-                }
-            }
-        }
+    pub(super) fn slug_origin(&self, slug: &str) -> Option<&str> {
+        self.slug_origins.get(slug).map(String::as_str)
     }
 
-    stack.pop();
-    state.insert(node, VisitState::Visited);
-    Ok(())
-}
-
-fn infer_direct_subsumption(
-    chains: &BTreeMap<String, ScopedFileTypeChain>,
-) -> BTreeMap<String, Vec<String>> {
-    let mut direct: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (slug, chain) in chains {
-        let mut children: Vec<String> = Vec::new();
-        for rule in &chain.rules {
-            if rule.action == PolicyAction::Deny {
-                break;
-            }
-            if matches!(rule.selector, PathPolicySelector::All)
-                && rule.match_shebang.is_none()
-                && rule.content_class.is_none()
-                && rule.content_matcher.is_none()
-                && let Some(refs) = &rule.file_types
-            {
-                for child in refs {
-                    if !children.iter().any(|c| c == child) {
-                        children.push(child.clone());
-                    }
-                }
-            }
-        }
-        if !children.is_empty() {
-            direct.insert(slug.clone(), children);
-        }
+    pub(super) fn alias_origin(&self, alias: &str) -> Option<&str> {
+        self.alias_origins.get(alias).map(String::as_str)
     }
-    direct
-}
-
-fn build_extension_index(
-    chains: &BTreeMap<String, ScopedFileTypeChain>,
-) -> BTreeMap<String, String> {
-    let mut index: BTreeMap<String, String> = BTreeMap::new();
-    for (slug, chain) in chains {
-        for rule in &chain.rules {
-            if rule.action == PolicyAction::Deny {
-                break;
-            }
-            if rule.file_types.is_some()
-                || rule.match_shebang.is_some()
-                || rule.content_class.is_some()
-                || rule.content_matcher.is_some()
-            {
-                continue;
-            }
-            if let PathPolicySelector::Glob(glob) = &rule.selector
-                && let Some(exts) = extract_pure_extension_glob(glob.as_str())
-            {
-                for ext in exts {
-                    index.entry(ext).or_insert_with(|| slug.clone());
-                }
-            }
-        }
-    }
-    index
-}
-
-fn extract_pure_extension_glob(pattern: &str) -> Option<Vec<String>> {
-    let ext_part = pattern.strip_prefix("**/*.")?;
-    let raw_exts: Vec<&str> =
-        if let Some(inner) = ext_part.strip_prefix('{').and_then(|s| s.strip_suffix('}')) {
-            if inner.contains('{') || inner.contains('}') {
-                return None;
-            }
-            inner.split(',').collect()
-        } else {
-            vec![ext_part]
-        };
-    if raw_exts.is_empty() {
-        return None;
-    }
-    let mut out = Vec::with_capacity(raw_exts.len());
-    for ext in raw_exts {
-        if ext.is_empty() || !ext.bytes().all(|b| b.is_ascii_alphanumeric()) {
-            return None;
-        }
-        out.push(ext.to_ascii_lowercase());
-    }
-    Some(out)
 }

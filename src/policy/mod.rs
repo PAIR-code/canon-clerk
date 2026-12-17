@@ -19,12 +19,15 @@
 mod content_matcher;
 mod file_type;
 mod file_type_catalog;
+mod file_type_catalog_parse;
 mod file_type_eval;
 mod file_type_registry;
 mod leaf_modifiers;
 mod parse;
 mod path_chain;
 mod path_chain_eval;
+mod path_chain_parse;
+mod scope_helpers;
 mod survey;
 
 pub use content_matcher::{CompiledContentMatcher, ContentMatcher};
@@ -53,11 +56,15 @@ pub use path_chain::{
 };
 pub use survey::DEFAULT_SURVEY_CONTEXT_PATHS;
 
-use crate::canon::{Canon, CanonScope, CanonSourceKind, resolve_source_info};
+use crate::canon::{Canon, CanonScope};
 use crate::discover::glob_matcher::{
     GlobPattern, is_ignored_path, normalize_workspace_path, scope_relative_path,
 };
 pub(crate) use parse::parse_policy_file;
+use scope_helpers::{
+    canon_diagnostic_path, canon_scope, is_builtin_canon, is_inline_canon,
+    is_strict_ancestor_scope, is_workspace_canon,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
@@ -452,55 +459,6 @@ impl WorkspacePolicySet {
             Some(PolicyAction::Allow) => true,
             Some(PolicyAction::Deny) => false,
             None => DEFAULT_SURVEY_CONTEXT_PATHS.contains(&normalized.as_str()),
-        }
-    }
-}
-
-fn is_builtin_canon(canon_ref: &str, canon: &Canon) -> bool {
-    canon.source_kind == Some(CanonSourceKind::Builtin) || canon_ref.starts_with("builtin:")
-}
-
-fn is_inline_canon(canon_ref: &str, canon: &Canon) -> bool {
-    canon.source_kind == Some(CanonSourceKind::Inline) || canon_ref.starts_with("inline:")
-}
-
-fn is_workspace_canon(canon_ref: &str, canon: &Canon) -> bool {
-    match canon.source_kind {
-        Some(CanonSourceKind::Workspace) => true,
-        Some(CanonSourceKind::Builtin | CanonSourceKind::Inline | CanonSourceKind::Pack(_)) => {
-            false
-        }
-        None => resolve_source_info(canon_ref)
-            .is_some_and(|info| info.source_kind == CanonSourceKind::Workspace),
-    }
-}
-
-fn canon_scope(canon_ref: &str, canon: &Canon) -> Option<String> {
-    if canon.scope.is_some() {
-        return canon.scope.clone();
-    }
-    resolve_source_info(canon_ref).and_then(|info| info.scope.map(|s| s.0))
-}
-
-fn canon_diagnostic_path(canon_ref: &str, canon: &Canon) -> Option<String> {
-    if let Some(diag) = canon.diagnostic_path.as_deref()
-        && !diag.is_empty()
-    {
-        return Some(diag.to_string());
-    }
-    resolve_source_info(canon_ref)
-        .map(|info| info.diagnostic_path)
-        .filter(|p| !p.is_empty())
-}
-
-fn is_strict_ancestor_scope(ancestor: Option<&str>, child: &str) -> bool {
-    match ancestor {
-        None => true,
-        Some(anc) => {
-            let clean_anc = anc.trim_matches('/');
-            let clean_child = child.trim_matches('/');
-            clean_child.starts_with(clean_anc)
-                && clean_child.as_bytes().get(clean_anc.len()) == Some(&b'/')
         }
     }
 }
