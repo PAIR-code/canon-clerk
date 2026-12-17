@@ -327,6 +327,7 @@ mod sort_tests {
                 construct_present_score: None,
                 exception_satisfied_score: None,
                 vetting_status: VettingStatus::Contested,
+                exhibit_scores: std::collections::BTreeMap::new(),
                 contested_exhibits: vec![],
                 contested_spans: spans,
             };

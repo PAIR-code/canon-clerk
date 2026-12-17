@@ -26,7 +26,8 @@ use super::scoring::{
 use super::slices::{DiscriminativeCasePlan, VettingExhibitSlice};
 use super::{PreparedVettingCase, VetError};
 use crate::caseload::{
-    CanonVettingAssessment, VettingStatus, canonicalize_contested_spans, normalize_vetting_score,
+    CanonVettingAssessment, ExhibitVettingScores, VettingStatus, canonicalize_contested_spans,
+    normalize_vetting_score,
 };
 use crate::concurrency::execute_bounded_stage_work;
 use crate::provider::{
@@ -93,6 +94,39 @@ pub(super) fn execute_discriminative_vetting(
     Ok(evaluated.into_iter().collect())
 }
 
+fn merge_exhibit_scores(
+    target: &mut BTreeMap<String, ExhibitVettingScores>,
+    incoming: BTreeMap<String, ExhibitVettingScores>,
+) {
+    for (path, scores) in incoming {
+        target
+            .entry(path)
+            .and_modify(|existing| {
+                existing.vetting_score = existing.vetting_score.min(scores.vetting_score);
+                existing.exception_claim_score =
+                    match (existing.exception_claim_score, scores.exception_claim_score) {
+                        (Some(a), Some(b)) => Some(a.max(b)),
+                        (a, b) => a.or(b),
+                    };
+                existing.construct_present_score = match (
+                    existing.construct_present_score,
+                    scores.construct_present_score,
+                ) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
+                existing.exception_satisfied_score = match (
+                    existing.exception_satisfied_score,
+                    scores.exception_satisfied_score,
+                ) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                };
+            })
+            .or_insert(scores);
+    }
+}
+
 fn oversized_contest_assessment() -> CanonVettingAssessment {
     CanonVettingAssessment {
         vetting_summary:
@@ -103,6 +137,7 @@ fn oversized_contest_assessment() -> CanonVettingAssessment {
         construct_present_score: None,
         exception_satisfied_score: None,
         vetting_status: VettingStatus::Contested,
+        exhibit_scores: BTreeMap::new(),
         contested_exhibits: Vec::new(),
         contested_spans: Vec::new(),
     }
@@ -128,6 +163,7 @@ fn evaluate_single_decision_case(
     let mut contested_slices = 0usize;
     let mut slice_clearances = Vec::with_capacity(slices.len());
     let mut all_sliceable_paths = BTreeSet::new();
+    let mut exhibit_scores: BTreeMap<String, ExhibitVettingScores> = BTreeMap::new();
     let mut contested_file_paths = BTreeSet::new();
     let mut contested_spans = Vec::new();
 
@@ -152,6 +188,7 @@ fn evaluate_single_decision_case(
                 } else {
                     contested_slices += 1;
                 }
+                merge_exhibit_scores(&mut exhibit_scores, scored.exhibit_scores);
                 contested_file_paths.extend(scored.contested_files);
                 contested_spans.extend(scored.contested_spans);
             }
@@ -206,6 +243,7 @@ fn evaluate_single_decision_case(
         construct_present_score: Some(max_construct_present_score),
         exception_satisfied_score: min_exception_satisfied_score,
         vetting_status: status,
+        exhibit_scores,
         contested_exhibits,
         contested_spans,
     })

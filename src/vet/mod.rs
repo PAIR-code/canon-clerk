@@ -1755,6 +1755,18 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                 vec!["src/violator.rs".to_string()],
                 "construct-absent and exception-satisfied files must be pruned from contested_exhibits"
             );
+            assert_eq!(assessment.exhibit_scores.len(), 3);
+            assert_eq!(
+                assessment.exhibit_scores["src/absent.rs"].construct_present_score,
+                Some(0.05)
+            );
+            assert_eq!(
+                assessment.exhibit_scores["src/excused.rs"].exception_satisfied_score,
+                Some(0.95)
+            );
+            assert!(
+                (assessment.exhibit_scores["src/violator.rs"].vetting_score - 0.12).abs() < 1e-9
+            );
         }
 
         #[test]

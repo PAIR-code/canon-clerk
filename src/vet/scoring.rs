@@ -22,7 +22,7 @@ use super::prompts::{
     span_question_key,
 };
 use super::slices::VettingExhibitSlice;
-use crate::caseload::{ContestedSpan, VettingStatus};
+use crate::caseload::{ContestedSpan, ExhibitVettingScores, VettingStatus};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +69,7 @@ pub(super) struct SliceEvaluation {
     pub(super) exception_satisfied_score: Option<f64>,
     pub(super) clearance: Option<ClearanceReason>,
     pub(super) model: String,
+    pub(super) exhibit_scores: BTreeMap<String, ExhibitVettingScores>,
     pub(super) contested_files: Vec<String>,
     pub(super) contested_spans: Vec<ContestedSpan>,
 }
@@ -129,6 +130,43 @@ fn evaluate_unit_clearance(
     None
 }
 
+fn extract_file_scores(
+    file_path: &str,
+    whole: UnitScores,
+    scores: &BTreeMap<String, f64>,
+    exception_count: usize,
+) -> (UnitScores, ExhibitVettingScores) {
+    let direct = scores
+        .get(&file_question_key(file_path))
+        .copied()
+        .unwrap_or(whole.direct);
+    let exception_claim = scores
+        .get(&file_exception_question_key(file_path))
+        .copied()
+        .unwrap_or(whole.exception_claim);
+    let construct_present = scores
+        .get(&file_construct_present_question_key(file_path))
+        .copied()
+        .unwrap_or(whole.construct_present);
+    let exception_satisfied = best_exception_satisfied(scores, exception_count, |idx| {
+        file_exception_satisfied_question_key(idx, file_path)
+    })
+    .or(whole.exception_satisfied);
+    let unit = UnitScores {
+        direct,
+        exception_claim,
+        construct_present,
+        exception_satisfied,
+    };
+    let persisted = ExhibitVettingScores {
+        vetting_score: direct,
+        exception_claim_score: Some(exception_claim),
+        construct_present_score: Some(construct_present),
+        exception_satisfied_score: exception_satisfied.map(|(_, s)| s),
+    };
+    (unit, persisted)
+}
+
 /// Applies conservative multi-noul aggregation, per-file/per-slice 3-way clearance, and the
 /// 3-tier fail-safe localization fallback:
 /// 1. Non-cleared file has hot span(s) (`direct < threshold || exception >= exception_threshold`)
@@ -148,26 +186,17 @@ pub(super) fn apply_hierarchical_fallback(
     let mut min_score = whole.direct;
     let mut max_exception_score = whole.exception_claim;
     let mut max_construct_present_score = whole.construct_present;
+    let mut exhibit_scores = BTreeMap::new();
     let mut contested_files = Vec::new();
     let mut contested_spans = Vec::new();
 
     for file_path in &slice.file_paths {
-        let file_score = scores
-            .get(&file_question_key(file_path))
-            .copied()
-            .unwrap_or(whole.direct);
-        let file_exception_score = scores
-            .get(&file_exception_question_key(file_path))
-            .copied()
-            .unwrap_or(whole.exception_claim);
-        let file_construct_present_score = scores
-            .get(&file_construct_present_question_key(file_path))
-            .copied()
-            .unwrap_or(whole.construct_present);
-        let file_exception_satisfied = best_exception_satisfied(scores, exception_count, |idx| {
-            file_exception_satisfied_question_key(idx, file_path)
-        })
-        .or(whole.exception_satisfied);
+        let (file_unit, persisted) = extract_file_scores(file_path, whole, scores, exception_count);
+        let file_score = file_unit.direct;
+        let file_exception_score = file_unit.exception_claim;
+        let file_construct_present_score = file_unit.construct_present;
+        let file_exception_satisfied = file_unit.exception_satisfied;
+        exhibit_scores.insert(file_path.clone(), persisted);
 
         min_score = min_score.min(file_score);
         max_exception_score = max_exception_score.max(file_exception_score);
@@ -243,6 +272,7 @@ pub(super) fn apply_hierarchical_fallback(
         exception_satisfied_score: whole.exception_satisfied.map(|(_, s)| s),
         clearance: slice_clearance,
         model,
+        exhibit_scores,
         contested_files,
         contested_spans,
     }
