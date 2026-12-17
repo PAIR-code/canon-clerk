@@ -1,13 +1,32 @@
 #!/bin/sh
-set -e
-set -x
+set -eu
 
 # Helper script to retrieve and inspect failing CI logs on GitHub pull requests.
-# Adheres to .agents/skills/.canons/ standards:
+# Adheres to agent-scripts and shell-scripts canons:
 # - POSIX Bourne Shell
-# - Command echoing via set -x
+# - External command echoing to stderr via echo_cmd
 # - Unadorned plain text output
 # - Output shunting when output exceeds 8KB
+
+TMP_OUT=""
+# Invoked indirectly via trap handlers below.
+# shellcheck disable=SC2329
+cleanup_tmp() {
+  if [ -n "$TMP_OUT" ]; then
+    rm -f "$TMP_OUT"
+  fi
+}
+trap cleanup_tmp EXIT
+trap 'cleanup_tmp; exit 130' INT
+trap 'cleanup_tmp; exit 143' TERM
+
+echo_cmd() {
+  printf '+' >&2
+  for arg in "$@"; do
+    printf ' %s' "$arg" >&2
+  done
+  printf '\n' >&2
+}
 
 run_failed_logs() {
   if ! command -v gh >/dev/null 2>&1; then
@@ -16,17 +35,24 @@ run_failed_logs() {
   fi
 
   # 1. Resolve repository
-  REPO="$(git config --get remote.upstream.url 2>/dev/null | sed -E 's#(git@github\.com:|https://github\.com/)([^/]+/[^/.]+)(\.git)?$#\2#' || true)"
-  if [ -z "$REPO" ]; then
-    REPO="$(git config --get remote.origin.url 2>/dev/null | sed -E 's#(git@github\.com:|https://github\.com/)([^/]+/[^/.]+)(\.git)?$#\2#' || true)"
+  REPO_URL=""
+  if UPSTREAM_URL="$(git config --get remote.upstream.url 2>/dev/null)"; then
+    REPO_URL="$UPSTREAM_URL"
+  elif ORIGIN_URL="$(git config --get remote.origin.url 2>/dev/null)"; then
+    REPO_URL="$ORIGIN_URL"
+  fi
+
+  REPO=""
+  if [ -n "$REPO_URL" ]; then
+    REPO="$(printf '%s\n' "$REPO_URL" | sed -E 's#(git@github\.com:|https://github\.com/)([^/]+/[^/.]+)(\.git)?$#\2#')"
   fi
   if [ -z "$REPO" ]; then
     REPO="PAIR-code/canon-clerk"
   fi
 
   # 2. Direct inspection modes (--job <job-id> | --check-run <check-run-id>)
-  if [ "$1" = "--job" ]; then
-    case "$2" in
+  if [ "${1:-}" = "--job" ]; then
+    case "${2:-}" in
       ''|*[!0-9]*)
         echo "Error: --job requires a numeric job ID (got: '${2:-}')." >&2
         echo "Usage: $0 [pr-number]  OR  $0 --job <job-id>  OR  $0 --check-run <check-run-id>" >&2
@@ -34,11 +60,11 @@ run_failed_logs() {
         ;;
     esac
     dump_job_log "$REPO" "$2" "manual" "Direct Job Inspection"
-    return 0
+    return $?
   fi
 
-  if [ "$1" = "--check-run" ]; then
-    case "$2" in
+  if [ "${1:-}" = "--check-run" ]; then
+    case "${2:-}" in
       ''|*[!0-9]*)
         echo "Error: --check-run requires a numeric check run ID (got: '${2:-}')." >&2
         echo "Usage: $0 [pr-number]  OR  $0 --job <job-id>  OR  $0 --check-run <check-run-id>" >&2
@@ -46,7 +72,7 @@ run_failed_logs() {
         ;;
     esac
     dump_check_run "$REPO" "$2"
-    return 0
+    return $?
   fi
 
   # 3. Resolve PR number
@@ -64,16 +90,24 @@ run_failed_logs() {
         ;;
     esac
   else
-    BRANCH="$(git branch --show-current 2>/dev/null || git rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
+    BRANCH=""
+    if CURRENT_BRANCH="$(git branch --show-current 2>/dev/null)" && [ -n "$CURRENT_BRANCH" ]; then
+      BRANCH="$CURRENT_BRANCH"
+    elif HEAD_REF="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"; then
+      BRANCH="$HEAD_REF"
+    fi
+
     if [ -z "$BRANCH" ] || [ "$BRANCH" = "HEAD" ] || [ "$BRANCH" = "main" ] || [ "$BRANCH" = "master" ]; then
       echo "Error: Cannot auto-detect PR for branch '$BRANCH'. Please specify a PR number." >&2
       echo "Usage: $0 [pr-number]  OR  $0 --job <job-id>  OR  $0 --check-run <check-run-id>" >&2
       exit 1
     fi
 
-    PR_NUMBER="$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number' 2>/dev/null || true)"
+    echo_cmd gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number'
+    PR_NUMBER="$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number')"
     if [ -z "$PR_NUMBER" ] || [ "$PR_NUMBER" = "null" ]; then
-      PR_NUMBER="$(gh pr list --repo "$REPO" --head "$BRANCH" --state all --limit 1 --json number --jq '.[0].number' 2>/dev/null || true)"
+      echo_cmd gh pr list --repo "$REPO" --head "$BRANCH" --state all --limit 1 --json number --jq '.[0].number'
+      PR_NUMBER="$(gh pr list --repo "$REPO" --head "$BRANCH" --state all --limit 1 --json number --jq '.[0].number')"
     fi
 
     if [ -z "$PR_NUMBER" ] || [ "$PR_NUMBER" = "null" ]; then
@@ -85,6 +119,7 @@ run_failed_logs() {
 
   # 4. Query failing checks using gh pr checks
   CHECKS_RC=0
+  echo_cmd gh pr checks "$PR_NUMBER" --repo "$REPO" --json name,state,bucket,link --jq '.[] | select(.bucket == "fail") | [.name, .state, .link] | @tsv'
   FAILING_CHECKS="$(gh pr checks "$PR_NUMBER" --repo "$REPO" --json name,state,bucket,link --jq '.[] | select(.bucket == "fail") | [.name, .state, .link] | @tsv')" || CHECKS_RC=$?
   if [ "$CHECKS_RC" -ne 0 ]; then
     echo "Error: Failed to query checks for PR #${PR_NUMBER} in repository '${REPO}' (gh exit code ${CHECKS_RC}). Verify authentication with 'gh auth status' or confirm the PR exists with 'gh pr view ${PR_NUMBER} --repo ${REPO}'." >&2
@@ -101,47 +136,66 @@ run_failed_logs() {
   echo ""
 
   # 5. Retrieve and dump logs or check run details for each failing check
-  echo "$FAILING_CHECKS" | while IFS="$(printf '\t')" read -r NAME STATE LINK; do
-    JOB_ID="$(printf '%s\n' "$LINK" | sed -E -n 's#.*/actions/runs/[0-9]+/job/([0-9]+).*#\1#p')"
-    if [ -n "$JOB_ID" ]; then
-      dump_job_log "$REPO" "$JOB_ID" "$PR_NUMBER" "$NAME"
-      continue
-    fi
+  printf '%s\n' "$FAILING_CHECKS" | {
+    HAD_FAILURE=0
+    while IFS="$(printf '\t')" read -r NAME STATE LINK; do
+      JOB_ID="$(printf '%s\n' "$LINK" | sed -E -n 's#.*/actions/runs/[0-9]+/job/([0-9]+).*#\1#p')"
+      if [ -n "$JOB_ID" ]; then
+        if ! dump_job_log "$REPO" "$JOB_ID" "$PR_NUMBER" "$NAME"; then
+          HAD_FAILURE=1
+        fi
+        continue
+      fi
 
-    CHECK_RUN_ID=""
-    case "$LINK" in
-      */actions/runs/*)
-        ;;
-      *)
-        CHECK_RUN_ID="$(printf '%s\n' "$LINK" | sed -E -n 's#.*/runs/([0-9]+)([/?#].*|$)#\1#p')"
-        ;;
-    esac
+      CHECK_RUN_ID=""
+      case "$LINK" in
+        */actions/runs/*)
+          ;;
+        *)
+          CHECK_RUN_ID="$(printf '%s\n' "$LINK" | sed -E -n 's#.*/runs/([0-9]+)([/?#].*|$)#\1#p')"
+          ;;
+      esac
 
-    if [ -n "$CHECK_RUN_ID" ]; then
-      dump_check_run "$REPO" "$CHECK_RUN_ID"
-      continue
-    fi
+      if [ -n "$CHECK_RUN_ID" ]; then
+        if ! dump_check_run "$REPO" "$CHECK_RUN_ID"; then
+          HAD_FAILURE=1
+        fi
+        continue
+      fi
 
-    echo "--- Check: ${NAME} (${STATE}) ---"
-    echo "External check (no GitHub Actions job ID or Check Run ID): ${LINK}"
-    echo ""
-  done
+      echo "--- Check: ${NAME} (${STATE}) ---"
+      echo "External check (no GitHub Actions job ID or Check Run ID): ${LINK}"
+      echo ""
+    done
+    exit "$HAD_FAILURE"
+  }
 }
 
 dump_check_run() {
   REPO="$1"
   CHECK_RUN_ID="$2"
+  CHECK_RC=0
 
-  if ! gh api "repos/${REPO}/check-runs/${CHECK_RUN_ID}"; then
-    echo "Warning: Failed to fetch check run ${CHECK_RUN_ID}. Verify authentication with 'gh auth status' or inspect manually with 'gh api repos/${REPO}/check-runs/${CHECK_RUN_ID}'." >&2
-    return 0
+  echo_cmd gh api "repos/${REPO}/check-runs/${CHECK_RUN_ID}"
+  if gh api "repos/${REPO}/check-runs/${CHECK_RUN_ID}"; then
+    :
+  else
+    CHECK_RC=$?
+    echo "Warning: Failed to fetch check run ${CHECK_RUN_ID} (exit code ${CHECK_RC}). Verify authentication with 'gh auth status' or inspect manually with 'gh api repos/${REPO}/check-runs/${CHECK_RUN_ID}'." >&2
+    return "$CHECK_RC"
   fi
   echo ""
 
-  if ! gh api --paginate "repos/${REPO}/check-runs/${CHECK_RUN_ID}/annotations"; then
-    echo "Warning: Failed to fetch annotations for check run ${CHECK_RUN_ID}. Verify authentication with 'gh auth status' or inspect manually with 'gh api repos/${REPO}/check-runs/${CHECK_RUN_ID}/annotations'." >&2
+  echo_cmd gh api --paginate "repos/${REPO}/check-runs/${CHECK_RUN_ID}/annotations"
+  if gh api --paginate "repos/${REPO}/check-runs/${CHECK_RUN_ID}/annotations"; then
+    :
+  else
+    CHECK_RC=$?
+    echo "Warning: Failed to fetch annotations for check run ${CHECK_RUN_ID} (exit code ${CHECK_RC}). Verify authentication with 'gh auth status' or inspect manually with 'gh api repos/${REPO}/check-runs/${CHECK_RUN_ID}/annotations'." >&2
+    return "$CHECK_RC"
   fi
   echo ""
+  return 0
 }
 
 dump_job_log() {
@@ -151,17 +205,34 @@ dump_job_log() {
   CHECK_NAME="$4"
 
   LOG_FILE="/tmp/pr-${PR_NUMBER}-job-${JOB_ID}.log"
+  TMP_JOB_LOG="$(mktemp /tmp/pr-job-log.XXXXXX)"
+  # Invoked indirectly via trap handlers below.
+  # shellcheck disable=SC2329
+  cleanup_job_log() {
+    if [ -n "$TMP_JOB_LOG" ]; then
+      rm -f "$TMP_JOB_LOG"
+    fi
+  }
+  trap cleanup_job_log EXIT
+  trap 'cleanup_job_log; exit 130' INT
+  trap 'cleanup_job_log; exit 143' TERM
 
   echo "--- Job: ${CHECK_NAME} (ID: ${JOB_ID}) ---"
-  if ! gh api --allow-escape-sequences "repos/${REPO}/actions/jobs/${JOB_ID}/logs" > "$LOG_FILE" 2>&1; then
-    echo "Warning: Failed to fetch logs for job ID ${JOB_ID} via gh api."
-    rm -f "$LOG_FILE"
-    echo ""
-    return 0
+  echo_cmd gh api --allow-escape-sequences "repos/${REPO}/actions/jobs/${JOB_ID}/logs"
+  if gh api --allow-escape-sequences "repos/${REPO}/actions/jobs/${JOB_ID}/logs" > "$TMP_JOB_LOG"; then
+    :
+  else
+    RC=$?
+    echo "Warning: Failed to fetch logs for job ID ${JOB_ID} via gh api (exit code ${RC})." >&2
+    rm -f "$TMP_JOB_LOG"
+    TMP_JOB_LOG=""
+    return "$RC"
   fi
 
-  # Strip terminal escapes from the saved log
-  sed -i -e 's/\x1b\[[0-9;]*[a-zA-Z]//g' -e 's/\r//g' "$LOG_FILE"
+  # Strip terminal escapes from the saved log before promoting to persisted path
+  sed -i -e 's/\x1b\[[0-9;]*[a-zA-Z]//g' -e 's/\r//g' "$TMP_JOB_LOG"
+  mv "$TMP_JOB_LOG" "$LOG_FILE"
+  TMP_JOB_LOG=""
   LOG_SIZE="$(wc -c < "$LOG_FILE" | tr -d ' ')"
 
   echo "Saved raw log to: ${LOG_FILE} (${LOG_SIZE} bytes)"
@@ -184,7 +255,7 @@ dump_job_log() {
 # Output shunting when exceeding 8KB per canon
 TMP_OUT="$(mktemp /tmp/pr-failed-logs-out.XXXXXX)"
 set +e
-( set -e; run_failed_logs "$@" ) > "$TMP_OUT"
+( set -eu; run_failed_logs "$@" ) > "$TMP_OUT"
 EXIT_CODE=$?
 set -e
 
@@ -194,6 +265,7 @@ MAX_BYTES=8192
 if [ "$SIZE" -gt "$MAX_BYTES" ]; then
   SHUNTED_LOG="/tmp/pr-failed-logs-$(date +%s).log"
   mv "$TMP_OUT" "$SHUNTED_LOG"
+  TMP_OUT=""
   tail -n 60 "$SHUNTED_LOG" | tail -c "$MAX_BYTES"
   echo "" >&2
   echo "[OUTPUT TRUNCATED: Output size (${SIZE} bytes) exceeds 8KB limit]" >&2
@@ -201,6 +273,7 @@ if [ "$SIZE" -gt "$MAX_BYTES" ]; then
 else
   cat "$TMP_OUT"
   rm -f "$TMP_OUT"
+  TMP_OUT=""
 fi
 
 exit "$EXIT_CODE"

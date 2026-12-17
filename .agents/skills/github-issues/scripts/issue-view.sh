@@ -1,13 +1,32 @@
 #!/bin/sh
-set -e
-set -x
+set -eu
 
 # Helper script to inspect a specific issue in Canon Clerk.
-# Adheres to .agents/skills/.canons/ standards:
+# Adheres to agent-scripts and shell-scripts canons:
 # - POSIX Bourne Shell
-# - Command echoing via set -x
+# - External command echoing to stderr via echo_cmd
 # - Unadorned plain text output
 # - Output shunting when output exceeds 8KB
+
+TMP_OUT=""
+# Invoked indirectly via trap handlers below.
+# shellcheck disable=SC2329
+cleanup_tmp() {
+  if [ -n "$TMP_OUT" ]; then
+    rm -f "$TMP_OUT"
+  fi
+}
+trap cleanup_tmp EXIT
+trap 'cleanup_tmp; exit 130' INT
+trap 'cleanup_tmp; exit 143' TERM
+
+echo_cmd() {
+  printf '+' >&2
+  for arg in "$@"; do
+    printf ' %s' "$arg" >&2
+  done
+  printf '\n' >&2
+}
 
 run_view() {
   if ! command -v gh >/dev/null 2>&1; then
@@ -31,6 +50,10 @@ run_view() {
         shift
         ;;
       -R|--repo)
+        if [ "$#" -lt 2 ]; then
+          echo "Error: Option '$1' requires a repository argument (<owner/repo>)." >&2
+          exit 1
+        fi
         REPO="$2"
         shift 2
         ;;
@@ -75,9 +98,15 @@ run_view() {
 
   # 1. Resolve repository
   if [ -z "$REPO" ]; then
-    REPO="$(git config --get remote.upstream.url 2>/dev/null | sed -E 's#(git@github\.com:|https://github\.com/)([^/]+/[^/.]+)(\.git)?$#\2#' || true)"
-    if [ -z "$REPO" ]; then
-      REPO="$(git config --get remote.origin.url 2>/dev/null | sed -E 's#(git@github\.com:|https://github\.com/)([^/]+/[^/.]+)(\.git)?$#\2#' || true)"
+    REPO_URL=""
+    if UPSTREAM_URL="$(git config --get remote.upstream.url 2>/dev/null)"; then
+      REPO_URL="$UPSTREAM_URL"
+    elif ORIGIN_URL="$(git config --get remote.origin.url 2>/dev/null)"; then
+      REPO_URL="$ORIGIN_URL"
+    fi
+
+    if [ -n "$REPO_URL" ]; then
+      REPO="$(printf '%s\n' "$REPO_URL" | sed -E 's#(git@github\.com:|https://github\.com/)([^/]+/[^/.]+)(\.git)?$#\2#')"
     fi
     if [ -z "$REPO" ]; then
       REPO="PAIR-code/canon-clerk"
@@ -91,8 +120,10 @@ run_view() {
   fi
 
   if [ "$FORMAT" = "json" ]; then
+    echo_cmd gh issue view "$ISSUE_NUMBER" --repo "$REPO" --json "$FIELDS"
     gh issue view "$ISSUE_NUMBER" --repo "$REPO" --json "$FIELDS"
   elif [ "$INCLUDE_COMMENTS" = true ]; then
+    echo_cmd gh issue view "$ISSUE_NUMBER" --repo "$REPO" --json "$FIELDS" --jq '...'
     gh issue view "$ISSUE_NUMBER" --repo "$REPO" --json "$FIELDS" --jq '
       del(.body, .comments),
       "---",
@@ -103,6 +134,7 @@ run_view() {
       else empty end)
     '
   else
+    echo_cmd gh issue view "$ISSUE_NUMBER" --repo "$REPO" --json "$FIELDS" --jq '...'
     gh issue view "$ISSUE_NUMBER" --repo "$REPO" --json "$FIELDS" --jq '
       del(.body),
       "---",
@@ -114,7 +146,7 @@ run_view() {
 # Output shunting when exceeding 8KB per canon
 TMP_OUT="$(mktemp /tmp/issue-view-out.XXXXXX)"
 set +e
-( run_view "$@" ) > "$TMP_OUT" 2>&1
+( set -eu; run_view "$@" ) > "$TMP_OUT"
 EXIT_CODE=$?
 set -e
 
@@ -135,13 +167,15 @@ done
 if [ "$SIZE" -gt "$MAX_BYTES" ]; then
   SHUNTED_FILE="/tmp/issue-${TARGET_ID}-$(date +%s).md"
   mv "$TMP_OUT" "$SHUNTED_FILE"
+  TMP_OUT=""
   head -n 50 "$SHUNTED_FILE"
-  echo ""
-  echo "[OUTPUT TRUNCATED: Issue content (${SIZE} bytes) exceeds 8KB limit]"
-  echo "Complete issue content written to: ${SHUNTED_FILE}"
+  echo "" >&2
+  echo "[OUTPUT TRUNCATED: Issue content (${SIZE} bytes) exceeds 8KB limit]" >&2
+  echo "Complete issue content written to: ${SHUNTED_FILE}" >&2
 else
   cat "$TMP_OUT"
   rm -f "$TMP_OUT"
+  TMP_OUT=""
 fi
 
 exit "$EXIT_CODE"
