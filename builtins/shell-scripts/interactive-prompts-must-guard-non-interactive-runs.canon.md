@@ -2,6 +2,7 @@
 trigger-policy-chain:
   - allow: all
     file-type: shell
+    match-regex: '\b(read|select|gum|fzf|dialog|whiptail)\b'
 inspect:
   - diff
 tags:
