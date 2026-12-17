@@ -20,6 +20,7 @@ use super::leaf_modifiers::{matches_content_class_bytes, matches_shebang_bytes};
 use super::path_chain::PolicyAction;
 use super::path_chain_eval::FileExhibitContentProvider;
 use std::borrow::Cow;
+use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StaticEval {
@@ -53,13 +54,16 @@ where
 }
 
 impl FileTypeCatalog {
-    /// Evaluates whether `scope_rel_path` matches any canonical tag in `required_tags`.
+    /// Returns `true` when `workspace_rel_path` matches any canonical tag in `required_tags`,
+    /// and `false` otherwise (`SPEC.md` §4.2.3, §7.5).
     ///
+    /// Each `file-type` chain's path globs are evaluated relative to its defining scope
+    /// (`None` / repository root for built-ins and root `.canons/file-types.yaml`).
     /// Preserves zero-I/O short-circuiting whenever any static branch allows (or all branches
     /// definitively deny without I/O), and lazily caches `load_raw_head` at most once otherwise.
     pub fn matches_tags<F>(
         &self,
-        scope_rel_path: &str,
+        workspace_rel_path: impl AsRef<Path>,
         required_tags: &[String],
         load_raw_head: &mut F,
     ) -> bool
@@ -70,7 +74,7 @@ impl FileTypeCatalog {
             load_raw_head,
             cached_head: None,
         };
-        self.matches_tags_with_provider(scope_rel_path, required_tags, &mut provider)
+        self.matches_tags_with_provider(workspace_rel_path, required_tags, &mut provider)
     }
 
     /// Returns `true` when `workspace_rel_path` matches any canonical tag in `required_tags` using
@@ -81,13 +85,14 @@ impl FileTypeCatalog {
     /// (`None` / repository root for built-ins and root `.canons/file-types.yaml`).
     pub fn matches_tags_with_provider<P: FileExhibitContentProvider>(
         &self,
-        workspace_rel_path: &str,
+        workspace_rel_path: impl AsRef<Path>,
         required_tags: &[String],
         provider: &mut P,
     ) -> bool {
+        let workspace_rel_path = workspace_rel_path.as_ref().to_string_lossy();
         let mut needs_io = Vec::new();
         for tag in required_tags {
-            match self.eval_chain_static(tag, workspace_rel_path) {
+            match self.eval_chain_static(tag, &workspace_rel_path) {
                 StaticEval::Allow => return true,
                 StaticEval::Deny => {}
                 StaticEval::Indeterminate => needs_io.push(tag.as_str()),
@@ -98,7 +103,7 @@ impl FileTypeCatalog {
         }
         let mut cached_head: Option<Option<Vec<u8>>> = None;
         needs_io.into_iter().any(|tag| {
-            self.eval_chain_with_provider(tag, workspace_rel_path, &mut cached_head, provider)
+            self.eval_chain_with_provider(tag, &workspace_rel_path, &mut cached_head, provider)
         })
     }
 

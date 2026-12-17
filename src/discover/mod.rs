@@ -29,11 +29,8 @@ use crate::caseload::{
     ActiveExhibits, Caseload, CaseloadDiscovery, CaseloadIntake, DiscoveryMode, FileChangeStatus,
     IntakeScope,
 };
-use crate::policy::{
-    PolicyError, WorkspaceFileTypeRegistry, WorkspacePolicySet, detect_nested_file_types_files,
-    detect_nested_policy_files,
-};
-use evaluate::{DiscoverEvalContext, evaluate_candidate_canon};
+use crate::policy::{PolicyError, WorkspaceFileTypeRegistry, WorkspacePolicySet};
+use evaluate::{DiscoverEvalContext, evaluate_candidate_canon, warn_nested_workspace_configs};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::Path;
@@ -179,7 +176,11 @@ fn execute_discover_with_root(
     let active_policy = options.canon_patterns.is_empty().then_some(&policy_set);
 
     let file_type_registry = WorkspaceFileTypeRegistry::compile(&workspace.file_type_files)?;
-    let file_type_files = file_type_registry.file_type_files().to_vec();
+    let file_type_files: Vec<String> = file_type_registry
+        .file_type_files()
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
 
     let parsed_inline_canons = parse_inline_canons(&options.inline_canons);
 
@@ -315,21 +316,6 @@ fn parse_inline_canons(raw_inline_canons: &BTreeMap<String, String>) -> BTreeMap
             )
         })
         .collect()
-}
-
-fn warn_nested_workspace_configs(existing_files: &BTreeSet<String>) {
-    for nested_path in detect_nested_policy_files(existing_files) {
-        tracing::warn!(
-            path = %nested_path,
-            "Ignoring nested `policy-chains.yaml` inside `.canons/` subdirectory; place workspace policy at `<scope>/.canons/policy-chains.yaml`"
-        );
-    }
-    for nested_path in detect_nested_file_types_files(existing_files) {
-        tracing::warn!(
-            path = %nested_path,
-            "Ignoring nested `file-types.yaml` inside `.canons/` subdirectory; place scoped file types at `<scope>/.canons/file-types.yaml`"
-        );
-    }
 }
 
 fn build_all_canons_discovery(

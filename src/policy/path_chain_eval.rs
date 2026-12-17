@@ -156,7 +156,6 @@ pub fn evaluate_path_policy_chain_with_catalog<P: FileExhibitContentProvider>(
     provider: &mut P,
 ) -> Option<PolicyAction> {
     let scope_rel_path = target.scope_rel_path.to_string_lossy();
-    let workspace_rel_path = target.workspace_rel_path.to_string_lossy();
     let mut cached_head: Option<Option<Vec<u8>>> = None;
 
     for rule in rules {
@@ -164,7 +163,7 @@ pub fn evaluate_path_policy_chain_with_catalog<P: FileExhibitContentProvider>(
             continue;
         }
         if let Some(tags) = &rule.file_types
-            && !catalog.matches_tags_with_provider(&workspace_rel_path, tags, provider)
+            && !catalog.matches_tags_with_provider(target.workspace_rel_path, tags, provider)
         {
             continue;
         }

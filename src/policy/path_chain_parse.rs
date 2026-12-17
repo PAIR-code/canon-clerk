@@ -164,14 +164,17 @@ fn parse_entry_impl(
     Ok(entry)
 }
 
-/// Compiles a [`PathPolicyEntry`] into a [`CompiledPathPolicyRule`].
+/// Compiles a [`PathPolicyEntry`] into a [`CompiledPathPolicyRule`], validating any declared
+/// `file-type:` qualifiers against the built-in catalog.
 ///
 /// # Errors
 ///
 /// Returns [`PathPolicyEntryError`] if `entry.pattern` is empty (`EmptyPattern`), starts
 /// with a leading `/` (`LeadingSlash`), contains a `..` traversal segment
-/// (`DirectoryTraversal`), fails glob compilation (`InvalidGlob`), or contains an empty
-/// or syntactically invalid content matcher (`EmptyContentMatcher`, `InvalidRegex`).
+/// (`DirectoryTraversal`), fails glob compilation (`InvalidGlob`), contains an empty or
+/// unknown `file-type:` slug (`EmptyFileType`, `UnknownFileType`), contains an invalid
+/// `match-shebang:` modifier (`EmptyMatchShebang`, `InvalidMatchShebangValue`), or contains
+/// an empty or syntactically invalid content matcher (`EmptyContentMatcher`, `InvalidRegex`).
 pub fn compile_path_policy_entry(
     entry: &PathPolicyEntry,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {

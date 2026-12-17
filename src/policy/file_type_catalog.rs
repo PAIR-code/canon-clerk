@@ -24,6 +24,7 @@ use super::path_chain::{CompiledPathPolicyRule, PathPolicyEntryError};
 use serde_yaml::Value;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::path::Path;
 use std::sync::LazyLock;
 
 /// Embedded built-in `file-type:` catalog (`builtins/file-types.yaml`), immutable at runtime.
@@ -138,9 +139,9 @@ impl std::error::Error for FileTypeCatalogError {}
 #[derive(Debug, Clone, Copy)]
 pub struct FileTypeLayer<'a> {
     /// Enclosing monorepo scope prefix for defining-scope glob anchoring, or `None` for the repository root.
-    pub defining_scope: Option<&'a str>,
+    pub defining_scope: Option<&'a Path>,
     /// Workspace-relative file path reported in shadowing diagnostics.
-    pub origin_path: &'a str,
+    pub origin_path: &'a Path,
     /// Raw UTF-8 YAML source of the `<scope>/.canons/file-types.yaml` document.
     pub raw_yaml: &'a str,
 }
@@ -280,11 +281,11 @@ impl FileTypeCatalog {
         let local_chains = parse_file_type_chains(root, false)?;
         let mut chains = self.chains.clone();
         let mut slug_origins = self.slug_origins.clone();
+        let origin_label = layer.origin_path.to_string_lossy();
         let normalized_scope = layer
             .defining_scope
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned);
+            .map(|p| p.to_string_lossy().trim().to_string())
+            .filter(|s| !s.is_empty());
 
         for (slug, rules) in local_chains {
             if let Some(existing_origin) = self.slug_origins.get(&slug) {
@@ -299,7 +300,7 @@ impl FileTypeCatalog {
                     defined_in: existing_origin.clone(),
                 });
             }
-            slug_origins.insert(slug.clone(), layer.origin_path.to_string());
+            slug_origins.insert(slug.clone(), origin_label.to_string());
             chains.insert(
                 slug,
                 ScopedFileTypeChain {
@@ -316,7 +317,7 @@ impl FileTypeCatalog {
         let mut aliases = self.aliases.clone();
         let mut alias_origins = self.alias_origins.clone();
         for (alias, target) in local_aliases {
-            alias_origins.insert(alias.clone(), layer.origin_path.to_string());
+            alias_origins.insert(alias.clone(), origin_label.to_string());
             aliases.insert(alias, target);
         }
 

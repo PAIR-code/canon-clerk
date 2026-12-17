@@ -101,10 +101,11 @@ impl WorkspaceSnapshot {
     /// Inserts a `<scope>/.canons/file-types.yaml` scoped file-type catalog file and its raw UTF-8 YAML content into the snapshot.
     pub fn with_file_type_file(
         mut self,
-        path: impl Into<String>,
+        path: impl AsRef<Path>,
         raw_yaml: impl Into<String>,
     ) -> Self {
-        if let Ok(normalized) = normalize_workspace_path(&path.into())
+        let raw_path = path.as_ref().to_string_lossy();
+        if let Ok(normalized) = normalize_workspace_path(&raw_path)
             && normalized != "."
         {
             self.existing_files.insert(normalized.clone());

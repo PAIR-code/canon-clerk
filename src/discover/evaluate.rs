@@ -25,7 +25,8 @@ use crate::caseload::{
 use crate::policy::{
     CompiledPathPolicyRule, FileExhibitContentProvider, MAX_BINARY_SNIFF_BYTES, PathPolicyTarget,
     PolicyAction, WorkspaceFileTypeRegistry, WorkspacePolicySet,
-    compile_path_policy_entry_with_catalog, evaluate_path_policy_chain_with_catalog,
+    compile_path_policy_entry_with_catalog, detect_nested_file_types_files,
+    detect_nested_policy_files, evaluate_path_policy_chain_with_catalog,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -34,6 +35,21 @@ use std::path::Path;
 
 /// Maximum UTF-8 byte length scanned by `trigger-policy-chain` content riders (`SPEC.md` §4.2.3).
 pub(crate) const MAX_TRIGGER_SCAN_BYTES: usize = 1_048_576;
+
+pub(super) fn warn_nested_workspace_configs(existing_files: &BTreeSet<String>) {
+    for nested_path in detect_nested_policy_files(existing_files) {
+        tracing::warn!(
+            path = %nested_path,
+            "Ignoring nested `policy-chains.yaml` inside `.canons/` subdirectory; place workspace policy at `<scope>/.canons/policy-chains.yaml`"
+        );
+    }
+    for nested_path in detect_nested_file_types_files(existing_files) {
+        tracing::warn!(
+            path = %nested_path.display(),
+            "Ignoring nested `file-types.yaml` inside `.canons/` subdirectory; place scoped file types at `<scope>/.canons/file-types.yaml`"
+        );
+    }
+}
 
 pub(super) struct DiscoverEvalContext<'a> {
     pub(super) intake: &'a CaseloadIntake,
