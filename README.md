@@ -136,6 +136,7 @@ Canon Clerk embeds a production-grade corpus of **modular, domain-scoped `builti
 | 📝 **README Authoring** | [`builtins/readme-authoring/`](builtins/readme-authoring/) | Inverted pyramid orientation (lead with what and why), no unreleased roadmaps, feature parity, responsive dark/light hero banners, and shunting architecture to `docs/`. |
 | 🛡️ **Repository Governance** | [`builtins/repo-governance/`](builtins/repo-governance/) | GitHub Actions workflow script and CLI delegation hygiene. |
 | 🔒 **Security** | [`builtins/security/`](builtins/security/) | Workspace-external secret storage and POSIX `0600` owner-only credential file enforcement. |
+| 🐚 **Shell Scripts** | [`builtins/shell-scripts/`](builtins/shell-scripts/) | General shell script hygiene: fail-fast exit handling, pure-shell execution, `EXIT`/`INT`/`TERM` temp-file cleanup, stream separation, and non-interactive safety. |
 | 🧪 **Testing** | [`builtins/testing/`](builtins/testing/) | Single-purpose test inputs, behavioral contract assertions, topical sub-suite structure, live-service test segregation, and change-detector prohibition. |
 | 🔖 **Versioning** | [`builtins/versioning/`](builtins/versioning/) | Omission of speculative backwards-compatibility shims during pre-`1.0` (`0.y.z`) refactors. |
 | 🎨 **Visual Identity** | [`builtins/visual-identity/`](builtins/visual-identity/) | Standalone brand iconography isolation, transparent canvas defaults, and defringed alpha perimeter standards. |

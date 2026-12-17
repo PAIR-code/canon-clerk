@@ -45,6 +45,7 @@ parser-design
 readme-authoring
 repo-governance
 security
+shell-scripts
 testing
 versioning
 visual-identity
