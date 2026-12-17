@@ -1,0 +1,16 @@
+---
+trigger-policy-chain:
+  - allow: all
+    file-type: shell
+inspect:
+  - diff
+tags:
+  - shell-scripts
+---
+Interactive terminal prompts in shell scripts MUST be gated behind interactive TTY and CI environment checks so unattended runs never hang waiting for input.
+
+Precedent: POSIX.1-2017 `test -t` TTY detection; Command Line Interface Guidelines (clig.dev §Interactivity).
+
+Rationale: Unconditional interactive prompts hang CI runners, scheduled jobs, and AI agent shells indefinitely.
+
+**Remediation:** Check `[ -t 0 ]` and `CI` before invoking `read` or interactive selectors, and require explicit CLI flags or fail with an actionable non-zero exit code when input is missing in non-interactive mode.
