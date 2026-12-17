@@ -751,7 +751,7 @@ mod tests {
                     },
                 );
                 vt.vetted_cases.push(mixed_id);
-                // Dual-trigger contested: direct < 0.80 AND exception_claim >= 0.50 -> UnverifiedException.
+                // Dual-trigger contested: direct < 0.80 AND exception_claim >= 0.50 -> InsufficientEvidence.
                 vt.cases.insert(
                     dual_id.clone(),
                     CanonVettingAssessment {
@@ -779,10 +779,74 @@ mod tests {
             }
             let model = build_report_model(&caseload, None);
             assert_eq!(model.funnel.vet_prima_facie_compliant, 1);
-            assert_eq!(model.funnel.vet_insufficient_evidence, 1);
-            assert_eq!(model.funnel.vet_unverified_exception, 1);
+            assert_eq!(model.funnel.vet_insufficient_evidence, 2);
+            assert_eq!(model.funnel.vet_unverified_exception, 0);
             assert_eq!(model.funnel.audit_insufficient_failed, 1);
-            assert_eq!(model.funnel.audit_exception_passed, 1);
+            assert_eq!(model.funnel.audit_insufficient_passed, 1);
+            assert_eq!(model.funnel.audit_exception_passed, 0);
+        }
+
+        #[test]
+        fn test_report_classifies_unverified_exception_cases() {
+            let mut caseload = sample_caseload();
+            let cases = [
+                ("builtin:test/exc-none", 0.90, Some(0.85), None),
+                ("builtin:test/exc-unsat", 0.90, Some(0.85), Some(0.40)),
+                (
+                    "builtin:test/exc-sat-contested",
+                    0.90,
+                    Some(0.85),
+                    Some(0.95),
+                ),
+            ];
+            for (id, direct, exc, sat) in cases {
+                let id_str = id.to_string();
+                if let Some(disc) = caseload.discovery.as_mut() {
+                    disc.candidate_canons.push(id_str.clone());
+                }
+                if let Some(dock) = caseload.docket.as_mut() {
+                    dock.cases.insert(
+                        id_str.clone(),
+                        CanonDocketAssessment {
+                            colorability_summary: "docketed".to_string(),
+                            colorability_score: 0.9,
+                            colorability_status: ColorabilityStatus::Docketed,
+                        },
+                    );
+                    dock.active_docket.push(id_str.clone());
+                }
+                if let Some(ev) = caseload.evidence.as_mut() {
+                    ev.exhibits.insert(
+                        id_str.clone(),
+                        vec![ExhibitAssessment {
+                            file_path: "src/app.rs".to_string(),
+                            admissibility_summary: "admitted".to_string(),
+                            admissibility_score: 0.9,
+                            admissibility_status: crate::caseload::AdmissibilityStatus::Admitted,
+                        }],
+                    );
+                    ev.active_cases.push(id_str.clone());
+                }
+                if let Some(vt) = caseload.vetting.as_mut() {
+                    vt.cases.insert(
+                        id_str.clone(),
+                        CanonVettingAssessment {
+                            vetting_summary: "contested".to_string(),
+                            vetting_score: direct,
+                            exception_claim_score: exc,
+                            construct_present_score: Some(0.90),
+                            exception_satisfied_score: sat,
+                            vetting_status: VettingStatus::Contested,
+                            contested_exhibits: Vec::new(),
+                            contested_spans: Vec::new(),
+                        },
+                    );
+                    vt.contested_cases.push(id_str);
+                }
+            }
+            let model = build_report_model(&caseload, None);
+            assert_eq!(model.funnel.vet_unverified_exception, 2);
+            assert_eq!(model.funnel.vet_insufficient_evidence, 2);
         }
     }
 
@@ -835,17 +899,17 @@ mod tests {
                     excluded_exhibits: 3,
                     vetted: 18,
                     contested: 6,
-                    vet_insufficient_evidence: 2,
-                    vet_unverified_exception: 4,
+                    vet_insufficient_evidence: 4,
+                    vet_unverified_exception: 2,
                     vet_prima_facie_compliant: 3,
                     vet_exception_satisfied: 3,
                     vet_de_facto_compliant: 12,
                     audit_passed: 3,
                     audit_failed: 3,
-                    audit_insufficient_passed: 1,
-                    audit_insufficient_failed: 1,
-                    audit_exception_passed: 2,
-                    audit_exception_failed: 2,
+                    audit_insufficient_passed: 2,
+                    audit_insufficient_failed: 2,
+                    audit_exception_passed: 1,
+                    audit_exception_failed: 1,
                 }
             );
         }
@@ -862,10 +926,10 @@ mod tests {
                 ">prima facie compliant<",
                 ">exception satisfied<",
                 ">de facto compliant<",
-                "1 insufficient-evidence trial(s) failed compliance",
-                "1 insufficient-evidence trial(s) passed compliance",
-                "2 unverified-exception trial(s) failed compliance",
-                "2 unverified-exception trial(s) passed compliance",
+                "2 insufficient-evidence trial(s) failed compliance",
+                "2 insufficient-evidence trial(s) passed compliance",
+                "1 unverified-exception trial(s) failed compliance",
+                "1 unverified-exception trial(s) passed compliance",
             ] {
                 assert!(html.contains(needle), "HTML Sankey missing {needle}");
             }
