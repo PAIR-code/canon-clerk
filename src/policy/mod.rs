@@ -20,6 +20,7 @@ mod content_matcher;
 mod file_type;
 mod file_type_catalog;
 mod file_type_eval;
+mod file_type_registry;
 mod leaf_modifiers;
 mod parse;
 mod path_chain;
@@ -33,16 +34,22 @@ pub use file_type::{
     matches_file_types_with_provider, suggest_file_type,
 };
 pub use file_type_catalog::{BUILTIN_FILE_TYPES_YAML, FileTypeCatalog, FileTypeCatalogError};
+pub use file_type_registry::{
+    FILE_TYPES_FILENAME, WorkspaceFileTypeRegistry, classify_file_types_file_path,
+    detect_nested_file_types_files, is_direct_file_types_file_path,
+};
 pub use leaf_modifiers::{
     ContentClass, extract_shebang_from_bytes, matches_content_class_bytes, matches_shebang_bytes,
     shebang_set_subsumes,
 };
 pub use path_chain::{
     CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyEntry, PathPolicyEntryError,
-    PathPolicySelector, PolicyAction, compile_path_policy_entry, evaluate_path_policy_chain,
-    evaluate_path_policy_chain_with_content, evaluate_path_policy_chain_with_exhibits,
-    format_path_policy_chain, parse_and_compile_path_policy_entry, parse_path_policy_entry,
-    parse_trigger_policy_entry,
+    PathPolicySelector, PolicyAction, compile_path_policy_entry,
+    compile_path_policy_entry_with_catalog, evaluate_path_policy_chain,
+    evaluate_path_policy_chain_with_catalog, evaluate_path_policy_chain_with_content,
+    evaluate_path_policy_chain_with_exhibits, format_path_policy_chain,
+    parse_and_compile_path_policy_entry, parse_path_policy_entry, parse_trigger_policy_entry,
+    parse_trigger_policy_entry_syntax, parse_trigger_policy_entry_with_catalog,
 };
 pub use survey::DEFAULT_SURVEY_CONTEXT_PATHS;
 

@@ -20,14 +20,16 @@
 use super::content_matcher::{
     CompiledContentMatcher, ContentMatcher, compile_content_matcher, parse_optional_content_matcher,
 };
-use super::file_type::{parse_optional_file_types, validate_file_type_list};
+use super::file_type::parse_optional_file_types;
+use super::file_type_catalog::FileTypeCatalog;
 use super::leaf_modifiers::{
     ContentClass, parse_optional_content_class, parse_optional_match_shebang,
     validate_match_shebang_list,
 };
 pub use super::path_chain_eval::{
     FileExhibitContentProvider, evaluate_path_policy_chain,
-    evaluate_path_policy_chain_with_content, evaluate_path_policy_chain_with_exhibits,
+    evaluate_path_policy_chain_with_catalog, evaluate_path_policy_chain_with_content,
+    evaluate_path_policy_chain_with_exhibits,
 };
 use crate::discover::glob_matcher::GlobPattern;
 use serde::{Deserialize, Serialize};
@@ -256,12 +258,12 @@ pub enum PathPolicyEntryError {
     InvalidFileTypeType,
     /// `file-type` qualifier is empty, null, or contains an empty slug.
     EmptyFileType,
-    /// `file-type` qualifier contains a slug not in the canonical v1 registry.
+    /// `file-type` qualifier contains a slug not in the visible `file-type:` catalog.
     UnknownFileType {
         /// The unrecognized slug authored in frontmatter.
         slug: String,
         /// Optional canonical suggestion (from alias hints or edit distance).
-        suggestion: Option<&'static str>,
+        suggestion: Option<String>,
     },
     /// `match-shebang` modifier is not a string or list of strings.
     InvalidMatchShebangType,
@@ -308,18 +310,46 @@ pub enum PathPolicyEntryError {
 /// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
 /// or glob syntax violation.
 pub fn parse_path_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, false, true)
+    parse_entry_impl(item, false, Some(FileTypeCatalog::builtin()))
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
-/// permitting optional mutually exclusive `match-str:` / `match-regex:` content riders (`SPEC.md` §4.2.3).
+/// checking `file-type:` slugs against the built-in catalog (`SPEC.md` §4.2.3).
 ///
 /// # Errors
 ///
 /// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
-/// glob syntax, content-rider exclusivity/type/emptiness, or regex syntax violation.
+/// glob syntax, `file-type:` membership, content-rider exclusivity/type/emptiness, or regex syntax violation.
 pub fn parse_trigger_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, true, true)
+    parse_trigger_policy_entry_with_catalog(item, FileTypeCatalog::builtin())
+}
+
+/// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`]
+/// without checking `file-type:` membership against any catalog (used by pure single-file canon
+/// parsing so scoped `<scope>/.canons/file-types.yaml` slugs are preserved for `discover` and `validate`).
+///
+/// # Errors
+///
+/// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
+/// glob syntax, modifier syntax, content-rider exclusivity/type/emptiness, or regex syntax violation.
+pub fn parse_trigger_policy_entry_syntax(
+    item: &Value,
+) -> Result<PathPolicyEntry, PathPolicyEntryError> {
+    parse_entry_impl(item, true, None)
+}
+
+/// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
+/// validating `file-type:` slugs against `catalog` (`SPEC.md` §4.2.3, §7.5).
+///
+/// # Errors
+///
+/// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
+/// glob syntax, `file-type:` membership, content-rider exclusivity/type/emptiness, or regex syntax violation.
+pub fn parse_trigger_policy_entry_with_catalog(
+    item: &Value,
+    catalog: &FileTypeCatalog,
+) -> Result<PathPolicyEntry, PathPolicyEntryError> {
+    parse_entry_impl(item, true, Some(catalog))
 }
 
 /// Parses and compiles a `file-types.yaml` catalog rule entry without checking `file-type:` slugs
@@ -328,14 +358,14 @@ pub fn parse_trigger_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathP
 pub(super) fn parse_and_compile_catalog_entry(
     item: &Value,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    let entry = parse_entry_impl(item, true, false)?;
-    compile_entry_impl(&entry, false)
+    let entry = parse_entry_impl(item, true, None)?;
+    compile_entry_impl(&entry, None)
 }
 
 fn parse_entry_impl(
     item: &Value,
     allow_riders: bool,
-    validate_file_types: bool,
+    catalog: Option<&FileTypeCatalog>,
 ) -> Result<PathPolicyEntry, PathPolicyEntryError> {
     let Some(mapping) = item.as_mapping() else {
         return Err(PathPolicyEntryError::NotMapping);
@@ -375,7 +405,7 @@ fn parse_entry_impl(
     }
 
     let file_types = if allow_riders {
-        parse_optional_file_types(mapping, validate_file_types)?
+        parse_optional_file_types(mapping, false)?
     } else {
         None
     };
@@ -407,7 +437,7 @@ fn parse_entry_impl(
         content_matcher,
     };
     // Validate scope containment, glob syntax, regex syntax, and (when enabled) file-type slugs eagerly.
-    let _ = compile_entry_impl(&entry, validate_file_types)?;
+    let _ = compile_entry_impl(&entry, catalog)?;
     Ok(entry)
 }
 
@@ -422,12 +452,25 @@ fn parse_entry_impl(
 pub fn compile_path_policy_entry(
     entry: &PathPolicyEntry,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    compile_entry_impl(entry, true)
+    compile_entry_impl(entry, Some(FileTypeCatalog::builtin()))
+}
+
+/// Validates and compiles a [`PathPolicyEntry`] against `catalog`, allowing scoped custom
+/// `file-type:` qualifiers (`SPEC.md` §7.5).
+///
+/// # Errors
+///
+/// Returns [`PathPolicyEntryError`] on any pattern, `file-type:`, modifier, or regex error.
+pub fn compile_path_policy_entry_with_catalog(
+    entry: &PathPolicyEntry,
+    catalog: &FileTypeCatalog,
+) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
+    compile_entry_impl(entry, Some(catalog))
 }
 
 fn compile_entry_impl(
     entry: &PathPolicyEntry,
-    validate_file_types: bool,
+    catalog: Option<&FileTypeCatalog>,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
     let trimmed = entry.pattern.trim();
     if trimmed.is_empty() {
@@ -454,8 +497,10 @@ fn compile_entry_impl(
         PathPolicySelector::Glob(glob)
     };
 
-    if validate_file_types && let Some(tags) = &entry.file_types {
-        validate_file_type_list(tags)?;
+    if let Some(cat) = catalog
+        && let Some(tags) = &entry.file_types
+    {
+        cat.validate_file_type_list(tags)?;
     }
 
     if let Some(interpreters) = &entry.match_shebang {

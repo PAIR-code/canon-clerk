@@ -76,6 +76,9 @@ pub struct CaseloadDiscovery {
     /// Stably sorted workspace-relative POSIX paths of discovered `<scope>/.canons/policy-chains.yaml` policy files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub policy_files: Vec<String>,
+    /// Stably sorted workspace-relative POSIX paths of discovered `<scope>/.canons/file-types.yaml` scoped file-type catalogs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_type_files: Vec<String>,
     /// Stably sorted discovered canon file paths or qualified realm references matching the filing (or full corpus).
     #[serde(default)]
     pub candidate_canons: Vec<String>,
@@ -112,6 +115,7 @@ mod tests {
             corpus_count: None,
             target_files: vec!["src/caseload/mod.rs".to_string(), "src/lib.rs".to_string()],
             policy_files: Vec::new(),
+            file_type_files: Vec::new(),
             candidate_canons: vec![
                 ".canons/api-design/no-dup-literals.md".to_string(),
                 ".canons/git-workflow/precursor-contracts.md".to_string(),
@@ -132,6 +136,7 @@ mod tests {
         assert!(encoded.contains(r#""mode":"triggered""#));
         assert!(encoded.contains(r#""pr_title":true"#));
         assert!(!encoded.contains("policy_files"));
+        assert!(!encoded.contains("file_type_files"));
         assert!(!encoded.contains("pr_body"));
         assert!(!encoded.contains("commit_messages"));
         assert!(!encoded.contains("linked_issues"));

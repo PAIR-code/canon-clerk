@@ -29,7 +29,10 @@ use crate::caseload::{
     ActiveExhibits, Caseload, CaseloadDiscovery, CaseloadIntake, DiscoveryMode, FileChangeStatus,
     IntakeScope,
 };
-use crate::policy::{PolicyError, WorkspacePolicySet, detect_nested_policy_files};
+use crate::policy::{
+    PolicyError, WorkspaceFileTypeRegistry, WorkspacePolicySet, detect_nested_file_types_files,
+    detect_nested_policy_files,
+};
 use evaluate::{DiscoverEvalContext, evaluate_candidate_canon};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
@@ -169,16 +172,14 @@ fn execute_discover_with_root(
         return Err(DiscoverError::MissingInputSource);
     }
 
-    for nested_path in detect_nested_policy_files(&workspace.existing_files) {
-        tracing::warn!(
-            path = %nested_path,
-            "Ignoring nested `policy-chains.yaml` inside `.canons/` subdirectory; place workspace policy at `<scope>/.canons/policy-chains.yaml`"
-        );
-    }
+    warn_nested_workspace_configs(&workspace.existing_files);
 
     let policy_set = WorkspacePolicySet::compile(&workspace.policy_files)?;
     let policy_files = policy_set.policy_files().to_vec();
     let active_policy = options.canon_patterns.is_empty().then_some(&policy_set);
+
+    let file_type_registry = WorkspaceFileTypeRegistry::compile(&workspace.file_type_files)?;
+    let file_type_files = file_type_registry.file_type_files().to_vec();
 
     let parsed_inline_canons = parse_inline_canons(&options.inline_canons);
 
@@ -195,8 +196,13 @@ fn execute_discover_with_root(
     };
 
     if options.all_canons {
-        let discovery =
-            build_all_canons_discovery(&filtered_canons, active_policy, target_files, policy_files);
+        let discovery = build_all_canons_discovery(
+            &filtered_canons,
+            active_policy,
+            target_files,
+            policy_files,
+            file_type_files,
+        );
         return Ok(caseload.with_discovery(discovery));
     }
 
@@ -208,6 +214,7 @@ fn execute_discover_with_root(
         target_files: &target_files,
         target_file_tree: &target_file_tree,
         policy: active_policy,
+        file_type_registry: &file_type_registry,
         workspace,
         workspace_root,
         content_cache: HashMap::new(),
@@ -255,6 +262,7 @@ fn execute_discover_with_root(
         corpus_count,
         target_files,
         policy_files,
+        file_type_files,
         candidate_canons,
         inline_canons,
         active_exhibits,
@@ -309,11 +317,27 @@ fn parse_inline_canons(raw_inline_canons: &BTreeMap<String, String>) -> BTreeMap
         .collect()
 }
 
+fn warn_nested_workspace_configs(existing_files: &BTreeSet<String>) {
+    for nested_path in detect_nested_policy_files(existing_files) {
+        tracing::warn!(
+            path = %nested_path,
+            "Ignoring nested `policy-chains.yaml` inside `.canons/` subdirectory; place workspace policy at `<scope>/.canons/policy-chains.yaml`"
+        );
+    }
+    for nested_path in detect_nested_file_types_files(existing_files) {
+        tracing::warn!(
+            path = %nested_path,
+            "Ignoring nested `file-types.yaml` inside `.canons/` subdirectory; place scoped file types at `<scope>/.canons/file-types.yaml`"
+        );
+    }
+}
+
 fn build_all_canons_discovery(
     filtered_canons: &BTreeMap<String, &Canon>,
     active_policy: Option<&WorkspacePolicySet>,
     target_files: Vec<String>,
     policy_files: Vec<String>,
+    file_type_files: Vec<String>,
 ) -> CaseloadDiscovery {
     let candidate_canons: Vec<String> = filtered_canons
         .iter()
@@ -332,6 +356,7 @@ fn build_all_canons_discovery(
         corpus_count: Some(filtered_canons.len()),
         target_files: target_files.clone(),
         policy_files,
+        file_type_files,
         candidate_canons,
         inline_canons,
         active_exhibits: ActiveExhibits {
@@ -1705,6 +1730,112 @@ UI components MUST use design tokens.",
             .expect("discovery");
             assert_eq!(all.corpus_count, Some(2));
             assert_eq!(all.candidate_canons.len(), 2);
+        }
+
+        #[test]
+        fn test_scoped_file_types_downward_inheritance_sibling_isolation_and_base_trust_boundary() {
+            let ws = WorkspaceSnapshot::new()
+                .with_file_type_file(
+                    ".canons/file-types.yaml",
+                    "file-types:\n  repo-idl:\n    - allow: \"**/*.proto\"\n  pkg-gen:\n    - allow: \"packages/*/gen/**\"\n",
+                )
+                .with_file_type_file(
+                    "packages/api/.canons/file-types.yaml",
+                    "file-types:\n  api-gen:\n    - allow: \"gen/**\"\n",
+                )
+                .with_file(".canons/security/file-types.yaml")
+                .with_file("packages/api/gen/v1.pb.go")
+                .with_file("packages/api/v2/service.proto")
+                .with_file("packages/web/gen/v1.pb.go")
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: api-gen\n---\nRoot canon MUST NOT see child file-type.",
+                    &ParseCanonOptions::with_source_ref(".canons/root-bad-ref.canon.md"),
+                )
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: [api-gen, pkg-gen]\n---\nAPI generated files MUST be checked.",
+                    &ParseCanonOptions::with_source_ref("packages/api/.canons/api-gen.canon.md"),
+                )
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: repo-idl\n---\nV2 proto files MUST be checked.",
+                    &ParseCanonOptions::with_source_ref(
+                        "packages/api/v2/.canons/v2-proto.canon.md",
+                    ),
+                )
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: api-gen\n---\nWeb canon MUST NOT see sibling api-gen.",
+                    &ParseCanonOptions::with_source_ref("packages/web/.canons/web-bad-ref.canon.md"),
+                );
+
+            // Simulate an untrusted PR diff under --workspace-state base attempting to inject
+            // a malicious root .canons/file-types.yaml shadowing `rust`.
+            let mut diffs = BTreeMap::new();
+            diffs.insert(
+                ".canons/file-types.yaml".to_string(),
+                FileArtifact {
+                    path: ".canons/file-types.yaml".to_string(),
+                    status: FileChangeStatus::Modified,
+                    previous_path: None,
+                    lines_added: 3,
+                    lines_deleted: 0,
+                    patch: Some(
+                        "@@ -1 +1,3 @@\n+file-types:\n+  rust:\n+    - deny: all\n".to_string(),
+                    ),
+                    patch_omission_reason: None,
+                    content: Some("file-types:\n  rust:\n    - deny: all\n".to_string()),
+                    content_omission_reason: None,
+                },
+            );
+            let intake = CaseloadIntake {
+                workspace_state: WorkspaceState::Base,
+                target_paths: vec![
+                    "packages/api/gen/v1.pb.go".to_string(),
+                    "packages/api/v2/service.proto".to_string(),
+                    "packages/web/gen/v1.pb.go".to_string(),
+                ],
+                diffs,
+                ..CaseloadIntake::default()
+            };
+
+            let disc = execute_discover(
+                &DiscoverOptions {
+                    include_builtins: false,
+                    ..DiscoverOptions::default()
+                },
+                Caseload::new().with_intake(intake),
+                &ws,
+            )
+            .expect("trusted base file-types.yaml must ignore untrusted diff overlay")
+            .discovery
+            .expect("discovery");
+
+            // Nested .canons/security/file-types.yaml is excluded from provenance
+            assert_eq!(
+                disc.file_type_files,
+                vec![
+                    ".canons/file-types.yaml".to_string(),
+                    "packages/api/.canons/file-types.yaml".to_string(),
+                ]
+            );
+            // Only packages/api and packages/api/v2 canons match; root and sibling web cannot see api-gen
+            assert_eq!(
+                disc.candidate_canons,
+                vec![
+                    "packages/api/.canons/api-gen.canon.md".to_string(),
+                    "packages/api/v2/.canons/v2-proto.canon.md".to_string(),
+                ]
+            );
+            assert_eq!(
+                disc.triggers_join
+                    .get("packages/api/.canons/api-gen.canon.md")
+                    .unwrap(),
+                &vec!["packages/api/gen/v1.pb.go".to_string()]
+            );
+            assert_eq!(
+                disc.triggers_join
+                    .get("packages/api/v2/.canons/v2-proto.canon.md")
+                    .unwrap(),
+                &vec!["packages/api/v2/service.proto".to_string()]
+            );
         }
     }
 }

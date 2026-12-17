@@ -23,7 +23,7 @@ use crate::canon::{
     CANON_FILE_EXT, Canon, CanonSourceKind, DEFAULT_INSPECT_PLANES, ParseCanonOptions,
     default_trigger_policy_chain, derive_id, id_to_title_case, parse_canon, resolve_source_info,
 };
-use crate::policy::is_direct_policy_file_path;
+use crate::policy::{is_direct_file_types_file_path, is_direct_policy_file_path};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -41,6 +41,8 @@ pub struct WorkspaceSnapshot {
     pub file_contents: BTreeMap<String, String>,
     /// Raw UTF-8 contents of discovered `<scope>/.canons/policy-chains.yaml` policy files keyed by workspace-relative POSIX path.
     pub policy_files: BTreeMap<String, String>,
+    /// Raw UTF-8 contents of discovered `<scope>/.canons/file-types.yaml` file-type catalog files keyed by workspace-relative POSIX path.
+    pub file_type_files: BTreeMap<String, String>,
     /// Workspace-relative POSIX paths whose `--workspace-state base` diff overlay has already been applied (ensuring idempotency).
     pub applied_base_diffs: BTreeSet<String>,
     /// On-disk workspace root recorded by [`WorkspaceSnapshot::from_disk`] / [`WorkspaceSnapshot::from_disk_with_builtins`]
@@ -91,6 +93,23 @@ impl WorkspaceSnapshot {
             self.existing_files.insert(normalized.clone());
             if is_direct_policy_file_path(&normalized) {
                 self.policy_files.insert(normalized, raw_yaml.into());
+            }
+        }
+        self
+    }
+
+    /// Inserts a `<scope>/.canons/file-types.yaml` scoped file-type catalog file and its raw UTF-8 YAML content into the snapshot.
+    pub fn with_file_type_file(
+        mut self,
+        path: impl Into<String>,
+        raw_yaml: impl Into<String>,
+    ) -> Self {
+        if let Ok(normalized) = normalize_workspace_path(&path.into())
+            && normalized != "."
+        {
+            self.existing_files.insert(normalized.clone());
+            if is_direct_file_types_file_path(&normalized) {
+                self.file_type_files.insert(normalized, raw_yaml.into());
             }
         }
         self
@@ -235,6 +254,7 @@ impl WorkspaceSnapshot {
 
         let mut canons = BTreeMap::new();
         let mut policy_files = BTreeMap::new();
+        let mut file_type_files = BTreeMap::new();
         for rel_path in &existing_files {
             if is_direct_policy_file_path(rel_path) {
                 let full_path = workspace_root.join(rel_path);
@@ -243,6 +263,15 @@ impl WorkspaceSnapshot {
                     message: err.to_string(),
                 })?;
                 policy_files.insert(rel_path.clone(), raw_yaml);
+                continue;
+            }
+            if is_direct_file_types_file_path(rel_path) {
+                let full_path = workspace_root.join(rel_path);
+                let raw_yaml = fs::read_to_string(&full_path).map_err(|err| DiscoverError::Io {
+                    path: rel_path.clone(),
+                    message: err.to_string(),
+                })?;
+                file_type_files.insert(rel_path.clone(), raw_yaml);
                 continue;
             }
             if !rel_path.ends_with(CANON_FILE_EXT) {
@@ -286,6 +315,7 @@ impl WorkspaceSnapshot {
             canons,
             file_contents: BTreeMap::new(),
             policy_files,
+            file_type_files,
             applied_base_diffs: BTreeSet::new(),
             disk_root: Some(workspace_root.to_path_buf()),
         })

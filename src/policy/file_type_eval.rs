@@ -73,19 +73,21 @@ impl FileTypeCatalog {
         self.matches_tags_with_provider(scope_rel_path, required_tags, &mut provider)
     }
 
-    /// Returns `true` when `scope_rel_path` matches any canonical tag in `required_tags` using
+    /// Returns `true` when `workspace_rel_path` matches any canonical tag in `required_tags` using
     /// `provider` for lazy raw-head and full UTF-8 content lookups, and `false` otherwise
-    /// (`SPEC.md` §4.2.3).
+    /// (`SPEC.md` §4.2.3, §7.5).
+    ///
+    /// Each `file-type` chain's path globs are evaluated relative to its defining scope
+    /// (`None` / repository root for built-ins and root `.canons/file-types.yaml`).
     pub fn matches_tags_with_provider<P: FileExhibitContentProvider>(
         &self,
-        scope_rel_path: &str,
+        workspace_rel_path: &str,
         required_tags: &[String],
         provider: &mut P,
     ) -> bool {
-        let norm_path = lowercase_extension_in_path(scope_rel_path);
         let mut needs_io = Vec::new();
         for tag in required_tags {
-            match self.eval_chain_static(tag, &norm_path) {
+            match self.eval_chain_static(tag, workspace_rel_path) {
                 StaticEval::Allow => return true,
                 StaticEval::Deny => {}
                 StaticEval::Indeterminate => needs_io.push(tag.as_str()),
@@ -95,24 +97,30 @@ impl FileTypeCatalog {
             return false;
         }
         let mut cached_head: Option<Option<Vec<u8>>> = None;
-        needs_io
-            .into_iter()
-            .any(|tag| self.eval_chain_with_provider(tag, &norm_path, &mut cached_head, provider))
+        needs_io.into_iter().any(|tag| {
+            self.eval_chain_with_provider(tag, workspace_rel_path, &mut cached_head, provider)
+        })
     }
 
-    fn eval_chain_static(&self, slug: &str, norm_path: &str) -> StaticEval {
-        let Some(rules) = self.rules_for(slug) else {
+    fn eval_chain_static(&self, slug: &str, workspace_rel_path: &str) -> StaticEval {
+        let Some(chain) = self.chain_for(slug) else {
             return StaticEval::Deny;
         };
-        for rule in rules {
-            if !rule.selector.matches(norm_path) {
+        let Some(rel_path) =
+            strip_defining_scope(workspace_rel_path, chain.defining_scope.as_deref())
+        else {
+            return StaticEval::Deny;
+        };
+        let norm_path = lowercase_extension_in_path(rel_path);
+        for rule in &chain.rules {
+            if !rule.selector.matches(&norm_path) {
                 continue;
             }
             if let Some(tags) = &rule.file_types {
                 let mut any_indeterminate = false;
                 let mut any_allow = false;
                 for child in tags {
-                    match self.eval_chain_static(child, norm_path) {
+                    match self.eval_chain_static(child, workspace_rel_path) {
                         StaticEval::Allow => {
                             any_allow = true;
                             break;
@@ -145,20 +153,26 @@ impl FileTypeCatalog {
     fn eval_chain_with_provider<P: FileExhibitContentProvider>(
         &self,
         slug: &str,
-        norm_path: &str,
+        workspace_rel_path: &str,
         cached_head: &mut Option<Option<Vec<u8>>>,
         provider: &mut P,
     ) -> bool {
-        let Some(rules) = self.rules_for(slug) else {
+        let Some(chain) = self.chain_for(slug) else {
             return false;
         };
-        for rule in rules {
-            if !rule.selector.matches(norm_path) {
+        let Some(rel_path) =
+            strip_defining_scope(workspace_rel_path, chain.defining_scope.as_deref())
+        else {
+            return false;
+        };
+        let norm_path = lowercase_extension_in_path(rel_path);
+        for rule in &chain.rules {
+            if !rule.selector.matches(&norm_path) {
                 continue;
             }
             if let Some(tags) = &rule.file_types
                 && !tags.iter().any(|child| {
-                    self.eval_chain_with_provider(child, norm_path, cached_head, provider)
+                    self.eval_chain_with_provider(child, workspace_rel_path, cached_head, provider)
                 })
             {
                 continue;
@@ -193,6 +207,23 @@ impl FileTypeCatalog {
         }
         false
     }
+}
+
+fn strip_defining_scope<'a>(
+    workspace_rel_path: &'a str,
+    defining_scope: Option<&str>,
+) -> Option<&'a str> {
+    let trimmed = workspace_rel_path.trim_start_matches("./");
+    let Some(scope) = defining_scope else {
+        return Some(trimmed);
+    };
+    let scope = scope.trim_matches('/');
+    if scope.is_empty() {
+        return Some(trimmed);
+    }
+    trimmed
+        .strip_prefix(scope)
+        .and_then(|rest| rest.strip_prefix('/'))
 }
 
 /// Normalizes only the extension suffix of `path`'s basename to lowercase so extension globs

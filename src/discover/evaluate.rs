@@ -24,7 +24,8 @@ use crate::caseload::{
 };
 use crate::policy::{
     CompiledPathPolicyRule, FileExhibitContentProvider, MAX_BINARY_SNIFF_BYTES, PolicyAction,
-    WorkspacePolicySet, compile_path_policy_entry, evaluate_path_policy_chain_with_exhibits,
+    WorkspaceFileTypeRegistry, WorkspacePolicySet, compile_path_policy_entry_with_catalog,
+    evaluate_path_policy_chain_with_catalog,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
@@ -39,6 +40,7 @@ pub(super) struct DiscoverEvalContext<'a> {
     pub(super) target_files: &'a [String],
     pub(super) target_file_tree: &'a BTreeSet<String>,
     pub(super) policy: Option<&'a WorkspacePolicySet>,
+    pub(super) file_type_registry: &'a WorkspaceFileTypeRegistry,
     pub(super) workspace: &'a WorkspaceSnapshot,
     pub(super) workspace_root: Option<&'a Path>,
     pub(super) content_cache: HashMap<String, Option<String>>,
@@ -169,10 +171,11 @@ fn match_canon_triggers(
     in_scope_targets: &[String],
     ctx: &mut DiscoverEvalContext<'_>,
 ) -> Vec<String> {
+    let catalog = ctx.file_type_registry.catalog_for_canon(canon);
     let compiled_rules: Vec<CompiledPathPolicyRule> = canon
         .trigger_policy_chain
         .iter()
-        .filter_map(|entry| compile_path_policy_entry(entry).ok())
+        .filter_map(|entry| compile_path_policy_entry_with_catalog(entry, catalog).ok())
         .collect();
 
     if compiled_rules.is_empty() {
@@ -185,8 +188,13 @@ fn match_canon_triggers(
             continue;
         };
         let mut provider = DiscoverFileContentProvider { ctx, file };
-        let decision =
-            evaluate_path_policy_chain_with_exhibits(&compiled_rules, &rel_in_scope, &mut provider);
+        let decision = evaluate_path_policy_chain_with_catalog(
+            &compiled_rules,
+            &rel_in_scope,
+            file,
+            catalog,
+            &mut provider,
+        );
         if decision == Some(PolicyAction::Allow) {
             matched.push(file.clone());
         }

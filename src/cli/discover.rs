@@ -527,5 +527,64 @@ mod tests {
             );
             assert!(val.results.contains_key(".canons/policy-chains.yaml"));
         }
+
+        #[test]
+        fn test_file_types_yaml_on_disk_exit_code_2_on_shadowing_and_clean_scoped_run() {
+            let ws = TempDiscoverWorkspace::new("scoped-file-types-on-disk");
+            std::fs::create_dir_all(ws.path().join("packages/api/.canons"))
+                .expect("create packages/api/.canons");
+            std::fs::create_dir_all(ws.path().join("packages/api/gen"))
+                .expect("create packages/api/gen");
+            std::fs::write(ws.path().join("packages/api/gen/v1.pb.go"), "package gen\n")
+                .expect("write target file");
+            std::fs::write(
+                ws.path().join("packages/api/.canons/file-types.yaml"),
+                "file-types:\n  api-gen:\n    - allow: \"gen/**\"\n",
+            )
+            .expect("write valid scoped file-types.yaml");
+            std::fs::write(
+                ws.path().join("packages/api/.canons/api-gen-must-be-checked.canon.md"),
+                "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: api-gen\n---\nGenerated API code MUST remain immutable.\n",
+            )
+            .expect("write scoped canon");
+
+            let args = DiscoverArgs {
+                filing: FilingSourceArgs {
+                    targets: vec!["packages/api/gen/v1.pb.go".to_string()],
+                    ..FilingSourceArgs::default()
+                },
+                canons: CanonSelectionArgs {
+                    no_builtins: true,
+                    ..CanonSelectionArgs::default()
+                },
+                ..DiscoverArgs::default()
+            };
+            let mut stdin = Cursor::new(b"");
+            let mut stdout = Vec::new();
+            let caseload = run_discover_in_workspace(&args, &mut stdin, &mut stdout, ws.path())
+                .expect("discover with valid scoped file-types.yaml");
+            let disc = caseload.discovery.expect("discovery");
+            assert_eq!(
+                disc.file_type_files,
+                vec!["packages/api/.canons/file-types.yaml".to_string()]
+            );
+            assert_eq!(
+                disc.candidate_canons,
+                vec!["packages/api/.canons/api-gen-must-be-checked.canon.md".to_string()]
+            );
+
+            // Now shadow built-in `rust` -> must fail fast with exit code 2
+            std::fs::write(
+                ws.path().join("packages/api/.canons/file-types.yaml"),
+                "file-types:\n  rust:\n    - allow: \"**/*.rs\"\n",
+            )
+            .expect("write shadowing file-types.yaml");
+            let mut stdin2 = Cursor::new(b"");
+            let mut stdout2 = Vec::new();
+            let err = run_discover_in_workspace(&args, &mut stdin2, &mut stdout2, ws.path())
+                .expect_err("shadowing built-in file-type must fail fast");
+            assert_eq!(err.exit_code(), 2);
+            assert!(err.to_string().contains("cannot shadow"));
+        }
     }
 }

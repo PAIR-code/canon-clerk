@@ -33,6 +33,7 @@ use crate::caseload::{
     ValidationResult, ValidationSubjectKind,
 };
 use crate::discover::{DiscoverError, WorkspaceSnapshot};
+use crate::policy::{FileTypeCatalog, WorkspaceFileTypeRegistry};
 use rules_body::lint_body;
 use rules_frontmatter::{annotation_from_parse_error, lint_frontmatter};
 use rules_workspace::{
@@ -80,11 +81,22 @@ impl From<DiscoverError> for ValidateError {
     }
 }
 
-/// Pure static linter that evaluates a single Canon Markdown document in-memory and returns
-/// structured [`ValidationResult`] with deterministically sorted [`CodeAnnotation`]s.
+/// Pure static linter that evaluates a single Canon Markdown document in-memory against the
+/// built-in `file-type:` catalog and returns structured [`ValidationResult`] with deterministically
+/// sorted [`CodeAnnotation`]s.
 ///
 /// Strictly pure with zero filesystem or network I/O side effects.
 pub fn lint_canon_source(raw_content: &str, options: &ParseCanonOptions) -> ValidationResult {
+    lint_canon_source_with_catalog(raw_content, options, FileTypeCatalog::builtin())
+}
+
+/// Pure static linter that evaluates a single Canon Markdown document in-memory against a resolved
+/// [`FileTypeCatalog`] (merging built-ins with any visible `<scope>/.canons/file-types.yaml`).
+pub fn lint_canon_source_with_catalog(
+    raw_content: &str,
+    options: &ParseCanonOptions,
+    catalog: &FileTypeCatalog,
+) -> ValidationResult {
     let source_info = options.source_ref.as_deref().and_then(resolve_source_info);
     let path = source_info
         .as_ref()
@@ -121,6 +133,7 @@ pub fn lint_canon_source(raw_content: &str, options: &ParseCanonOptions) -> Vali
                 source_info.as_ref(),
                 effective_scope.as_deref(),
                 &ext,
+                catalog,
                 &mut diagnostics,
             );
             Some(ext)
@@ -180,6 +193,8 @@ pub fn execute_validate(
         .as_ref()
         .ok_or(ValidateError::MissingDiscovery)?;
 
+    let file_type_registry = WorkspaceFileTypeRegistry::compile(&workspace.file_type_files)
+        .map_err(DiscoverError::from)?;
     let duplicate_id_map = build_scope_id_collision_map(&workspace.canons);
 
     let mut raw_results: BTreeMap<String, (ValidationSubjectKind, Vec<CodeAnnotation>)> =
@@ -193,7 +208,8 @@ pub fn execute_validate(
                 source_ref: Some(canon_ref.clone()),
                 scope: canon.scope.clone(),
             };
-            let mut meta = lint_canon_source(&canon.raw_content, &parse_opts);
+            let catalog = file_type_registry.catalog_for_canon(canon);
+            let mut meta = lint_canon_source_with_catalog(&canon.raw_content, &parse_opts, catalog);
             let scope_key = (
                 canon.source_kind.clone(),
                 canon.scope.clone(),
@@ -1213,6 +1229,116 @@ See also [external](https://example.com), [anchor](#local), and `[inline](docs/i
                 .collect();
             assert_eq!(scoped_ref_diags.len(), 1, "{scoped_ref_diags:?}");
             assert!(scoped_ref_diags[0].message.contains("missing-local.md"));
+        }
+
+        #[test]
+        fn test_scoped_file_types_validation_aliases_occlusion_and_hygiene() {
+            let ws = WorkspaceSnapshot::new()
+                .with_file_type_file(
+                    ".canons/file-types.yaml",
+                    "file-types:\n  repo-idl:\n    - allow: \"**/*.proto\"\naliases:\n  idl: repo-idl\n",
+                )
+                .with_file_type_file(
+                    "packages/api/.canons/file-types.yaml",
+                    "file-types:\n  api-code:\n    - allow: all\n      file-type: [rust, repo-idl]\naliases:\n  acode: api-code\n",
+                )
+                .with_file(".canons/nested/file-types.yaml")
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: api-code\n---\nRoot canon MUST NOT see child api-code.",
+                    &ParseCanonOptions::with_source_ref(".canons/root-sees-child.canon.md"),
+                )
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: api-code\n  - allow: all\n    file-type: repo-idl\n---\nAPI canon MUST flag occluded repo-idl.",
+                    &ParseCanonOptions::with_source_ref("packages/api/.canons/api-occluded.canon.md"),
+                )
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: acode\n---\nAPI alias hint MUST suggest api-code.",
+                    &ParseCanonOptions::with_source_ref("packages/api/.canons/api-alias-typo.canon.md"),
+                )
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: acode\n---\nWeb canon MUST NOT see sibling alias acode.",
+                    &ParseCanonOptions::with_source_ref("packages/web/.canons/web-no-sibling.canon.md"),
+                );
+
+            let caseload = Caseload::new().with_discovery(CaseloadDiscovery {
+                mode: DiscoveryMode::AllCanons,
+                file_type_files: vec![
+                    ".canons/file-types.yaml".to_string(),
+                    "packages/api/.canons/file-types.yaml".to_string(),
+                ],
+                candidate_canons: vec![
+                    ".canons/root-sees-child.canon.md".to_string(),
+                    "packages/api/.canons/api-occluded.canon.md".to_string(),
+                    "packages/api/.canons/api-alias-typo.canon.md".to_string(),
+                    "packages/web/.canons/web-no-sibling.canon.md".to_string(),
+                ],
+                ..CaseloadDiscovery::default()
+            });
+
+            let val = execute_validate(&ValidateOptions::default(), caseload, &ws)
+                .expect("validate")
+                .validation
+                .expect("validation");
+
+            // Direct file-types.yaml files are exempted from no-non-canon-files; nested one is flagged
+            assert!(!val.results.contains_key(".canons/file-types.yaml"));
+            assert!(
+                !val.results
+                    .contains_key("packages/api/.canons/file-types.yaml")
+            );
+            assert_eq!(
+                val.results
+                    .get(".canons/nested/file-types.yaml")
+                    .expect("nested file-types.yaml flagged")
+                    .kind,
+                ValidationSubjectKind::WorkspaceFile
+            );
+
+            // Root cannot see child's api-code
+            let root_diags = &val.results[".canons/root-sees-child.canon.md"].diagnostics;
+            assert!(
+                root_diags
+                    .iter()
+                    .any(|d| d.annotation_level == AnnotationLevel::Failure
+                        && d.message.contains("api-code")),
+                "{root_diags:?}"
+            );
+
+            // API canon passes schema validation and detects cross-scope subsumption occlusion
+            let api_occ = &val.results["packages/api/.canons/api-occluded.canon.md"].diagnostics;
+            assert!(
+                !api_occ
+                    .iter()
+                    .any(|d| d.annotation_level == AnnotationLevel::Failure),
+                "{api_occ:?}"
+            );
+            assert!(
+                api_occ
+                    .iter()
+                    .any(|d| d.title.as_deref() == Some("no-subsumed-globs")),
+                "{api_occ:?}"
+            );
+
+            // API canon using scoped alias `acode` gets targeted `api-code` suggestion
+            let api_alias =
+                &val.results["packages/api/.canons/api-alias-typo.canon.md"].diagnostics;
+            assert!(
+                api_alias
+                    .iter()
+                    .any(|d| d.message.contains("Did you mean 'api-code'")),
+                "{api_alias:?}"
+            );
+
+            // Sibling web canon using `acode` fails WITHOUT seeing api's alias
+            let web_alias =
+                &val.results["packages/web/.canons/web-no-sibling.canon.md"].diagnostics;
+            assert!(
+                web_alias
+                    .iter()
+                    .any(|d| d.annotation_level == AnnotationLevel::Failure
+                        && !d.message.contains("api-code")),
+                "{web_alias:?}"
+            );
         }
     }
 }
