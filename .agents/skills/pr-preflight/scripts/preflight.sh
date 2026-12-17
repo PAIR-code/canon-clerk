@@ -82,7 +82,7 @@ flush_shunted() {
 
 print_help() {
   cat <<EOF
-Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [--checks | --no-checks] [--vet | --live | --audit | --no-live | --no-vet] [--allow-missing-zizmor] [-- <extra vet/audit args>]
+Usage: $0 [--pr-title <title>] [--pr-body <text> | --pr-body-file <path | ->] [--checks | --no-checks] [--vet | --live | --audit | --no-live | --no-vet] [--report-out <path>] [--allow-missing-zizmor] [-- <extra vet/audit args>]
 
 Runs Canon Clerk shift-left pre-flight checks in fail-fast order: PR title
 validation, offline CI parity checks, conditional metadata/workflow checks,
@@ -101,6 +101,7 @@ Execution Phase Options:
   --no-checks                 Skip offline deterministic and conditional checks (use only after checks passed on this commit)
   --vet, --live               Run live canon-clerk vet shortlist after deterministic checks (default)
   --audit                     Run full live canon-clerk audit + HTML report instead of vet
+  --report-out <path>         Write the HTML audit report to <path> instead of /tmp/pr-preflight-report-<timestamp>.html (requires --audit)
   --no-live, --no-vet         Disable live canon-clerk phase (run deterministic checks only)
   --no-audit                  Deprecated alias for --no-live
   --allow-missing-zizmor      Warn instead of failing when zizmor is not installed and workflows changed
@@ -113,6 +114,7 @@ Examples:
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)"
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)" --pr-body-file /tmp/pr-body.md
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)" --audit
+  ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)" --audit --report-out /path/to/audit-report.html
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "chore(agents): update preflight (#428)" --no-live
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "chore(agents): update preflight (#428)" --no-checks
   ./.agents/skills/pr-preflight/scripts/preflight.sh --pr-title "feat(cli): add output flag (#123)" -- --provider google
@@ -129,6 +131,7 @@ cd "$REPO_ROOT"
 PR_TITLE=""
 PR_BODY=""
 PR_BODY_FILE=""
+REPORT_OUT=""
 RUN_CHECKS=true
 LIVE_MODE="vet"
 EXPLICIT_VET=false
@@ -180,6 +183,14 @@ while [ "$#" -gt 0 ]; do
       EXPLICIT_AUDIT=true
       shift
       ;;
+    --report-out)
+      if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        echo "Error: --report-out requires a non-empty file path. Pass '--audit --report-out <path>' or run '$0 --help'." >&2
+        exit 2
+      fi
+      REPORT_OUT="$2"
+      shift 2
+      ;;
     --no-live|--no-vet)
       LIVE_MODE="none"
       EXPLICIT_NO_LIVE=true
@@ -229,6 +240,36 @@ fi
 if [ -n "$PR_BODY" ] && [ -n "$PR_BODY_FILE" ]; then
   echo "Error: --pr-body and --pr-body-file are mutually exclusive. Pass either '--pr-body \"<text>\"' or '--pr-body-file <path>', not both." >&2
   exit 2
+fi
+
+if [ -n "$REPORT_OUT" ]; then
+  if [ "$LIVE_MODE" != "audit" ]; then
+    echo "Error: --report-out requires --audit. Pass '--audit --report-out <path>' or omit --report-out." >&2
+    exit 2
+  fi
+  case "$REPORT_OUT" in
+    */)
+      echo "Error: --report-out path '$REPORT_OUT' must be a file path, not a directory." >&2
+      exit 2
+      ;;
+  esac
+  if [ -d "$REPORT_OUT" ]; then
+    echo "Error: --report-out path '$REPORT_OUT' is an existing directory; pass a file path." >&2
+    exit 2
+  fi
+  for ARG in "$@"; do
+    case "$ARG" in
+      --output-caseload|--output-caseload=*)
+        echo "Error: --report-out cannot be combined with '-- --output-caseload ...' because custom caseload capture skips automatic HTML report generation." >&2
+        exit 2
+        ;;
+    esac
+  done
+  REPORT_OUT_DIR="$(dirname "$REPORT_OUT")"
+  if ! mkdir -p "$REPORT_OUT_DIR"; then
+    echo "Error: Failed to create parent directory '$REPORT_OUT_DIR' for --report-out '$REPORT_OUT'." >&2
+    exit 1
+  fi
 fi
 
 if [ "$PR_BODY_FILE" = "-" ]; then
@@ -399,7 +440,11 @@ set -e
 flush_shunted "$ACTIVE_TMP" "$LIVE_MODE" full
 
 if [ "$LIVE_MODE" = "audit" ] && [ -n "$CASELOAD_FILE" ] && [ -s "$CASELOAD_FILE" ]; then
-  REPORT_HTML="/tmp/pr-preflight-report-$(date +%s).html"
+  if [ -n "$REPORT_OUT" ]; then
+    REPORT_HTML="$REPORT_OUT"
+  else
+    REPORT_HTML="/tmp/pr-preflight-report-$(date +%s).html"
+  fi
   if [ -n "$TELEMETRY_FILE" ] && [ -s "$TELEMETRY_FILE" ]; then
     set -- "$CASELOAD_FILE" --telemetry "$TELEMETRY_FILE" -o "$REPORT_HTML"
   else
