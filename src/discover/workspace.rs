@@ -222,7 +222,8 @@ impl WorkspaceSnapshot {
         if self.canons.contains_key(canon_ref) {
             return;
         }
-        if let Some(entry) = find_builtin_canon(canon_ref).or_else(|| find_extended_canon(canon_ref))
+        if let Some(entry) =
+            find_builtin_canon(canon_ref).or_else(|| find_extended_canon(canon_ref))
         {
             let opts = ParseCanonOptions::with_source_ref(entry.source_ref);
             let canon = parse_canon_or_fallback(entry.raw_markdown, &opts);

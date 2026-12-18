@@ -973,4 +973,162 @@ survey-context-chain:
             );
         }
     }
+
+    #[test]
+    fn test_extended_realm_defaults_opt_in_default_vs_all_and_fail_fast_guards() {
+        let local = parse_canon_or_fallback(
+            "Local MUST hold.",
+            &ParseCanonOptions::with_source_ref(".canons/local-rule.canon.md"),
+        );
+        let builtin = parse_canon_or_fallback(
+            "Builtin MUST hold.",
+            &ParseCanonOptions::with_source_ref("builtin:cli/example-rule"),
+        );
+        let extended = parse_canon_or_fallback(
+            "Extended MUST hold.",
+            &ParseCanonOptions::with_source_ref(
+                "extended:readme-authoring/readme-must-lead-with-what-and-why",
+            ),
+        );
+
+        // 1. Empty policy set: local & builtin default allow; extended defaults deny.
+        let empty = WorkspacePolicySet::default();
+        assert!(empty.allows_unconditional(".canons/local-rule.canon.md", &local));
+        assert!(empty.allows_unconditional("builtin:cli/example-rule", &builtin));
+        assert!(!empty.allows_unconditional(
+            "extended:readme-authoring/readme-must-lead-with-what-and-why",
+            &extended
+        ));
+        assert!(!empty.allows_file_exhibit(
+            "extended:readme-authoring/readme-must-lead-with-what-and-why",
+            &extended,
+            "README.md"
+        ));
+        assert!(empty.is_policy_active(".canons/local-rule.canon.md", &local));
+        assert!(empty.is_policy_active("builtin:cli/example-rule", &builtin));
+        assert!(!empty.is_policy_active(
+            "extended:readme-authoring/readme-must-lead-with-what-and-why",
+            &extended
+        ));
+
+        // 2. allow: all is forbidden fail-fast with actionable remediation.
+        let mut bad_allow_all = BTreeMap::new();
+        bad_allow_all.insert(
+            ".canons/policy-chains.yaml".to_string(),
+            "canon-policy-chain:\n  - allow: all\n".to_string(),
+        );
+        let err = WorkspacePolicySet::compile(&bad_allow_all)
+            .expect_err("allow: all must fail fast in canon-policy-chain");
+        let msg = err.to_string();
+        assert!(msg.contains("allow: all"), "{msg}");
+        assert!(msg.contains("allow: default"), "{msg}");
+        assert!(msg.contains("extended:"), "{msg}");
+
+        // 3. Bare extended:<domain> fails fast directing to extended:<domain>/**.
+        let mut bare_extended = BTreeMap::new();
+        bare_extended.insert(
+            ".canons/policy-chains.yaml".to_string(),
+            "canon-policy-chain:\n  - allow: \"extended:readme-authoring\"\n".to_string(),
+        );
+        let err = WorkspacePolicySet::compile(&bare_extended)
+            .expect_err("bare extended:<domain> must fail fast");
+        assert!(
+            err.to_string().contains("extended:readme-authoring/**"),
+            "{err}"
+        );
+
+        // 4. allow: default allows local & builtin while letting extended fall through to deny;
+        //    deny: default suppresses local & builtin while keeping explicit extended allow;
+        //    child deny: all halts fall-through for root-enabled extended.
+        let mut cascade = BTreeMap::new();
+        cascade.insert(
+            ".canons/policy-chains.yaml".to_string(),
+            r#"
+canon-policy-chain:
+  - allow: "extended:readme-authoring/**"
+  - deny: default
+"#
+            .to_string(),
+        );
+        cascade.insert(
+            "packages/vendor/.canons/policy-chains.yaml".to_string(),
+            "canon-policy-chain:\n  - deny: all\n".to_string(),
+        );
+        cascade.insert(
+            "packages/greenfield/.canons/policy-chains.yaml".to_string(),
+            "canon-policy-chain:\n  - allow: default\n".to_string(),
+        );
+        let compiled = WorkspacePolicySet::compile(&cascade).expect("compile cascade");
+        assert!(!compiled.allows_unconditional(".canons/local-rule.canon.md", &local));
+        assert!(!compiled.allows_unconditional("builtin:cli/example-rule", &builtin));
+        assert!(compiled.allows_unconditional(
+            "extended:readme-authoring/readme-must-lead-with-what-and-why",
+            &extended
+        ));
+        // Child deny: all blocks root-enabled extended
+        assert!(!compiled.allows_file_exhibit(
+            "extended:readme-authoring/readme-must-lead-with-what-and-why",
+            &extended,
+            "packages/vendor/README.md"
+        ));
+        // Child allow: default re-enables local & builtin and lets extended fall through to root allow
+        assert!(compiled.allows_file_exhibit(
+            "builtin:cli/example-rule",
+            &builtin,
+            "packages/greenfield/src/lib.rs"
+        ));
+        assert!(compiled.allows_file_exhibit(
+            "extended:readme-authoring/readme-must-lead-with-what-and-why",
+            &extended,
+            "packages/greenfield/README.md"
+        ));
+        // Policy-active static predicate: builtin is re-enabled in packages/greenfield, extended in root
+        assert!(compiled.is_policy_active("builtin:cli/example-rule", &builtin));
+        assert!(compiled.is_policy_active(
+            "extended:readme-authoring/readme-must-lead-with-what-and-why",
+            &extended
+        ));
+
+        // 5. Explicit allow: "extended:**" is syntactically valid and enables extended canons.
+        let mut allow_all_ext = BTreeMap::new();
+        allow_all_ext.insert(
+            ".canons/policy-chains.yaml".to_string(),
+            "canon-policy-chain:\n  - allow: \"extended:**\"\n".to_string(),
+        );
+        let compiled_ext =
+            WorkspacePolicySet::compile(&allow_all_ext).expect("compile extended:**");
+        assert!(compiled_ext.allows_unconditional(
+            "extended:readme-authoring/readme-must-lead-with-what-and-why",
+            &extended
+        ));
+    }
+
+    #[test]
+    fn test_cross_realm_zero_match_diagnostics_suggest_sibling_realm() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            ".canons/policy-chains.yaml".to_string(),
+            r#"
+canon-policy-chain:
+  - deny: "builtin:readme-authoring/**"
+  - allow: "extended:cli/**"
+"#
+            .to_string(),
+        );
+        let policy = WorkspacePolicySet::compile(&files).expect("compile policy");
+        let diags = policy.unmatched_builtin_selectors();
+        assert_eq!(diags.len(), 2, "{diags:?}");
+        assert!(
+            diags[0]
+                .message
+                .contains("Use 'extended:readme-authoring/**' instead"),
+            "{}",
+            diags[0].message
+        );
+        assert!(
+            diags[1].message.contains("Use 'builtin:cli/**' instead"),
+            "{}",
+            diags[1].message
+        );
+    }
 }
