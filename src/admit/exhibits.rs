@@ -15,7 +15,8 @@
 //! Candidate exhibit resolution and structured rendering for `admit` (`docs/architecture/nodes/admit.md` §4).
 
 use super::chunking::{
-    ChunkedBody, MAX_MICRO_EXHIBIT_CHARS, partition_diff_lines, partition_snapshot_text,
+    ChunkedBody, MAX_MICRO_EXHIBIT_CHARS, SnapshotChunkInput, partition_diff_lines,
+    partition_snapshot_text,
 };
 use crate::canon::{Canon, CanonScope, InspectToken};
 use crate::caseload::{
@@ -261,8 +262,19 @@ fn render_file_exhibit_chunks(
         .get(file_path)
         .and_then(|s| non_blank(Some(s.as_str())))
     {
-        let bodies = partition_snapshot_text(file_path, content, MAX_MICRO_EXHIBIT_CHARS);
-        return build_rendered_chunks(file_path, &descriptor, "text", bodies);
+        let bodies = partition_snapshot_text(SnapshotChunkInput {
+            file_path,
+            content,
+            max_chars: MAX_MICRO_EXHIBIT_CHARS,
+        });
+        return build_rendered_chunks(
+            ChunkRenderTarget {
+                file_path,
+                descriptor: &descriptor,
+                fence_lang: "text",
+            },
+            bodies,
+        );
     }
 
     let mut out = String::with_capacity(256);
@@ -310,7 +322,14 @@ fn render_diff_artifact_chunks(
         )
     {
         let bodies = partition_diff_lines(&lines, MAX_MICRO_EXHIBIT_CHARS);
-        return build_rendered_chunks(&artifact.path, &descriptor, "diff", bodies);
+        return build_rendered_chunks(
+            ChunkRenderTarget {
+                file_path: &artifact.path,
+                descriptor: &descriptor,
+                fence_lang: "diff",
+            },
+            bodies,
+        );
     }
 
     if let Some(content) = non_blank(artifact.content.as_deref()).or_else(|| {
@@ -319,8 +338,19 @@ fn render_diff_artifact_chunks(
             .get(&artifact.path)
             .and_then(|s| non_blank(Some(s.as_str())))
     }) {
-        let bodies = partition_snapshot_text(&artifact.path, content, MAX_MICRO_EXHIBIT_CHARS);
-        return build_rendered_chunks(&artifact.path, &descriptor, "text", bodies);
+        let bodies = partition_snapshot_text(SnapshotChunkInput {
+            file_path: &artifact.path,
+            content,
+            max_chars: MAX_MICRO_EXHIBIT_CHARS,
+        });
+        return build_rendered_chunks(
+            ChunkRenderTarget {
+                file_path: &artifact.path,
+                descriptor: &descriptor,
+                fence_lang: "text",
+            },
+            bodies,
+        );
     }
 
     let mut out = String::with_capacity(256);
@@ -343,18 +373,51 @@ fn render_diff_artifact_chunks(
     }]
 }
 
+/// Named-field metadata identifying how a file exhibit's chunks are titled and fenced.
+#[derive(Debug, Clone, Copy)]
+struct ChunkRenderTarget<'a> {
+    file_path: &'a str,
+    descriptor: &'a str,
+    fence_lang: &'a str,
+}
+
+/// Typed 1-based chunk provenance coordinates used for section labels and `Noul` questions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ChunkPosition {
+    pub(super) index: usize,
+    pub(super) total: usize,
+    pub(super) line_range: Option<(usize, usize)>,
+}
+
+impl ChunkPosition {
+    pub(super) fn format_qualifier(self) -> String {
+        match self.line_range {
+            Some((start, end)) => format!("chunk {}/{}, L{start}-L{end}", self.index, self.total),
+            None => format!("chunk {}/{}", self.index, self.total),
+        }
+    }
+}
+
 fn build_rendered_chunks(
-    file_path: &str,
-    descriptor: &str,
-    fence_lang: &str,
+    target: ChunkRenderTarget<'_>,
     bodies: Vec<ChunkedBody>,
 ) -> Vec<RenderedExhibitChunk> {
+    let ChunkRenderTarget {
+        file_path,
+        descriptor,
+        fence_lang,
+    } = target;
     let total_chunks = bodies.len().max(1);
     bodies
         .into_iter()
         .enumerate()
         .map(|(idx, body)| {
             let chunk_index = idx + 1;
+            let pos = ChunkPosition {
+                index: chunk_index,
+                total: total_chunks,
+                line_range: body.line_range,
+            };
             let chunk_key = if total_chunks == 1 {
                 file_path.to_string()
             } else {
@@ -364,7 +427,7 @@ fn build_rendered_chunks(
             if total_chunks == 1 {
                 let _ = writeln!(out, "### Candidate Exhibit: `{file_path}` ({descriptor})");
             } else {
-                let qualifier = format_chunk_qualifier(chunk_index, total_chunks, body.line_range);
+                let qualifier = pos.format_qualifier();
                 let _ = writeln!(
                     out,
                     "### Candidate Exhibit: `{file_path}` [{qualifier}] ({descriptor})"
@@ -374,7 +437,7 @@ fn build_rendered_chunks(
             if total_chunks == 1 {
                 let _ = writeln!(out, "- Exact `file_path`: `{file_path}`\n");
             } else {
-                let qualifier = format_chunk_qualifier(chunk_index, total_chunks, body.line_range);
+                let qualifier = pos.format_qualifier();
                 let _ = writeln!(out, "- Exact `file_path`: `{file_path}` ({qualifier})\n");
             }
             RenderedExhibitChunk {
@@ -387,17 +450,6 @@ fn build_rendered_chunks(
             }
         })
         .collect()
-}
-
-pub(super) fn format_chunk_qualifier(
-    chunk_index: usize,
-    total_chunks: usize,
-    line_range: Option<(usize, usize)>,
-) -> String {
-    match line_range {
-        Some((start, end)) => format!("chunk {chunk_index}/{total_chunks}, L{start}-L{end}"),
-        None => format!("chunk {chunk_index}/{total_chunks}"),
-    }
 }
 
 pub(super) fn non_blank(text: Option<&str>) -> Option<&str> {

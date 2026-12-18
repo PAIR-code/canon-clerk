@@ -15,7 +15,7 @@
 //! Shared-state discriminative `Noul` exhibit screening for `admit` (`google:gemini-decision-*`, `typesafe:jev-*`).
 
 use super::exhibits::{
-    RenderedExhibitChunk, format_chunk_qualifier, non_blank, render_candidate_exhibit_chunks,
+    ChunkPosition, RenderedExhibitChunk, non_blank, render_candidate_exhibit_chunks,
 };
 use super::{AdmitError, AdmitOptions, DEFAULT_ADMIT_MAX_CONCURRENT_CALLS};
 use crate::canon::Canon;
@@ -298,8 +298,12 @@ fn build_exhibit_noul_question(
 ) -> String {
     let exhibit_id = &chunk.exhibit_id;
     let target_label = if chunk.total_chunks > 1 {
-        let qualifier =
-            format_chunk_qualifier(chunk.chunk_index, chunk.total_chunks, chunk.line_range);
+        let qualifier = ChunkPosition {
+            index: chunk.chunk_index,
+            total: chunk.total_chunks,
+            line_range: chunk.line_range,
+        }
+        .format_qualifier();
         format!("`{exhibit_id}` ({qualifier})")
     } else {
         format!("`{exhibit_id}`")
@@ -426,8 +430,12 @@ fn aggregate_chunk_scores(
         .map(|best| {
             let admissibility_status = AdmissibilityStatus::from_score(best.score, threshold);
             let admissibility_summary = if best.total_chunks > 1 {
-                let qualifier =
-                    format_chunk_qualifier(best.chunk_index, best.total_chunks, best.line_range);
+                let qualifier = ChunkPosition {
+                    index: best.chunk_index,
+                    total: best.total_chunks,
+                    line_range: best.line_range,
+                }
+                .format_qualifier();
                 format!(
                     "Discriminative admissibility screen (`{}`: {:.3} -> {}; max of {} chunks, peak {qualifier}).",
                     best.resolved_model,
@@ -468,153 +476,75 @@ mod tests {
     };
     use crate::provider::{GenerationRequest, GenerationResponse, TokenUsage};
 
-    struct StubAdmitDecisions;
+    mod shared_state_batching {
+        use super::*;
 
-    impl StructuredModelProvider for StubAdmitDecisions {
-        fn generate_structured(
-            &self,
-            _request: &GenerationRequest,
-        ) -> Result<GenerationResponse, ProviderError> {
-            Err(ProviderError::UnsupportedProvider {
-                provider: "typesafe".to_string(),
-                model_specifier: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
-            })
-        }
+        struct StubAdmitDecisions;
 
-        fn evaluate_decisions(
-            &self,
-            request: &DecisionRequest,
-        ) -> Result<DecisionResponse, ProviderError> {
-            let mut scores = BTreeMap::new();
-            for key in request.questions.keys() {
-                let score = if key.ends_with("::src/cli/app.rs") {
-                    0.95
-                } else {
-                    0.05
-                };
-                scores.insert(key.clone(), score);
+        impl StructuredModelProvider for StubAdmitDecisions {
+            fn generate_structured(
+                &self,
+                _request: &GenerationRequest,
+            ) -> Result<GenerationResponse, ProviderError> {
+                Err(ProviderError::UnsupportedProvider {
+                    provider: "typesafe".to_string(),
+                    model_specifier: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
+                })
             }
-            Ok(DecisionResponse {
-                scores,
-                resolved_model: "jev-1.14.0".to_string(),
-                latency_ms: 112,
-                usage: TokenUsage::default(),
-            })
-        }
-    }
 
-    #[test]
-    fn test_execute_admit_decisions_packs_pairs_over_shared_exhibit_state() {
-        let canon_ref = ".canons/cli/rule.md";
-        let ws = WorkspaceSnapshot::new()
+            fn evaluate_decisions(
+                &self,
+                request: &DecisionRequest,
+            ) -> Result<DecisionResponse, ProviderError> {
+                let mut scores = BTreeMap::new();
+                for key in request.questions.keys() {
+                    let score = if key.ends_with("::src/cli/app.rs") {
+                        0.95
+                    } else {
+                        0.05
+                    };
+                    scores.insert(key.clone(), score);
+                }
+                Ok(DecisionResponse {
+                    scores,
+                    resolved_model: "jev-1.14.0".to_string(),
+                    latency_ms: 112,
+                    usage: TokenUsage::default(),
+                })
+            }
+        }
+
+        #[test]
+        fn test_execute_admit_decisions_packs_pairs_over_shared_exhibit_state() {
+            let canon_ref = ".canons/cli/rule.md";
+            let ws = WorkspaceSnapshot::new()
             .with_file_content("src/cli/app.rs", "fn main() {}\n")
             .with_file_content("docs/guide.md", "# Guide\n")
             .with_canon_markdown(
                 "---\ntrigger-policy-chain:\n  - allow: \"**\"\n---\nCLI code MUST validate flags.\n",
                 &ParseCanonOptions::with_source_ref(canon_ref),
             );
-        let caseload = Caseload::new()
-            .with_intake(CaseloadIntake {
-                target_paths: vec!["docs/guide.md".to_string(), "src/cli/app.rs".to_string()],
-                ..CaseloadIntake::default()
-            })
-            .with_discovery(CaseloadDiscovery {
-                mode: DiscoveryMode::Triggered,
-                candidate_canons: vec![canon_ref.to_string()],
-                triggers_join: BTreeMap::from([(
-                    canon_ref.to_string(),
-                    vec!["docs/guide.md".to_string(), "src/cli/app.rs".to_string()],
-                )]),
-                ..CaseloadDiscovery::default()
-            })
-            .with_validation(CaseloadValidation::default())
-            .with_config(
-                CaseloadConfig::default()
-                    .with_node_model(HeuristicNode::Admit, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL),
-            )
-            .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
-                canon_ref.to_string(),
-                CanonDocketAssessment {
-                    colorability_summary: "ok".to_string(),
-                    colorability_score: 0.9,
-                    colorability_status: ColorabilityStatus::Docketed,
-                },
-            )])));
-
-        let out = execute_admit(&AdmitOptions::default(), caseload, &ws, &StubAdmitDecisions)
-            .expect("admit decision screening");
-        let evidence = out.evidence.expect("evidence populated");
-        assert_eq!(evidence.active_cases, vec![canon_ref.to_string()]);
-        let items = &evidence.exhibits[canon_ref];
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].file_path, "docs/guide.md");
-        assert_eq!(items[0].admissibility_status, AdmissibilityStatus::Excluded);
-        assert_eq!(items[1].file_path, "src/cli/app.rs");
-        assert_eq!(items[1].admissibility_status, AdmissibilityStatus::Admitted);
-    }
-
-    #[test]
-    fn test_gemini_decision_expanded_budget_packs_over_48_pairs_in_single_batch_vs_jev() {
-        use std::sync::Mutex;
-
-        struct BatchCountingDecisions {
-            batch_sizes: Mutex<Vec<usize>>,
-        }
-        impl StructuredModelProvider for BatchCountingDecisions {
-            fn generate_structured(
-                &self,
-                _request: &crate::provider::GenerationRequest,
-            ) -> Result<crate::provider::GenerationResponse, ProviderError> {
-                panic!("must execute discriminative Noul path")
-            }
-            fn evaluate_decisions(
-                &self,
-                request: &DecisionRequest,
-            ) -> Result<DecisionResponse, ProviderError> {
-                self.batch_sizes
-                    .lock()
-                    .unwrap()
-                    .push(request.questions.len());
-                let scores = request
-                    .questions
-                    .keys()
-                    .map(|k| (k.clone(), 0.90))
-                    .collect();
-                Ok(DecisionResponse {
-                    scores,
-                    resolved_model: request.model_specifier.clone(),
-                    latency_ms: 50,
-                    usage: TokenUsage::default(),
-                })
-            }
-        }
-
-        let canon_ref = ".canons/cli/rule.md";
-        let mut ws = WorkspaceSnapshot::new().with_canon_markdown(
-            "---\ntrigger-policy-chain:\n  - allow: \"**\"\n---\nCLI code MUST validate flags.\n",
-            &ParseCanonOptions::with_source_ref(canon_ref),
-        );
-        let mut files = Vec::new();
-        for i in 0..60 {
-            let p = format!("src/cli/f_{i:02}.rs");
-            ws = ws.with_file_content(&p, "fn f() {}\n");
-            files.push(p);
-        }
-
-        let make_caseload = |model: &str| {
-            Caseload::new()
+            let caseload = Caseload::new()
                 .with_intake(CaseloadIntake {
-                    target_paths: files.clone(),
+                    target_paths: vec!["docs/guide.md".to_string(), "src/cli/app.rs".to_string()],
                     ..CaseloadIntake::default()
                 })
                 .with_discovery(CaseloadDiscovery {
                     mode: DiscoveryMode::Triggered,
                     candidate_canons: vec![canon_ref.to_string()],
-                    triggers_join: BTreeMap::from([(canon_ref.to_string(), files.clone())]),
+                    triggers_join: BTreeMap::from([(
+                        canon_ref.to_string(),
+                        vec!["docs/guide.md".to_string(), "src/cli/app.rs".to_string()],
+                    )]),
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(CaseloadConfig::default().with_node_model(HeuristicNode::Admit, model))
+                .with_config(
+                    CaseloadConfig::default().with_node_model(
+                        HeuristicNode::Admit,
+                        DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL,
+                    ),
+                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -622,285 +552,375 @@ mod tests {
                         colorability_score: 0.9,
                         colorability_status: ColorabilityStatus::Docketed,
                     },
-                )])))
-        };
+                )])));
 
-        let gemini_probe = BatchCountingDecisions {
-            batch_sizes: Mutex::new(Vec::new()),
-        };
-        execute_admit(
-            &AdmitOptions::default(),
-            make_caseload(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-            &ws,
-            &gemini_probe,
-        )
-        .expect("gemini-decision-1 admit");
-        assert_eq!(*gemini_probe.batch_sizes.lock().unwrap(), vec![60]);
+            let out = execute_admit(&AdmitOptions::default(), caseload, &ws, &StubAdmitDecisions)
+                .expect("admit decision screening");
+            let evidence = out.evidence.expect("evidence populated");
+            assert_eq!(evidence.active_cases, vec![canon_ref.to_string()]);
+            let items = &evidence.exhibits[canon_ref];
+            assert_eq!(items.len(), 2);
+            assert_eq!(items[0].file_path, "docs/guide.md");
+            assert_eq!(items[0].admissibility_status, AdmissibilityStatus::Excluded);
+            assert_eq!(items[1].file_path, "src/cli/app.rs");
+            assert_eq!(items[1].admissibility_status, AdmissibilityStatus::Admitted);
+        }
 
-        let jev_probe = BatchCountingDecisions {
-            batch_sizes: Mutex::new(Vec::new()),
-        };
-        execute_admit(
-            &AdmitOptions::default(),
-            make_caseload(DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL),
-            &ws,
-            &jev_probe,
-        )
-        .expect("jev-latest admit");
-        jev_probe.batch_sizes.lock().unwrap().sort_unstable();
-        assert_eq!(*jev_probe.batch_sizes.lock().unwrap(), vec![12, 48]);
+        #[test]
+        fn test_gemini_decision_expanded_budget_packs_over_48_pairs_in_single_batch_vs_jev() {
+            use std::sync::Mutex;
+
+            struct BatchCountingDecisions {
+                batch_sizes: Mutex<Vec<usize>>,
+            }
+            impl StructuredModelProvider for BatchCountingDecisions {
+                fn generate_structured(
+                    &self,
+                    _request: &crate::provider::GenerationRequest,
+                ) -> Result<crate::provider::GenerationResponse, ProviderError> {
+                    panic!("must execute discriminative Noul path")
+                }
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    self.batch_sizes
+                        .lock()
+                        .unwrap()
+                        .push(request.questions.len());
+                    let scores = request
+                        .questions
+                        .keys()
+                        .map(|k| (k.clone(), 0.90))
+                        .collect();
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: request.model_specifier.clone(),
+                        latency_ms: 50,
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+
+            let canon_ref = ".canons/cli/rule.md";
+            let mut ws = WorkspaceSnapshot::new().with_canon_markdown(
+            "---\ntrigger-policy-chain:\n  - allow: \"**\"\n---\nCLI code MUST validate flags.\n",
+            &ParseCanonOptions::with_source_ref(canon_ref),
+        );
+            let mut files = Vec::new();
+            for i in 0..60 {
+                let p = format!("src/cli/f_{i:02}.rs");
+                ws = ws.with_file_content(&p, "fn f() {}\n");
+                files.push(p);
+            }
+
+            let make_caseload = |model: &str| {
+                Caseload::new()
+                    .with_intake(CaseloadIntake {
+                        target_paths: files.clone(),
+                        ..CaseloadIntake::default()
+                    })
+                    .with_discovery(CaseloadDiscovery {
+                        mode: DiscoveryMode::Triggered,
+                        candidate_canons: vec![canon_ref.to_string()],
+                        triggers_join: BTreeMap::from([(canon_ref.to_string(), files.clone())]),
+                        ..CaseloadDiscovery::default()
+                    })
+                    .with_validation(CaseloadValidation::default())
+                    .with_config(
+                        CaseloadConfig::default().with_node_model(HeuristicNode::Admit, model),
+                    )
+                    .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
+                        canon_ref.to_string(),
+                        CanonDocketAssessment {
+                            colorability_summary: "ok".to_string(),
+                            colorability_score: 0.9,
+                            colorability_status: ColorabilityStatus::Docketed,
+                        },
+                    )])))
+            };
+
+            let gemini_probe = BatchCountingDecisions {
+                batch_sizes: Mutex::new(Vec::new()),
+            };
+            execute_admit(
+                &AdmitOptions::default(),
+                make_caseload(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
+                &ws,
+                &gemini_probe,
+            )
+            .expect("gemini-decision-1 admit");
+            assert_eq!(*gemini_probe.batch_sizes.lock().unwrap(), vec![60]);
+
+            let jev_probe = BatchCountingDecisions {
+                batch_sizes: Mutex::new(Vec::new()),
+            };
+            execute_admit(
+                &AdmitOptions::default(),
+                make_caseload(DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL),
+                &ws,
+                &jev_probe,
+            )
+            .expect("jev-latest admit");
+            jev_probe.batch_sizes.lock().unwrap().sort_unstable();
+            assert_eq!(*jev_probe.batch_sizes.lock().unwrap(), vec![12, 48]);
+        }
     }
 
-    #[test]
-    fn test_admit_chunks_oversized_diff_and_max_pools_late_hunk() {
-        use crate::caseload::{FileArtifact, FileChangeStatus};
-        use std::sync::Mutex;
+    mod oversized_exhibit_chunking {
+        use super::*;
 
-        struct LateHunkScoringDecisions {
-            seen_keys: Mutex<Vec<String>>,
-        }
-        impl StructuredModelProvider for LateHunkScoringDecisions {
-            fn generate_structured(
-                &self,
-                _request: &GenerationRequest,
-            ) -> Result<GenerationResponse, ProviderError> {
-                panic!("must execute discriminative Noul path")
+        #[test]
+        fn test_admit_chunks_oversized_diff_and_max_pools_late_hunk() {
+            use crate::caseload::{FileArtifact, FileChangeStatus};
+            use std::sync::Mutex;
+
+            struct LateHunkScoringDecisions {
+                seen_keys: Mutex<Vec<String>>,
             }
-            fn evaluate_decisions(
-                &self,
-                request: &DecisionRequest,
-            ) -> Result<DecisionResponse, ProviderError> {
-                let mut scores = BTreeMap::new();
-                for (key, question) in &request.questions {
-                    self.seen_keys.lock().unwrap().push(key.clone());
-                    // Identify the chunk section in `request.state` corresponding to this question.
-                    let chunk_tag = key.rsplit_once('#').map(|(_, tag)| {
-                        let num = tag.strip_prefix("chunk-").unwrap_or("1");
-                        format!("[chunk {num}/")
-                    });
-                    let chunk_has_test = match chunk_tag {
-                        Some(ref marker) => request
-                            .state
-                            .split("### Candidate Exhibit:")
-                            .find(|sec| sec.contains(marker))
-                            .is_some_and(|sec| sec.contains("test_late_flaky_assertion")),
-                        None => request.state.contains("test_late_flaky_assertion"),
-                    };
-                    let score = if chunk_has_test && question.contains("chunk") {
-                        0.94
-                    } else {
-                        0.12
-                    };
-                    scores.insert(key.clone(), score);
+            impl StructuredModelProvider for LateHunkScoringDecisions {
+                fn generate_structured(
+                    &self,
+                    _request: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    panic!("must execute discriminative Noul path")
                 }
-                Ok(DecisionResponse {
-                    scores,
-                    resolved_model: "gemini-decision-2".to_string(),
-                    latency_ms: 42,
-                    usage: TokenUsage::default(),
-                })
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    let mut scores = BTreeMap::new();
+                    for (key, question) in &request.questions {
+                        self.seen_keys.lock().unwrap().push(key.clone());
+                        // Identify the chunk section in `request.state` corresponding to this question.
+                        let chunk_tag = key.rsplit_once('#').map(|(_, tag)| {
+                            let num = tag.strip_prefix("chunk-").unwrap_or("1");
+                            format!("[chunk {num}/")
+                        });
+                        let chunk_has_test = match chunk_tag {
+                            Some(ref marker) => request
+                                .state
+                                .split("### Candidate Exhibit:")
+                                .find(|sec| sec.contains(marker))
+                                .is_some_and(|sec| sec.contains("test_late_flaky_assertion")),
+                            None => request.state.contains("test_late_flaky_assertion"),
+                        };
+                        let score = if chunk_has_test && question.contains("chunk") {
+                            0.94
+                        } else {
+                            0.12
+                        };
+                        scores.insert(key.clone(), score);
+                    }
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "gemini-decision-2".to_string(),
+                        latency_ms: 42,
+                        usage: TokenUsage::default(),
+                    })
+                }
             }
-        }
 
-        let canon_ref = "builtin:testing/order-independent";
-        let file_path = "src/audit/mod.rs";
-        let mut post_patch = String::new();
-        for i in 1..=980 {
-            if i <= 80 {
-                let _ = writeln!(post_patch, "// header line {i:03} {}", "h".repeat(42));
-            } else if (120..=260).contains(&i) {
+            let canon_ref = "builtin:testing/order-independent";
+            let file_path = "src/audit/mod.rs";
+            let mut post_patch = String::new();
+            for i in 1..=980 {
+                if i <= 80 {
+                    let _ = writeln!(post_patch, "// header line {i:03} {}", "h".repeat(42));
+                } else if (120..=260).contains(&i) {
+                    let _ = writeln!(
+                        post_patch,
+                        "fn prod_{i}() {{ let _x = \"{}\"; }}",
+                        "p".repeat(45)
+                    );
+                } else if i == 970 {
+                    let _ = writeln!(post_patch, "#[cfg(test)]");
+                } else if i == 971 {
+                    let _ = writeln!(post_patch, "fn test_late_flaky_assertion() {{}}");
+                } else {
+                    let _ = writeln!(post_patch, "// body {i}");
+                }
+            }
+            let mut patch = String::from("@@ -120,2 +120,141 @@\n");
+            for i in 120..=260 {
                 let _ = writeln!(
-                    post_patch,
-                    "fn prod_{i}() {{ let _x = \"{}\"; }}",
+                    patch,
+                    "+fn prod_{i}() {{ let _x = \"{}\"; }}",
                     "p".repeat(45)
                 );
-            } else if i == 970 {
-                let _ = writeln!(post_patch, "#[cfg(test)]");
-            } else if i == 971 {
-                let _ = writeln!(post_patch, "fn test_late_flaky_assertion() {{}}");
-            } else {
-                let _ = writeln!(post_patch, "// body {i}");
             }
-        }
-        let mut patch = String::from("@@ -120,2 +120,141 @@\n");
-        for i in 120..=260 {
-            let _ = writeln!(
-                patch,
-                "+fn prod_{i}() {{ let _x = \"{}\"; }}",
-                "p".repeat(45)
-            );
-        }
-        patch.push_str(
+            patch.push_str(
             "@@ -969,2 +969,4 @@\n // body 969\n+#[cfg(test)]\n+fn test_late_flaky_assertion() {}\n // body 972\n",
         );
 
-        let ws = WorkspaceSnapshot::new()
+            let ws = WorkspaceSnapshot::new()
             .with_file_content(file_path, &post_patch)
             .with_canon_markdown(
                 "---\ntrigger-policy-chain:\n  - allow: \"**/*.rs\"\n---\nConcurrent test assertions MUST be order-independent.\n",
                 &ParseCanonOptions::with_source_ref(canon_ref),
             );
-        let caseload = Caseload::new()
-            .with_intake(CaseloadIntake {
-                diffs: BTreeMap::from([(
-                    file_path.to_string(),
-                    FileArtifact {
-                        path: file_path.to_string(),
-                        status: FileChangeStatus::Modified,
-                        previous_path: None,
-                        lines_added: 143,
-                        lines_deleted: 0,
-                        patch: Some(patch),
-                        patch_omission_reason: None,
-                        content: None,
-                        content_omission_reason: None,
-                    },
-                )]),
-                ..CaseloadIntake::default()
-            })
-            .with_discovery(CaseloadDiscovery {
-                mode: DiscoveryMode::Triggered,
-                candidate_canons: vec![canon_ref.to_string()],
-                triggers_join: BTreeMap::from([(
-                    canon_ref.to_string(),
-                    vec![file_path.to_string()],
-                )]),
-                ..CaseloadDiscovery::default()
-            })
-            .with_validation(CaseloadValidation::default())
-            .with_config(
-                CaseloadConfig::default()
-                    .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-            )
-            .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
-                canon_ref.to_string(),
-                CanonDocketAssessment {
-                    colorability_summary: "ok".to_string(),
-                    colorability_score: 0.9,
-                    colorability_status: ColorabilityStatus::Docketed,
-                },
-            )])));
-
-        let probe = LateHunkScoringDecisions {
-            seen_keys: Mutex::new(Vec::new()),
-        };
-        let out = execute_admit(&AdmitOptions::default(), caseload, &ws, &probe)
-            .expect("chunked diff admit");
-        let evidence = out.evidence.expect("evidence populated");
-        assert_eq!(evidence.active_cases, vec![canon_ref.to_string()]);
-        let items = &evidence.exhibits[canon_ref];
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].file_path, file_path);
-        assert_eq!(items[0].admissibility_status, AdmissibilityStatus::Admitted);
-        assert!((items[0].admissibility_score - 0.94).abs() < 1e-9);
-        assert!(items[0].admissibility_summary.contains("max of "));
-        assert!(
-            probe.seen_keys.lock().unwrap().len() >= 2,
-            "oversized diff should be screened across multiple chunks"
-        );
-    }
-
-    #[test]
-    fn test_admit_chunks_oversized_target_file_and_max_pools_late_section() {
-        struct LateTargetScoringDecisions;
-        impl StructuredModelProvider for LateTargetScoringDecisions {
-            fn generate_structured(
-                &self,
-                _request: &GenerationRequest,
-            ) -> Result<GenerationResponse, ProviderError> {
-                panic!("must execute discriminative Noul path")
-            }
-            fn evaluate_decisions(
-                &self,
-                request: &DecisionRequest,
-            ) -> Result<DecisionResponse, ProviderError> {
-                let mut scores = BTreeMap::new();
-                for key in request.questions.keys() {
-                    let chunk_tag = key.rsplit_once('#').map(|(_, tag)| {
-                        let num = tag.strip_prefix("chunk-").unwrap_or("1");
-                        format!("[chunk {num}/")
-                    });
-                    let has_late_test = match chunk_tag {
-                        Some(ref marker) => request
-                            .state
-                            .split("### Candidate Exhibit:")
-                            .find(|sec| sec.contains(marker))
-                            .is_some_and(|sec| sec.contains("late_target_test_module")),
-                        None => request.state.contains("late_target_test_module"),
-                    };
-                    scores.insert(key.clone(), if has_late_test { 0.88 } else { 0.10 });
-                }
-                Ok(DecisionResponse {
-                    scores,
-                    resolved_model: "gemini-decision-2".to_string(),
-                    latency_ms: 35,
-                    usage: TokenUsage::default(),
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    diffs: BTreeMap::from([(
+                        file_path.to_string(),
+                        FileArtifact {
+                            path: file_path.to_string(),
+                            status: FileChangeStatus::Modified,
+                            previous_path: None,
+                            lines_added: 143,
+                            lines_deleted: 0,
+                            patch: Some(patch),
+                            patch_omission_reason: None,
+                            content: None,
+                            content_omission_reason: None,
+                        },
+                    )]),
+                    ..CaseloadIntake::default()
                 })
-            }
-        }
+                .with_discovery(CaseloadDiscovery {
+                    mode: DiscoveryMode::Triggered,
+                    candidate_canons: vec![canon_ref.to_string()],
+                    triggers_join: BTreeMap::from([(
+                        canon_ref.to_string(),
+                        vec![file_path.to_string()],
+                    )]),
+                    ..CaseloadDiscovery::default()
+                })
+                .with_validation(CaseloadValidation::default())
+                .with_config(
+                    CaseloadConfig::default()
+                        .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
+                )
+                .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    CanonDocketAssessment {
+                        colorability_summary: "ok".to_string(),
+                        colorability_score: 0.9,
+                        colorability_status: ColorabilityStatus::Docketed,
+                    },
+                )])));
 
-        let canon_ref = "builtin:testing/order-independent";
-        let file_path = "src/audit/mod.rs";
-        let mut large_file = String::new();
-        for i in 1..=320 {
-            let _ = writeln!(
-                large_file,
-                "pub fn prod_fn_{i:03}() -> &'static str {{ \"{}\" }}",
-                "x".repeat(45)
+            let probe = LateHunkScoringDecisions {
+                seen_keys: Mutex::new(Vec::new()),
+            };
+            let out = execute_admit(&AdmitOptions::default(), caseload, &ws, &probe)
+                .expect("chunked diff admit");
+            let evidence = out.evidence.expect("evidence populated");
+            assert_eq!(evidence.active_cases, vec![canon_ref.to_string()]);
+            let items = &evidence.exhibits[canon_ref];
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].file_path, file_path);
+            assert_eq!(items[0].admissibility_status, AdmissibilityStatus::Admitted);
+            assert!((items[0].admissibility_score - 0.94).abs() < 1e-9);
+            assert!(items[0].admissibility_summary.contains("max of "));
+            assert!(
+                probe.seen_keys.lock().unwrap().len() >= 2,
+                "oversized diff should be screened across multiple chunks"
             );
         }
-        large_file.push_str(
+
+        #[test]
+        fn test_admit_chunks_oversized_target_file_and_max_pools_late_section() {
+            struct LateTargetScoringDecisions;
+            impl StructuredModelProvider for LateTargetScoringDecisions {
+                fn generate_structured(
+                    &self,
+                    _request: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    panic!("must execute discriminative Noul path")
+                }
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    let mut scores = BTreeMap::new();
+                    for key in request.questions.keys() {
+                        let chunk_tag = key.rsplit_once('#').map(|(_, tag)| {
+                            let num = tag.strip_prefix("chunk-").unwrap_or("1");
+                            format!("[chunk {num}/")
+                        });
+                        let has_late_test = match chunk_tag {
+                            Some(ref marker) => request
+                                .state
+                                .split("### Candidate Exhibit:")
+                                .find(|sec| sec.contains(marker))
+                                .is_some_and(|sec| sec.contains("late_target_test_module")),
+                            None => request.state.contains("late_target_test_module"),
+                        };
+                        scores.insert(key.clone(), if has_late_test { 0.88 } else { 0.10 });
+                    }
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "gemini-decision-2".to_string(),
+                        latency_ms: 35,
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+
+            let canon_ref = "builtin:testing/order-independent";
+            let file_path = "src/audit/mod.rs";
+            let mut large_file = String::new();
+            for i in 1..=320 {
+                let _ = writeln!(
+                    large_file,
+                    "pub fn prod_fn_{i:03}() -> &'static str {{ \"{}\" }}",
+                    "x".repeat(45)
+                );
+            }
+            large_file.push_str(
             "\n#[cfg(test)]\nmod late_target_test_module {\n    #[test]\n    fn check() {}\n}\n",
         );
 
-        let ws = WorkspaceSnapshot::new()
+            let ws = WorkspaceSnapshot::new()
             .with_file_content(file_path, &large_file)
             .with_canon_markdown(
                 "---\ntrigger-policy-chain:\n  - allow: \"**/*.rs\"\n---\nConcurrent test assertions MUST be order-independent.\n",
                 &ParseCanonOptions::with_source_ref(canon_ref),
             );
-        let caseload = Caseload::new()
-            .with_intake(CaseloadIntake {
-                target_paths: vec![file_path.to_string()],
-                ..CaseloadIntake::default()
-            })
-            .with_discovery(CaseloadDiscovery {
-                mode: DiscoveryMode::Triggered,
-                candidate_canons: vec![canon_ref.to_string()],
-                triggers_join: BTreeMap::from([(
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    target_paths: vec![file_path.to_string()],
+                    ..CaseloadIntake::default()
+                })
+                .with_discovery(CaseloadDiscovery {
+                    mode: DiscoveryMode::Triggered,
+                    candidate_canons: vec![canon_ref.to_string()],
+                    triggers_join: BTreeMap::from([(
+                        canon_ref.to_string(),
+                        vec![file_path.to_string()],
+                    )]),
+                    ..CaseloadDiscovery::default()
+                })
+                .with_validation(CaseloadValidation::default())
+                .with_config(
+                    CaseloadConfig::default()
+                        .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
+                )
+                .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
-                    vec![file_path.to_string()],
-                )]),
-                ..CaseloadDiscovery::default()
-            })
-            .with_validation(CaseloadValidation::default())
-            .with_config(
-                CaseloadConfig::default()
-                    .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-            )
-            .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
-                canon_ref.to_string(),
-                CanonDocketAssessment {
-                    colorability_summary: "ok".to_string(),
-                    colorability_score: 0.9,
-                    colorability_status: ColorabilityStatus::Docketed,
-                },
-            )])));
+                    CanonDocketAssessment {
+                        colorability_summary: "ok".to_string(),
+                        colorability_score: 0.9,
+                        colorability_status: ColorabilityStatus::Docketed,
+                    },
+                )])));
 
-        let out = execute_admit(
-            &AdmitOptions::default(),
-            caseload,
-            &ws,
-            &LateTargetScoringDecisions,
-        )
-        .expect("chunked target file admit");
-        let evidence = out.evidence.expect("evidence populated");
-        assert_eq!(evidence.active_cases, vec![canon_ref.to_string()]);
-        let items = &evidence.exhibits[canon_ref];
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].file_path, file_path);
-        assert_eq!(items[0].admissibility_status, AdmissibilityStatus::Admitted);
-        assert!((items[0].admissibility_score - 0.88).abs() < 1e-9);
-        assert!(items[0].admissibility_summary.contains("max of "));
+            let out = execute_admit(
+                &AdmitOptions::default(),
+                caseload,
+                &ws,
+                &LateTargetScoringDecisions,
+            )
+            .expect("chunked target file admit");
+            let evidence = out.evidence.expect("evidence populated");
+            assert_eq!(evidence.active_cases, vec![canon_ref.to_string()]);
+            let items = &evidence.exhibits[canon_ref];
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].file_path, file_path);
+            assert_eq!(items[0].admissibility_status, AdmissibilityStatus::Admitted);
+            assert!((items[0].admissibility_score - 0.88).abs() < 1e-9);
+            assert!(items[0].admissibility_summary.contains("max of "));
+        }
     }
 }

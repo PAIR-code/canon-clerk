@@ -66,15 +66,24 @@ pub(super) fn partition_diff_lines(lines: &[ExhibitLine], max_chars: usize) -> V
     cap_chunks(pack_bounded_blocks(bounded_blocks, max_chars), "patch")
 }
 
+/// Named-field input for partitioning a workspace file snapshot into bounded chunks.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SnapshotChunkInput<'a> {
+    pub(super) file_path: &'a str,
+    pub(super) content: &'a str,
+    pub(super) max_chars: usize,
+}
+
 /// Partitions a full-file workspace snapshot into bounded chunks of at most `max_chars`
 /// characters. Files fitting within `max_chars` remain a single unchanged chunk with zero
 /// overhead; oversized files are tiled along structural boundaries and packed with 1-based line
 /// numbers.
-pub(super) fn partition_snapshot_text(
-    file_path: &str,
-    content: &str,
-    max_chars: usize,
-) -> Vec<ChunkedBody> {
+pub(super) fn partition_snapshot_text(input: SnapshotChunkInput<'_>) -> Vec<ChunkedBody> {
+    let SnapshotChunkInput {
+        file_path,
+        content,
+        max_chars,
+    } = input;
     if content.chars().count() <= max_chars {
         return vec![ChunkedBody {
             content: content.to_string(),
@@ -377,132 +386,148 @@ mod tests {
     use crate::spans::{DiffHeadBudget, DiffHeadExpandInput, expand_diff_patch_lines};
     use std::fmt::Write as _;
 
-    #[test]
-    fn test_small_snapshot_remains_single_chunk() {
-        let content = "fn main() {\n    println!(\"hi\");\n}\n";
-        let chunks = partition_snapshot_text("src/main.rs", content, MAX_MICRO_EXHIBIT_CHARS);
-        assert_eq!(chunks.len(), 1);
-        assert_eq!(chunks[0].content, content);
-        assert_eq!(chunks[0].line_range, None);
+    mod snapshot_chunking {
+        use super::*;
+
+        #[test]
+        fn test_small_snapshot_remains_single_chunk() {
+            let content = "fn main() {\n    println!(\"hi\");\n}\n";
+            let chunks = partition_snapshot_text(SnapshotChunkInput {
+                file_path: "src/main.rs",
+                content,
+                max_chars: MAX_MICRO_EXHIBIT_CHARS,
+            });
+            assert_eq!(chunks.len(), 1);
+            assert_eq!(chunks[0].content, content);
+            assert_eq!(chunks[0].line_range, None);
+        }
+
+        #[test]
+        fn test_oversized_snapshot_partitions_past_8kb_boundary() {
+            let mut content = String::new();
+            for i in 1..=320 {
+                let _ = writeln!(
+                    content,
+                    "pub fn helper_{i:03}() -> &'static str {{ \"{}\" }}",
+                    "z".repeat(40)
+                );
+            }
+            content.push_str(
+                "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn late_target_test() {}\n}\n",
+            );
+
+            let chunks = partition_snapshot_text(SnapshotChunkInput {
+                file_path: "src/audit/mod.rs",
+                content: &content,
+                max_chars: MAX_MICRO_EXHIBIT_CHARS,
+            });
+            assert!(chunks.len() >= 3);
+            for chunk in &chunks {
+                assert!(chunk.content.chars().count() <= MAX_MICRO_EXHIBIT_CHARS);
+                assert!(chunk.line_range.is_some());
+            }
+            assert!(
+                chunks
+                    .iter()
+                    .any(|c| c.content.contains("late_target_test")),
+                "late #[cfg(test)] module must appear in a chunk"
+            );
+        }
     }
 
-    #[test]
-    fn test_diff_head_context_cannot_starve_late_hunks() {
-        let mut post_patch = String::new();
-        for i in 1..=980 {
-            if i <= 80 {
+    mod diff_chunking {
+        use super::*;
+
+        #[test]
+        fn test_diff_head_context_cannot_starve_late_hunks() {
+            let mut post_patch = String::new();
+            for i in 1..=980 {
+                if i <= 80 {
+                    let _ = writeln!(
+                        post_patch,
+                        "// header preamble line {i:03}: {}",
+                        "x".repeat(40)
+                    );
+                } else if (120..=260).contains(&i) {
+                    let _ = writeln!(
+                        post_patch,
+                        "fn prod_{i}() {{ let _v = \"{}\"; }}",
+                        "p".repeat(45)
+                    );
+                } else if i == 970 {
+                    let _ = writeln!(post_patch, "#[cfg(test)]");
+                } else if i == 971 {
+                    let _ = writeln!(
+                        post_patch,
+                        "fn test_late_hunk() {{ assert_eq!(reqs[0], 1); }}"
+                    );
+                } else {
+                    let _ = writeln!(post_patch, "// filler line {i}");
+                }
+            }
+
+            let mut patch = String::from("@@ -120,2 +120,141 @@\n");
+            for i in 120..=260 {
                 let _ = writeln!(
-                    post_patch,
-                    "// header preamble line {i:03}: {}",
-                    "x".repeat(40)
-                );
-            } else if (120..=260).contains(&i) {
-                let _ = writeln!(
-                    post_patch,
-                    "fn prod_{i}() {{ let _v = \"{}\"; }}",
+                    patch,
+                    "+fn prod_{i}() {{ let _v = \"{}\"; }}",
                     "p".repeat(45)
                 );
-            } else if i == 970 {
-                let _ = writeln!(post_patch, "#[cfg(test)]");
-            } else if i == 971 {
-                let _ = writeln!(
-                    post_patch,
-                    "fn test_late_hunk() {{ assert_eq!(reqs[0], 1); }}"
-                );
-            } else {
-                let _ = writeln!(post_patch, "// filler line {i}");
             }
-        }
-
-        let mut patch = String::from("@@ -120,2 +120,141 @@\n");
-        for i in 120..=260 {
-            let _ = writeln!(
-                patch,
-                "+fn prod_{i}() {{ let _v = \"{}\"; }}",
-                "p".repeat(45)
+            patch.push_str(
+                "@@ -969,2 +969,4 @@\n // filler line 969\n+#[cfg(test)]\n+fn test_late_hunk() { assert_eq!(reqs[0], 1); }\n // filler line 972\n",
             );
-        }
-        patch.push_str(
-            "@@ -969,2 +969,4 @@\n // filler line 969\n+#[cfg(test)]\n+fn test_late_hunk() { assert_eq!(reqs[0], 1); }\n // filler line 972\n",
-        );
 
-        let lines = expand_diff_patch_lines(DiffHeadExpandInput {
-            path: "src/audit/mod.rs",
-            patch: &patch,
-            post_patch_content: Some(&post_patch),
-            budget: DiffHeadBudget(crate::spans::DEFAULT_DIFF_HEAD_LINES),
-        });
-        let chunks = partition_diff_lines(&lines, MAX_MICRO_EXHIBIT_CHARS);
+            let lines = expand_diff_patch_lines(DiffHeadExpandInput {
+                path: "src/audit/mod.rs",
+                patch: &patch,
+                post_patch_content: Some(&post_patch),
+                budget: DiffHeadBudget(crate::spans::DEFAULT_DIFF_HEAD_LINES),
+            });
+            let chunks = partition_diff_lines(&lines, MAX_MICRO_EXHIBIT_CHARS);
 
-        assert!(
-            chunks.len() >= 2,
-            "oversized diff must partition into >=2 chunks"
-        );
-        for chunk in &chunks {
             assert!(
-                chunk.content.chars().count() <= MAX_MICRO_EXHIBIT_CHARS,
-                "chunk exceeded MAX_MICRO_EXHIBIT_CHARS"
+                chunks.len() >= 2,
+                "oversized diff must partition into >=2 chunks"
             );
-        }
-        assert!(
-            chunks[0].content.contains("header preamble line 001"),
-            "first chunk retains head context"
-        );
-        assert!(
-            chunks.iter().any(|c| c.content.contains("test_late_hunk")),
-            "late #[cfg(test)] hunk must not be starved or truncated"
-        );
-    }
-
-    #[test]
-    fn test_oversized_single_hunk_splits_by_lines_and_repeats_header() {
-        let mut patch = String::from("@@ -1,1 +1,220 @@ fn big()\n");
-        for i in 1..=220 {
-            let _ = writeln!(patch, "+let line_{i:03} = \"{}\";", "a".repeat(60));
-        }
-        let lines = expand_diff_patch_lines(DiffHeadExpandInput {
-            path: "src/big.rs",
-            patch: &patch,
-            post_patch_content: None,
-            budget: DiffHeadBudget(0),
-        });
-        let chunks = partition_diff_lines(&lines, MAX_MICRO_EXHIBIT_CHARS);
-        assert!(chunks.len() >= 2);
-        for chunk in &chunks {
-            assert!(chunk.content.chars().count() <= MAX_MICRO_EXHIBIT_CHARS);
+            for chunk in &chunks {
+                assert!(
+                    chunk.content.chars().count() <= MAX_MICRO_EXHIBIT_CHARS,
+                    "chunk exceeded MAX_MICRO_EXHIBIT_CHARS"
+                );
+            }
             assert!(
-                chunk.content.starts_with("@@ -1,1 +1,220 @@ fn big()"),
-                "each split hunk chunk should retain hunk header context"
+                chunks[0].content.contains("header preamble line 001"),
+                "first chunk retains head context"
+            );
+            assert!(
+                chunks.iter().any(|c| c.content.contains("test_late_hunk")),
+                "late #[cfg(test)] hunk must not be starved or truncated"
             );
         }
-        assert!(chunks.last().unwrap().content.contains("line_220"));
-    }
 
-    #[test]
-    fn test_oversized_snapshot_partitions_past_8kb_boundary() {
-        let mut content = String::new();
-        for i in 1..=320 {
-            let _ = writeln!(
-                content,
-                "pub fn helper_{i:03}() -> &'static str {{ \"{}\" }}",
-                "z".repeat(40)
-            );
+        #[test]
+        fn test_oversized_single_hunk_splits_by_lines_and_repeats_header() {
+            let mut patch = String::from("@@ -1,1 +1,220 @@ fn big()\n");
+            for i in 1..=220 {
+                let _ = writeln!(patch, "+let line_{i:03} = \"{}\";", "a".repeat(60));
+            }
+            let lines = expand_diff_patch_lines(DiffHeadExpandInput {
+                path: "src/big.rs",
+                patch: &patch,
+                post_patch_content: None,
+                budget: DiffHeadBudget(0),
+            });
+            let chunks = partition_diff_lines(&lines, MAX_MICRO_EXHIBIT_CHARS);
+            assert!(chunks.len() >= 2);
+            for chunk in &chunks {
+                assert!(chunk.content.chars().count() <= MAX_MICRO_EXHIBIT_CHARS);
+                assert!(
+                    chunk.content.starts_with("@@ -1,1 +1,220 @@ fn big()"),
+                    "each split hunk chunk should retain hunk header context"
+                );
+            }
+            assert!(chunks.last().unwrap().content.contains("line_220"));
         }
-        content.push_str(
-            "\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn late_target_test() {}\n}\n",
-        );
-
-        let chunks = partition_snapshot_text("src/audit/mod.rs", &content, MAX_MICRO_EXHIBIT_CHARS);
-        assert!(chunks.len() >= 3);
-        for chunk in &chunks {
-            assert!(chunk.content.chars().count() <= MAX_MICRO_EXHIBIT_CHARS);
-            assert!(chunk.line_range.is_some());
-        }
-        assert!(
-            chunks
-                .iter()
-                .any(|c| c.content.contains("late_target_test")),
-            "late #[cfg(test)] module must appear in a chunk"
-        );
     }
 }
