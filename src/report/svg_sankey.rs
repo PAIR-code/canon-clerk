@@ -33,12 +33,31 @@ const CORPUS_VIEWBOX_W: f64 = 926.0;
 const LEGACY_COL_X: [f64; 5] = [16.0, 188.0, 360.0, 532.0, 760.0];
 const CORPUS_COL_X: [f64; 6] = [16.0, 178.0, 340.0, 502.0, 664.0, 892.0];
 
-/// Emits a responsive inline `<svg>` Sankey funnel for the Caseload Sieve.
-pub(crate) fn render_sankey_svg(model: &ReportModel) -> String {
+/// Rendered Sankey SVG plus flags indicating which empty-stage labels appeared.
+pub(crate) struct SankeyRender {
+    pub(crate) svg: String,
+    pub(crate) has_not_run: bool,
+    pub(crate) has_skipped: bool,
+}
+
+enum HeaderSub {
+    Empty,
+    Latency(String),
+    NotRun,
+    Skipped,
+}
+
+/// Emits a responsive inline `<svg>` Sankey funnel for the Caseload Sieve along with
+/// empty-stage label flags used to render the conditional card rider.
+pub(crate) fn render_sankey(model: &ReportModel) -> SankeyRender {
     let f = &model.funnel;
     let corpus = f.corpus_count.filter(|&c| c > 0);
     if f.candidates == 0 && corpus.is_none() {
-        return "<p class=\"sub\">No candidate canons matched in this Caseload.</p>".to_string();
+        return SankeyRender {
+            svg: "<p class=\"sub\">No candidate canons matched in this Caseload.</p>".to_string(),
+            has_not_run: false,
+            has_skipped: false,
+        };
     }
     let has_corpus = corpus.is_some();
     let max_val = corpus.unwrap_or(f.candidates).max(f.candidates).max(1) as f64;
@@ -62,11 +81,21 @@ pub(crate) fn render_sankey_svg(model: &ReportModel) -> String {
     let mut svg = format!(
         "<svg viewBox=\"0 0 {view_w:.0} {view_h:.0}\" role=\"img\" aria-label=\"Caseload Sieve Sankey\">"
     );
-    write_sankey_headers(&mut svg, col_x, node_w, model, has_corpus);
+    let (has_not_run, has_skipped) =
+        write_sankey_headers(&mut svg, &nodes, col_x, node_w, model, has_corpus);
     write_sankey_links(&mut svg, &nodes, &links, col_x, node_w, bh);
     write_sankey_nodes(&mut svg, &nodes, col_x, node_w);
     svg.push_str("</svg>");
-    svg
+    SankeyRender {
+        svg,
+        has_not_run,
+        has_skipped,
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn render_sankey_svg(model: &ReportModel) -> String {
+    render_sankey(model).svg
 }
 
 /// Positions visible nodes in each column top-to-bottom without vertical overlap and returns
@@ -113,32 +142,37 @@ where
 
 fn write_sankey_headers(
     svg: &mut String,
+    nodes: &[SankeyNode],
     col_x: &[f64],
     node_w: f64,
     model: &ReportModel,
     has_corpus: bool,
-) {
-    let stage_time = |st: PipelineStage| -> String {
+) -> (bool, bool) {
+    let stage_time = |st: PipelineStage| -> Option<String> {
         model
             .telemetry
             .as_ref()
             .and_then(|t| t.stages.iter().find(|s| s.stage == st))
             .map(|s| format_ms(s.duration_ms))
-            .unwrap_or_default()
     };
-    let mut headers = Vec::with_capacity(col_x.len());
+    let ex = model.executed_stages;
+    let mut specs: Vec<(&str, Option<(PipelineStage, bool)>)> = Vec::with_capacity(col_x.len());
     if has_corpus {
-        headers.push(("corpus", String::new()));
+        specs.push(("corpus", None));
     }
-    headers.extend([
-        ("discover", stage_time(PipelineStage::Discover)),
-        ("docket", stage_time(PipelineStage::Docket)),
-        ("admit", stage_time(PipelineStage::Admit)),
-        ("vet", stage_time(PipelineStage::Vet)),
-        ("audit", stage_time(PipelineStage::Audit)),
+    specs.extend([
+        ("discover", Some((PipelineStage::Discover, ex.discover))),
+        ("docket", Some((PipelineStage::Docket, ex.docket))),
+        ("admit", Some((PipelineStage::Admit, ex.admit))),
+        ("vet", Some((PipelineStage::Vet, ex.vet))),
+        ("audit", Some((PipelineStage::Audit, ex.audit))),
     ]);
-    let last_idx = headers.len().saturating_sub(1);
-    for (idx, (name, sub)) in headers.iter().enumerate() {
+
+    let last_idx = specs.len().saturating_sub(1);
+    let mut has_not_run = false;
+    let mut has_skipped = false;
+
+    for (idx, (name, stage_meta)) in specs.iter().enumerate() {
         let is_last = idx == last_idx;
         let tx = if is_last {
             col_x[idx] + node_w
@@ -150,13 +184,47 @@ fn write_sankey_headers(
             svg,
             "<text x=\"{tx:.1}\" y=\"14\" text-anchor=\"{anchor}\" fill=\"var(--fg)\" font-size=\"11.5\" font-weight=\"600\" font-family=\"ui-monospace,monospace\">{name}</text>"
         );
-        if !sub.is_empty() {
-            let _ = write!(
-                svg,
-                "<text x=\"{tx:.1}\" y=\"27\" text-anchor=\"{anchor}\" fill=\"var(--muted)\" font-size=\"10\" font-family=\"ui-monospace,monospace\">{sub}</text>"
-            );
+
+        let sub = match *stage_meta {
+            None => HeaderSub::Empty,
+            Some((st, executed)) => {
+                let has_work = nodes.iter().any(|n| n.col == idx && n.val > 0);
+                if has_work {
+                    stage_time(st).map_or(HeaderSub::Empty, HeaderSub::Latency)
+                } else if executed {
+                    has_skipped = true;
+                    HeaderSub::Skipped
+                } else {
+                    has_not_run = true;
+                    HeaderSub::NotRun
+                }
+            }
+        };
+
+        match sub {
+            HeaderSub::Empty => {}
+            HeaderSub::Latency(ms) => {
+                let _ = write!(
+                    svg,
+                    "<text x=\"{tx:.1}\" y=\"27\" text-anchor=\"{anchor}\" fill=\"var(--muted)\" font-size=\"10\" font-family=\"ui-monospace,monospace\">{ms}</text>"
+                );
+            }
+            HeaderSub::NotRun => {
+                let _ = write!(
+                    svg,
+                    "<text x=\"{tx:.1}\" y=\"27\" text-anchor=\"{anchor}\" fill=\"var(--muted)\" font-size=\"10\" font-family=\"ui-monospace,monospace\"><title>Stage was not scheduled in this invocation</title>not run</text>"
+                );
+            }
+            HeaderSub::Skipped => {
+                let _ = write!(
+                    svg,
+                    "<text x=\"{tx:.1}\" y=\"27\" text-anchor=\"{anchor}\" fill=\"var(--muted)\" font-size=\"10\" font-family=\"ui-monospace,monospace\"><title>Stage had no cases to process because upstream stages pruned or cleared all candidates</title>skipped</text>"
+                );
+            }
         }
     }
+
+    (has_not_run, has_skipped)
 }
 
 fn write_sankey_links<F>(
@@ -255,8 +323,18 @@ fn write_sankey_nodes(svg: &mut String, nodes: &[SankeyNode], col_x: &[f64], nod
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::report::model::{FunnelCounts, ReportModel, StageThresholds};
+    use crate::report::model::{ExecutedStages, FunnelCounts, ReportModel, StageThresholds};
     use std::collections::BTreeMap;
+
+    fn all_executed_stages() -> ExecutedStages {
+        ExecutedStages {
+            discover: true,
+            docket: true,
+            admit: true,
+            vet: true,
+            audit: true,
+        }
+    }
 
     fn model_with_funnel(funnel: FunnelCounts) -> ReportModel {
         ReportModel {
@@ -267,6 +345,7 @@ mod tests {
             diff_patches: BTreeMap::new(),
             modified_files: 1,
             thresholds: StageThresholds::default(),
+            executed_stages: all_executed_stages(),
             funnel,
             canons: Vec::new(),
             telemetry: None,
@@ -666,5 +745,194 @@ mod tests {
         assert!(!svg.contains("insufficient evidence"));
         assert!(!svg.contains("prima facie compliant"));
         assert!(!svg.contains("exception satisfied"));
+    }
+
+    mod empty_stage_labels {
+        use super::*;
+        use crate::report::telemetry_join::{StageTiming, TelemetrySummary};
+
+        #[test]
+        fn test_sankey_labels_not_run_for_partial_caseloads() {
+            let mut docket_only = model_with_funnel(FunnelCounts {
+                candidates: 4,
+                docketed: 2,
+                dismissed: 2,
+                ..FunnelCounts::default()
+            });
+            docket_only.executed_stages = ExecutedStages {
+                discover: true,
+                docket: true,
+                admit: false,
+                vet: false,
+                audit: false,
+            };
+            let rendered = render_sankey(&docket_only);
+            assert!(rendered.has_not_run);
+            assert!(!rendered.has_skipped);
+            assert_eq!(rendered.svg.matches(">not run</text>").count(), 3);
+            assert!(!rendered.svg.contains(">skipped</text>"));
+
+            let mut admit_only = model_with_funnel(FunnelCounts {
+                candidates: 4,
+                docketed: 2,
+                dismissed: 2,
+                admitted_cases: 2,
+                admitted_exhibits: 3,
+                ..FunnelCounts::default()
+            });
+            admit_only.executed_stages = ExecutedStages {
+                discover: true,
+                docket: true,
+                admit: true,
+                vet: false,
+                audit: false,
+            };
+            let rendered = render_sankey(&admit_only);
+            assert!(rendered.has_not_run);
+            assert!(!rendered.has_skipped);
+            assert_eq!(rendered.svg.matches(">not run</text>").count(), 2);
+
+            let mut vet_only = model_with_funnel(FunnelCounts {
+                candidates: 4,
+                docketed: 2,
+                dismissed: 2,
+                admitted_cases: 2,
+                admitted_exhibits: 3,
+                vetted: 1,
+                contested: 1,
+                vet_prima_facie_compliant: 1,
+                vet_insufficient_evidence: 1,
+                ..FunnelCounts::default()
+            });
+            vet_only.executed_stages = ExecutedStages {
+                discover: true,
+                docket: true,
+                admit: true,
+                vet: true,
+                audit: false,
+            };
+            let rendered = render_sankey(&vet_only);
+            assert!(rendered.has_not_run);
+            assert!(!rendered.has_skipped);
+            assert_eq!(rendered.svg.matches(">not run</text>").count(), 1);
+            assert!(rendered.svg.contains(
+                "<title>Stage was not scheduled in this invocation</title>not run</text>"
+            ));
+        }
+
+        #[test]
+        fn test_sankey_labels_skipped_when_upstream_prunes_all_and_overrides_telemetry() {
+            let mut model = model_with_funnel(FunnelCounts {
+                candidates: 3,
+                docketed: 2,
+                dismissed: 1,
+                admitted_cases: 2,
+                admitted_exhibits: 2,
+                vetted: 2,
+                vet_prima_facie_compliant: 2,
+                ..FunnelCounts::default()
+            });
+            model.executed_stages = all_executed_stages();
+            model.telemetry = Some(TelemetrySummary {
+                total_duration_ms: 420,
+                total_completion_tokens: 0,
+                total_tokens: 100,
+                stages: vec![
+                    StageTiming {
+                        stage: PipelineStage::Vet,
+                        start_offset_ms: 0,
+                        duration_ms: 419,
+                        prompt_tokens: 100,
+                        completion_tokens: 0,
+                        reasoning_tokens: 0,
+                        total_tokens: 100,
+                        call_count: 2,
+                    },
+                    StageTiming {
+                        stage: PipelineStage::Audit,
+                        start_offset_ms: 419,
+                        duration_ms: 0,
+                        prompt_tokens: 0,
+                        completion_tokens: 0,
+                        reasoning_tokens: 0,
+                        total_tokens: 0,
+                        call_count: 0,
+                    },
+                ],
+            });
+
+            let rendered = render_sankey(&model);
+            assert!(!rendered.has_not_run);
+            assert!(rendered.has_skipped);
+            assert!(rendered.svg.contains(">419ms</text>"));
+            assert!(rendered.svg.contains(
+                "<title>Stage had no cases to process because upstream stages pruned or cleared all candidates</title>skipped</text>"
+            ));
+            assert!(!rendered.svg.contains(">0ms</text>"));
+        }
+
+        #[test]
+        fn test_sankey_labels_both_skipped_and_not_run() {
+            let mut model = model_with_funnel(FunnelCounts {
+                candidates: 3,
+                docketed: 0,
+                dismissed: 3,
+                ..FunnelCounts::default()
+            });
+            model.executed_stages = ExecutedStages {
+                discover: true,
+                docket: true,
+                admit: true,
+                vet: true,
+                audit: false,
+            };
+            let rendered = render_sankey(&model);
+            assert!(rendered.has_skipped);
+            assert!(rendered.has_not_run);
+            assert_eq!(rendered.svg.matches(">skipped</text>").count(), 2);
+            assert_eq!(rendered.svg.matches(">not run</text>").count(), 1);
+        }
+
+        #[test]
+        fn test_sankey_labels_legacy_no_vet_caseload_and_full_audit_run() {
+            let mut legacy = model_with_funnel(FunnelCounts {
+                candidates: 2,
+                docketed: 1,
+                dismissed: 1,
+                admitted_cases: 1,
+                admitted_exhibits: 1,
+                audit_passed: 1,
+                ..FunnelCounts::default()
+            });
+            legacy.executed_stages = ExecutedStages {
+                discover: true,
+                docket: true,
+                admit: true,
+                vet: false,
+                audit: true,
+            };
+            let rendered = render_sankey(&legacy);
+            assert!(rendered.has_not_run);
+            assert!(!rendered.has_skipped);
+            assert_eq!(rendered.svg.matches(">not run</text>").count(), 1);
+
+            let full = model_with_funnel(FunnelCounts {
+                candidates: 2,
+                docketed: 1,
+                dismissed: 1,
+                admitted_cases: 1,
+                admitted_exhibits: 1,
+                contested: 1,
+                vet_insufficient_evidence: 1,
+                audit_passed: 1,
+                audit_insufficient_passed: 1,
+                ..FunnelCounts::default()
+            });
+            let rendered_full = render_sankey(&full);
+            assert!(!rendered_full.has_not_run);
+            assert!(!rendered_full.has_skipped);
+            assert!(!rendered_full.svg.contains(">not run</text>"));
+            assert!(!rendered_full.svg.contains(">skipped</text>"));
+        }
     }
 }

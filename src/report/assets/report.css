@@ -249,6 +249,18 @@ code,
 .wf-bar:hover {
   opacity: 1;
 }
+.sankey-rider {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sankey-rider code {
+  color: var(--code-fg);
+}
 .controls {
   display: flex;
   flex-wrap: wrap;

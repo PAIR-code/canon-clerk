@@ -15,8 +15,8 @@
 //! Pure deterministic `Caseload` + `TelemetryEvent` projection into [`ReportModel`].
 
 use super::model::{
-    CanonFate, CanonLifecycle, ExhibitEntry, FunnelCounts, ReportModel, StageThresholds,
-    VetClearance, VetContestation,
+    CanonFate, CanonLifecycle, ExecutedStages, ExhibitEntry, FunnelCounts, ReportModel,
+    StageThresholds, VetClearance, VetContestation,
 };
 use super::telemetry_join::summarize_telemetry;
 use crate::caseload::{
@@ -116,6 +116,7 @@ pub fn build_report_model(
         diff_patches,
         modified_files,
         thresholds,
+        executed_stages: ExecutedStages::from_caseload(caseload),
         funnel,
         canons,
         telemetry: telemetry_summary,

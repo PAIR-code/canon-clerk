@@ -413,6 +413,33 @@ impl Default for StageThresholds {
     }
 }
 
+/// Pipeline stages recorded as executed in the projected `Caseload`.
+#[derive(Serialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ExecutedStages {
+    /// Whether the `discover` stage executed.
+    pub discover: bool,
+    /// Whether the `docket` stage executed.
+    pub docket: bool,
+    /// Whether the `admit` stage executed.
+    pub admit: bool,
+    /// Whether the `vet` stage executed.
+    pub vet: bool,
+    /// Whether the `audit` stage executed.
+    pub audit: bool,
+}
+
+impl ExecutedStages {
+    pub(super) fn from_caseload(caseload: &Caseload) -> Self {
+        Self {
+            discover: caseload.discovery.is_some(),
+            docket: caseload.docket.is_some(),
+            admit: caseload.evidence.is_some(),
+            vet: caseload.vetting.is_some(),
+            audit: caseload.verdict.is_some(),
+        }
+    }
+}
+
 /// Pure, deterministic view-model projected from a `Caseload` and optional `TelemetryEvent` slice.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct ReportModel {
@@ -430,6 +457,8 @@ pub struct ReportModel {
     pub modified_files: usize,
     /// Resolved effective stage thresholds (from `Caseload`, falling back to stage defaults).
     pub thresholds: StageThresholds,
+    /// Pipeline stages recorded as executed in the projected `Caseload`.
+    pub executed_stages: ExecutedStages,
     /// Aggregate funnel counts across executed stages.
     pub funnel: FunnelCounts,
     /// All projected candidate canons sorted deterministically by severity and score.

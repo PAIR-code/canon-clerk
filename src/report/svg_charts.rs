@@ -286,6 +286,7 @@ mod tests {
             diff_patches: BTreeMap::new(),
             modified_files: 2,
             thresholds: StageThresholds::default(),
+            executed_stages: crate::report::model::ExecutedStages::default(),
             funnel: FunnelCounts::default(),
             canons: vec![
                 // Intentionally unsorted by canon_path (descending score order)
@@ -422,6 +423,7 @@ mod tests {
             diff_patches: BTreeMap::new(),
             modified_files: 1,
             thresholds: StageThresholds::default(),
+            executed_stages: crate::report::model::ExecutedStages::default(),
             funnel: FunnelCounts::default(),
             canons: vec![pass_canon, exc_canon, contested_canon],
             telemetry: None,
@@ -504,6 +506,7 @@ mod tests {
             diff_patches: BTreeMap::new(),
             modified_files: 1,
             thresholds: StageThresholds::default(),
+            executed_stages: crate::report::model::ExecutedStages::default(),
             funnel: FunnelCounts::default(),
             canons: vec![canon],
             telemetry: None,
@@ -559,6 +562,7 @@ mod tests {
             diff_patches: BTreeMap::new(),
             modified_files: 1,
             thresholds: StageThresholds::default(),
+            executed_stages: crate::report::model::ExecutedStages::default(),
             funnel: FunnelCounts::default(),
             canons: vec![absent_canon, exc_sat_canon, contested_canon],
             telemetry: None,
