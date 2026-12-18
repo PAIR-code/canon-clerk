@@ -25,11 +25,11 @@ use std::collections::BTreeMap;
 /// Structured selection filters for [`filter_canons`].
 pub(super) struct CanonFilterOptions<'a> {
     pub(super) canon_patterns: &'a [String],
-    pub(super) include_builtins: bool,
+    pub(super) include_standard_canons: bool,
     pub(super) include_workspace_canons: bool,
 }
 
-/// Filters loaded workspace and inline canons according to `--canon`, `--no-builtins`, and
+/// Filters loaded workspace and inline canons according to `--canon`, `--no-standard-canons`, and
 /// isolated `--canon-name` selection flags.
 ///
 /// # Errors
@@ -45,13 +45,14 @@ pub(super) fn filter_canons<'a>(
     let mut out = BTreeMap::new();
 
     for (key, canon) in workspace_canons {
-        if !options.include_builtins && canon.source_kind == Some(CanonSourceKind::Builtin) {
+        if !options.include_standard_canons && canon.source_kind == Some(CanonSourceKind::Standard)
+        {
             continue;
         }
         if !options.include_workspace_canons
             && !matches!(
                 canon.source_kind,
-                Some(CanonSourceKind::Builtin | CanonSourceKind::Inline)
+                Some(CanonSourceKind::Standard | CanonSourceKind::Inline)
             )
         {
             continue;
@@ -82,7 +83,7 @@ pub(super) fn count_active_corpus(
     }
 }
 
-/// Compiles `--canon <path|glob>` patterns into [`GlobPattern`]s, expanding directory, `builtin:`,
+/// Compiles `--canon <path|glob>` patterns into [`GlobPattern`]s, expanding directory, `standard:`,
 /// `extended:`, and `inline:` prefixes.
 pub(crate) fn compile_canon_filter_globs(
     canon_patterns: &[String],
@@ -94,8 +95,8 @@ pub(crate) fn compile_canon_filter_globs(
             continue;
         }
         if let Some((realm_prefix, rest)) = trimmed
-            .strip_prefix("builtin:")
-            .map(|r| ("builtin:", r))
+            .strip_prefix("standard:")
+            .map(|r| ("standard:", r))
             .or_else(|| trimmed.strip_prefix("extended:").map(|r| ("extended:", r)))
         {
             let clean_rest = rest.trim_start_matches('/').trim_end_matches('/');

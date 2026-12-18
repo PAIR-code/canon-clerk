@@ -83,8 +83,8 @@ mod tests {
         let discovery = CaseloadDiscovery {
             target_files: vec!["src/app.rs".to_string()],
             candidate_canons: vec![
-                "builtin:test/rule-a".to_string(),
-                "builtin:test/rule-b".to_string(),
+                "standard:test/rule-a".to_string(),
+                "standard:test/rule-b".to_string(),
             ],
             ..CaseloadDiscovery::default()
         };
@@ -95,7 +95,7 @@ mod tests {
         let (intake, discovery) = sample_intake_and_discovery();
         let mut docket_cases = BTreeMap::new();
         docket_cases.insert(
-            "builtin:test/rule-a".to_string(),
+            "standard:test/rule-a".to_string(),
             CanonDocketAssessment {
                 colorability_summary: "docketed".to_string(),
                 colorability_score: 0.91,
@@ -103,7 +103,7 @@ mod tests {
             },
         );
         docket_cases.insert(
-            "builtin:test/rule-b".to_string(),
+            "standard:test/rule-b".to_string(),
             CanonDocketAssessment {
                 colorability_summary: "dismissed".to_string(),
                 colorability_score: 0.12,
@@ -111,7 +111,7 @@ mod tests {
             },
         );
         let exhibits = BTreeMap::from([(
-            "builtin:test/rule-a".to_string(),
+            "standard:test/rule-a".to_string(),
             vec![ExhibitAssessment {
                 file_path: "src/app.rs".to_string(),
                 admissibility_summary: "admitted".to_string(),
@@ -121,7 +121,7 @@ mod tests {
             }],
         )]);
         let vet_cases = BTreeMap::from([(
-            "builtin:test/rule-a".to_string(),
+            "standard:test/rule-a".to_string(),
             CanonVettingAssessment {
                 vetting_summary: "contested".to_string(),
                 vetting_score: 0.25,
@@ -146,20 +146,20 @@ mod tests {
             apprisal: None,
             docket: Some(CaseloadDocket {
                 cases: docket_cases,
-                active_docket: vec!["builtin:test/rule-a".to_string()],
+                active_docket: vec!["standard:test/rule-a".to_string()],
                 anomalies: Vec::new(),
                 threshold: None,
             }),
             evidence: Some(CaseloadEvidence {
                 exhibits,
-                active_cases: vec!["builtin:test/rule-a".to_string()],
+                active_cases: vec!["standard:test/rule-a".to_string()],
                 anomalies: Vec::new(),
                 threshold: None,
             }),
             vetting: Some(CaseloadVetting {
                 cases: vet_cases,
                 vetted_cases: vec![],
-                contested_cases: vec!["builtin:test/rule-a".to_string()],
+                contested_cases: vec!["standard:test/rule-a".to_string()],
                 threshold: None,
                 exception_threshold: None,
                 construct_present_threshold: None,
@@ -170,7 +170,7 @@ mod tests {
                 summary: "1 of 1 adjudicated case(s) failed.".to_string(),
                 threshold: None,
                 adjudications: vec![CanonAdjudication {
-                    canon_path: "builtin:test/rule-a".to_string(),
+                    canon_path: "standard:test/rule-a".to_string(),
                     compliance_summary: "Violates `rule-a` with <b>raw</b>.".to_string(),
                     compliance_score: 0.1,
                     status: VerdictStatus::Fail,
@@ -404,7 +404,7 @@ mod tests {
             let mut caseload = sample_caseload();
             caseload.vetting = None;
             let mut adjudications = vec![CanonAdjudication {
-                canon_path: "builtin:test/rule-fail".to_string(),
+                canon_path: "standard:test/rule-fail".to_string(),
                 compliance_summary: "Critical violation that must remain visible.".to_string(),
                 compliance_score: 0.05,
                 status: VerdictStatus::Fail,
@@ -413,7 +413,7 @@ mod tests {
             }];
             for i in 0..20 {
                 adjudications.push(CanonAdjudication {
-                    canon_path: format!("builtin:test/rule-pass-{i:02}"),
+                    canon_path: format!("standard:test/rule-pass-{i:02}"),
                     compliance_summary: "P".repeat(250),
                     compliance_score: 0.99,
                     status: VerdictStatus::Pass,
@@ -440,7 +440,7 @@ mod tests {
                 )
             );
             assert!(combined.contains("```mermaid\nflowchart LR"));
-            assert!(combined.contains("builtin:test/rule-fail"));
+            assert!(combined.contains("standard:test/rule-fail"));
             assert!(combined.contains("omitted to fit GitHub's 65,535-character limit"));
             // Mermaid fences and <details> tags remain strictly balanced.
             assert_eq!(combined.matches("```").count() % 2, 0);
@@ -456,7 +456,7 @@ mod tests {
             caseload.vetting = None;
             caseload.verdict = Some(CaseloadVerdict::from_adjudications(vec![
                 CanonAdjudication {
-                    canon_path: "builtin:test/giant-fail".to_string(),
+                    canon_path: "standard:test/giant-fail".to_string(),
                     compliance_summary: "X".repeat(4_000),
                     compliance_score: 0.01,
                     status: VerdictStatus::Fail,
@@ -475,7 +475,7 @@ mod tests {
             );
             let text = md.text.expect("compact failing trial rendered");
             assert!(text.chars().count() <= 600);
-            assert!(text.contains("builtin:test/giant-fail"));
+            assert!(text.contains("standard:test/giant-fail"));
             assert!(text.contains("*(truncated)*"));
             assert_eq!(
                 text.matches("<details").count(),
@@ -673,7 +673,7 @@ mod tests {
             let mut caseload = sample_caseload();
             if let Some(vetting) = caseload.vetting.as_mut() {
                 vetting.cases.insert(
-                    "builtin:test/rule-b".to_string(),
+                    "standard:test/rule-b".to_string(),
                     CanonVettingAssessment {
                         vetting_summary: "Cleared via construct absence.".to_string(),
                         vetting_score: 0.103,
@@ -686,7 +686,7 @@ mod tests {
                         contested_spans: Vec::new(),
                     },
                 );
-                if let Some(case) = vetting.cases.get_mut("builtin:test/rule-a") {
+                if let Some(case) = vetting.cases.get_mut("standard:test/rule-a") {
                     case.vetting_score = 0.25;
                     case.exception_claim_score = Some(0.85);
                     case.construct_present_score = Some(0.92);
@@ -702,7 +702,7 @@ mod tests {
             let rule_b = model
                 .canons
                 .iter()
-                .find(|c| c.canon_path == "builtin:test/rule-b")
+                .find(|c| c.canon_path == "standard:test/rule-b")
                 .expect("rule-b");
             assert_eq!(rule_b.vet_construct_present_score, Some(0.08));
             assert_eq!(rule_b.vet_exception_satisfied_score, None);
@@ -710,7 +710,7 @@ mod tests {
             let rule_a = model
                 .canons
                 .iter()
-                .find(|c| c.canon_path == "builtin:test/rule-a")
+                .find(|c| c.canon_path == "standard:test/rule-a")
                 .expect("rule-a");
             assert_eq!(rule_a.vet_construct_present_score, Some(0.92));
             assert_eq!(rule_a.vet_exception_satisfied_score, Some(0.96));
@@ -728,7 +728,7 @@ mod tests {
         fn test_html_report_renders_exception_legend_and_dual_vet_rows() {
             let mut caseload = sample_caseload();
             if let Some(vetting) = caseload.vetting.as_mut()
-                && let Some(case) = vetting.cases.get_mut("builtin:test/rule-a")
+                && let Some(case) = vetting.cases.get_mut("standard:test/rule-a")
             {
                 case.vetting_score = 0.92;
                 case.exception_claim_score = Some(0.88);
@@ -808,8 +808,8 @@ mod tests {
         #[test]
         fn test_report_folds_mixed_vet_clearance_and_applies_dual_trigger_precedence() {
             let mut caseload = sample_caseload();
-            let mixed_id = "builtin:test/rule-mixed".to_string();
-            let dual_id = "builtin:test/rule-dual".to_string();
+            let mixed_id = "standard:test/rule-mixed".to_string();
+            let dual_id = "standard:test/rule-dual".to_string();
             if let Some(disc) = caseload.discovery.as_mut() {
                 disc.candidate_canons.push(mixed_id.clone());
                 disc.candidate_canons.push(dual_id.clone());
@@ -899,10 +899,10 @@ mod tests {
         fn test_report_classifies_unverified_exception_cases() {
             let mut caseload = sample_caseload();
             let cases = [
-                ("builtin:test/exc-none", 0.90, Some(0.85), None),
-                ("builtin:test/exc-unsat", 0.90, Some(0.85), Some(0.40)),
+                ("standard:test/exc-none", 0.90, Some(0.85), None),
+                ("standard:test/exc-unsat", 0.90, Some(0.85), Some(0.40)),
                 (
-                    "builtin:test/exc-sat-contested",
+                    "standard:test/exc-sat-contested",
                     0.90,
                     Some(0.85),
                     Some(0.95),
@@ -1057,7 +1057,7 @@ mod tests {
                 .as_mut()
                 .expect("evidence")
                 .exhibits
-                .get_mut("builtin:test/rule-a")
+                .get_mut("standard:test/rule-a")
                 .expect("rule-a exhibits");
             list.push(ExhibitAssessment {
                 file_path: "src/absent.rs".to_string(),
@@ -1078,7 +1078,7 @@ mod tests {
                 .as_mut()
                 .expect("vetting")
                 .cases
-                .get_mut("builtin:test/rule-a")
+                .get_mut("standard:test/rule-a")
                 .expect("rule-a vetting");
             case.construct_present_score = Some(0.92);
             case.exception_satisfied_score = Some(0.10);
@@ -1158,7 +1158,7 @@ mod tests {
                 .as_mut()
                 .expect("evidence")
                 .exhibits
-                .get_mut("builtin:test/rule-a")
+                .get_mut("standard:test/rule-a")
                 .expect("rule-a exhibits")[0]
                 .chunks = vec![
                 crate::caseload::ExhibitChunkAssessment {
@@ -1241,10 +1241,12 @@ mod tests {
             let mut all_cleared = sample_caseload();
             let vetting = all_cleared.vetting.as_mut().expect("vetting");
             vetting.contested_cases.clear();
-            vetting.vetted_cases.push("builtin:test/rule-a".to_string());
+            vetting
+                .vetted_cases
+                .push("standard:test/rule-a".to_string());
             let case = vetting
                 .cases
-                .get_mut("builtin:test/rule-a")
+                .get_mut("standard:test/rule-a")
                 .expect("rule-a");
             case.vetting_score = 0.95;
             case.vetting_status = VettingStatus::Vetted;

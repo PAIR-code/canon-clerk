@@ -87,7 +87,7 @@ impl From<DiscoverError> for ValidateError {
 ///
 /// Strictly pure with zero filesystem or network I/O side effects.
 pub fn lint_canon_source(raw_content: &str, options: &ParseCanonOptions) -> ValidationResult {
-    lint_canon_source_with_catalog(raw_content, options, FileTypeCatalog::builtin())
+    lint_canon_source_with_catalog(raw_content, options, FileTypeCatalog::embedded())
 }
 
 /// Pure static linter that evaluates a single Canon Markdown document in-memory against a resolved
@@ -314,7 +314,7 @@ pub fn execute_validate_on_disk(
     let mut snapshot = WorkspaceSnapshot::from_disk(workspace_root, &[])?;
     snapshot.backfill_inline_canons(&discovery.inline_canons);
 
-    // Ensure any explicit candidate canon ref (builtin:* or workspace path) is loaded
+    // Ensure any explicit candidate canon ref (standard:*, extended:*, or workspace path) is loaded
     for canon_ref in &discovery.candidate_canons {
         snapshot.backfill_canon_ref(workspace_root, canon_ref);
     }
@@ -1116,7 +1116,7 @@ See also [external](https://example.com), [anchor](#local), and `[inline](docs/i
                 .with_canon_markdown(
                     "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\n---\nBuilt-in boolean CLI flags MUST use positive polarity.\n",
                     &ParseCanonOptions::with_source_ref(
-                        "builtin:cli/boolean-cli-flags-must-use-positive-polarity",
+                        "standard:cli/boolean-cli-flags-must-use-positive-polarity",
                     ),
                 );
             let caseload = Caseload::new().with_discovery(CaseloadDiscovery {
@@ -1125,7 +1125,7 @@ See also [external](https://example.com), [anchor](#local), and `[inline](docs/i
                 policy_files: Vec::new(),
                 candidate_canons: vec![
                     ".canons/boolean-cli-flags-must-use-positive-polarity.md".to_string(),
-                    "builtin:cli/boolean-cli-flags-must-use-positive-polarity".to_string(),
+                    "standard:cli/boolean-cli-flags-must-use-positive-polarity".to_string(),
                 ],
                 active_exhibits: ActiveExhibits::default(),
                 triggers_join: BTreeMap::new(),

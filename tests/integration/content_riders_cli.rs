@@ -115,7 +115,7 @@ diff --git a/scripts/helper b/scripts/helper
     let diff_arg = diff_path.to_str().expect("utf8 diff path");
     let discover_caseload = run_stage(&[
         "discover",
-        "--no-builtins",
+        "--no-standard-canons",
         "--canon",
         ".canons/rust-tests-only.canon.md",
         "--canon",
@@ -126,7 +126,7 @@ diff --git a/scripts/helper b/scripts/helper
     ]);
     let audit_caseload = run_stage(&[
         "audit",
-        "--no-builtins",
+        "--no-standard-canons",
         "--canon",
         ".canons/rust-tests-only.canon.md",
         "--canon",

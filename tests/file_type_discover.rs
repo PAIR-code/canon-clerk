@@ -72,7 +72,7 @@ mod discover_parity {
 
         let disc = execute_discover(
             &DiscoverOptions {
-                include_builtins: false,
+                include_standard_canons: false,
                 ..DiscoverOptions::default()
             },
             Caseload::new().with_intake(CaseloadIntake {
@@ -176,7 +176,7 @@ mod discover_parity {
 
         let disc = execute_discover(
             &DiscoverOptions {
-                include_builtins: false,
+                include_standard_canons: false,
                 ..DiscoverOptions::default()
             },
             Caseload::new().with_intake(CaseloadIntake {
@@ -252,7 +252,7 @@ mod discover_parity {
 
         let result = execute_discover(
             &DiscoverOptions {
-                include_builtins: false,
+                include_standard_canons: false,
                 ..DiscoverOptions::default()
             },
             Caseload::new().with_intake(CaseloadIntake {

@@ -291,7 +291,7 @@ mod tests {
             canons: vec![
                 // Intentionally unsorted by canon_path (descending score order)
                 sample_canon(
-                    "builtin:z/rule-z",
+                    "standard:z/rule-z",
                     "rule-z",
                     1.0,
                     vec![
@@ -313,8 +313,8 @@ mod tests {
                         },
                     ],
                 ),
-                sample_canon("builtin:m/rule-m", "rule-m", 0.5, Vec::new()),
-                sample_canon("builtin:a/rule-a", "rule-a", 0.0, Vec::new()),
+                sample_canon("standard:m/rule-m", "rule-m", 0.5, Vec::new()),
+                sample_canon("standard:a/rule-a", "rule-a", 0.0, Vec::new()),
             ],
             telemetry: None,
         }
@@ -396,19 +396,20 @@ mod tests {
     }
 
     fn dual_vet_sample_model() -> ReportModel {
-        let mut pass_canon = sample_canon("builtin:a/pass-rule", "pass-rule", 0.9, Vec::new());
+        let mut pass_canon = sample_canon("standard:a/pass-rule", "pass-rule", 0.9, Vec::new());
         pass_canon.vet_score = Some(0.95);
         pass_canon.vet_exception_score = Some(0.05);
         pass_canon.vetted = Some(true);
 
-        let mut exc_canon = sample_canon("builtin:b/exc-rule", "exc-rule", 0.9, Vec::new());
+        let mut exc_canon = sample_canon("standard:b/exc-rule", "exc-rule", 0.9, Vec::new());
         exc_canon.vet_score = Some(0.914);
         exc_canon.vet_exception_score = Some(0.880);
         exc_canon.vetted = Some(false);
         exc_canon.audit_score = Some(0.92);
         exc_canon.audit_status = Some(VerdictStatus::Pass);
 
-        let mut contested_canon = sample_canon("builtin:c/fail-rule", "fail-rule", 0.9, Vec::new());
+        let mut contested_canon =
+            sample_canon("standard:c/fail-rule", "fail-rule", 0.9, Vec::new());
         contested_canon.vet_score = Some(0.30);
         contested_canon.vet_exception_score = Some(0.85);
         contested_canon.vetted = Some(false);
@@ -493,7 +494,7 @@ mod tests {
 
     #[test]
     fn test_polarization_keeps_single_vet_row_when_no_exception_scores() {
-        let mut canon = sample_canon("builtin:a/direct-only", "direct-only", 0.9, Vec::new());
+        let mut canon = sample_canon("standard:a/direct-only", "direct-only", 0.9, Vec::new());
         canon.vet_score = Some(0.85);
         canon.vet_exception_score = None;
         canon.vetted = Some(true);
@@ -525,7 +526,7 @@ mod tests {
 
     fn multi_gate_vet_sample_model() -> ReportModel {
         let mut absent_canon =
-            sample_canon("builtin:a/absent-rule", "absent-rule", 0.9, Vec::new());
+            sample_canon("standard:a/absent-rule", "absent-rule", 0.9, Vec::new());
         absent_canon.vet_score = Some(0.103);
         absent_canon.vet_exception_score = Some(0.040);
         absent_canon.vet_construct_present_score = Some(0.080);
@@ -533,7 +534,7 @@ mod tests {
         absent_canon.vetted = Some(true);
 
         let mut exc_sat_canon =
-            sample_canon("builtin:b/exc-sat-rule", "exc-sat-rule", 0.9, Vec::new());
+            sample_canon("standard:b/exc-sat-rule", "exc-sat-rule", 0.9, Vec::new());
         exc_sat_canon.vet_score = Some(0.250);
         exc_sat_canon.vet_exception_score = Some(0.850);
         exc_sat_canon.vet_construct_present_score = Some(0.920);
@@ -541,7 +542,7 @@ mod tests {
         exc_sat_canon.vetted = Some(true);
 
         let mut contested_canon = sample_canon(
-            "builtin:c/contested-rule",
+            "standard:c/contested-rule",
             "contested-rule",
             0.9,
             Vec::new(),

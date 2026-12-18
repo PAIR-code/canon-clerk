@@ -15,18 +15,19 @@ set -e
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Deterministically enforces builtins/, extended/, and .canons/ directory hygiene,
+# Deterministically enforces canons/ (standard/ and extended/) and .canons/ directory hygiene,
 # disjoint domain allowlists, controlled tags vocabulary, internal tag coupling,
 # and README.md domain parity.
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
-BUILTINS_DIR="$REPO_ROOT/builtins"
-EXTENDED_DIR="$REPO_ROOT/extended"
-CANONS_DIR="$REPO_ROOT/.canons"
+EMBEDDED_ROOT="$REPO_ROOT/canons"
+STANDARD_DIR="$EMBEDDED_ROOT/standard"
+EXTENDED_DIR="$EMBEDDED_ROOT/extended"
+LOCAL_CANONS_DIR="$REPO_ROOT/.canons"
 README_FILE="$REPO_ROOT/README.md"
 
-# Canonical allowlist of default-on builtins/<domain>/ directories (1-to-1 with builtin:<domain>/<slug>)
-ALLOWED_BUILTIN_DOMAINS="
+# Canonical allowlist of default-on canons/standard/<domain>/ directories (1-to-1 with standard:<domain>/<slug>)
+ALLOWED_STANDARD_DOMAINS="
 agent-orientation
 agent-skills
 api-design
@@ -48,7 +49,7 @@ testing
 versioning
 "
 
-# Canonical allowlist of opt-in extended/<domain>/ directories (1-to-1 with extended:<domain>/<slug>)
+# Canonical allowlist of opt-in canons/extended/<domain>/ directories (1-to-1 with extended:<domain>/<slug>)
 ALLOWED_EXTENDED_DOMAINS="
 agent-scripts
 conventional-commits
@@ -64,7 +65,7 @@ monorepo
 typescript
 "
 
-ALLOWED_TAGS="$ALLOWED_BUILTIN_DOMAINS
+ALLOWED_TAGS="$ALLOWED_STANDARD_DOMAINS
 $ALLOWED_EXTENDED_DOMAINS
 internal
 $ALLOWED_CROSS_TAGS"
@@ -130,25 +131,64 @@ extract_tags() {
     ' "$1"
 }
 
-if [ ! -d "$BUILTINS_DIR" ]; then
-    echo "FAIL: builtins/ directory does not exist at $BUILTINS_DIR" >&2
+if [ ! -d "$EMBEDDED_ROOT" ]; then
+    echo "FAIL: canons/ directory does not exist at $EMBEDDED_ROOT" >&2
+    exit 1
+fi
+
+if [ ! -d "$STANDARD_DIR" ]; then
+    echo "FAIL: canons/standard/ directory does not exist at $STANDARD_DIR" >&2
     exit 1
 fi
 
 if [ ! -d "$EXTENDED_DIR" ]; then
-    echo "FAIL: extended/ directory does not exist at $EXTENDED_DIR" >&2
+    echo "FAIL: canons/extended/ directory does not exist at $EXTENDED_DIR" >&2
     exit 1
 fi
 
-if [ ! -d "$CANONS_DIR" ]; then
-    echo "FAIL: .canons/ directory does not exist at $CANONS_DIR" >&2
+if [ ! -f "$EMBEDDED_ROOT/file-types.yaml" ]; then
+    echo "FAIL: canons/file-types.yaml does not exist at $EMBEDDED_ROOT/file-types.yaml" >&2
     exit 1
 fi
 
-# 0. Verify builtins/ and extended/ domain allowlists are strictly disjoint (SPEC.md §3.1)
-for dir in $ALLOWED_BUILTIN_DOMAINS; do
+if [ ! -d "$LOCAL_CANONS_DIR" ]; then
+    echo "FAIL: .canons/ directory does not exist at $LOCAL_CANONS_DIR" >&2
+    exit 1
+fi
+
+# 0a. Verify top-level canons/ contains only standard/, extended/, file-types.yaml, and optional README.md
+for entry in "$EMBEDDED_ROOT"/* "$EMBEDDED_ROOT"/.*; do
+    base="$(basename "$entry")"
+    case "$base" in
+        .|..|'*'|'.*') continue ;;
+    esac
+    if [ ! -e "$entry" ]; then
+        continue
+    fi
+    case "$base" in
+        standard|extended)
+            if [ ! -d "$entry" ]; then
+                echo "FAIL: canons/$base must be a directory" >&2
+                FAILED=1
+            fi
+            ;;
+        file-types.yaml|README.md)
+            if [ ! -f "$entry" ]; then
+                echo "FAIL: canons/$base must be a regular file" >&2
+                FAILED=1
+            fi
+            ;;
+        *)
+            echo "FAIL: Unexpected entry canons/$base (expected standard/, extended/, file-types.yaml, or README.md)" >&2
+            FAILED=1
+            ;;
+    esac
+done
+
+# 0b. Verify canons/standard/ and canons/extended/ domain allowlists are strictly disjoint (SPEC.md §3.1)
+for dir in $ALLOWED_STANDARD_DOMAINS; do
     if in_list "$dir" "$ALLOWED_EXTENDED_DOMAINS"; then
-        echo "FAIL: Domain '$dir' appears in both ALLOWED_BUILTIN_DOMAINS and ALLOWED_EXTENDED_DOMAINS (domains must be disjoint)" >&2
+        echo "FAIL: Domain '$dir' appears in both ALLOWED_STANDARD_DOMAINS and ALLOWED_EXTENDED_DOMAINS (domains must be disjoint)" >&2
         FAILED=1
     fi
 done
@@ -157,9 +197,8 @@ check_embedded_realm() {
     realm_dir="$1"
     realm_name="$2"
     allowed_domains="$3"
-    allow_file_types="$4"
 
-    # 1. Check realm root contains only allowlisted domain directories (and optional file-types.yaml for builtins/)
+    # 1. Check realm root contains only allowlisted domain directories
     for entry in "$realm_dir"/* "$realm_dir"/.*; do
         base="$(basename "$entry")"
         case "$base" in
@@ -169,9 +208,6 @@ check_embedded_realm() {
             continue
         fi
         if [ ! -d "$entry" ]; then
-            if [ "$allow_file_types" = "1" ] && [ "$base" = "file-types.yaml" ] && [ -f "$entry" ]; then
-                continue
-            fi
             echo "FAIL: Stray file at $realm_name/$base (only allowlisted domain directories are permitted)" >&2
             FAILED=1
             continue
@@ -262,12 +298,12 @@ check_embedded_realm() {
     done
 }
 
-check_embedded_realm "$BUILTINS_DIR" "builtins" "$ALLOWED_BUILTIN_DOMAINS" "1"
-check_embedded_realm "$EXTENDED_DIR" "extended" "$ALLOWED_EXTENDED_DOMAINS" "0"
+check_embedded_realm "$STANDARD_DIR" "canons/standard" "$ALLOWED_STANDARD_DOMAINS"
+check_embedded_realm "$EXTENDED_DIR" "canons/extended" "$ALLOWED_EXTENDED_DOMAINS"
 
 # 4. Verify .canons/ is flat (repo-local dogfood canons + optional README.md/policy-chains.yaml/file-types.yaml) and every canon carries 'internal'
 local_canon_count=0
-for entry in "$CANONS_DIR"/* "$CANONS_DIR"/.*; do
+for entry in "$LOCAL_CANONS_DIR"/* "$LOCAL_CANONS_DIR"/.*; do
     base="$(basename "$entry")"
     case "$base" in
         .|..|'*'|'.*') continue ;;
@@ -276,7 +312,7 @@ for entry in "$CANONS_DIR"/* "$CANONS_DIR"/.*; do
         continue
     fi
     if [ -d "$entry" ]; then
-        echo "FAIL: Subdirectory .canons/$base/ is forbidden (repo-local canons must reside flat under .canons/, exportable domains under builtins/ or extended/)" >&2
+        echo "FAIL: Subdirectory .canons/$base/ is forbidden (repo-local canons must reside flat under .canons/, exportable domains under canons/standard/ or canons/extended/)" >&2
         FAILED=1
         continue
     fi
@@ -323,18 +359,18 @@ if [ "$local_canon_count" -eq 0 ]; then
     FAILED=1
 fi
 
-# 5. Verify README.md corpus table domain-set parity against builtins/ and extended/
+# 5. Verify README.md corpus table domain-set parity against canons/standard/ and canons/extended/
 if [ ! -f "$README_FILE" ]; then
     echo "FAIL: README.md not found at $README_FILE" >&2
     FAILED=1
 else
-    readme_builtin_dirs="$(awk '
+    readme_standard_dirs="$(awk '
         /^## The Canon Corpus/ { in_section = 1; next }
         in_section && /^## / { exit }
         in_section && /^\|/ {
             line = $0
-            while (match(line, /\(builtins\/[a-z0-9-]+\/\)/)) {
-                tok = substr(line, RSTART + 10, RLENGTH - 12)
+            while (match(line, /\(canons\/standard\/[a-z0-9-]+\/\)/)) {
+                tok = substr(line, RSTART + 17, RLENGTH - 19)
                 print tok
                 line = substr(line, RSTART + RLENGTH)
             }
@@ -346,38 +382,38 @@ else
         in_section && /^## / { exit }
         in_section && /^\|/ {
             line = $0
-            while (match(line, /\(extended\/[a-z0-9-]+\/\)/)) {
-                tok = substr(line, RSTART + 10, RLENGTH - 12)
+            while (match(line, /\(canons\/extended\/[a-z0-9-]+\/\)/)) {
+                tok = substr(line, RSTART + 17, RLENGTH - 19)
                 print tok
                 line = substr(line, RSTART + RLENGTH)
             }
         }
     ' "$README_FILE" | sort -u)"
 
-    for dir in $ALLOWED_BUILTIN_DOMAINS; do
-        if ! in_list "$dir" "$readme_builtin_dirs"; then
-            echo "FAIL: README.md corpus table is missing domain 'builtins/$dir/'" >&2
+    for dir in $ALLOWED_STANDARD_DOMAINS; do
+        if ! in_list "$dir" "$readme_standard_dirs"; then
+            echo "FAIL: README.md corpus table is missing domain 'canons/standard/$dir/'" >&2
             FAILED=1
         fi
     done
 
-    for rdir in $readme_builtin_dirs; do
-        if ! in_list "$rdir" "$ALLOWED_BUILTIN_DOMAINS"; then
-            echo "FAIL: README.md corpus table lists unregistered domain 'builtins/$rdir/'" >&2
+    for rdir in $readme_standard_dirs; do
+        if ! in_list "$rdir" "$ALLOWED_STANDARD_DOMAINS"; then
+            echo "FAIL: README.md corpus table lists unregistered domain 'canons/standard/$rdir/'" >&2
             FAILED=1
         fi
     done
 
     for dir in $ALLOWED_EXTENDED_DOMAINS; do
         if ! in_list "$dir" "$readme_extended_dirs"; then
-            echo "FAIL: README.md corpus table is missing domain 'extended/$dir/'" >&2
+            echo "FAIL: README.md corpus table is missing domain 'canons/extended/$dir/'" >&2
             FAILED=1
         fi
     done
 
     for rdir in $readme_extended_dirs; do
         if ! in_list "$rdir" "$ALLOWED_EXTENDED_DOMAINS"; then
-            echo "FAIL: README.md corpus table lists unregistered domain 'extended/$rdir/'" >&2
+            echo "FAIL: README.md corpus table lists unregistered domain 'canons/extended/$rdir/'" >&2
             FAILED=1
         fi
     done
@@ -389,5 +425,5 @@ if [ "$FAILED" -ne 0 ]; then
     exit 1
 fi
 
-echo "Canon corpus taxonomy check passed: $CHECKED canon(s) across $(printf '%s\n' "$ALLOWED_BUILTIN_DOMAINS" | grep -c '[^[:space:]]') builtin domain(s), $(printf '%s\n' "$ALLOWED_EXTENDED_DOMAINS" | grep -c '[^[:space:]]') extended domain(s), and .canons/."
+echo "Canon corpus taxonomy check passed: $CHECKED canon(s) across $(printf '%s\n' "$ALLOWED_STANDARD_DOMAINS" | grep -c '[^[:space:]]') standard domain(s), $(printf '%s\n' "$ALLOWED_EXTENDED_DOMAINS" | grep -c '[^[:space:]]') extended domain(s), and .canons/."
 exit 0

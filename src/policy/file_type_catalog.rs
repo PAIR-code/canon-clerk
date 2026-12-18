@@ -27,16 +27,16 @@ use std::fmt;
 use std::path::Path;
 use std::sync::LazyLock;
 
-/// Embedded built-in `file-type:` catalog (`builtins/file-types.yaml`), immutable at runtime.
-pub const BUILTIN_FILE_TYPES_YAML: &str = include_str!("../../builtins/file-types.yaml");
+/// Embedded base `file-type:` catalog (`canons/file-types.yaml`), immutable at runtime.
+pub const EMBEDDED_FILE_TYPES_YAML: &str = include_str!("../../canons/file-types.yaml");
 
 #[allow(
     clippy::expect_used,
-    reason = "embedded builtins/file-types.yaml is a compile-time constant verified by unit tests"
+    reason = "embedded canons/file-types.yaml is a compile-time constant verified by unit tests"
 )]
-static BUILTIN_CATALOG: LazyLock<FileTypeCatalog> = LazyLock::new(|| {
-    FileTypeCatalog::parse(BUILTIN_FILE_TYPES_YAML)
-        .expect("embedded builtins/file-types.yaml must be valid and acyclic")
+static EMBEDDED_CATALOG: LazyLock<FileTypeCatalog> = LazyLock::new(|| {
+    FileTypeCatalog::parse(EMBEDDED_FILE_TYPES_YAML)
+        .expect("embedded canons/file-types.yaml must be valid and acyclic")
 });
 
 /// Errors encountered while parsing or validating a `file-types.yaml` catalog.
@@ -165,9 +165,9 @@ pub struct FileTypeCatalog {
 }
 
 impl FileTypeCatalog {
-    /// Returns the immutable, build-time embedded built-in `file-type:` catalog.
-    pub fn builtin() -> &'static Self {
-        &BUILTIN_CATALOG
+    /// Returns the immutable, build-time embedded base `file-type:` catalog.
+    pub fn embedded() -> &'static Self {
+        &EMBEDDED_CATALOG
     }
 
     /// Parses, validates, and compiles a `file-types.yaml` document.

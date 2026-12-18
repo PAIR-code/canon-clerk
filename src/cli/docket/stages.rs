@@ -104,7 +104,7 @@ pub(super) fn resolve_docket_discover(
     let discover_opts = DiscoverOptions {
         all_canons: canons.all_canons,
         canon_patterns: canons.canon.clone(),
-        include_builtins: canons.include_builtins(),
+        include_standard_canons: canons.include_standard_canons(),
         include_workspace_canons: canons.include_workspace_canons(),
         inline_canons: inline_canons.clone(),
     };

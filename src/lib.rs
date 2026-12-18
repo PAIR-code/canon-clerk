@@ -18,7 +18,6 @@ pub mod admit;
 pub mod apprise;
 pub mod audit;
 pub mod bench;
-pub mod builtin;
 pub mod canon;
 pub mod caseload;
 pub mod classify;
@@ -27,6 +26,7 @@ mod concurrency;
 pub mod configure;
 pub mod discover;
 pub mod docket;
+pub mod embedded;
 pub mod github;
 pub mod intake;
 pub mod policy;
@@ -61,10 +61,6 @@ pub use bench::{
     SubjectObservation, TrialSummary, execute_consistency_bench,
     execute_consistency_bench_observed, render_consistency_markdown, run_consistency_bench_cli,
     run_consistency_bench_hermetic,
-};
-pub use builtin::{
-    BUILTIN_CANONS, BuiltinCanon, EXTENDED_CANONS, builtin_canons, extended_canons,
-    find_builtin_canon, find_extended_canon,
 };
 pub use canon::{
     Canon, CanonBody, CanonMetadata, CanonParseError, CanonScope, CanonSourceInfo, CanonSourceKind,
@@ -149,6 +145,10 @@ pub use discover::{
 pub use docket::{
     DEFAULT_DOCKET_MAX_CONCURRENT_CALLS, DEFAULT_DOCKET_THRESHOLD, DocketError, DocketOptions,
     ENV_DOCKET_BATCH_SIZE, ENV_DOCKET_CONCURRENCY, ENV_DOCKET_THRESHOLD, execute_docket,
+};
+pub use embedded::{
+    EXTENDED_CANONS, EmbeddedCanon, STANDARD_CANONS, extended_canons, find_extended_canon,
+    find_standard_canon, standard_canons,
 };
 pub use github::{
     CheckRunConclusion, CheckRunPublisher, CheckRunReport, DEFAULT_GITHUB_API_TIMEOUT_MS,

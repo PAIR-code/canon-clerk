@@ -129,7 +129,7 @@ error: Prospective apprisal requires a non-empty design intent (`--intent <TEXT>
         target paths / `--canon <PATH|GLOB>`), or supply `--caseload <PATH|->` with `.intake.intent` populated.
 ```
 
-When non-empty design intent is supplied without an explicit target scope (`TARGETS`, `-`, `--diff`, `--all-targets`) or pre-populated upstream `.discovery`, `apprise` automatically resolves discovery in `all-canons` mode (still honoring explicit canon filters such as `--canon <PATH|GLOB>`, `--no-builtins`, or `--canon-name`). The resolved `all-canons` discovery mode is surfaced transparently in the `stylish` Pipeline Funnel Receipt and in `.discovery.mode` (`"all-canons"`) in JSON output.
+When non-empty design intent is supplied without an explicit target scope (`TARGETS`, `-`, `--diff`, `--all-targets`) or pre-populated upstream `.discovery`, `apprise` automatically resolves discovery in `all-canons` mode (still honoring explicit canon filters such as `--canon <PATH|GLOB>`, `--no-standard-canons`, or `--canon-name`). The resolved `all-canons` discovery mode is surfaced transparently in the `stylish` Pipeline Funnel Receipt and in `.discovery.mode` (`"all-canons"`) in JSON output.
 
 When discovery matches zero candidate canons, the command attaches an empty `.apprisal` record (`assessments: {}`) and short-circuits cleanly with exit code `0` without invoking `validate` or requiring provider credentials (`GEMINI_API_KEY`).
 
