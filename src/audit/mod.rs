@@ -1450,18 +1450,28 @@ mod tests {
             .expect("default audit succeeds");
             let reqs = capture_provider.audit_requests.lock().unwrap();
             assert!(
+                reqs.len() >= 2,
+                "expected multiple audit slices, got {}",
+                reqs.len()
+            );
+            assert!(
                 reqs.iter()
                     .all(|r| r.thinking_level == Some(ThinkingLevel::Low)
                         && r.reasoning_budget.is_none()
                         && r.timeout_ms == 60_000)
             );
-            assert!(
-                reqs[0]
-                    .call_label
-                    .as_deref()
-                    .unwrap_or_default()
-                    .contains("[slice 1/")
-            );
+            let total = reqs.len();
+            let labels: Vec<&str> = reqs
+                .iter()
+                .map(|r| r.call_label.as_deref().unwrap_or_default())
+                .collect();
+            for slice_idx in 1..=total {
+                let needle = format!("[slice {slice_idx}/{total}]");
+                assert!(
+                    labels.iter().any(|label| label.contains(&needle)),
+                    "expected a request labeled {needle}, got {labels:?}"
+                );
+            }
             drop(reqs);
 
             // Multi-slice timeout error identifies both canon_ref and slice k/N.
