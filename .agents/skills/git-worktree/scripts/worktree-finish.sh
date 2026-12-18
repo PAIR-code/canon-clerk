@@ -153,13 +153,27 @@ fi
 TARGET="${TARGET%/}"
 
 BRANCH=""
+REMOTE_BRANCH=""
 WORKTREE_PATH=""
+IS_NUMERIC_TARGET=false
+WORKTREE_REMOVED=false
+LOCAL_BRANCH_REMOVED=false
+REMOTE_BRANCH_REMOVED=false
+
+reject_protected_branch() {
+  CANDIDATE="$1"
+  if [ "$CANDIDATE" = "main" ] || [ "$CANDIDATE" = "master" ]; then
+    echo "Error: Refusing to finish or delete protected branch '${TARGET}'. Run 'git worktree list' and pass a feature branch or worktree to '$0 <branch-or-worktree>'." >&2
+    exit 1
+  fi
+}
 
 # Check if TARGET is an issue number (e.g. '13')
 case "$TARGET" in
   ''|*[!0-9]*)
     ;;
   *)
+    IS_NUMERIC_TARGET=true
     MATCHED_BRANCH="$(git for-each-ref --format='%(refname:short)' refs/heads/ | grep "^${TARGET}-" | head -n 1 || true)"
     if [ -n "$MATCHED_BRANCH" ]; then
       BRANCH="$MATCHED_BRANCH"
@@ -179,10 +193,8 @@ if [ -z "$BRANCH" ]; then
 fi
 
 # Protect primary branches
-if [ "$BRANCH" = "main" ] || [ "$BRANCH" = "master" ] || [ "$TARGET" = "main" ] || [ "$TARGET" = "master" ]; then
-  echo "Error: Refusing to finish or delete protected branch '${TARGET}'. Run 'git worktree list' and pass a feature branch or worktree to '$0 <branch-or-worktree>'." >&2
-  exit 1
-fi
+reject_protected_branch "$BRANCH"
+reject_protected_branch "$TARGET"
 
 # Find worktree path for this branch
 if [ -n "$BRANCH" ]; then
@@ -208,6 +220,25 @@ if [ -z "$BRANCH" ] && [ -n "$WORKTREE_PATH" ]; then
     match_wt && $1 == "branch" { sub("refs/heads/", "", $2); print $2; exit }
     /^$/ { match_wt = 0 }
   ')"
+  reject_protected_branch "$BRANCH"
+fi
+
+# Determine candidate remote branch name so retries after local removal remain idempotent
+if [ -n "$BRANCH" ]; then
+  REMOTE_BRANCH="$BRANCH"
+elif [ "$IS_NUMERIC_TARGET" = false ] && [ -n "$TARGET" ]; then
+  case "$TARGET" in
+    /*|./*|../*)
+      CANDIDATE_REMOTE="$(basename "$TARGET")"
+      ;;
+    *)
+      CANDIDATE_REMOTE="$TARGET"
+      ;;
+  esac
+  reject_protected_branch "$CANDIDATE_REMOTE"
+  if git check-ref-format --branch "$CANDIDATE_REMOTE" >/dev/null 2>&1; then
+    REMOTE_BRANCH="$CANDIDATE_REMOTE"
+  fi
 fi
 
 CURRENT_PWD="$(pwd -P)"
@@ -231,39 +262,90 @@ if [ -n "$WORKTREE_PATH" ] && [ -d "$WORKTREE_PATH" ]; then
       exit 1
     fi
   fi
+  WORKTREE_REMOVED=true
 fi
 
 # 2. Force delete local branch
 if [ -n "$BRANCH" ] && git rev-parse --verify --quiet "refs/heads/${BRANCH}" >/dev/null 2>&1; then
   run_shunted_stderr branch-delete git -C "$CONTAINER_ROOT" branch -D "$BRANCH"
+  LOCAL_BRANCH_REMOVED=true
 fi
 
 # 3. Delete remote branch on origin if it exists (fail non-zero on remote error unless --offline)
-if [ -n "$BRANCH" ] && git remote | grep -q '^origin$'; then
-  if [ "$OFFLINE" = true ]; then
-    echo "Warning: Running in --offline mode; skipping remote branch deletion on 'origin' for '${BRANCH}'." >&2
-  else
-    ACTIVE_TMP="$(mktemp /tmp/worktree-finish-ls-remote.XXXXXX)"
-    echo_cmd git ls-remote --heads origin "$BRANCH"
-    set +e
-    git ls-remote --heads origin "$BRANCH" > "$ACTIVE_TMP" 2>&1
-    LS_RC=$?
-    set -e
-    if [ "$LS_RC" -ne 0 ]; then
-      flush_shunted_stderr "$ACTIVE_TMP" ls-remote
-      echo "Error: Failed to query remote branch '${BRANCH}' on 'origin'. Check network/SSH access and run 'git push origin --delete ${BRANCH}', or re-run '$0 --offline ${TARGET}' to skip remote deletion." >&2
-      exit "$LS_RC"
+REMOTES="$(git -C "$CONTAINER_ROOT" remote)"
+HAS_ORIGIN=false
+case "
+${REMOTES}
+" in
+  *"
+origin
+"*)
+    HAS_ORIGIN=true
+    ;;
+esac
+if [ "$HAS_ORIGIN" = true ]; then
+  if [ -n "$REMOTE_BRANCH" ]; then
+    if [ "$OFFLINE" = true ]; then
+      echo "Warning: Running in --offline mode; skipping remote branch deletion on 'origin' for '${REMOTE_BRANCH}'." >&2
+    else
+      ACTIVE_TMP="$(mktemp /tmp/worktree-finish-ls-remote.XXXXXX)"
+      echo_cmd git -C "$CONTAINER_ROOT" ls-remote --heads origin "$REMOTE_BRANCH"
+      set +e
+      git -C "$CONTAINER_ROOT" ls-remote --heads origin "$REMOTE_BRANCH" > "$ACTIVE_TMP" 2>&1
+      LS_RC=$?
+      set -e
+      if [ "$LS_RC" -ne 0 ]; then
+        flush_shunted_stderr "$ACTIVE_TMP" ls-remote
+        echo "Error: Failed to query remote branch '${REMOTE_BRANCH}' on 'origin'. Check network/SSH access and run 'git push origin --delete ${REMOTE_BRANCH}', or re-run '$0 --offline ${TARGET}' to skip remote deletion." >&2
+        exit "$LS_RC"
+      fi
+      REMOTE_PRESENT=false
+      if awk -v ref="refs/heads/${REMOTE_BRANCH}" '$2 == ref { found = 1 } END { exit (found ? 0 : 1) }' "$ACTIVE_TMP"; then
+        REMOTE_PRESENT=true
+      fi
+      rm -f "$ACTIVE_TMP"
+      ACTIVE_TMP=""
+      if [ "$REMOTE_PRESENT" = true ]; then
+        if ! run_shunted_stderr push-delete git -C "$CONTAINER_ROOT" push origin --delete "$REMOTE_BRANCH"; then
+          echo "Error: Failed to delete remote branch '${REMOTE_BRANCH}' on 'origin'. Check network/SSH access and run 'git push origin --delete ${REMOTE_BRANCH}'." >&2
+          exit 1
+        fi
+        REMOTE_BRANCH_REMOVED=true
+      fi
     fi
-    REMOTE_PRESENT=false
-    if grep -Fq "refs/heads/${BRANCH}" "$ACTIVE_TMP"; then
-      REMOTE_PRESENT=true
-    fi
-    rm -f "$ACTIVE_TMP"
-    ACTIVE_TMP=""
-    if [ "$REMOTE_PRESENT" = true ]; then
-      if ! run_shunted_stderr push-delete git push origin --delete "$BRANCH"; then
-        echo "Error: Failed to delete remote branch '${BRANCH}' on 'origin'. Check network/SSH access and run 'git push origin --delete ${BRANCH}'." >&2
-        exit 1
+  elif [ "$IS_NUMERIC_TARGET" = true ]; then
+    if [ "$OFFLINE" = true ]; then
+      echo "Warning: Running in --offline mode; skipping remote branch lookup on 'origin' for issue '${TARGET}'." >&2
+    else
+      ACTIVE_TMP="$(mktemp /tmp/worktree-finish-ls-remote.XXXXXX)"
+      echo_cmd git -C "$CONTAINER_ROOT" ls-remote --heads origin "${TARGET}-*"
+      set +e
+      git -C "$CONTAINER_ROOT" ls-remote --heads origin "${TARGET}-*" > "$ACTIVE_TMP" 2>&1
+      LS_RC=$?
+      set -e
+      if [ "$LS_RC" -ne 0 ]; then
+        flush_shunted_stderr "$ACTIVE_TMP" ls-remote
+        echo "Error: Failed to query remote branches matching '${TARGET}-*' on 'origin'. Check network/SSH access or re-run '$0 --offline ${TARGET}' to skip remote deletion." >&2
+        exit "$LS_RC"
+      fi
+      MATCHED_REMOTES="$(awk '$2 ~ /^refs\/heads\// { sub(/^refs\/heads\//, "", $2); print $2 }' "$ACTIVE_TMP")"
+      rm -f "$ACTIVE_TMP"
+      ACTIVE_TMP=""
+      if [ -n "$MATCHED_REMOTES" ]; then
+        MATCH_COUNT="$(printf '%s\n' "$MATCHED_REMOTES" | wc -l | tr -d ' ')"
+        if [ "$MATCH_COUNT" -gt 1 ]; then
+          echo "Error: Multiple remote branches on 'origin' match '${TARGET}-*':" >&2
+          printf '%s\n' "$MATCHED_REMOTES" >&2
+          echo "Re-run '$0 <branch-name>' with the exact branch name." >&2
+          exit 1
+        fi
+        REMOTE_BRANCH="$MATCHED_REMOTES"
+        reject_protected_branch "$REMOTE_BRANCH"
+        if ! run_shunted_stderr push-delete git -C "$CONTAINER_ROOT" push origin --delete "$REMOTE_BRANCH"; then
+          echo "Error: Failed to delete remote branch '${REMOTE_BRANCH}' on 'origin'. Check network/SSH access and run 'git push origin --delete ${REMOTE_BRANCH}'." >&2
+          exit 1
+        fi
+        REMOTE_BRANCH_REMOVED=true
       fi
     fi
   fi
@@ -272,9 +354,9 @@ fi
 # 4. Prune worktrees
 run_shunted_stderr prune git -C "$CONTAINER_ROOT" worktree prune
 
-if [ -n "$BRANCH" ]; then
-  echo "removed-branch: ${BRANCH}"
+if [ "$LOCAL_BRANCH_REMOVED" = true ] || [ "$REMOTE_BRANCH_REMOVED" = true ]; then
+  echo "removed-branch: ${BRANCH:-$REMOTE_BRANCH}"
 fi
-if [ -n "$WORKTREE_PATH" ]; then
+if [ "$WORKTREE_REMOVED" = true ]; then
   echo "removed-worktree: ${WORKTREE_PATH}"
 fi
