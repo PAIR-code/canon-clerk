@@ -272,7 +272,18 @@ if [ -n "$BRANCH" ] && git rev-parse --verify --quiet "refs/heads/${BRANCH}" >/d
 fi
 
 # 3. Delete remote branch on origin if it exists (fail non-zero on remote error unless --offline)
-if git -C "$CONTAINER_ROOT" remote | grep -q '^origin$'; then
+REMOTES="$(git -C "$CONTAINER_ROOT" remote)"
+HAS_ORIGIN=false
+case "
+${REMOTES}
+" in
+  *"
+origin
+"*)
+    HAS_ORIGIN=true
+    ;;
+esac
+if [ "$HAS_ORIGIN" = true ]; then
   if [ -n "$REMOTE_BRANCH" ]; then
     if [ "$OFFLINE" = true ]; then
       echo "Warning: Running in --offline mode; skipping remote branch deletion on 'origin' for '${REMOTE_BRANCH}'." >&2
