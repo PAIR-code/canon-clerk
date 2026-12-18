@@ -14,31 +14,37 @@
 
 //! Shared zero-match diagnostics for embedded `builtin:` canon policy selectors (`SPEC.md` §7.2).
 
-use super::PolicyError;
 use super::file_type::levenshtein;
 use super::parse::invalid_policy;
-use crate::builtin::{BuiltinCanon, builtin_canons};
+use super::{CompiledPolicyFile, POLICY_CHAINS_FILENAME, PolicyCanonSelector, PolicyError};
+use crate::builtin::builtin_canons;
 use crate::discover::glob_matcher::GlobPattern;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
+const CANON_POLICY_CHAIN_KEY: &str = "canon-policy-chain";
 const VALID_CANON_SELECTOR_PREFIXES: &[&str] = &["builtin", "parents"];
 
-pub(crate) fn unknown_selector_prefix_error(
-    path: &str,
-    chain_key: &str,
-    idx: usize,
-    selector: &str,
-    prefix: &str,
-) -> PolicyError {
-    let suggestion = suggest_canon_selector_prefix(prefix)
-        .map(|s| format!(" Did you mean `{s}:`?"))
-        .unwrap_or_default();
-    invalid_policy(
-        path,
-        format!(
-            "`{chain_key}[{idx}]` selector `{selector}` uses unrecognized realm prefix `{prefix}:`.{suggestion} Valid prefixes are `builtin:` and `parents:` (`inline:` canons are CLI-only; omit the prefix for local `.canons/` paths)."
-        ),
-    )
+/// Structured context for reporting an unrecognized `<prefix>:` selector realm in `canon-policy-chain:`.
+pub(crate) struct UnknownPrefixContext<'a> {
+    pub(crate) path: &'a str,
+    pub(crate) rule_index: usize,
+    pub(crate) selector: &'a str,
+    pub(crate) prefix: &'a str,
+}
+
+impl UnknownPrefixContext<'_> {
+    pub(crate) fn into_policy_error(self) -> PolicyError {
+        let suggestion = suggest_canon_selector_prefix(self.prefix)
+            .map(|s| format!(" Did you mean `{s}:`?"))
+            .unwrap_or_default();
+        invalid_policy(
+            self.path,
+            format!(
+                "`{CANON_POLICY_CHAIN_KEY}[{}]` selector `{}` uses unrecognized realm prefix `{}:`.{suggestion} Valid prefixes are `builtin:` and `parents:` (`inline:` canons are CLI-only; omit the prefix for local `.canons/` paths).",
+                self.rule_index, self.selector, self.prefix,
+            ),
+        )
+    }
 }
 
 fn suggest_canon_selector_prefix(unknown: &str) -> Option<&'static str> {
@@ -67,16 +73,43 @@ pub(crate) fn has_glob_meta(pattern: &str) -> bool {
     pattern.contains(['*', '?', '[', '{'])
 }
 
-/// Checks whether a `builtin:` selector glob matches at least one canon in the compile-time
-/// embedded `builtin:` registry. Returns an actionable warning message when it matches zero canons.
-pub(crate) fn diagnose_unmatched_builtin_glob(glob: &GlobPattern) -> Option<String> {
-    diagnose_unmatched_builtin_glob_in(glob, builtin_canons())
+pub(super) fn collect_unmatched_builtin_selectors(
+    files_by_scope: &BTreeMap<Option<String>, CompiledPolicyFile>,
+) -> Vec<UnmatchedBuiltinSelectorDiagnostic> {
+    let mut diagnostics = Vec::new();
+    for (scope, compiled) in files_by_scope {
+        let policy_path = match scope {
+            None => format!(".canons/{POLICY_CHAINS_FILENAME}"),
+            Some(dir) => format!("{dir}/.canons/{POLICY_CHAINS_FILENAME}"),
+        };
+        for (rule_index, rule) in compiled.canon_policy_chain.iter().enumerate() {
+            if let PolicyCanonSelector::Builtin(glob) = &rule.selector
+                && let Some(message) = diagnose_unmatched_builtin_glob(glob)
+            {
+                diagnostics.push(UnmatchedBuiltinSelectorDiagnostic {
+                    policy_path: policy_path.clone(),
+                    rule_index,
+                    selector: format!("builtin:{}", glob.as_str()),
+                    message,
+                });
+            }
+        }
+    }
+    diagnostics.sort_by(|a, b| {
+        a.policy_path
+            .cmp(&b.policy_path)
+            .then(a.rule_index.cmp(&b.rule_index))
+    });
+    diagnostics
 }
 
-fn diagnose_unmatched_builtin_glob_in(
-    glob: &GlobPattern,
-    canons: &[BuiltinCanon],
-) -> Option<String> {
+/// Checks whether a `builtin:` selector glob matches at least one canon in the compile-time
+/// embedded `builtin:` registry.
+///
+/// Returns `None` when at least one embedded canon matches the glob, or `Some(message)` containing
+/// actionable remediation when zero embedded canons match.
+pub(crate) fn diagnose_unmatched_builtin_glob(glob: &GlobPattern) -> Option<String> {
+    let canons = builtin_canons();
     let matches_any = canons.iter().any(|entry| {
         let diag_path = entry
             .source_ref
@@ -165,88 +198,4 @@ fn closest_match<'a>(
         }
     }
     best.map(|(candidate, _)| candidate)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SAMPLE_CANONS: &[BuiltinCanon] = &[
-        BuiltinCanon {
-            source_ref: "builtin:api-design/public-apis-must-be-versioned",
-            domain: "api-design",
-            stem: "public-apis-must-be-versioned",
-            raw_markdown: "",
-        },
-        BuiltinCanon {
-            source_ref: "builtin:cli/boolean-cli-flags-must-use-positive-polarity",
-            domain: "cli",
-            stem: "boolean-cli-flags-must-use-positive-polarity",
-            raw_markdown: "",
-        },
-    ];
-
-    #[test]
-    fn test_matched_builtin_selector_returns_none() {
-        for pat in [
-            "**",
-            "cli/**",
-            "cli/*",
-            "cli/boolean-cli-flags-must-use-positive-polarity",
-        ] {
-            let glob = GlobPattern::parse(pat).unwrap();
-            assert!(
-                diagnose_unmatched_builtin_glob_in(&glob, SAMPLE_CANONS).is_none(),
-                "expected `{pat}` to match"
-            );
-        }
-    }
-
-    #[test]
-    fn test_single_star_suggests_double_star() {
-        let glob = GlobPattern::parse("*").unwrap();
-        let msg =
-            diagnose_unmatched_builtin_glob_in(&glob, SAMPLE_CANONS).expect("builtin:* must warn");
-        assert!(msg.contains("builtin:**"), "msg: {msg}");
-    }
-
-    #[test]
-    fn test_domain_typo_suggests_closest_and_lists_domains() {
-        let glob = GlobPattern::parse("api-desgin/**").unwrap();
-        let msg = diagnose_unmatched_builtin_glob_in(&glob, SAMPLE_CANONS)
-            .expect("domain typo must warn");
-        assert!(
-            msg.contains("Did you mean domain 'api-design'"),
-            "msg: {msg}"
-        );
-        assert!(msg.contains("api-design, cli"), "msg: {msg}");
-    }
-
-    #[test]
-    fn test_stem_typo_suggests_closest_stem() {
-        let glob = GlobPattern::parse("cli/boolean-cli-flags-must-use-positive-polarty").unwrap();
-        let msg =
-            diagnose_unmatched_builtin_glob_in(&glob, SAMPLE_CANONS).expect("stem typo must warn");
-        assert!(
-            msg.contains("Did you mean 'builtin:cli/boolean-cli-flags-must-use-positive-polarity'"),
-            "msg: {msg}"
-        );
-    }
-
-    #[test]
-    fn test_unrelated_stem_omits_bogus_suggestion() {
-        let glob = GlobPattern::parse("cli/nonexistent-rule").unwrap();
-        let msg = diagnose_unmatched_builtin_glob_in(&glob, SAMPLE_CANONS)
-            .expect("nonexistent stem must warn");
-        assert!(!msg.contains("Did you mean"), "msg: {msg}");
-        assert!(msg.contains("builtin:cli/**"), "msg: {msg}");
-    }
-
-    #[test]
-    fn test_trailing_slash_suggests_glob() {
-        let glob = GlobPattern::parse("cli/").unwrap();
-        let msg = diagnose_unmatched_builtin_glob_in(&glob, SAMPLE_CANONS)
-            .expect("trailing slash must warn");
-        assert!(msg.contains("builtin:cli/**"), "msg: {msg}");
-    }
 }

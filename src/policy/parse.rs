@@ -14,7 +14,7 @@
 
 //! Fail-fast YAML schema parser and validator for `<scope>/.canons/policy-chains.yaml` (`SPEC.md` §7.2).
 
-use super::selector_diagnostics::{has_glob_meta, unknown_selector_prefix_error};
+use super::selector_diagnostics::{UnknownPrefixContext, has_glob_meta};
 use super::survey::{SURVEY_CONTEXT_CHAIN_KEY, parse_survey_context_chain};
 use super::{
     CompiledCanonPolicyRule, CompiledPolicyFile, PolicyAction, PolicyCanonSelector, PolicyError,
@@ -236,13 +236,13 @@ fn parse_canon_selector(
         && !prefix.contains('/')
         && !prefix.contains('\\')
     {
-        return Err(unknown_selector_prefix_error(
+        return Err(UnknownPrefixContext {
             path,
-            CANON_POLICY_CHAIN_KEY,
-            idx,
-            trimmed,
+            rule_index: idx,
+            selector: trimmed,
             prefix,
-        ));
+        }
+        .into_policy_error());
     }
 
     let glob = parse_selector_glob(path, idx, "", trimmed, false)?;
