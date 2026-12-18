@@ -177,10 +177,10 @@ fn write_sankey_card(out: &mut String, model: &ReportModel) {
          <p class=\"sub\">{subtitle}</p>\
          </div><div class=\"legend\">\
          <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--chart-1)\"></span>Active</span>\
-         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--warning)\"></span>Exception</span>\
          <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--muted);opacity:0.45\"></span>Dismissed</span>\
-         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--success)\"></span>Pass</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--warning)\"></span>Exception</span>\
          <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--error)\"></span>Fail</span>\
+         <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--success)\"></span>Pass</span>\
          </div></div><div class=\"svg-wrap\">{}</div>",
         sankey.svg
     );

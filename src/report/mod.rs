@@ -671,6 +671,36 @@ mod tests {
         }
 
         #[test]
+        fn test_html_sankey_legend_matches_encountered_flow_order() {
+            let html = render_html(&build_report_model(&sample_caseload(), None));
+            let card_start = html
+                .find("<h2>1. The Caseload Sieve")
+                .expect("sankey card heading");
+            let legend_start = html[card_start..]
+                .find("<div class=\"legend\">")
+                .expect("sankey legend start")
+                + card_start;
+            let legend_end = html[legend_start..]
+                .find("</div>")
+                .expect("sankey legend end")
+                + legend_start;
+            let legend = &html[legend_start..legend_end];
+            let labels = ["Active", "Dismissed", "Exception", "Fail", "Pass"];
+            let positions: Vec<usize> = labels
+                .iter()
+                .map(|label| {
+                    legend
+                        .find(&format!("</span>{label}</span>"))
+                        .unwrap_or_else(|| panic!("missing legend item {label}"))
+                })
+                .collect();
+            assert!(
+                positions.windows(2).all(|w| w[0] < w[1]),
+                "expected legend order {labels:?}, got positions {positions:?} in {legend}"
+            );
+        }
+
+        #[test]
         fn test_report_falls_back_cleanly_when_corpus_count_absent() {
             let caseload = sample_caseload();
             let model = build_report_model(&caseload, None);
