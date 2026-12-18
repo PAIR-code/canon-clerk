@@ -281,6 +281,77 @@ mod tests {
                 "expected CSP meta tag matching embedded script bytes"
             );
         }
+
+        #[test]
+        fn test_html_report_omits_kpi_chips_and_surfaces_failing_canon_jump_links() {
+            let mut caseload = sample_caseload();
+            if let Some(disc) = caseload.discovery.as_mut() {
+                disc.corpus_count = Some(50);
+            }
+            let events = vec![TelemetryEvent::StageFinish {
+                stage: PipelineStage::Docket,
+                duration_ms: 420,
+                usage: Some(TokenUsage {
+                    prompt_tokens: 1200,
+                    completion_tokens: 80,
+                    reasoning_tokens: 0,
+                    total_tokens: 1280,
+                }),
+            }];
+            let model = build_report_model(&caseload, Some(&events));
+            let html = render_html(&model);
+
+            assert!(!html.contains("class=\"kpi-grid\""));
+            assert!(!html.contains("class=\"hdr-stats"));
+            assert!(!html.contains("class=\"stat-box\""));
+            assert!(!html.contains("Sieve Pruned"));
+            assert!(!html.contains("Wall-Clock"));
+            assert!(!html.contains("Output Tokens"));
+
+            let hdr_end = html.find("</header>").expect("header end");
+            let callout_pos = html
+                .find("<section class=\"fail-callout\"")
+                .expect("failing canons callout");
+            let sankey_pos = html
+                .find("1. The Caseload Sieve")
+                .expect("caseload sieve heading");
+            assert!(hdr_end < callout_pos && callout_pos < sankey_pos);
+
+            let failing = model
+                .canons
+                .iter()
+                .find(|c| c.fate == CanonFate::Fail)
+                .expect("failing canon");
+            let expected_href = format!("href=\"#trial-{}\"", failing.anchor_id);
+            let expected_data = format!("data-trial=\"{}\"", failing.anchor_id);
+            let expected_trial_id = format!("<details id=\"trial-{}\"", failing.anchor_id);
+            assert!(html.contains(&expected_href));
+            assert!(html.contains(&expected_data));
+            assert!(html.contains(&expected_trial_id));
+            assert!(html.contains("FAILING CANONS (1)"));
+            assert!(html.contains(&format!(">{}</a", failing.short_name)));
+        }
+
+        #[test]
+        fn test_html_report_omits_failing_callout_on_pass_and_partial_caseloads() {
+            let mut pass_caseload = sample_caseload();
+            if let Some(verdict) = pass_caseload.verdict.as_mut() {
+                for adj in &mut verdict.adjudications {
+                    adj.status = VerdictStatus::Pass;
+                    adj.compliance_score = 0.95;
+                }
+                verdict.status = VerdictStatus::Pass;
+            }
+            let pass_html = render_html(&build_report_model(&pass_caseload, None));
+            assert!(!pass_html.contains("class=\"fail-callout\""));
+            assert!(!pass_html.contains("FAILING CANONS"));
+
+            let mut partial = sample_caseload();
+            partial.verdict = None;
+            let partial_html = render_html(&build_report_model(&partial, None));
+            assert!(!partial_html.contains("class=\"fail-callout\""));
+            assert!(!partial_html.contains("Sieve Pruned"));
+        }
     }
 
     mod markdown_rendering {
@@ -730,7 +801,8 @@ mod tests {
             assert!(md.contains("*170* un-triggered"));
             let html = render_html(&model);
             assert!(html.contains("viewBox=\"0 0 926 "));
-            assert!(html.contains("170 of 172 un-triggered"));
+            assert!(html.contains("Canon corpus flowing through"));
+            assert!(html.contains("un-triggered"));
         }
 
         #[test]

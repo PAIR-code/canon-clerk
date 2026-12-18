@@ -56,7 +56,8 @@
   }
 
   for (const el of document.querySelectorAll("[data-trial]")) {
-    el.addEventListener("click", () => {
+    el.addEventListener("click", (ev) => {
+      if (el.tagName === "A") ev.preventDefault();
       focusTrial(el.getAttribute("data-trial"));
     });
   }
