@@ -25,8 +25,7 @@ use crate::caseload::{
 use crate::discover::{GlobPattern, WorkspaceSnapshot, normalize_workspace_path};
 use crate::spans::{
     DiffHeadBudget, DiffHeadExpandInput, ExhibitLine, expand_diff_patch_lines,
-    format_diff_patch_with_head_context, parse_snapshot_lines, render_breadcrumb_skeleton,
-    render_exhibit_lines,
+    parse_snapshot_lines, render_breadcrumb_skeleton, render_exhibit_lines,
 };
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -101,23 +100,6 @@ pub(crate) fn resolve_diff_post_patch_content<'a>(
         } else {
             None
         }
-    })
-}
-
-/// Formats a unified diff artifact's patch with head-context budget expansion (`docs/architecture/overview.md` §9).
-pub(crate) fn format_diff_artifact_patch(
-    artifact: &FileArtifact,
-    patch: &str,
-    intake: &CaseloadIntake,
-    workspace: &WorkspaceSnapshot,
-    diff_head_lines: usize,
-) -> String {
-    let post_patch = resolve_diff_post_patch_content(artifact, intake, workspace);
-    format_diff_patch_with_head_context(DiffHeadExpandInput {
-        path: &artifact.path,
-        patch,
-        post_patch_content: post_patch,
-        budget: DiffHeadBudget(diff_head_lines),
     })
 }
 

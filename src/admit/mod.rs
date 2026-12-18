@@ -14,6 +14,7 @@
 
 //! Core domain execution engine for the `admit` Caseload DAG stage (`docs/architecture/nodes/admit.md`).
 
+mod chunking;
 mod decision;
 mod exhibits;
 

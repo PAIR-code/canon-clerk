@@ -27,8 +27,7 @@ mod slices;
 pub use error::AuditError;
 pub use exhibits::resolve_canon_reference_paths;
 pub(crate) use exhibits::{
-    extract_file_exhibit_lines, format_diff_artifact_patch, format_file_exhibit_heading,
-    is_metadata_plane_id,
+    extract_file_exhibit_lines, format_file_exhibit_heading, is_metadata_plane_id,
 };
 pub(crate) use reference_overlay::{
     apply_base_diff_to_references, apply_best_effort_unified_patch,
