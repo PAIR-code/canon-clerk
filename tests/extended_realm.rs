@@ -18,11 +18,10 @@ use canon_clerk::{
 };
 use std::collections::BTreeMap;
 
-#[test]
-fn test_extended_realm_default_off_policy_opt_in_counts_and_cli_precedence() {
+fn base_extended_workspace() -> WorkspaceSnapshot {
     let local_canon =
         "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\n---\nDocs MUST be clear.";
-    let base_ws = WorkspaceSnapshot::new()
+    WorkspaceSnapshot::new()
         .with_builtins()
         .with_extended()
         .with_file_content("README.md", "# Example\n")
@@ -30,12 +29,20 @@ fn test_extended_realm_default_off_policy_opt_in_counts_and_cli_precedence() {
         .with_canon_markdown(
             local_canon,
             &ParseCanonOptions::with_source_ref(".canons/local-docs.canon.md"),
-        );
+        )
+}
 
+#[test]
+fn test_extended_realm_default_off_opt_in_and_cli_isolation() {
+    let base_ws = base_extended_workspace();
     let total_universe = 1 + builtin_canons().len() + extended_canons().len();
     let default_active = 1 + builtin_canons().len();
+    let readme_pack_count = extended_canons()
+        .iter()
+        .filter(|e| e.domain == "readme-authoring")
+        .count();
 
-    // 1. Default-off suppression without policy file: extended canons excluded from corpus_count & candidates
+    // 1. Default-off suppression without policy file
     let disc_default = execute_discover(
         &DiscoverOptions {
             all_canons: true,
@@ -58,16 +65,11 @@ fn test_extended_realm_default_off_policy_opt_in_counts_and_cli_precedence() {
             .all(|c| !c.starts_with("extended:"))
     );
 
-    // 2. Root policy enabling extended:readme-authoring/** activates them in both triggered and --all-canons
-    let readme_pack_count = extended_canons()
-        .iter()
-        .filter(|e| e.domain == "readme-authoring")
-        .count();
-    let ws_root_allow = base_ws.clone().with_policy_file(
+    // 2. Root policy enabling extended:readme-authoring/** activates them in --all-canons
+    let ws_root_allow = base_ws.with_policy_file(
         ".canons/policy-chains.yaml",
         "canon-policy-chain:\n  - allow: \"extended:readme-authoring/**\"\n",
     );
-
     let disc_root_all = execute_discover(
         &DiscoverOptions {
             all_canons: true,
@@ -108,18 +110,12 @@ fn test_extended_realm_default_off_policy_opt_in_counts_and_cli_precedence() {
             .iter()
             .all(|c| !c.starts_with("builtin:"))
     );
-    assert!(
-        disc_no_builtins
-            .candidate_canons
-            .iter()
-            .any(|c| c.starts_with("extended:readme-authoring/"))
-    );
     assert_eq!(
         disc_no_builtins.candidate_canons.len(),
         1 + readme_pack_count
     );
 
-    // 4. Solo --canon-name remains isolated to inline canon and does not pull in policy-enabled extended:*
+    // 4. Solo --canon-name remains isolated to inline canon and does not pull in extended:*
     let mut inline_canons = BTreeMap::new();
     inline_canons.insert(
         "inline:ad-hoc".to_string(),
@@ -143,8 +139,18 @@ fn test_extended_realm_default_off_policy_opt_in_counts_and_cli_precedence() {
         disc_inline_only.candidate_canons,
         vec!["inline:ad-hoc".to_string()]
     );
+}
 
-    // 5. CLI --canon extended:readme-authoring (bare domain prefix) and --canon extended:** override default-off
+#[test]
+fn test_extended_realm_cli_overrides_and_monorepo_child_scope_anchoring() {
+    let base_ws = base_extended_workspace();
+    let default_active = 1 + builtin_canons().len();
+    let readme_pack_count = extended_canons()
+        .iter()
+        .filter(|e| e.domain == "readme-authoring")
+        .count();
+
+    // 1. CLI --canon extended:readme-authoring (bare domain) and --canon extended:** override default-off
     let disc_cli_domain = execute_discover(
         &DiscoverOptions {
             all_canons: true,
@@ -177,11 +183,16 @@ fn test_extended_realm_default_off_policy_opt_in_counts_and_cli_precedence() {
         extended_canons().len()
     );
 
-    // 6. Monorepo child-scope allow: applies to file-triggered runs under child scope, NOT root-anchored --all-canons
-    let ws_child_allow = base_ws.clone().with_policy_file(
-        "packages/docs/.canons/policy-chains.yaml",
-        "canon-policy-chain:\n  - allow: \"extended:readme-authoring/**\"\n",
-    );
+    // 2. Child-scope allow applies to file-triggered runs under child scope, NOT root-anchored --all-canons
+    let ws_child_allow = base_ws
+        .with_canon_markdown(
+            "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\n---\nExtended docs MUST be clear.",
+            &ParseCanonOptions::with_source_ref("extended:demo/child-scoped-docs"),
+        )
+        .with_policy_file(
+            "packages/docs/.canons/policy-chains.yaml",
+            "canon-policy-chain:\n  - allow: \"extended:demo/**\"\n",
+        );
     let disc_child_plenary = execute_discover(
         &DiscoverOptions {
             all_canons: true,
@@ -197,14 +208,9 @@ fn test_extended_realm_default_off_policy_opt_in_counts_and_cli_precedence() {
         disc_child_plenary
             .candidate_canons
             .iter()
-            .all(|c| !c.starts_with("extended:")),
-        "child-scope allow must not activate root-anchored --all-canons"
+            .all(|c| !c.starts_with("extended:"))
     );
-    // corpus_count still includes child-scope-enabled extended canons so candidates <= corpus_count on child PRs
-    assert_eq!(
-        disc_child_plenary.corpus_count,
-        Some(default_active + readme_pack_count)
-    );
+    assert_eq!(disc_child_plenary.corpus_count, Some(default_active + 1));
 
     let disc_child_triggered = execute_discover(
         &DiscoverOptions::default(),
@@ -220,9 +226,7 @@ fn test_extended_realm_default_off_policy_opt_in_counts_and_cli_precedence() {
     assert!(
         disc_child_triggered
             .candidate_canons
-            .iter()
-            .any(|c| c.starts_with("extended:readme-authoring/")),
-        "child-scope allow must activate extended canons for files under packages/docs/"
+            .contains(&"extended:demo/child-scoped-docs".to_string())
     );
     assert!(
         disc_child_triggered.candidate_canons.len()

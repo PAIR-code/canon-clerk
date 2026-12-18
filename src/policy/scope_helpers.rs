@@ -14,7 +14,96 @@
 
 //! Scope and canon-realm lookup helpers shared by workspace policy evaluation.
 
-use crate::canon::{Canon, CanonSourceKind, resolve_source_info};
+use crate::canon::{CANON_FILE_EXT, Canon, CanonSourceKind, resolve_source_info};
+use crate::discover::glob_matcher::GlobPattern;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum PolicyCanonSelector {
+    All,
+    Default,
+    Builtin(GlobPattern),
+    Extended(GlobPattern),
+    Parents(GlobPattern),
+    Local(GlobPattern),
+}
+
+impl PolicyCanonSelector {
+    pub(super) fn matches(
+        &self,
+        canon_ref: &str,
+        canon: &Canon,
+        config_scope: Option<&str>,
+    ) -> bool {
+        match self {
+            Self::All => true,
+            Self::Default => !is_extended_canon(canon_ref, canon),
+            Self::Builtin(glob) => {
+                if !is_builtin_canon(canon_ref, canon) {
+                    return false;
+                }
+                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
+            }
+            Self::Extended(glob) => {
+                if !is_extended_canon(canon_ref, canon) {
+                    return false;
+                }
+                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
+            }
+            Self::Local(glob) => {
+                if !is_workspace_canon(canon_ref, canon) {
+                    return false;
+                }
+                if canon_scope(canon_ref, canon).as_deref() != config_scope {
+                    return false;
+                }
+                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
+            }
+            Self::Parents(glob) => {
+                let Some(child_scope) = config_scope else {
+                    return false;
+                };
+                if !is_workspace_canon(canon_ref, canon) {
+                    return false;
+                }
+                let c_scope = canon_scope(canon_ref, canon);
+                if !is_strict_ancestor_scope(c_scope.as_deref(), child_scope) {
+                    return false;
+                }
+                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
+            }
+        }
+    }
+}
+
+pub(super) fn strip_trailing_canon_ext(pattern: &str) -> &str {
+    if pattern.len() >= CANON_FILE_EXT.len()
+        && pattern[pattern.len() - CANON_FILE_EXT.len()..].eq_ignore_ascii_case(CANON_FILE_EXT)
+    {
+        &pattern[..pattern.len() - CANON_FILE_EXT.len()]
+    } else {
+        pattern
+    }
+}
+
+pub(super) fn file_scope_chain(file_path: &str) -> Vec<Option<String>> {
+    let clean = file_path.trim().replace('\\', "/");
+    let trimmed = clean.trim_start_matches("./").trim_matches('/');
+    let parent = trimmed.rsplit_once('/').map(|(dir, _)| dir);
+    scope_ancestor_chain(parent)
+}
+
+pub(super) fn scope_ancestor_chain(start_scope: Option<&str>) -> Vec<Option<String>> {
+    let mut chain = Vec::new();
+    let mut current = start_scope
+        .map(|s| s.trim_matches('/'))
+        .filter(|s| !s.is_empty() && *s != ".");
+    while let Some(dir) = current {
+        chain.push(Some(dir.to_string()));
+        current = dir.rsplit_once('/').map(|(parent, _)| parent);
+    }
+    chain.push(None);
+    chain
+}
 
 pub(super) fn is_builtin_canon(canon_ref: &str, canon: &Canon) -> bool {
     canon.source_kind == Some(CanonSourceKind::Builtin) || canon_ref.starts_with("builtin:")

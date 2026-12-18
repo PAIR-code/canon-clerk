@@ -14,12 +14,12 @@
 
 //! Fail-fast YAML schema parser and validator for `<scope>/.canons/policy-chains.yaml` (`SPEC.md` §7.2).
 
+use super::scope_helpers::strip_trailing_canon_ext;
 use super::selector_diagnostics::{UnknownPrefixContext, has_glob_meta};
 use super::survey::{SURVEY_CONTEXT_CHAIN_KEY, parse_survey_context_chain};
 use super::{
     CompiledCanonPolicyRule, CompiledPolicyFile, PolicyAction, PolicyCanonSelector, PolicyError,
 };
-use crate::canon::CANON_FILE_EXT;
 use crate::discover::glob_matcher::GlobPattern;
 use serde_yaml::Value;
 
@@ -457,16 +457,6 @@ pub(super) fn validate_no_traversal_or_absolute(
         ));
     }
     Ok(())
-}
-
-fn strip_trailing_canon_ext(pattern: &str) -> &str {
-    if pattern.len() >= CANON_FILE_EXT.len()
-        && pattern[pattern.len() - CANON_FILE_EXT.len()..].eq_ignore_ascii_case(CANON_FILE_EXT)
-    {
-        &pattern[..pattern.len() - CANON_FILE_EXT.len()]
-    } else {
-        pattern
-    }
 }
 
 pub(super) fn unknown_key_error(path: &str, key: &str, location: &str) -> PolicyError {

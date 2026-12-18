@@ -218,7 +218,10 @@ mod tests {
             "builtins/ and extended/ domains must be strictly disjoint; overlapping domains: {overlap:?}"
         );
         assert_eq!(find_extended_canon("extended:nonexistent/rule"), None);
+    }
 
+    #[test]
+    fn test_extended_registry_matches_extended_directory_on_disk() {
         let extended_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("extended");
         let mut disk_refs = BTreeSet::new();
         for domain_entry in fs::read_dir(&extended_root).expect("read extended/") {
@@ -240,7 +243,7 @@ mod tests {
                 }
             }
         }
-        let embedded_refs: BTreeSet<String> = extended
+        let embedded_refs: BTreeSet<String> = extended_canons()
             .iter()
             .map(|entry| entry.source_ref.to_string())
             .collect();

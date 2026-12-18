@@ -15,8 +15,9 @@
 //! Workspace file tree and Canon corpus snapshot materializer for `discover`.
 
 use super::DiscoverError;
+use super::filter::compile_canon_filter_globs;
 use super::glob_matcher::{
-    DEFAULT_CANON_GLOB, GlobPattern, is_ignored_path, is_wildcard_pattern, normalize_workspace_path,
+    DEFAULT_CANON_GLOB, GlobPattern, is_ignored_path, normalize_workspace_path,
 };
 use crate::builtin::{builtin_canons, extended_canons, find_builtin_canon, find_extended_canon};
 use crate::canon::{
@@ -351,92 +352,6 @@ impl WorkspaceSnapshot {
 fn is_workspace_source_ref(source_ref: &str) -> bool {
     resolve_source_info(source_ref)
         .is_some_and(|info| info.source_kind == CanonSourceKind::Workspace)
-}
-
-/// Compiles `--canon <path|glob>` patterns into [`GlobPattern`]s, expanding directory and `builtin:` domain prefixes.
-pub(crate) fn compile_canon_filter_globs(
-    canon_patterns: &[String],
-) -> Result<Vec<GlobPattern>, DiscoverError> {
-    let mut compiled = Vec::new();
-    for raw in canon_patterns {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if let Some((realm_prefix, rest)) = trimmed
-            .strip_prefix("builtin:")
-            .map(|r| ("builtin:", r))
-            .or_else(|| trimmed.strip_prefix("extended:").map(|r| ("extended:", r)))
-        {
-            let clean_rest = rest.trim_start_matches('/').trim_end_matches('/');
-            if clean_rest.is_empty() || clean_rest == "**" || clean_rest == "*" {
-                compiled.push(GlobPattern::parse(&format!("{realm_prefix}*/**"))?);
-                continue;
-            }
-            if clean_rest
-                .replace('\\', "/")
-                .split('/')
-                .any(|seg| seg == "..")
-            {
-                return Err(DiscoverError::PathEscapesWorkspace { path: raw.clone() });
-            }
-            let normalized_rest = if !is_wildcard_pattern(clean_rest)
-                && clean_rest.len() >= CANON_FILE_EXT.len()
-                && clean_rest[clean_rest.len() - CANON_FILE_EXT.len()..]
-                    .eq_ignore_ascii_case(CANON_FILE_EXT)
-            {
-                &clean_rest[..clean_rest.len() - CANON_FILE_EXT.len()]
-            } else {
-                clean_rest
-            };
-            let canonical = format!("{realm_prefix}{normalized_rest}");
-            compiled.push(GlobPattern::parse(&canonical)?);
-            if !is_wildcard_pattern(normalized_rest) && !normalized_rest.contains('/') {
-                compiled.push(GlobPattern::parse(&format!("{canonical}/**"))?);
-            }
-            continue;
-        }
-
-        if let Some(rest) = trimmed.strip_prefix("inline:") {
-            let clean_rest = rest.trim_start_matches('/').trim_end_matches('/');
-            if clean_rest.is_empty() || clean_rest == "**" || clean_rest == "*" {
-                compiled.push(GlobPattern::parse("inline:**")?);
-                continue;
-            }
-            if clean_rest
-                .replace('\\', "/")
-                .split('/')
-                .any(|seg| seg == "..")
-            {
-                return Err(DiscoverError::PathEscapesWorkspace { path: raw.clone() });
-            }
-            let normalized_rest = if !is_wildcard_pattern(clean_rest)
-                && clean_rest.len() >= CANON_FILE_EXT.len()
-                && clean_rest[clean_rest.len() - CANON_FILE_EXT.len()..]
-                    .eq_ignore_ascii_case(CANON_FILE_EXT)
-            {
-                &clean_rest[..clean_rest.len() - CANON_FILE_EXT.len()]
-            } else {
-                clean_rest
-            };
-            let canonical = format!("inline:{normalized_rest}");
-            compiled.push(GlobPattern::parse(&canonical)?);
-            continue;
-        }
-
-        let normalized = normalize_workspace_path(trimmed)
-            .map_err(|_| DiscoverError::PathEscapesWorkspace { path: raw.clone() })?;
-        compiled.push(GlobPattern::parse(&normalized)?);
-        if !normalized.ends_with(CANON_FILE_EXT) && !is_wildcard_pattern(&normalized) {
-            let dir_glob = if normalized == "." {
-                DEFAULT_CANON_GLOB.to_string()
-            } else {
-                format!("{normalized}/**/*{CANON_FILE_EXT}")
-            };
-            compiled.push(GlobPattern::parse(&dir_glob)?);
-        }
-    }
-    Ok(compiled)
 }
 
 fn walk_workspace_files(

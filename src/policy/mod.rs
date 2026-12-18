@@ -68,9 +68,10 @@ use crate::discover::glob_matcher::{
     GlobPattern, is_ignored_path, normalize_workspace_path, scope_relative_path,
 };
 pub(crate) use parse::parse_policy_file;
+pub(crate) use scope_helpers::PolicyCanonSelector;
 use scope_helpers::{
-    canon_diagnostic_path, canon_scope, is_builtin_canon, is_extended_canon, is_inline_canon,
-    is_strict_ancestor_scope, is_workspace_canon,
+    canon_scope, file_scope_chain, is_extended_canon, is_inline_canon, is_strict_ancestor_scope,
+    scope_ancestor_chain,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -279,82 +280,6 @@ where
 }
 
 /// Returns the ordered nearest-scope-first ancestor scope chain for a workspace-relative file path:
-/// `[deepest_dir, parent_dir, ..., None (repo root)]`.
-fn file_scope_chain(file_path: &str) -> Vec<Option<String>> {
-    let clean = file_path.trim().replace('\\', "/");
-    let trimmed = clean.trim_start_matches("./").trim_matches('/');
-    let parent = trimmed.rsplit_once('/').map(|(dir, _)| dir);
-    scope_ancestor_chain(parent)
-}
-
-/// Returns the ordered nearest-scope-first ancestor scope chain starting at `start_scope`
-/// and terminating at `None` (repository root).
-fn scope_ancestor_chain(start_scope: Option<&str>) -> Vec<Option<String>> {
-    let mut chain = Vec::new();
-    let mut current = start_scope
-        .map(|s| s.trim_matches('/'))
-        .filter(|s| !s.is_empty() && *s != ".");
-    while let Some(dir) = current {
-        chain.push(Some(dir.to_string()));
-        current = dir.rsplit_once('/').map(|(parent, _)| parent);
-    }
-    chain.push(None);
-    chain
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum PolicyCanonSelector {
-    All,
-    Default,
-    Builtin(GlobPattern),
-    Extended(GlobPattern),
-    Parents(GlobPattern),
-    Local(GlobPattern),
-}
-
-impl PolicyCanonSelector {
-    fn matches(&self, canon_ref: &str, canon: &Canon, config_scope: Option<&str>) -> bool {
-        match self {
-            Self::All => true,
-            Self::Default => !is_extended_canon(canon_ref, canon),
-            Self::Builtin(glob) => {
-                if !is_builtin_canon(canon_ref, canon) {
-                    return false;
-                }
-                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
-            }
-            Self::Extended(glob) => {
-                if !is_extended_canon(canon_ref, canon) {
-                    return false;
-                }
-                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
-            }
-            Self::Local(glob) => {
-                if !is_workspace_canon(canon_ref, canon) {
-                    return false;
-                }
-                if canon_scope(canon_ref, canon).as_deref() != config_scope {
-                    return false;
-                }
-                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
-            }
-            Self::Parents(glob) => {
-                let Some(child_scope) = config_scope else {
-                    return false;
-                };
-                if !is_workspace_canon(canon_ref, canon) {
-                    return false;
-                }
-                let c_scope = canon_scope(canon_ref, canon);
-                if !is_strict_ancestor_scope(c_scope.as_deref(), child_scope) {
-                    return false;
-                }
-                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
-            }
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CompiledCanonPolicyRule {
     pub(crate) action: PolicyAction,
@@ -976,6 +901,9 @@ survey-context-chain:
 
     #[test]
     fn test_extended_realm_defaults_opt_in_default_vs_all_and_fail_fast_guards() {
+        use crate::canon::ParseCanonOptions;
+        use crate::discover::parse_canon_or_fallback;
+
         let local = parse_canon_or_fallback(
             "Local MUST hold.",
             &ParseCanonOptions::with_source_ref(".canons/local-rule.canon.md"),
@@ -1036,10 +964,31 @@ survey-context-chain:
             err.to_string().contains("extended:readme-authoring/**"),
             "{err}"
         );
+    }
 
-        // 4. allow: default allows local & builtin while letting extended fall through to deny;
-        //    deny: default suppresses local & builtin while keeping explicit extended allow;
-        //    child deny: all halts fall-through for root-enabled extended.
+    #[test]
+    fn test_extended_realm_default_vs_all_cascade_and_active_corpus() {
+        use crate::canon::ParseCanonOptions;
+        use crate::discover::parse_canon_or_fallback;
+
+        let local = parse_canon_or_fallback(
+            "Local MUST hold.",
+            &ParseCanonOptions::with_source_ref(".canons/local-rule.canon.md"),
+        );
+        let builtin = parse_canon_or_fallback(
+            "Builtin MUST hold.",
+            &ParseCanonOptions::with_source_ref("builtin:cli/example-rule"),
+        );
+        let extended = parse_canon_or_fallback(
+            "Extended MUST hold.",
+            &ParseCanonOptions::with_source_ref(
+                "extended:readme-authoring/readme-must-lead-with-what-and-why",
+            ),
+        );
+
+        // allow: default allows local & builtin while letting extended fall through to deny;
+        // deny: default suppresses local & builtin while keeping explicit extended allow;
+        // child deny: all halts fall-through for root-enabled extended.
         let mut cascade = BTreeMap::new();
         cascade.insert(
             ".canons/policy-chains.yaml".to_string(),
