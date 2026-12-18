@@ -1038,6 +1038,10 @@ mod tests {
                 assert!(html.contains(needle), "HTML missing {needle}");
             }
         }
+    }
+
+    mod admit_chunk_granularity {
+        use super::*;
 
         #[test]
         fn test_admit_chunk_scores_render_chunk_and_exhibit_rows_and_matrix_provenance() {

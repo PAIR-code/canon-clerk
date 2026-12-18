@@ -508,6 +508,10 @@ mod tests {
             assert_eq!(AdmissibilityStatus::Admitted.as_str(), "admitted");
             assert_eq!(AdmissibilityStatus::Excluded.as_str(), "excluded");
         }
+    }
+
+    mod chunk_persistence {
+        use super::*;
 
         #[test]
         fn test_exhibit_chunks_omitted_when_empty_and_round_tripped_sorted_when_present() {
@@ -552,7 +556,6 @@ mod tests {
             let items = encoded["exhibits"]["builtin:test/rule"]
                 .as_array()
                 .expect("exhibits array");
-            // Sorted by file_path: src/large.rs then src/small.rs
             assert_eq!(items[0]["file_path"], "src/large.rs");
             let encoded_chunks = items[0]["chunks"].as_array().expect("chunks serialized");
             assert_eq!(encoded_chunks.len(), 2);
@@ -569,7 +572,6 @@ mod tests {
                 "single-chunk exhibit must omit chunks field"
             );
 
-            // Round-trip preserves chunks and tolerates legacy JSON without chunks
             let decoded: CaseloadEvidence =
                 serde_json::from_value(encoded).expect("deserialize evidence");
             assert_eq!(decoded, evidence);

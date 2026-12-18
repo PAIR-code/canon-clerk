@@ -955,21 +955,79 @@ mod tests {
         }
 
         #[test]
-        fn test_aggregate_chunk_scores_omits_chunks_for_single_chunk_exhibit() {
-            let single = aggregate_chunk_scores(
-                vec![ChunkScore {
-                    canon_ref: "builtin:testing/order-independent".to_string(),
-                    exhibit_id: "src/small.rs".to_string(),
-                    chunk_index: 1,
-                    total_chunks: 1,
-                    line_range: Some((1, 20)),
-                    score: 0.42,
-                    resolved_model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
-                }],
-                0.5,
-            );
-            assert_eq!(single.len(), 1);
-            assert!(single[0].1.chunks.is_empty());
+        fn test_admit_single_chunk_target_file_omits_persisted_chunks() {
+            struct SingleChunkDecisions;
+            impl StructuredModelProvider for SingleChunkDecisions {
+                fn generate_structured(
+                    &self,
+                    _request: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    panic!("must execute discriminative Noul path")
+                }
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    let scores = request
+                        .questions
+                        .keys()
+                        .map(|k| (k.clone(), 0.75))
+                        .collect();
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "gemini-decision-2".to_string(),
+                        latency_ms: 15,
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+
+            let canon_ref = "builtin:testing/order-independent";
+            let file_path = "src/small.rs";
+            let ws = WorkspaceSnapshot::new()
+                .with_file_content(file_path, "pub fn ok() -> usize { 1 }\n")
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: \"**/*.rs\"\n---\nConcurrent test assertions MUST be order-independent.\n",
+                    &ParseCanonOptions::with_source_ref(canon_ref),
+                );
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    target_paths: vec![file_path.to_string()],
+                    ..CaseloadIntake::default()
+                })
+                .with_discovery(CaseloadDiscovery {
+                    mode: DiscoveryMode::Triggered,
+                    candidate_canons: vec![canon_ref.to_string()],
+                    triggers_join: BTreeMap::from([(
+                        canon_ref.to_string(),
+                        vec![file_path.to_string()],
+                    )]),
+                    ..CaseloadDiscovery::default()
+                })
+                .with_validation(CaseloadValidation::default())
+                .with_config(
+                    CaseloadConfig::default()
+                        .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
+                )
+                .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    CanonDocketAssessment {
+                        colorability_summary: "ok".to_string(),
+                        colorability_score: 0.9,
+                        colorability_status: ColorabilityStatus::Docketed,
+                    },
+                )])));
+
+            let out = execute_admit(
+                &AdmitOptions::default(),
+                caseload,
+                &ws,
+                &SingleChunkDecisions,
+            )
+            .expect("single-chunk target file admit");
+            let items = &out.evidence.expect("evidence populated").exhibits[canon_ref];
+            assert_eq!(items.len(), 1);
+            assert!(items[0].chunks.is_empty());
         }
     }
 }
