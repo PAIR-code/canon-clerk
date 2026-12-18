@@ -205,12 +205,22 @@ fn parse_canon_selector(
     }
 
     if let Some(rest) = trimmed.strip_prefix("builtin:") {
-        let glob = parse_selector_glob(path, idx, "builtin:", rest, true)?;
+        let glob = parse_selector_glob(SelectorGlobInput {
+            path,
+            rule_index: idx,
+            realm: SelectorRealm::Builtin,
+            raw_pattern: rest,
+        })?;
         return Ok(PolicyCanonSelector::Builtin(glob));
     }
 
     if let Some(rest) = trimmed.strip_prefix("parents:") {
-        let glob = parse_selector_glob(path, idx, "parents:", rest, false)?;
+        let glob = parse_selector_glob(SelectorGlobInput {
+            path,
+            rule_index: idx,
+            realm: SelectorRealm::Parents,
+            raw_pattern: rest,
+        })?;
         return Ok(PolicyCanonSelector::Parents(glob));
     }
 
@@ -245,28 +255,58 @@ fn parse_canon_selector(
         .into_policy_error());
     }
 
-    let glob = parse_selector_glob(path, idx, "", trimmed, false)?;
+    let glob = parse_selector_glob(SelectorGlobInput {
+        path,
+        rule_index: idx,
+        realm: SelectorRealm::Local,
+        raw_pattern: trimmed,
+    })?;
     Ok(PolicyCanonSelector::Local(glob))
 }
 
-fn parse_selector_glob(
-    path: &str,
-    idx: usize,
-    prefix: &str,
-    raw_pattern: &str,
-    reject_bare_domain: bool,
-) -> Result<GlobPattern, PolicyError> {
+#[derive(Clone, Copy)]
+enum SelectorRealm {
+    Builtin,
+    Parents,
+    Local,
+}
+
+impl SelectorRealm {
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Builtin => "builtin:",
+            Self::Parents => "parents:",
+            Self::Local => "",
+        }
+    }
+
+    fn requires_domain_slash(self) -> bool {
+        matches!(self, Self::Builtin)
+    }
+}
+
+struct SelectorGlobInput<'a> {
+    path: &'a str,
+    rule_index: usize,
+    realm: SelectorRealm,
+    raw_pattern: &'a str,
+}
+
+fn parse_selector_glob(input: SelectorGlobInput<'_>) -> Result<GlobPattern, PolicyError> {
+    let prefix = input.realm.prefix();
+    let idx = input.rule_index;
+    let raw_pattern = input.raw_pattern;
     let trimmed = raw_pattern.trim();
     if trimmed.is_empty() {
         return Err(invalid_policy(
-            path,
+            input.path,
             format!(
                 "`{CANON_POLICY_CHAIN_KEY}[{idx}]` selector `{prefix}{raw_pattern}` must not be empty."
             ),
         ));
     }
     validate_no_traversal_or_absolute(
-        path,
+        input.path,
         &format!("`{CANON_POLICY_CHAIN_KEY}[{idx}]` selector"),
         trimmed,
     )?;
@@ -274,20 +314,20 @@ fn parse_selector_glob(
     let stripped = strip_trailing_canon_ext(trimmed);
     if stripped.trim().is_empty() {
         return Err(invalid_policy(
-            path,
+            input.path,
             format!(
                 "`{CANON_POLICY_CHAIN_KEY}[{idx}]` selector `{prefix}{raw_pattern}` is empty after extension normalization."
             ),
         ));
     }
 
-    if reject_bare_domain
+    if input.realm.requires_domain_slash()
         && !has_glob_meta(stripped)
         && !stripped.contains('/')
         && !stripped.contains('\\')
     {
         return Err(invalid_policy(
-            path,
+            input.path,
             format!(
                 "`{CANON_POLICY_CHAIN_KEY}[{idx}]` selector `{prefix}{raw_pattern}` specifies a bare domain without `/` or glob wildcards and would match zero embedded canons (embedded canons use `<domain>/<stem>` paths). Use `{prefix}{stripped}/**` (or `{prefix}{stripped}/*`) instead."
             ),
@@ -296,7 +336,7 @@ fn parse_selector_glob(
 
     GlobPattern::parse(stripped).map_err(|err| {
         invalid_policy(
-            path,
+            input.path,
             format!("`{CANON_POLICY_CHAIN_KEY}[{idx}]` selector `{prefix}{raw_pattern}`: {err}"),
         )
     })
