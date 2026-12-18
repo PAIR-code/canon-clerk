@@ -2,7 +2,7 @@
 trigger-policy-chain:
   - allow: "SPEC.md"
 references:
-  - "builtins/canon-authoring/**"
+  - "canons/standard/canon-authoring/**"
 inspect:
   - diff
 tags:

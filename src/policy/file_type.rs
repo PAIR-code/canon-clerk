@@ -25,37 +25,37 @@ pub const MAX_BINARY_SNIFF_BYTES: usize = 8192;
 
 /// Returns `true` when `slug` is a canonical `file-type` tag in the built-in catalog.
 pub fn is_valid_file_type(slug: &str) -> bool {
-    FileTypeCatalog::builtin().contains(slug)
+    FileTypeCatalog::embedded().contains(slug)
 }
 
 /// Returns a suggested canonical `file-type` slug for an unknown input (via case normalization,
 /// curated aliases, or Levenshtein edit distance ≤ 2), or `None` when no suggestion applies
 /// (including for `"text"` and `"binary"`).
 pub fn suggest_file_type(unknown: &str) -> Option<&'static str> {
-    FileTypeCatalog::builtin().suggest_slug(unknown)
+    FileTypeCatalog::embedded().suggest_slug(unknown)
 }
 
 /// Returns `true` when `ancestor` equals `descendant` or transitively subsumes `descendant`
 /// in the built-in `file-type` hierarchy (e.g., `"programming"` subsumes `"rust"`).
 pub fn file_type_subsumes(ancestor: &str, descendant: &str) -> bool {
-    FileTypeCatalog::builtin().subsumes(ancestor, descendant)
+    FileTypeCatalog::embedded().subsumes(ancestor, descendant)
 }
 
 /// Returns `true` when every tag in `later` is subsumed by at least one tag in `earlier`.
 pub fn file_type_set_subsumes(earlier: &[String], later: &[String]) -> bool {
-    FileTypeCatalog::builtin().subsumes_set(earlier, later)
+    FileTypeCatalog::embedded().subsumes_set(earlier, later)
 }
 
 /// If `pattern` is a pure extension glob (e.g., `**/*.rs`, `src/**/*.{ts,tsx}`), returns
 /// the canonical `file-type` slugs for every expanded branch; otherwise returns `None`.
 pub fn infer_glob_file_types(pattern: &str) -> Option<Vec<String>> {
-    FileTypeCatalog::builtin().infer_glob_file_types(pattern)
+    FileTypeCatalog::embedded().infer_glob_file_types(pattern)
 }
 
 /// Returns `true` when `pattern` unconditionally targets files classified as `ci-config`
 /// (e.g., literal CI config paths such as `.gitlab-ci.yml` or `Jenkinsfile`).
 pub fn glob_implies_ci_config(pattern: &str) -> bool {
-    FileTypeCatalog::builtin().glob_implies_ci_config(pattern)
+    FileTypeCatalog::embedded().glob_implies_ci_config(pattern)
 }
 
 /// Evaluates whether `scope_rel_path` matches any canonical tag in `required_tags` (`SPEC.md` §4.2.3).
@@ -67,7 +67,7 @@ pub fn matches_file_types<F>(
 where
     F: FnMut() -> Option<Vec<u8>>,
 {
-    FileTypeCatalog::builtin().matches_tags(scope_rel_path, required_tags, load_raw_head)
+    FileTypeCatalog::embedded().matches_tags(scope_rel_path, required_tags, load_raw_head)
 }
 
 /// Returns `true` when `scope_rel_path` matches any canonical tag in `required_tags` using
@@ -78,7 +78,7 @@ pub fn matches_file_types_with_provider<P: FileExhibitContentProvider>(
     required_tags: &[String],
     provider: &mut P,
 ) -> bool {
-    FileTypeCatalog::builtin().matches_tags_with_provider(scope_rel_path, required_tags, provider)
+    FileTypeCatalog::embedded().matches_tags_with_provider(scope_rel_path, required_tags, provider)
 }
 
 /// Parses an optional `file-type:` field from a policy chain YAML mapping.
@@ -123,7 +123,7 @@ pub(super) fn parse_optional_file_types(
 
 /// Validates that every slug in `tags` is non-empty and exists in the built-in catalog.
 pub(super) fn validate_file_type_list(tags: &[String]) -> Result<(), PathPolicyEntryError> {
-    FileTypeCatalog::builtin().validate_file_type_list(tags)
+    FileTypeCatalog::embedded().validate_file_type_list(tags)
 }
 
 /// Returns `true` when `bytes` (up to [`MAX_BINARY_SNIFF_BYTES`]) contain a NUL byte or invalid UTF-8.
@@ -183,7 +183,7 @@ mod tests {
 
         #[test]
         fn test_builtin_catalog_loads_and_retires_text_binary() {
-            let catalog = FileTypeCatalog::builtin();
+            let catalog = FileTypeCatalog::embedded();
             assert!(catalog.contains("rust"));
             assert!(catalog.contains("programming"));
             assert!(catalog.contains("ci-config"));

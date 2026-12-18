@@ -256,7 +256,7 @@ pub(crate) fn resolve_cascade_discover(
     let discover_opts = DiscoverOptions {
         all_canons: canons.all_canons,
         canon_patterns: canons.canon.clone(),
-        include_builtins: canons.include_builtins(),
+        include_standard_canons: canons.include_standard_canons(),
         include_workspace_canons: canons.include_workspace_canons(),
         inline_canons: inline_canons.clone(),
     };
@@ -517,7 +517,7 @@ Shell scripts MUST set strict error handling.
         };
 
         let canons = CanonSelectionArgs {
-            no_builtins: true,
+            no_standard_canons: true,
             ..CanonSelectionArgs::default()
         };
         let mut intake = CaseloadIntake {

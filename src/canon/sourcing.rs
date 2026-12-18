@@ -23,8 +23,8 @@ use serde::{Deserialize, Serialize};
 pub enum CanonSourceKind {
     /// Local workspace canon authored in the repository (`.canons/...` or `<scope>/.canons/...`).
     Workspace,
-    /// Built-in standard canon bundled in the binary (`builtin:<path>`).
-    Builtin,
+    /// Standard canon bundled in the binary (`standard:<path>`).
+    Standard,
     /// Opt-in extended canon bundled in the binary (`extended:<path>`).
     Extended,
     /// Ephemeral inline canon supplied directly via CLI invocation (`inline:<path>`).
@@ -47,7 +47,7 @@ impl CanonScope {
 /// Resolved sourcing provenance and path components for a Canon (`SPEC.md` §3.1, §4.2.1).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct CanonSourceInfo {
-    /// Source-qualified reference (`<workspace-path>`, `builtin:<path>`, `extended:<path>`, `inline:<path>`, or `<pack>:<path>`).
+    /// Source-qualified reference (`<workspace-path>`, `standard:<path>`, `extended:<path>`, `inline:<path>`, or `<pack>:<path>`).
     pub source_ref: String,
     /// Sourcing tier classification.
     pub source_kind: CanonSourceKind,
@@ -110,11 +110,11 @@ pub fn resolve_source_info(raw_ref: &str) -> Option<CanonSourceInfo> {
     let normalized = trimmed.replace('\\', "/");
 
     let (source_kind, source_ref, file_path, internal_path) =
-        if let Some(rest) = normalized.strip_prefix("builtin:") {
+        if let Some(rest) = normalized.strip_prefix("standard:") {
             let clean_rest = rest.trim_start_matches('/');
             (
-                CanonSourceKind::Builtin,
-                format!("builtin:{clean_rest}"),
+                CanonSourceKind::Standard,
+                format!("standard:{clean_rest}"),
                 None,
                 clean_rest.to_string(),
             )
@@ -160,7 +160,7 @@ pub fn resolve_source_info(raw_ref: &str) -> Option<CanonSourceInfo> {
     let (raw_scope, rel_path) = extract_relative_to_canons(&internal_path);
     let scope = match source_kind {
         CanonSourceKind::Workspace => raw_scope,
-        CanonSourceKind::Builtin
+        CanonSourceKind::Standard
         | CanonSourceKind::Extended
         | CanonSourceKind::Inline
         | CanonSourceKind::Pack(_) => None,

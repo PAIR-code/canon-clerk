@@ -513,13 +513,13 @@ mod tests {
             assert!(!val.has_errors);
             assert_eq!(
                 val.results.len(),
-                2 + crate::builtin::builtin_canons().len()
+                2 + crate::embedded::standard_canons().len()
             );
 
             let no_builtins_args = ValidateArgs {
                 canons: CanonSelectionArgs {
                     all_canons: true,
-                    no_builtins: true,
+                    no_standard_canons: true,
                     ..CanonSelectionArgs::default()
                 },
                 ..args
@@ -880,8 +880,8 @@ mod tests {
                 ".canons/policy-chains.yaml",
                 "\
 canon-policy-chain:
-  - deny: \"builtin:**\"
-  - allow: \"builtin:cli/*\"
+  - deny: \"standard:**\"
+  - allow: \"standard:cli/*\"
   - deny: \"parents:**\"
 survey-context-chain:
   - allow: \"**\"
@@ -891,7 +891,7 @@ survey-context-chain:
             let args = ValidateArgs {
                 canons: CanonSelectionArgs {
                     all_canons: true,
-                    no_builtins: true,
+                    no_standard_canons: true,
                     ..CanonSelectionArgs::default()
                 },
                 max_warnings: Some(0),
@@ -923,15 +923,15 @@ survey-context-chain:
                 ".canons/policy-chains.yaml",
                 "\
 canon-policy-chain:
-  - allow: \"builtin:cli/**\"
-  - deny: \"builtin:api-desgin/**\"
+  - allow: \"standard:cli/**\"
+  - deny: \"standard:api-desgin/**\"
 ",
             );
 
             let args = ValidateArgs {
                 canons: CanonSelectionArgs {
                     all_canons: true,
-                    no_builtins: true,
+                    no_standard_canons: true,
                     ..CanonSelectionArgs::default()
                 },
                 max_warnings: Some(0),
@@ -943,10 +943,10 @@ canon-policy-chain:
             assert_eq!(err.exit_code(), 1);
 
             let out = String::from_utf8(stdout).expect("utf8");
-            // Only the typo'd selector warns; valid `builtin:cli/**` does not false-positive under `--no-builtins`.
+            // Only the typo'd selector warns; valid `standard:cli/**` does not false-positive under `--no-standard-canons`.
             assert!(out.contains("Warnings         : 1"), "{out}");
             assert!(out.contains(".canons/policy-chains.yaml:3:"), "{out}");
-            assert!(out.contains("unmatched-builtin-selector"), "{out}");
+            assert!(out.contains("unmatched-standard-selector"), "{out}");
             assert!(out.contains("Did you mean domain 'api-design'"), "{out}");
         }
     }

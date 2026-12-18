@@ -19,11 +19,11 @@ use super::filter::compile_canon_filter_globs;
 use super::glob_matcher::{
     DEFAULT_CANON_GLOB, GlobPattern, is_ignored_path, normalize_workspace_path,
 };
-use crate::builtin::{builtin_canons, extended_canons, find_builtin_canon, find_extended_canon};
 use crate::canon::{
     CANON_FILE_EXT, Canon, CanonSourceKind, DEFAULT_INSPECT_PLANES, ParseCanonOptions,
     default_trigger_policy_chain, derive_id, id_to_title_case, parse_canon, resolve_source_info,
 };
+use crate::embedded::{extended_canons, find_extended_canon, find_standard_canon, standard_canons};
 use crate::policy::{is_direct_file_types_file_path, is_direct_policy_file_path};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -46,7 +46,7 @@ pub struct WorkspaceSnapshot {
     pub file_type_files: BTreeMap<String, String>,
     /// Workspace-relative POSIX paths whose `--workspace-state base` diff overlay has already been applied (ensuring idempotency).
     pub applied_base_diffs: BTreeSet<String>,
-    /// On-disk workspace root recorded by [`WorkspaceSnapshot::from_disk`] / [`WorkspaceSnapshot::from_disk_with_builtins`]
+    /// On-disk workspace root recorded by [`WorkspaceSnapshot::from_disk`] / [`WorkspaceSnapshot::from_disk_with_standard`]
     /// for lazy content-rider scans (`match-str` / `match-regex`), or `None` for purely in-memory hermetic snapshots.
     pub disk_root: Option<PathBuf>,
 }
@@ -142,7 +142,7 @@ impl WorkspaceSnapshot {
 
     /// Inserts a pre-parsed [`Canon`] keyed by its workspace-relative path or source reference.
     ///
-    /// Only local workspace canon paths are inserted into `existing_files`; virtual `builtin:*`
+    /// Only local workspace canon paths are inserted into `existing_files`; virtual `standard:*`
     /// and pack references remain isolated from the target file tree.
     pub fn with_canon(mut self, source_ref: impl Into<String>, canon: Canon) -> Self {
         let key = source_ref.into();
@@ -155,7 +155,7 @@ impl WorkspaceSnapshot {
 
     /// Parses raw Canon Markdown and inserts it into the snapshot under `options.source_ref`.
     ///
-    /// Only local workspace canon paths are inserted into `existing_files`; virtual `builtin:*`
+    /// Only local workspace canon paths are inserted into `existing_files`; virtual `standard:*`
     /// and pack references remain isolated from the target file tree.
     pub fn with_canon_markdown(mut self, raw_markdown: &str, options: &ParseCanonOptions) -> Self {
         let key = options
@@ -170,10 +170,10 @@ impl WorkspaceSnapshot {
         self
     }
 
-    /// Inserts all compile-time embedded `builtin:*` standard canons into `self.canons`
+    /// Inserts all compile-time embedded `standard:*` canons into `self.canons`
     /// without polluting `self.existing_files`.
-    pub fn with_builtins(mut self) -> Self {
-        for entry in builtin_canons() {
+    pub fn with_standard(mut self) -> Self {
+        for entry in standard_canons() {
             let opts = ParseCanonOptions::with_source_ref(entry.source_ref);
             let canon = parse_canon_or_fallback(entry.raw_markdown, &opts);
             self.canons.insert(entry.source_ref.to_string(), canon);
@@ -218,13 +218,13 @@ impl WorkspaceSnapshot {
     }
 
     /// Backfills a single candidate canon reference into `self.canons` when not already loaded,
-    /// resolving `builtin:*` and `extended:*` references from the embedded registries and workspace paths from disk.
+    /// resolving `standard:*` and `extended:*` references from the embedded registries and workspace paths from disk.
     pub fn backfill_canon_ref(&mut self, workspace_root: &Path, canon_ref: &str) {
         if self.canons.contains_key(canon_ref) {
             return;
         }
         if let Some(entry) =
-            find_builtin_canon(canon_ref).or_else(|| find_extended_canon(canon_ref))
+            find_standard_canon(canon_ref).or_else(|| find_extended_canon(canon_ref))
         {
             let opts = ParseCanonOptions::with_source_ref(entry.source_ref);
             let canon = parse_canon_or_fallback(entry.raw_markdown, &opts);
@@ -246,20 +246,20 @@ impl WorkspaceSnapshot {
     }
 
     /// Materializes a [`WorkspaceSnapshot`] by traversing `workspace_root` on disk and loading
-    /// embedded `builtin:*` standard canons by default.
+    /// embedded `standard:*` canons by default.
     pub fn from_disk(
         workspace_root: &Path,
         canon_patterns: &[String],
     ) -> Result<Self, DiscoverError> {
-        Self::from_disk_with_builtins(workspace_root, canon_patterns, true)
+        Self::from_disk_with_standard(workspace_root, canon_patterns, true)
     }
 
     /// Materializes a [`WorkspaceSnapshot`] by traversing `workspace_root` on disk, optionally
-    /// loading compile-time embedded `builtin:*` standard canons.
-    pub fn from_disk_with_builtins(
+    /// loading compile-time embedded `standard:*` canons.
+    pub fn from_disk_with_standard(
         workspace_root: &Path,
         canon_patterns: &[String],
-        include_builtins: bool,
+        include_standard_canons: bool,
     ) -> Result<Self, DiscoverError> {
         let default_glob = GlobPattern::parse(DEFAULT_CANON_GLOB)?;
         let explicit_matchers = compile_canon_filter_globs(canon_patterns)?;
@@ -311,13 +311,13 @@ impl WorkspaceSnapshot {
             }
         }
 
-        if include_builtins {
-            for entry in builtin_canons() {
-                let matches_builtin = explicit_matchers.is_empty()
+        if include_standard_canons {
+            for entry in standard_canons() {
+                let matches_standard = explicit_matchers.is_empty()
                     || explicit_matchers
                         .iter()
                         .any(|m| m.is_match(entry.source_ref));
-                if matches_builtin {
+                if matches_standard {
                     let opts = ParseCanonOptions::with_source_ref(entry.source_ref);
                     let canon = parse_canon_or_fallback(entry.raw_markdown, &opts);
                     canons.insert(entry.source_ref.to_string(), canon);

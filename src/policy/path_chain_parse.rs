@@ -34,7 +34,7 @@ use serde_yaml::Value;
 /// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
 /// or glob syntax violation.
 pub fn parse_path_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, false, Some(FileTypeCatalog::builtin()))
+    parse_entry_impl(item, false, Some(FileTypeCatalog::embedded()))
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
@@ -45,7 +45,7 @@ pub fn parse_path_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPoli
 /// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
 /// glob syntax, `file-type:` membership, content-rider exclusivity/type/emptiness, or regex syntax violation.
 pub fn parse_trigger_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_trigger_policy_entry_with_catalog(item, FileTypeCatalog::builtin())
+    parse_trigger_policy_entry_with_catalog(item, FileTypeCatalog::embedded())
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`]
@@ -178,7 +178,7 @@ fn parse_entry_impl(
 pub fn compile_path_policy_entry(
     entry: &PathPolicyEntry,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    compile_entry_impl(entry, Some(FileTypeCatalog::builtin()))
+    compile_entry_impl(entry, Some(FileTypeCatalog::embedded()))
 }
 
 /// Validates and compiles a [`PathPolicyEntry`] against `catalog`, allowing scoped custom

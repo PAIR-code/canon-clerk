@@ -33,7 +33,7 @@ use crate::caseload::{
 use crate::policy::{PolicyError, WorkspaceFileTypeRegistry, WorkspacePolicySet};
 use evaluate::{
     DiscoverEvalContext, evaluate_candidate_canon, warn_nested_workspace_configs,
-    warn_unmatched_builtin_selectors,
+    warn_unmatched_embedded_selectors,
 };
 use filter::{CanonFilterOptions, count_active_corpus, filter_canons};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -49,8 +49,8 @@ pub struct DiscoverOptions {
     /// Optional explicit canon file paths or glob patterns restricting candidate canons (`--canon <path|glob>`).
     pub canon_patterns: Vec<String>,
 
-    /// Whether compile-time embedded `builtin:*` standard canons are included during discovery (`--builtins` / `--no-builtins`; default: `true`).
-    pub include_builtins: bool,
+    /// Whether compile-time embedded `standard:*` canons are included during discovery (`--standard-canons` / `--no-standard-canons`; default: `true`).
+    pub include_standard_canons: bool,
 
     /// Whether local workspace `.canons/**` canons are included during discovery (default: `true`; set to `false` when evaluating an isolated `--canon-name`).
     pub include_workspace_canons: bool,
@@ -64,7 +64,7 @@ impl Default for DiscoverOptions {
         Self {
             all_canons: false,
             canon_patterns: Vec::new(),
-            include_builtins: true,
+            include_standard_canons: true,
             include_workspace_canons: true,
             inline_canons: BTreeMap::new(),
         }
@@ -110,7 +110,7 @@ impl fmt::Display for DiscoverError {
                 f,
                 "Invalid workspace policy file `{path}`: {message}\n  \
                  Hint: Define a top-level `canon-policy-chain:` list of `allow:`/`deny:` entries \
-                 with optional `exhibits:` globs (e.g., `canon-policy-chain: [{{ deny: \"builtin:**\", exhibits: [\"third_party/**\"] }}]`), \
+                 with optional `exhibits:` globs (e.g., `canon-policy-chain: [{{ deny: \"standard:**\", exhibits: [\"third_party/**\"] }}]`), \
                  and keep runtime provider credentials and budgets in `~/.config/canon-clerk/config.json`."
             ),
             Self::Io { path, message } => write!(f, "Failed to read `{path}`: {message}"),
@@ -164,7 +164,7 @@ fn execute_discover_with_root(
         && !options.all_canons
         && options.canon_patterns.is_empty()
         && options.inline_canons.is_empty()
-        && options.include_builtins
+        && options.include_standard_canons
     {
         return Ok(caseload);
     }
@@ -176,7 +176,7 @@ fn execute_discover_with_root(
     warn_nested_workspace_configs(&workspace.existing_files);
 
     let policy_set = WorkspacePolicySet::compile(&workspace.policy_files)?;
-    warn_unmatched_builtin_selectors(&policy_set);
+    warn_unmatched_embedded_selectors(&policy_set);
     let policy_files = policy_set.policy_files().to_vec();
     let active_policy = options.canon_patterns.is_empty().then_some(&policy_set);
 
@@ -194,7 +194,7 @@ fn execute_discover_with_root(
         &parsed_inline_canons,
         &CanonFilterOptions {
             canon_patterns: &options.canon_patterns,
-            include_builtins: options.include_builtins,
+            include_standard_canons: options.include_standard_canons,
             include_workspace_canons: options.include_workspace_canons,
         },
     )?;
@@ -312,17 +312,17 @@ pub fn execute_discover_on_disk(
         && !options.all_canons
         && options.canon_patterns.is_empty()
         && options.inline_canons.is_empty()
-        && options.include_builtins
+        && options.include_standard_canons
     {
         return Ok(caseload);
     }
     if caseload.intake.is_none() && !options.all_canons {
         return Err(DiscoverError::MissingInputSource);
     }
-    let mut snapshot = WorkspaceSnapshot::from_disk_with_builtins(
+    let mut snapshot = WorkspaceSnapshot::from_disk_with_standard(
         workspace_root,
         &options.canon_patterns,
-        options.include_builtins,
+        options.include_standard_canons,
     )?;
     snapshot.backfill_inline_canons(&options.inline_canons);
     execute_discover_with_root(options, caseload, &snapshot, Some(workspace_root))
@@ -708,21 +708,21 @@ mod tests {
         }
     }
 
-    mod builtin_sourcing_and_isolation {
+    mod standard_sourcing_and_isolation {
         use super::*;
 
         #[test]
-        fn test_builtins_do_not_pollute_existing_files_or_all_targets() {
+        fn test_standard_canons_do_not_pollute_existing_files_or_all_targets() {
             let ws = WorkspaceSnapshot::new()
                 .with_file("src/lib.rs")
-                .with_builtins();
+                .with_standard();
             assert_eq!(
                 ws.existing_files,
                 BTreeSet::from(["src/lib.rs".to_string()])
             );
             assert!(
-                ws.canons.keys().any(|k| k.starts_with("builtin:cli/")),
-                "expected embedded builtin:cli/* canons to be loaded"
+                ws.canons.keys().any(|k| k.starts_with("standard:cli/")),
+                "expected embedded standard:cli/* canons to be loaded"
             );
 
             let intake = CaseloadIntake {
@@ -734,32 +734,32 @@ mod tests {
                 Caseload::new().with_intake(intake),
                 &ws,
             )
-            .expect("discover --all-targets with builtins");
+            .expect("discover --all-targets with standard canons");
             let disc = enriched.discovery.expect("discovery");
             assert_eq!(disc.target_files, vec!["src/lib.rs".to_string()]);
             assert!(
                 disc.target_files
                     .iter()
-                    .all(|path| !path.starts_with("builtin:"))
+                    .all(|path| !path.starts_with("standard:"))
             );
         }
 
         #[test]
-        fn test_include_builtins_false_excludes_embedded_canons_while_keeping_local() {
+        fn test_include_standard_canons_false_excludes_embedded_canons_while_keeping_local() {
             let ws = WorkspaceSnapshot::new()
                 .with_file("src/lib.rs")
                 .with_canon_markdown(
                     "---\ntrigger-policy-chain:\n  - allow: \"src/**/*.rs\"\n---\nLocal rule MUST hold.\n",
                     &ParseCanonOptions::with_source_ref(".canons/local-rule.md"),
                 )
-                .with_builtins();
+                .with_standard();
 
             let opts = DiscoverOptions {
                 all_canons: true,
-                include_builtins: false,
+                include_standard_canons: false,
                 ..DiscoverOptions::default()
             };
-            let enriched = execute_discover(&opts, Caseload::new(), &ws).expect("no-builtins");
+            let enriched = execute_discover(&opts, Caseload::new(), &ws).expect("no-standard");
             let disc = enriched.discovery.expect("discovery");
             assert_eq!(
                 disc.candidate_canons,
@@ -768,13 +768,13 @@ mod tests {
         }
 
         #[test]
-        fn test_builtin_canon_filter_globs_support_exact_prefix_and_wildcard_selectors() {
-            let ws = WorkspaceSnapshot::new().with_builtins();
+        fn test_standard_canon_filter_globs_support_exact_prefix_and_wildcard_selectors() {
+            let ws = WorkspaceSnapshot::new().with_standard();
             let sample_ref = ws
                 .canons
                 .keys()
-                .find(|k| k.starts_with("builtin:cli/"))
-                .expect("at least one embedded builtin:cli/* canon")
+                .find(|k| k.starts_with("standard:cli/"))
+                .expect("at least one embedded standard:cli/* canon")
                 .clone();
 
             // 1. Exact ref (without .md)
@@ -782,13 +782,13 @@ mod tests {
                 &DiscoverOptions {
                     all_canons: true,
                     canon_patterns: vec![sample_ref.clone()],
-                    include_builtins: true,
+                    include_standard_canons: true,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new(),
                 &ws,
             )
-            .expect("exact builtin ref");
+            .expect("exact standard ref");
             assert_eq!(
                 exact.discovery.expect("disc").candidate_canons,
                 vec![sample_ref.clone()]
@@ -799,30 +799,30 @@ mod tests {
                 &DiscoverOptions {
                     all_canons: true,
                     canon_patterns: vec![format!("{sample_ref}.canon.md")],
-                    include_builtins: true,
+                    include_standard_canons: true,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new(),
                 &ws,
             )
-            .expect("exact builtin ref with .canon.md");
+            .expect("exact standard ref with .canon.md");
             assert_eq!(
                 exact_canon_md.discovery.expect("disc").candidate_canons,
                 vec![sample_ref.clone()]
             );
 
-            // 2b. Plain .md suffix is strictly NOT stripped for builtin refs
+            // 2b. Plain .md suffix is strictly NOT stripped for standard refs
             let plain_md = execute_discover(
                 &DiscoverOptions {
                     all_canons: true,
                     canon_patterns: vec![format!("{sample_ref}.md")],
-                    include_builtins: true,
+                    include_standard_canons: true,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new(),
                 &ws,
             )
-            .expect("plain .md builtin ref");
+            .expect("plain .md standard ref");
             assert!(
                 plain_md
                     .discovery
@@ -831,12 +831,12 @@ mod tests {
                     .is_empty()
             );
 
-            // 3. Domain prefix (`builtin:cli`)
+            // 3. Domain prefix (`standard:cli`)
             let domain = execute_discover(
                 &DiscoverOptions {
                     all_canons: true,
-                    canon_patterns: vec!["builtin:cli".to_string()],
-                    include_builtins: true,
+                    canon_patterns: vec!["standard:cli".to_string()],
+                    include_standard_canons: true,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new(),
@@ -845,14 +845,14 @@ mod tests {
             .expect("domain prefix");
             let domain_canons = domain.discovery.expect("disc").candidate_canons;
             assert!(!domain_canons.is_empty());
-            assert!(domain_canons.iter().all(|c| c.starts_with("builtin:cli/")));
+            assert!(domain_canons.iter().all(|c| c.starts_with("standard:cli/")));
 
-            // 4. Glob (`builtin:security/**`)
+            // 4. Glob (`standard:security/**`)
             let security = execute_discover(
                 &DiscoverOptions {
                     all_canons: true,
-                    canon_patterns: vec!["builtin:security/**".to_string()],
-                    include_builtins: true,
+                    canon_patterns: vec!["standard:security/**".to_string()],
+                    include_standard_canons: true,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new(),
@@ -864,68 +864,68 @@ mod tests {
             assert!(
                 sec_canons
                     .iter()
-                    .all(|c| c.starts_with("builtin:security/"))
+                    .all(|c| c.starts_with("standard:security/"))
             );
 
-            // 5. Wildcard (`builtin:**`)
-            let all_b = execute_discover(
+            // 5. Wildcard (`standard:**`)
+            let all_s = execute_discover(
                 &DiscoverOptions {
                     all_canons: true,
-                    canon_patterns: vec!["builtin:**".to_string()],
-                    include_builtins: true,
+                    canon_patterns: vec!["standard:**".to_string()],
+                    include_standard_canons: true,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new(),
                 &ws,
             )
-            .expect("builtin wildcard");
+            .expect("standard wildcard");
             assert_eq!(
-                all_b.discovery.expect("disc").candidate_canons.len(),
-                crate::builtin::builtin_canons().len()
+                all_s.discovery.expect("disc").candidate_canons.len(),
+                crate::embedded::standard_canons().len()
             );
         }
 
         #[test]
-        fn test_canon_authoring_triggers_match_builtins_and_local_canons_but_not_readme() {
+        fn test_canon_authoring_triggers_match_standard_and_local_canons_but_not_readme() {
             let ws = WorkspaceSnapshot::new()
                 .with_file(".canons/README.md")
                 .with_file(".canons/local-rule.canon.md")
-                .with_file("builtins/cli/example-rule.canon.md")
-                .with_builtins();
+                .with_file("canons/standard/cli/example-rule.canon.md")
+                .with_standard();
 
-            // 1. Modifying builtins/**/*.canon.md triggers builtin:canon-authoring/*
-            let builtin_edit = Caseload::new().with_intake(CaseloadIntake {
-                target_paths: vec!["builtins/cli/example-rule.canon.md".to_string()],
+            // 1. Modifying canons/standard/**/*.canon.md triggers standard:canon-authoring/*
+            let standard_edit = Caseload::new().with_intake(CaseloadIntake {
+                target_paths: vec!["canons/standard/cli/example-rule.canon.md".to_string()],
                 ..CaseloadIntake::default()
             });
-            let disc_builtin = execute_discover(
+            let disc_standard = execute_discover(
                 &DiscoverOptions {
-                    canon_patterns: vec!["builtin:canon-authoring".to_string()],
-                    include_builtins: true,
+                    canon_patterns: vec!["standard:canon-authoring".to_string()],
+                    include_standard_canons: true,
                     ..DiscoverOptions::default()
                 },
-                builtin_edit,
+                standard_edit,
                 &ws,
             )
-            .expect("discover builtins canon edit")
+            .expect("discover standard canon edit")
             .discovery
             .expect("discovery");
             assert!(
-                disc_builtin.candidate_canons.contains(
-                    &"builtin:canon-authoring/canon-invariants-must-omit-conjunctive-obligations"
+                disc_standard.candidate_canons.contains(
+                    &"standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations"
                         .to_string()
                 )
             );
 
-            // 2. Modifying .canons/*.canon.md triggers builtin:canon-authoring/*
+            // 2. Modifying .canons/*.canon.md triggers standard:canon-authoring/*
             let local_edit = Caseload::new().with_intake(CaseloadIntake {
                 target_paths: vec![".canons/local-rule.canon.md".to_string()],
                 ..CaseloadIntake::default()
             });
             let disc_local = execute_discover(
                 &DiscoverOptions {
-                    canon_patterns: vec!["builtin:canon-authoring".to_string()],
-                    include_builtins: true,
+                    canon_patterns: vec!["standard:canon-authoring".to_string()],
+                    include_standard_canons: true,
                     ..DiscoverOptions::default()
                 },
                 local_edit,
@@ -936,20 +936,20 @@ mod tests {
             .expect("discovery");
             assert!(
                 disc_local.candidate_canons.contains(
-                    &"builtin:canon-authoring/canon-invariants-must-omit-conjunctive-obligations"
+                    &"standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations"
                         .to_string()
                 )
             );
 
-            // 3. Modifying non-canon .canons/README.md does NOT trigger builtin:canon-authoring/*
+            // 3. Modifying non-canon .canons/README.md does NOT trigger standard:canon-authoring/*
             let readme_edit = Caseload::new().with_intake(CaseloadIntake {
                 target_paths: vec![".canons/README.md".to_string()],
                 ..CaseloadIntake::default()
             });
             let disc_readme = execute_discover(
                 &DiscoverOptions {
-                    canon_patterns: vec!["builtin:canon-authoring".to_string()],
-                    include_builtins: true,
+                    canon_patterns: vec!["standard:canon-authoring".to_string()],
+                    include_standard_canons: true,
                     ..DiscoverOptions::default()
                 },
                 readme_edit,
@@ -1010,7 +1010,7 @@ mod tests {
             };
             let disc = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(intake),
@@ -1053,7 +1053,7 @@ mod tests {
             //    and allows its own ui/tokens by default.
             let ui_disc = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(CaseloadIntake {
@@ -1084,7 +1084,7 @@ mod tests {
             // 2. In packages/ui/vendor/lib.tsx: `- deny: all` isolates the subtree completely.
             let vendor_disc = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(CaseloadIntake {
@@ -1115,7 +1115,7 @@ mod tests {
 
             let nested_disc = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(CaseloadIntake {
@@ -1138,7 +1138,7 @@ mod tests {
             // Root `parents:**` did not deny root canons on `src/lib.rs`
             let root_disc = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(CaseloadIntake {
@@ -1168,7 +1168,7 @@ mod tests {
 
             let disc = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(CaseloadIntake {
@@ -1210,7 +1210,7 @@ mod tests {
             let all_disc = execute_discover(
                 &DiscoverOptions {
                     all_canons: true,
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new(),
@@ -1231,7 +1231,7 @@ mod tests {
             // Metadata-only filing is unaffected by `deny: git/pr-title` with `exhibits: src/**`
             let meta_disc = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(CaseloadIntake {
@@ -1255,7 +1255,7 @@ mod tests {
             );
             let denied_meta_disc = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(CaseloadIntake {
@@ -1271,36 +1271,36 @@ mod tests {
         }
 
         #[test]
-        fn test_cli_precedence_canon_no_builtins_and_builtins() {
-            let ws = monorepo_workspace().with_builtins().with_policy_file(
+        fn test_cli_precedence_canon_no_standard_and_standard() {
+            let ws = monorepo_workspace().with_standard().with_policy_file(
                 ".canons/policy-chains.yaml",
-                "canon-policy-chain:\n  - allow: \"builtin:cli/**\"\n  - deny: \"builtin:**\"\n  - deny: \"architecture/foo\"\n",
+                "canon-policy-chain:\n  - allow: \"standard:cli/**\"\n  - deny: \"standard:**\"\n  - deny: \"architecture/foo\"\n",
             );
 
-            // 1. --builtins (include_builtins: true) respects policy-chains.yaml deny for non-cli builtins
+            // 1. --standard-canons (include_standard_canons: true) respects policy-chains.yaml deny for non-cli standard canons
             let default_disc = execute_discover(
                 &DiscoverOptions {
                     all_canons: true,
-                    include_builtins: true,
+                    include_standard_canons: true,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new(),
                 &ws,
             )
-            .expect("default builtins")
+            .expect("default standard")
             .discovery
             .expect("discovery");
             assert!(
                 default_disc
                     .candidate_canons
                     .iter()
-                    .any(|c| c.starts_with("builtin:cli/"))
+                    .any(|c| c.starts_with("standard:cli/"))
             );
             assert!(
                 !default_disc
                     .candidate_canons
                     .iter()
-                    .any(|c| c.starts_with("builtin:canon-authoring/"))
+                    .any(|c| c.starts_with("standard:canon-authoring/"))
             );
             assert!(
                 !default_disc
@@ -1308,24 +1308,24 @@ mod tests {
                     .contains(&".canons/architecture/foo.canon.md".to_string())
             );
 
-            // 2. --no-builtins excludes all builtins despite `allow: builtin:cli/**`
-            let no_builtins_disc = execute_discover(
+            // 2. --no-standard-canons excludes all standard canons despite `allow: standard:cli/**`
+            let no_standard_disc = execute_discover(
                 &DiscoverOptions {
                     all_canons: true,
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new(),
                 &ws,
             )
-            .expect("no-builtins")
+            .expect("no-standard")
             .discovery
             .expect("discovery");
             assert!(
-                !no_builtins_disc
+                !no_standard_disc
                     .candidate_canons
                     .iter()
-                    .any(|c| c.starts_with("builtin:"))
+                    .any(|c| c.starts_with("standard:"))
             );
 
             // 3. Explicit --canon overrides policy-chains.yaml deny rules
@@ -1334,9 +1334,9 @@ mod tests {
                     all_canons: true,
                     canon_patterns: vec![
                         ".canons/architecture/foo.canon.md".to_string(),
-                        "builtin:canon-authoring/canon-invariants-must-omit-conjunctive-obligations".to_string(),
+                        "standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations".to_string(),
                     ],
-                    include_builtins: true,
+                    include_standard_canons: true,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new(),
@@ -1349,7 +1349,7 @@ mod tests {
                 explicit_disc.candidate_canons,
                 vec![
                     ".canons/architecture/foo.canon.md".to_string(),
-                    "builtin:canon-authoring/canon-invariants-must-omit-conjunctive-obligations"
+                    "standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations"
                         .to_string(),
                 ]
             );
@@ -1389,7 +1389,7 @@ mod tests {
 
             let disc = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(intake),
@@ -1436,7 +1436,7 @@ mod tests {
 
             let pruned = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(base_intake.clone()),
@@ -1457,7 +1457,7 @@ mod tests {
             };
             let matched = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(with_commits),
@@ -1493,7 +1493,7 @@ mod tests {
                     "---\ntrigger-policy-chain:\n  - allow: \"**/*.rs\"\n---\nWorkspace rule MUST hold.",
                     &ParseCanonOptions::with_source_ref(".canons/ws-rule.canon.md"),
                 )
-                .with_builtins();
+                .with_standard();
 
             let intake = CaseloadIntake {
                 target_paths: vec!["src/lib.rs".to_string()],
@@ -1508,7 +1508,7 @@ mod tests {
                 &DiscoverOptions {
                     all_canons: false,
                     canon_patterns: Vec::new(),
-                    include_builtins: false,
+                    include_standard_canons: false,
                     include_workspace_canons: false,
                     inline_canons: inline_map.clone(),
                 },
@@ -1530,7 +1530,7 @@ mod tests {
                 &DiscoverOptions {
                     all_canons: false,
                     canon_patterns: vec![".canons/ws-rule.canon.md".to_string()],
-                    include_builtins: false,
+                    include_standard_canons: false,
                     include_workspace_canons: true,
                     inline_canons: inline_map,
                 },
@@ -1559,7 +1559,7 @@ mod tests {
                 &DiscoverOptions {
                     all_canons: false,
                     canon_patterns: Vec::new(),
-                    include_builtins: false,
+                    include_standard_canons: false,
                     include_workspace_canons: false,
                     inline_canons: py_inline.clone(),
                 },
@@ -1580,7 +1580,7 @@ mod tests {
                 &DiscoverOptions {
                     all_canons: false,
                     canon_patterns: Vec::new(),
-                    include_builtins: false,
+                    include_standard_canons: false,
                     include_workspace_canons: false,
                     inline_canons: py_inline,
                 },
@@ -1630,7 +1630,7 @@ UI components MUST use design tokens.",
 
             let disc = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(CaseloadIntake {
@@ -1679,7 +1679,7 @@ UI components MUST use design tokens.",
 
             let triggered = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(CaseloadIntake {
@@ -1697,7 +1697,7 @@ UI components MUST use design tokens.",
             let all = execute_discover(
                 &DiscoverOptions {
                     all_canons: true,
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new(),
@@ -1776,7 +1776,7 @@ UI components MUST use design tokens.",
 
             let disc = execute_discover(
                 &DiscoverOptions {
-                    include_builtins: false,
+                    include_standard_canons: false,
                     ..DiscoverOptions::default()
                 },
                 Caseload::new().with_intake(intake),

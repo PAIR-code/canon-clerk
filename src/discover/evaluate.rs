@@ -51,8 +51,8 @@ pub(super) fn warn_nested_workspace_configs(existing_files: &BTreeSet<String>) {
     }
 }
 
-pub(super) fn warn_unmatched_builtin_selectors(policy_set: &WorkspacePolicySet) {
-    for diag in policy_set.unmatched_builtin_selectors() {
+pub(super) fn warn_unmatched_embedded_selectors(policy_set: &WorkspacePolicySet) {
+    for diag in policy_set.unmatched_embedded_selectors() {
         tracing::warn!(
             path = %diag.policy_path,
             selector = %diag.selector,
@@ -559,7 +559,7 @@ Shell scripts MUST set -euo pipefail.",
 
         let disc = execute_discover(
             &DiscoverOptions {
-                include_builtins: false,
+                include_standard_canons: false,
                 ..DiscoverOptions::default()
             },
             Caseload::new().with_intake(CaseloadIntake {
@@ -650,7 +650,7 @@ Shell scripts MUST set -euo pipefail.",
 
         let disc = execute_discover(
             &DiscoverOptions {
-                include_builtins: false,
+                include_standard_canons: false,
                 ..DiscoverOptions::default()
             },
             Caseload::new().with_intake(CaseloadIntake {

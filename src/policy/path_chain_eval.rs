@@ -138,7 +138,7 @@ pub fn evaluate_path_policy_chain_with_exhibits<P: FileExhibitContentProvider>(
             scope_rel_path: path,
             workspace_rel_path: path,
         },
-        FileTypeCatalog::builtin(),
+        FileTypeCatalog::embedded(),
         provider,
     )
 }

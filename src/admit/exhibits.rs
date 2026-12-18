@@ -525,9 +525,9 @@ mod tests {
     fn test_admit_diff_exhibit_expands_head_context_and_respects_zero_disable() {
         let mut diffs = std::collections::BTreeMap::new();
         diffs.insert(
-            "builtins/example.canon.md".to_string(),
+            "canons/standard/example.canon.md".to_string(),
             FileArtifact {
-                path: "builtins/example.canon.md".to_string(),
+                path: "canons/standard/example.canon.md".to_string(),
                 status: crate::caseload::FileChangeStatus::Modified,
                 previous_path: None,
                 lines_added: 1,
@@ -543,12 +543,12 @@ mod tests {
             ..CaseloadIntake::default()
         };
         let ws = WorkspaceSnapshot::new().with_file_content(
-            "builtins/example.canon.md",
+            "canons/standard/example.canon.md",
             "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\nline 4\nnew 5\nline 6\n\nRationale: keep me visible.\n",
         );
 
         let expanded_chunks = render_candidate_exhibit_chunks(
-            "builtins/example.canon.md",
+            "canons/standard/example.canon.md",
             &intake,
             &ws,
             crate::spans::DEFAULT_DIFF_HEAD_LINES,
@@ -560,7 +560,7 @@ mod tests {
         assert!(expanded.contains("    8 | Rationale: keep me visible."));
 
         let disabled_chunks =
-            render_candidate_exhibit_chunks("builtins/example.canon.md", &intake, &ws, 0);
+            render_candidate_exhibit_chunks("canons/standard/example.canon.md", &intake, &ws, 0);
         assert_eq!(disabled_chunks.len(), 1);
         let disabled = &disabled_chunks[0].rendered;
         assert!(!disabled.contains("    1 | ---"));

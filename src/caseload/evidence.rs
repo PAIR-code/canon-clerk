@@ -518,7 +518,7 @@ mod tests {
         fn test_exhibit_chunks_omitted_when_empty_and_round_tripped_sorted_when_present() {
             let mut exhibits = BTreeMap::new();
             exhibits.insert(
-                "builtin:test/rule".to_string(),
+                "standard:test/rule".to_string(),
                 vec![
                     ExhibitAssessment {
                         file_path: "src/small.rs".to_string(),
@@ -554,7 +554,7 @@ mod tests {
 
             let evidence = CaseloadEvidence::from_exhibits(exhibits);
             let encoded = serde_json::to_value(&evidence).expect("serialize evidence");
-            let items = encoded["exhibits"]["builtin:test/rule"]
+            let items = encoded["exhibits"]["standard:test/rule"]
                 .as_array()
                 .expect("exhibits array");
             assert_eq!(items[0]["file_path"], "src/large.rs");
@@ -576,7 +576,7 @@ mod tests {
             let decoded: CaseloadEvidence =
                 serde_json::from_value(encoded).expect("deserialize evidence");
             assert_eq!(decoded, evidence);
-            assert!(decoded.exhibits["builtin:test/rule"][1].chunks.is_empty());
+            assert!(decoded.exhibits["standard:test/rule"][1].chunks.is_empty());
         }
     }
 }

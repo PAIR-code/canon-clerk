@@ -16,26 +16,26 @@ use crate::common::{self, hermetic_command};
 use canon_clerk::Caseload;
 
 #[test]
-fn test_cli_builtins_toggle_filtering_and_caseload_roundtrip() {
-    let ws = common::TempCanonWorkspace::new("builtins-roundtrip");
+fn test_cli_standard_toggle_filtering_and_caseload_roundtrip() {
+    let ws = common::TempCanonWorkspace::new("standard-roundtrip");
 
-    // 1. Default discovery includes both local workspace canons and embedded builtin:* canons
-    let with_builtins = hermetic_command()
+    // 1. Default discovery includes both local workspace canons and embedded standard:* canons
+    let with_standard = hermetic_command()
         .current_dir(ws.path())
         .args(["discover", "--all-canons", "--json"])
         .output()
         .expect("discover --all-canons");
-    assert_eq!(with_builtins.status.code(), Some(0));
-    let with_builtins_cl: Caseload =
-        serde_json::from_slice(&with_builtins.stdout).expect("parse caseload");
-    let with_cands = with_builtins_cl
+    assert_eq!(with_standard.status.code(), Some(0));
+    let with_standard_cl: Caseload =
+        serde_json::from_slice(&with_standard.stdout).expect("parse caseload");
+    let with_cands = with_standard_cl
         .discovery
         .expect("discovery")
         .candidate_canons;
     assert!(
         with_cands
             .iter()
-            .any(|c| c == "builtin:cli/boolean-cli-flags-must-use-positive-polarity")
+            .any(|c| c == "standard:cli/boolean-cli-flags-must-use-positive-polarity")
     );
     assert!(
         with_cands
@@ -47,42 +47,42 @@ fn test_cli_builtins_toggle_filtering_and_caseload_roundtrip() {
         "non-canon .canons/README.md must not be discovered"
     );
 
-    // 2. --no-builtins excludes all embedded builtin:* canons
-    let without_builtins = hermetic_command()
+    // 2. --no-standard-canons excludes all embedded standard:* canons
+    let without_standard = hermetic_command()
         .current_dir(ws.path())
-        .args(["discover", "--all-canons", "--no-builtins", "--json"])
+        .args(["discover", "--all-canons", "--no-standard-canons", "--json"])
         .output()
-        .expect("discover --all-canons --no-builtins");
-    assert_eq!(without_builtins.status.code(), Some(0));
-    let without_builtins_cl: Caseload =
-        serde_json::from_slice(&without_builtins.stdout).expect("parse caseload");
-    let without_cands = without_builtins_cl
+        .expect("discover --all-canons --no-standard-canons");
+    assert_eq!(without_standard.status.code(), Some(0));
+    let without_standard_cl: Caseload =
+        serde_json::from_slice(&without_standard.stdout).expect("parse caseload");
+    let without_cands = without_standard_cl
         .discovery
         .expect("discovery")
         .candidate_canons;
-    assert!(without_cands.iter().all(|c| !c.starts_with("builtin:")));
+    assert!(without_cands.iter().all(|c| !c.starts_with("standard:")));
     assert_eq!(without_cands.len(), 2);
 
-    // 3. --canon builtin:cli filters strictly to builtin:cli/* and round-trips through validate --caseload
-    let caseload_file = ws.path().join("builtin-discovery.json");
+    // 3. --canon standard:cli filters strictly to standard:cli/* and round-trips through validate --caseload
+    let caseload_file = ws.path().join("standard-discovery.json");
     let filtered = hermetic_command()
         .current_dir(ws.path())
         .args([
             "discover",
             "--all-canons",
             "--canon",
-            "builtin:cli",
+            "standard:cli",
             "--output-caseload",
             caseload_file.to_str().expect("utf8 path"),
             "--json",
         ])
         .output()
-        .expect("discover --canon builtin:cli");
+        .expect("discover --canon standard:cli");
     assert_eq!(filtered.status.code(), Some(0));
     let filtered_cl: Caseload = serde_json::from_slice(&filtered.stdout).expect("parse caseload");
     let cli_cands = filtered_cl.discovery.expect("discovery").candidate_canons;
     assert!(!cli_cands.is_empty());
-    assert!(cli_cands.iter().all(|c| c.starts_with("builtin:cli/")));
+    assert!(cli_cands.iter().all(|c| c.starts_with("standard:cli/")));
 
     let validated = hermetic_command()
         .current_dir(ws.path())
@@ -95,7 +95,7 @@ fn test_cli_builtins_toggle_filtering_and_caseload_roundtrip() {
             "--json",
         ])
         .output()
-        .expect("validate --caseload builtin-discovery.json");
+        .expect("validate --caseload standard-discovery.json");
     assert_eq!(validated.status.code(), Some(0));
     let validated_cl: Caseload = serde_json::from_slice(&validated.stdout).expect("parse caseload");
     let validation = validated_cl.validation.expect("validation");

@@ -38,7 +38,7 @@ pub use file_type::{
     matches_file_types_with_provider, suggest_file_type,
 };
 pub use file_type_catalog::{
-    BUILTIN_FILE_TYPES_YAML, FileTypeCatalog, FileTypeCatalogError, FileTypeLayer,
+    EMBEDDED_FILE_TYPES_YAML, FileTypeCatalog, FileTypeCatalogError, FileTypeLayer,
 };
 pub use file_type_registry::{
     FILE_TYPES_FILENAME, WorkspaceFileTypeRegistry, classify_file_types_file_path,
@@ -57,9 +57,9 @@ pub use path_chain::{
     parse_and_compile_path_policy_entry, parse_path_policy_entry, parse_trigger_policy_entry,
     parse_trigger_policy_entry_syntax, parse_trigger_policy_entry_with_catalog,
 };
-pub use selector_diagnostics::UnmatchedBuiltinSelectorDiagnostic;
+pub use selector_diagnostics::UnmatchedEmbeddedSelectorDiagnostic;
 pub(crate) use selector_diagnostics::{
-    diagnose_unmatched_builtin_glob, diagnose_unmatched_extended_glob,
+    diagnose_unmatched_extended_glob, diagnose_unmatched_standard_glob,
 };
 pub use survey::DEFAULT_SURVEY_CONTEXT_PATHS;
 
@@ -330,17 +330,17 @@ impl WorkspacePolicySet {
         &self.policy_files
     }
 
-    /// Returns non-fatal diagnostics for any `builtin:` selector in `canon-policy-chain:` across
-    /// all compiled policy files that matches zero canons in the compile-time embedded registry.
+    /// Returns non-fatal diagnostics for any `standard:` or `extended:` selector in `canon-policy-chain:`
+    /// across all compiled policy files that matches zero canons in the compile-time embedded registries.
     ///
     /// Diagnostics are returned in deterministic lexicographical order by `(policy_path, rule_index)`.
-    pub fn unmatched_builtin_selectors(&self) -> Vec<UnmatchedBuiltinSelectorDiagnostic> {
-        selector_diagnostics::collect_unmatched_builtin_selectors(&self.files_by_scope)
+    pub fn unmatched_embedded_selectors(&self) -> Vec<UnmatchedEmbeddedSelectorDiagnostic> {
+        selector_diagnostics::collect_unmatched_embedded_selectors(&self.files_by_scope)
     }
 
     /// Evaluates whether `(canon, file_path)` is allowed under the nearest-scope-first lexical cascade
     /// (`[child <scope>/.canons/policy-chains.yaml -> parent ... -> root .canons/policy-chains.yaml -> realm default]`),
-    /// where `local` and `builtin:` default to `allow` and `extended:` defaults to `deny`.
+    /// where `local` and `standard:` default to `allow` and `extended:` defaults to `deny`.
     pub fn allows_file_exhibit(&self, canon_ref: &str, canon: &Canon, file_path: &str) -> bool {
         if is_inline_canon(canon_ref, canon) {
             return true;
@@ -404,7 +404,7 @@ impl WorkspacePolicySet {
     /// - `inline:` canons are always active.
     /// - `extended:` canons are active iff at least one applicable scope chain can match an `allow`
     ///   rule (unconditional or `exhibits:`-scoped) before any unconditional `deny`.
-    /// - Default-on (`local` / `builtin:`) canons are active unless unconditionally denied across
+    /// - Default-on (`local` / `standard:`) canons are active unless unconditionally denied across
     ///   every applicable scope chain (`exhibits:`-scoped `deny` rules do not exclude them).
     pub fn is_policy_active(&self, canon_ref: &str, canon: &Canon) -> bool {
         if is_inline_canon(canon_ref, canon) {
@@ -571,8 +571,8 @@ mod tests {
             ),
             ("empty selector", "canon-policy-chain:\n  - deny: ''"),
             (
-                "empty builtin selector",
-                "canon-policy-chain:\n  - deny: 'builtin:'",
+                "empty standard selector",
+                "canon-policy-chain:\n  - deny: 'standard:'",
             ),
             (
                 "empty parents selector",
@@ -632,14 +632,14 @@ mod tests {
         use super::*;
 
         #[test]
-        fn test_selector_hygiene_rejects_unknown_prefixes_and_bare_builtin_domains() {
+        fn test_selector_hygiene_rejects_unknown_prefixes_and_bare_standard_domains() {
             let cases = [
                 (
-                    "plural builtins typo",
-                    "canon-policy-chain:\n  - deny: 'builtins:cli/**'",
+                    "plural standards typo",
+                    "canon-policy-chain:\n  - deny: 'standards:cli/**'",
                     vec![
-                        "unrecognized realm prefix `builtins:`",
-                        "Did you mean `builtin:`?",
+                        "unrecognized realm prefix `standards:`",
+                        "Did you mean `standard:`?",
                     ],
                 ),
                 (
@@ -651,32 +651,32 @@ mod tests {
                     ],
                 ),
                 (
-                    "uppercase BUILTIN typo",
-                    "canon-policy-chain:\n  - deny: 'BUILTIN:cli/**'",
+                    "uppercase STANDARD typo",
+                    "canon-policy-chain:\n  - deny: 'STANDARD:cli/**'",
                     vec![
-                        "unrecognized realm prefix `BUILTIN:`",
-                        "Did you mean `builtin:`?",
+                        "unrecognized realm prefix `STANDARD:`",
+                        "Did you mean `standard:`?",
                     ],
                 ),
                 (
                     "inline prefix rejected as CLI-only",
                     "canon-policy-chain:\n  - deny: 'inline:foo'",
-                    vec!["CLI-only", "builtin:", "parents:"],
+                    vec!["CLI-only", "standard:", "parents:"],
                 ),
                 (
                     "unknown ext prefix lists valid prefixes",
                     "canon-policy-chain:\n  - deny: 'ext:readme-authoring/**'",
-                    vec!["unrecognized realm prefix `ext:`", "builtin:", "parents:"],
+                    vec!["unrecognized realm prefix `ext:`", "standard:", "parents:"],
                 ),
                 (
-                    "bare builtin domain rejected",
-                    "canon-policy-chain:\n  - deny: 'builtin:cli'",
-                    vec!["bare domain", "builtin:cli/**"],
+                    "bare standard domain rejected",
+                    "canon-policy-chain:\n  - deny: 'standard:cli'",
+                    vec!["bare domain", "standard:cli/**"],
                 ),
                 (
-                    "bare builtin domain with extension rejected",
-                    "canon-policy-chain:\n  - deny: 'builtin:cli.canon.md'",
-                    vec!["bare domain", "builtin:cli/**"],
+                    "bare standard domain with extension rejected",
+                    "canon-policy-chain:\n  - deny: 'standard:cli.canon.md'",
+                    vec!["bare domain", "standard:cli/**"],
                 ),
             ];
 
@@ -706,60 +706,60 @@ mod tests {
         }
 
         #[test]
-        fn test_unmatched_builtin_domain_and_wildcard_diagnostics() {
+        fn test_unmatched_standard_domain_and_wildcard_diagnostics() {
             let mut files = BTreeMap::new();
             files.insert(
                 ".canons/policy-chains.yaml".to_string(),
                 "\
 canon-policy-chain:
-  - allow: 'builtin:cli/**'
-  - deny: 'builtin:api-desgin/**'
-  - deny: 'builtin:*'
+  - allow: 'standard:cli/**'
+  - deny: 'standard:api-desgin/**'
+  - deny: 'standard:*'
 "
                 .to_string(),
             );
             let set = WorkspacePolicySet::compile(&files).expect("valid syntax compiles");
-            let diags = set.unmatched_builtin_selectors();
+            let diags = set.unmatched_embedded_selectors();
             assert_eq!(diags.len(), 2, "{diags:?}");
 
             assert_eq!(diags[0].policy_path, ".canons/policy-chains.yaml");
             assert_eq!(diags[0].rule_index, 1);
-            assert_eq!(diags[0].selector, "builtin:api-desgin/**");
+            assert_eq!(diags[0].selector, "standard:api-desgin/**");
             assert!(
                 diags[0]
                     .message
                     .contains("Did you mean domain 'api-design'")
             );
-            assert!(diags[0].message.contains("Available builtin domains:"));
+            assert!(diags[0].message.contains("Available standard domains:"));
 
             assert_eq!(diags[1].rule_index, 2);
-            assert_eq!(diags[1].selector, "builtin:*");
-            assert!(diags[1].message.contains("builtin:**"));
+            assert_eq!(diags[1].selector, "standard:*");
+            assert!(diags[1].message.contains("standard:**"));
         }
 
         #[test]
-        fn test_unmatched_builtin_stem_and_trailing_slash_diagnostics() {
+        fn test_unmatched_standard_stem_and_trailing_slash_diagnostics() {
             let mut files = BTreeMap::new();
             files.insert(
                 ".canons/policy-chains.yaml".to_string(),
                 "\
 canon-policy-chain:
-  - deny: 'builtin:cli/boolean-cli-flags-must-use-positive-polarty'
-  - deny: 'builtin:cli/nonexistent-rule'
-  - deny: 'builtin:cli/'
+  - deny: 'standard:cli/boolean-cli-flags-must-use-positive-polarty'
+  - deny: 'standard:cli/nonexistent-rule'
+  - deny: 'standard:cli/'
 "
                 .to_string(),
             );
             let set = WorkspacePolicySet::compile(&files).expect("valid syntax compiles");
-            let diags = set.unmatched_builtin_selectors();
+            let diags = set.unmatched_embedded_selectors();
             assert_eq!(diags.len(), 3, "{diags:?}");
 
             assert!(diags[0].message.contains(
-                "Did you mean 'builtin:cli/boolean-cli-flags-must-use-positive-polarity'"
+                "Did you mean 'standard:cli/boolean-cli-flags-must-use-positive-polarity'"
             ));
             assert!(!diags[1].message.contains("Did you mean"));
-            assert!(diags[1].message.contains("builtin:cli/**"));
-            assert!(diags[2].message.contains("builtin:cli/**"));
+            assert!(diags[1].message.contains("standard:cli/**"));
+            assert!(diags[2].message.contains("standard:cli/**"));
         }
     }
 
@@ -911,9 +911,9 @@ survey-context-chain:
                 "Local MUST hold.",
                 &ParseCanonOptions::with_source_ref(".canons/local-rule.canon.md"),
             );
-            let builtin = parse_canon_or_fallback(
-                "Builtin MUST hold.",
-                &ParseCanonOptions::with_source_ref("builtin:cli/example-rule"),
+            let standard = parse_canon_or_fallback(
+                "Standard MUST hold.",
+                &ParseCanonOptions::with_source_ref("standard:cli/example-rule"),
             );
             let extended = parse_canon_or_fallback(
                 "Extended MUST hold.",
@@ -922,10 +922,10 @@ survey-context-chain:
                 ),
             );
 
-            // 1. Empty policy set: local & builtin default allow; extended defaults deny.
+            // 1. Empty policy set: local & standard default allow; extended defaults deny.
             let empty = WorkspacePolicySet::default();
             assert!(empty.allows_unconditional(".canons/local-rule.canon.md", &local));
-            assert!(empty.allows_unconditional("builtin:cli/example-rule", &builtin));
+            assert!(empty.allows_unconditional("standard:cli/example-rule", &standard));
             assert!(!empty.allows_unconditional(
                 "extended:readme-authoring/readme-must-lead-with-what-and-why",
                 &extended
@@ -936,7 +936,7 @@ survey-context-chain:
                 "README.md"
             ));
             assert!(empty.is_policy_active(".canons/local-rule.canon.md", &local));
-            assert!(empty.is_policy_active("builtin:cli/example-rule", &builtin));
+            assert!(empty.is_policy_active("standard:cli/example-rule", &standard));
             assert!(!empty.is_policy_active(
                 "extended:readme-authoring/readme-must-lead-with-what-and-why",
                 &extended
@@ -978,9 +978,9 @@ survey-context-chain:
                 "Local MUST hold.",
                 &ParseCanonOptions::with_source_ref(".canons/local-rule.canon.md"),
             );
-            let builtin = parse_canon_or_fallback(
-                "Builtin MUST hold.",
-                &ParseCanonOptions::with_source_ref("builtin:cli/example-rule"),
+            let standard = parse_canon_or_fallback(
+                "Standard MUST hold.",
+                &ParseCanonOptions::with_source_ref("standard:cli/example-rule"),
             );
             let extended = parse_canon_or_fallback(
                 "Extended MUST hold.",
@@ -989,8 +989,8 @@ survey-context-chain:
                 ),
             );
 
-            // allow: default allows local & builtin while letting extended fall through to deny;
-            // deny: default suppresses local & builtin while keeping explicit extended allow;
+            // allow: default allows local & standard while letting extended fall through to deny;
+            // deny: default suppresses local & standard while keeping explicit extended allow;
             // child deny: all halts fall-through for root-enabled extended.
             let mut cascade = BTreeMap::new();
             cascade.insert(
@@ -1012,7 +1012,7 @@ canon-policy-chain:
             );
             let compiled = WorkspacePolicySet::compile(&cascade).expect("compile cascade");
             assert!(!compiled.allows_unconditional(".canons/local-rule.canon.md", &local));
-            assert!(!compiled.allows_unconditional("builtin:cli/example-rule", &builtin));
+            assert!(!compiled.allows_unconditional("standard:cli/example-rule", &standard));
             assert!(compiled.allows_unconditional(
                 "extended:readme-authoring/readme-must-lead-with-what-and-why",
                 &extended
@@ -1023,10 +1023,10 @@ canon-policy-chain:
                 &extended,
                 "packages/vendor/README.md"
             ));
-            // Child allow: default re-enables local & builtin and lets extended fall through to root allow
+            // Child allow: default re-enables local & standard and lets extended fall through to root allow
             assert!(compiled.allows_file_exhibit(
-                "builtin:cli/example-rule",
-                &builtin,
+                "standard:cli/example-rule",
+                &standard,
                 "packages/greenfield/src/lib.rs"
             ));
             assert!(compiled.allows_file_exhibit(
@@ -1034,8 +1034,8 @@ canon-policy-chain:
                 &extended,
                 "packages/greenfield/README.md"
             ));
-            // Policy-active static predicate: builtin is re-enabled in packages/greenfield, extended in root
-            assert!(compiled.is_policy_active("builtin:cli/example-rule", &builtin));
+            // Policy-active static predicate: standard is re-enabled in packages/greenfield, extended in root
+            assert!(compiled.is_policy_active("standard:cli/example-rule", &standard));
             assert!(compiled.is_policy_active(
                 "extended:readme-authoring/readme-must-lead-with-what-and-why",
                 &extended
@@ -1062,13 +1062,13 @@ canon-policy-chain:
                 ".canons/policy-chains.yaml".to_string(),
                 r#"
 canon-policy-chain:
-  - deny: "builtin:readme-authoring/**"
+  - deny: "standard:readme-authoring/**"
   - allow: "extended:cli/**"
 "#
                 .to_string(),
             );
             let policy = WorkspacePolicySet::compile(&files).expect("compile policy");
-            let diags = policy.unmatched_builtin_selectors();
+            let diags = policy.unmatched_embedded_selectors();
             assert_eq!(diags.len(), 2, "{diags:?}");
             assert!(
                 diags[0]
@@ -1078,7 +1078,7 @@ canon-policy-chain:
                 diags[0].message
             );
             assert!(
-                diags[1].message.contains("Use 'builtin:cli/**' instead"),
+                diags[1].message.contains("Use 'standard:cli/**' instead"),
                 "{}",
                 diags[1].message
             );

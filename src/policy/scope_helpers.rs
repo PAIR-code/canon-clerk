@@ -21,7 +21,7 @@ use crate::discover::glob_matcher::GlobPattern;
 pub(crate) enum PolicyCanonSelector {
     All,
     Default,
-    Builtin(GlobPattern),
+    Standard(GlobPattern),
     Extended(GlobPattern),
     Parents(GlobPattern),
     Local(GlobPattern),
@@ -37,8 +37,8 @@ impl PolicyCanonSelector {
         match self {
             Self::All => true,
             Self::Default => !is_extended_canon(canon_ref, canon),
-            Self::Builtin(glob) => {
-                if !is_builtin_canon(canon_ref, canon) {
+            Self::Standard(glob) => {
+                if !is_standard_canon(canon_ref, canon) {
                     return false;
                 }
                 canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
@@ -105,8 +105,8 @@ pub(super) fn scope_ancestor_chain(start_scope: Option<&str>) -> Vec<Option<Stri
     chain
 }
 
-pub(super) fn is_builtin_canon(canon_ref: &str, canon: &Canon) -> bool {
-    canon.source_kind == Some(CanonSourceKind::Builtin) || canon_ref.starts_with("builtin:")
+pub(super) fn is_standard_canon(canon_ref: &str, canon: &Canon) -> bool {
+    canon.source_kind == Some(CanonSourceKind::Standard) || canon_ref.starts_with("standard:")
 }
 
 pub(super) fn is_extended_canon(canon_ref: &str, canon: &Canon) -> bool {
@@ -121,7 +121,7 @@ pub(super) fn is_workspace_canon(canon_ref: &str, canon: &Canon) -> bool {
     match canon.source_kind {
         Some(CanonSourceKind::Workspace) => true,
         Some(
-            CanonSourceKind::Builtin
+            CanonSourceKind::Standard
             | CanonSourceKind::Extended
             | CanonSourceKind::Inline
             | CanonSourceKind::Pack(_),

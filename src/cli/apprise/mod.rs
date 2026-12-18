@@ -1807,7 +1807,7 @@ mod tests {
                 "397",
                 "--github-repo",
                 "PAIR-code/canon-clerk",
-                "--no-builtins",
+                "--no-standard-canons",
                 "--json",
             ])
             .expect("parse apprise --github-issue 397");

@@ -73,23 +73,23 @@ pub struct CanonSelectionArgs {
     )]
     pub canon_body_file: Option<String>,
 
-    /// Include compile-time embedded `builtin:*` standard canons during discovery (default).
+    /// Include compile-time embedded `standard:*` canons during discovery (default).
     #[arg(
-        long = "builtins",
-        overrides_with = "no_builtins",
+        long = "standard-canons",
+        overrides_with = "no_standard_canons",
         help_heading = "Canon Selection",
-        help = "Include embedded builtin:* standard canons (default)"
+        help = "Include embedded standard:* canons (default)"
     )]
-    pub builtins: bool,
+    pub standard_canons: bool,
 
-    /// Exclude compile-time embedded `builtin:*` standard canons during discovery (does not suppress policy-enabled `extended:*` canons).
+    /// Exclude compile-time embedded `standard:*` canons during discovery (does not suppress policy-enabled `extended:*` canons).
     #[arg(
-        long = "no-builtins",
-        overrides_with = "builtins",
+        long = "no-standard-canons",
+        overrides_with = "standard_canons",
         help_heading = "Canon Selection",
-        help = "Exclude embedded builtin:* standard canons only (use --canon '.canons/**' for local-only)"
+        help = "Exclude embedded standard:* canons only (use --canon '.canons/**' for local-only)"
     )]
-    pub no_builtins: bool,
+    pub no_standard_canons: bool,
 }
 
 impl CanonSelectionArgs {
@@ -98,15 +98,17 @@ impl CanonSelectionArgs {
         self.canon_name.is_some()
     }
 
-    /// Returns `true` if embedded `builtin:*` standard canons should be included.
-    ///
-    /// Defaults to `true`, except when `--no-builtins` is passed or when `--canon-name` is
-    /// supplied without explicit `--builtins`, `--canon`, or `--all-canons`.
-    pub fn include_builtins(&self) -> bool {
-        if self.no_builtins {
+    /// Returns `true` when embedded `standard:*` canons should be included during discovery, or
+    /// `false` when `--no-standard-canons` is passed or when `--canon-name` is supplied without explicit
+    /// `--standard-canons`, `--canon`, or `--all-canons`.
+    pub fn include_standard_canons(&self) -> bool {
+        if self.no_standard_canons {
             return false;
         }
-        if self.canon_name.is_some() && !self.builtins && !self.all_canons && self.canon.is_empty()
+        if self.canon_name.is_some()
+            && !self.standard_canons
+            && !self.all_canons
+            && self.canon.is_empty()
         {
             return false;
         }
@@ -128,8 +130,8 @@ impl CanonSelectionArgs {
     pub fn is_empty(&self) -> bool {
         !self.all_canons
             && self.canon.is_empty()
-            && !self.builtins
-            && !self.no_builtins
+            && !self.standard_canons
+            && !self.no_standard_canons
             && self.canon_name.is_none()
             && self.canon_body.is_none()
             && self.canon_body_file.is_none()
@@ -189,7 +191,7 @@ mod tests {
     fn test_canon_selection_args_is_empty() {
         let empty = CanonSelectionArgs::default();
         assert!(empty.is_empty());
-        assert!(empty.include_builtins());
+        assert!(empty.include_standard_canons());
 
         let all_canons = CanonSelectionArgs {
             all_canons: true,
@@ -203,19 +205,19 @@ mod tests {
         };
         assert!(!specific_canons.is_empty());
 
-        let disabled_builtins = CanonSelectionArgs {
-            no_builtins: true,
+        let disabled_standard = CanonSelectionArgs {
+            no_standard_canons: true,
             ..CanonSelectionArgs::default()
         };
-        assert!(!disabled_builtins.is_empty());
-        assert!(!disabled_builtins.include_builtins());
+        assert!(!disabled_standard.is_empty());
+        assert!(!disabled_standard.include_standard_canons());
 
-        let explicit_builtins = CanonSelectionArgs {
-            builtins: true,
+        let explicit_standard = CanonSelectionArgs {
+            standard_canons: true,
             ..CanonSelectionArgs::default()
         };
-        assert!(!explicit_builtins.is_empty());
-        assert!(explicit_builtins.include_builtins());
+        assert!(!explicit_standard.is_empty());
+        assert!(explicit_standard.include_standard_canons());
     }
 
     #[test]

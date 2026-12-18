@@ -14,7 +14,7 @@
 
 use canon_clerk::{
     Caseload, CaseloadIntake, DiscoverOptions, ParseCanonOptions, WorkspaceSnapshot,
-    builtin_canons, execute_discover, extended_canons,
+    execute_discover, extended_canons, standard_canons,
 };
 use std::collections::BTreeMap;
 
@@ -22,7 +22,7 @@ fn base_extended_workspace() -> WorkspaceSnapshot {
     let local_canon =
         "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\n---\nDocs MUST be clear.";
     WorkspaceSnapshot::new()
-        .with_builtins()
+        .with_standard()
         .with_extended()
         .with_file_content("README.md", "# Example\n")
         .with_file_content("packages/docs/README.md", "# Docs\n")
@@ -38,8 +38,8 @@ mod policy_activation_and_isolation {
     #[test]
     fn test_extended_realm_default_off_opt_in_and_cli_isolation() {
         let base_ws = base_extended_workspace();
-        let total_universe = 1 + builtin_canons().len() + extended_canons().len();
-        let default_active = 1 + builtin_canons().len();
+        let total_universe = 1 + standard_canons().len() + extended_canons().len();
+        let default_active = 1 + standard_canons().len();
         let readme_pack_count = extended_canons()
             .iter()
             .filter(|e| e.domain == "readme-authoring")
@@ -95,7 +95,7 @@ mod policy_activation_and_isolation {
         let disc_no_builtins = execute_discover(
             &DiscoverOptions {
                 all_canons: true,
-                include_builtins: false,
+                include_standard_canons: false,
                 ..DiscoverOptions::default()
             },
             Caseload::new(),
@@ -108,7 +108,7 @@ mod policy_activation_and_isolation {
             disc_no_builtins
                 .candidate_canons
                 .iter()
-                .all(|c| !c.starts_with("builtin:"))
+                .all(|c| !c.starts_with("standard:"))
         );
         assert_eq!(
             disc_no_builtins.candidate_canons.len(),
@@ -123,7 +123,7 @@ mod policy_activation_and_isolation {
         let disc_inline_only = execute_discover(
             &DiscoverOptions {
                 all_canons: true,
-                include_builtins: false,
+                include_standard_canons: false,
                 include_workspace_canons: false,
                 inline_canons,
                 ..DiscoverOptions::default()
@@ -147,7 +147,7 @@ mod cli_overrides_and_child_scopes {
     #[test]
     fn test_extended_realm_cli_overrides_and_monorepo_child_scope_anchoring() {
         let base_ws = base_extended_workspace();
-        let default_active = 1 + builtin_canons().len();
+        let default_active = 1 + standard_canons().len();
         let readme_pack_count = extended_canons()
             .iter()
             .filter(|e| e.domain == "readme-authoring")

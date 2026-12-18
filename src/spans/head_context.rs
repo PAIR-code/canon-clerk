@@ -274,7 +274,7 @@ Rationale: Separating normative definitions prevents silent divergence.";
  ";
 
         let rendered = format_diff_patch_with_head_context(DiffHeadExpandInput {
-            path: "builtins/documentation/example.canon.md",
+            path: "canons/standard/documentation/example.canon.md",
             patch,
             post_patch_content: Some(post_patch),
             budget: DiffHeadBudget(DEFAULT_DIFF_HEAD_LINES),

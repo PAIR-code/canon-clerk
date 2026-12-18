@@ -154,10 +154,10 @@ impl WorkspaceFileTypeRegistry {
     }
 
     /// Resolves the [`FileTypeCatalog`] visible to canons at `scope`, walking
-    /// `[scope -> parent -> ... -> root]` and falling back to [`FileTypeCatalog::builtin`].
+    /// `[scope -> parent -> ... -> root]` and falling back to [`FileTypeCatalog::embedded`].
     ///
     /// When `scope` is `None` (or empty), resolves directly at the repository root
-    /// (`.canons/file-types.yaml` if present, otherwise [`FileTypeCatalog::builtin`]).
+    /// (`.canons/file-types.yaml` if present, otherwise [`FileTypeCatalog::embedded`]).
     pub fn catalog_for_scope(&self, scope: Option<&Path>) -> &FileTypeCatalog {
         let scope_cow = scope.map(|p| p.to_string_lossy());
         let normalized = scope_cow
@@ -179,18 +179,18 @@ impl WorkspaceFileTypeRegistry {
         }
         self.scope_catalogs
             .get(&None)
-            .unwrap_or_else(|| FileTypeCatalog::builtin())
+            .unwrap_or_else(|| FileTypeCatalog::embedded())
     }
 
     /// Resolves the [`FileTypeCatalog`] visible to `canon` (`SPEC.md` §7.5):
-    /// - Embedded `builtin:*` and `extended:*` canons always evaluate against [`FileTypeCatalog::builtin`].
+    /// - Embedded `standard:*` and `extended:*` canons always evaluate against [`FileTypeCatalog::embedded`].
     /// - Workspace canons and root-scoped `inline:*` canons evaluate against their scope's catalog.
     pub fn catalog_for_canon(&self, canon: &Canon) -> &FileTypeCatalog {
         if matches!(
             canon.source_kind,
-            Some(CanonSourceKind::Builtin | CanonSourceKind::Extended)
+            Some(CanonSourceKind::Standard | CanonSourceKind::Extended)
         ) {
-            return FileTypeCatalog::builtin();
+            return FileTypeCatalog::embedded();
         }
         self.catalog_for_scope(canon.scope.as_deref().map(Path::new))
     }
@@ -219,7 +219,7 @@ fn find_ancestor_catalog<'a>(
             return root_cat;
         }
     }
-    FileTypeCatalog::builtin()
+    FileTypeCatalog::embedded()
 }
 
 #[cfg(test)]
@@ -379,14 +379,14 @@ aliases:
             assert!(web_cat.matches_tags("packages/web/foo.web", &shared, &mut || None));
             assert!(!web_cat.matches_tags("packages/web/foo.api", &shared, &mut || None));
 
-            let builtin_canon = parse_canon(
+            let standard_canon = parse_canon(
                 "---\n---\nRule MUST hold.",
-                &ParseCanonOptions::with_source_ref("builtin:test/rule"),
+                &ParseCanonOptions::with_source_ref("standard:test/rule"),
             )
-            .expect("builtin canon");
+            .expect("standard canon");
             assert!(
                 !registry
-                    .catalog_for_canon(&builtin_canon)
+                    .catalog_for_canon(&standard_canon)
                     .contains("repo-idl")
             );
 

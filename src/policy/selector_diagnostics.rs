@@ -12,17 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Shared zero-match diagnostics for embedded `builtin:` and `extended:` canon policy selectors (`SPEC.md` §7.2).
+//! Shared zero-match diagnostics for embedded `standard:` and `extended:` canon policy selectors (`SPEC.md` §7.2).
 
 use super::file_type::levenshtein;
 use super::parse::invalid_policy;
 use super::{CompiledPolicyFile, POLICY_CHAINS_FILENAME, PolicyCanonSelector, PolicyError};
-use crate::builtin::{BuiltinCanon, builtin_canons, extended_canons};
 use crate::discover::glob_matcher::GlobPattern;
+use crate::embedded::{EmbeddedCanon, extended_canons, standard_canons};
 use std::collections::{BTreeMap, BTreeSet};
 
 const CANON_POLICY_CHAIN_KEY: &str = "canon-policy-chain";
-const VALID_CANON_SELECTOR_PREFIXES: &[&str] = &["builtin", "extended", "parents"];
+const VALID_CANON_SELECTOR_PREFIXES: &[&str] = &["standard", "extended", "parents"];
 
 /// Structured context for reporting an unrecognized `<prefix>:` selector realm in `canon-policy-chain:`.
 pub(crate) struct UnknownPrefixContext<'a> {
@@ -40,7 +40,7 @@ impl UnknownPrefixContext<'_> {
         invalid_policy(
             self.path,
             format!(
-                "`{CANON_POLICY_CHAIN_KEY}[{}]` selector `{}` uses unrecognized realm prefix `{}:`.{suggestion} Valid prefixes are `builtin:`, `extended:`, and `parents:` (`inline:` canons are CLI-only; omit the prefix for local `.canons/` paths).",
+                "`{CANON_POLICY_CHAIN_KEY}[{}]` selector `{}` uses unrecognized realm prefix `{}:`.{suggestion} Valid prefixes are `standard:`, `extended:`, and `parents:` (`inline:` canons are CLI-only; omit the prefix for local `.canons/` paths).",
                 self.rule_index, self.selector, self.prefix,
             ),
         )
@@ -58,12 +58,12 @@ fn suggest_canon_selector_prefix(unknown: &str) -> Option<&'static str> {
 
 /// A non-fatal diagnostic for a `canon-policy-chain:` selector that matches zero embedded canons.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnmatchedBuiltinSelectorDiagnostic {
+pub struct UnmatchedEmbeddedSelectorDiagnostic {
     /// Workspace-relative POSIX path of the policy file containing the selector.
     pub policy_path: String,
     /// 0-based index of the rule in `canon-policy-chain:`.
     pub rule_index: usize,
-    /// Normalized selector string (e.g., `builtin:api-desgin/**`).
+    /// Normalized selector string (e.g., `standard:api-desgin/**`).
     pub selector: String,
     /// Actionable human-readable warning message with remediation hints.
     pub message: String,
@@ -73,9 +73,9 @@ pub(crate) fn has_glob_meta(pattern: &str) -> bool {
     pattern.contains(['*', '?', '[', '{'])
 }
 
-pub(super) fn collect_unmatched_builtin_selectors(
+pub(super) fn collect_unmatched_embedded_selectors(
     files_by_scope: &BTreeMap<Option<String>, CompiledPolicyFile>,
-) -> Vec<UnmatchedBuiltinSelectorDiagnostic> {
+) -> Vec<UnmatchedEmbeddedSelectorDiagnostic> {
     let mut diagnostics = Vec::new();
     for (scope, compiled) in files_by_scope {
         let policy_path = match scope {
@@ -84,19 +84,19 @@ pub(super) fn collect_unmatched_builtin_selectors(
         };
         for (rule_index, rule) in compiled.canon_policy_chain.iter().enumerate() {
             match &rule.selector {
-                PolicyCanonSelector::Builtin(glob) => {
-                    if let Some(message) = diagnose_unmatched_builtin_glob(glob) {
-                        diagnostics.push(UnmatchedBuiltinSelectorDiagnostic {
+                PolicyCanonSelector::Standard(glob) => {
+                    if let Some(message) = diagnose_unmatched_standard_glob(glob) {
+                        diagnostics.push(UnmatchedEmbeddedSelectorDiagnostic {
                             policy_path: policy_path.clone(),
                             rule_index,
-                            selector: format!("builtin:{}", glob.as_str()),
+                            selector: format!("standard:{}", glob.as_str()),
                             message,
                         });
                     }
                 }
                 PolicyCanonSelector::Extended(glob) => {
                     if let Some(message) = diagnose_unmatched_extended_glob(glob) {
-                        diagnostics.push(UnmatchedBuiltinSelectorDiagnostic {
+                        diagnostics.push(UnmatchedEmbeddedSelectorDiagnostic {
                             policy_path: policy_path.clone(),
                             rule_index,
                             selector: format!("extended:{}", glob.as_str()),
@@ -118,47 +118,47 @@ pub(super) fn collect_unmatched_builtin_selectors(
 
 #[derive(Clone, Copy)]
 enum EmbeddedRealm {
-    Builtin,
+    Standard,
     Extended,
 }
 
 impl EmbeddedRealm {
     fn label(self) -> &'static str {
         match self {
-            Self::Builtin => "builtin",
+            Self::Standard => "standard",
             Self::Extended => "extended",
         }
     }
 
     fn prefix(self) -> &'static str {
         match self {
-            Self::Builtin => "builtin:",
+            Self::Standard => "standard:",
             Self::Extended => "extended:",
         }
     }
 
-    fn canons(self) -> &'static [BuiltinCanon] {
+    fn canons(self) -> &'static [EmbeddedCanon] {
         match self {
-            Self::Builtin => builtin_canons(),
+            Self::Standard => standard_canons(),
             Self::Extended => extended_canons(),
         }
     }
 
     fn sibling(self) -> Self {
         match self {
-            Self::Builtin => Self::Extended,
-            Self::Extended => Self::Builtin,
+            Self::Standard => Self::Extended,
+            Self::Extended => Self::Standard,
         }
     }
 }
 
-/// Checks whether a `builtin:` selector glob matches at least one canon in the compile-time
-/// embedded `builtin:` registry.
+/// Checks whether a `standard:` selector glob matches at least one canon in the compile-time
+/// embedded `standard:` registry.
 ///
 /// Returns `None` when at least one embedded canon matches the glob, or `Some(message)` containing
 /// actionable remediation when zero embedded canons match.
-pub(crate) fn diagnose_unmatched_builtin_glob(glob: &GlobPattern) -> Option<String> {
-    diagnose_unmatched_embedded_glob(EmbeddedRealm::Builtin, glob)
+pub(crate) fn diagnose_unmatched_standard_glob(glob: &GlobPattern) -> Option<String> {
+    diagnose_unmatched_embedded_glob(EmbeddedRealm::Standard, glob)
 }
 
 /// Checks whether an `extended:` selector glob matches at least one canon in the compile-time

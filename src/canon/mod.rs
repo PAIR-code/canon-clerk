@@ -77,10 +77,10 @@ pub struct Canon {
     /// Actionable contributor remediation instructions — How (`SPEC.md` §5).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remediation: Option<String>,
-    /// Source-qualified reference (`<workspace-path>`, `builtin:<path>`, or `<pack>:<path>`).
+    /// Source-qualified reference (`<workspace-path>`, `standard:<path>`, `extended:<path>`, `inline:<path>`, or `<pack>:<path>`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_ref: Option<String>,
-    /// Sourcing realm classification (`Workspace`, `Builtin`, or `Pack`).
+    /// Sourcing realm classification (`Workspace`, `Standard`, `Extended`, `Inline`, or `Pack`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source_kind: Option<CanonSourceKind>,
     /// Workspace-relative POSIX file path when sourced from the workspace.
@@ -111,7 +111,7 @@ pub struct Canon {
 /// Configuration options for [`parse_canon`] and [`assemble_canon_from_tokens`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ParseCanonOptions {
-    /// Optional source-qualified reference or workspace file path (e.g. `".canons/auth/rule.canon.md"`, `"builtin:core/rule"`).
+    /// Optional source-qualified reference or workspace file path (e.g. `".canons/auth/rule.canon.md"`, `"standard:core/rule"`).
     pub source_ref: Option<String>,
     /// Optional explicit monorepo scope override (e.g. `"packages/ui"`).
     pub scope: Option<String>,
@@ -536,19 +536,19 @@ Body text.";
         }
 
         #[test]
-        fn test_builtin_and_pack_realm_sourcing() {
-            let builtin = resolve_source_info(
-                "builtin:canon-authoring/canon-invariants-must-omit-conjunctive-obligations.canon.md",
+        fn test_standard_and_pack_realm_sourcing() {
+            let standard = resolve_source_info(
+                "standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations.canon.md",
             )
             .unwrap();
-            assert_eq!(builtin.source_kind, CanonSourceKind::Builtin);
-            assert_eq!(builtin.file_path, None);
+            assert_eq!(standard.source_kind, CanonSourceKind::Standard);
+            assert_eq!(standard.file_path, None);
             assert_eq!(
-                builtin.diagnostic_path,
+                standard.diagnostic_path,
                 "canon-authoring/canon-invariants-must-omit-conjunctive-obligations"
             );
             assert_eq!(
-                derive_id(None, Some(&builtin)),
+                derive_id(None, Some(&standard)),
                 "canon-invariants-must-omit-conjunctive-obligations"
             );
 

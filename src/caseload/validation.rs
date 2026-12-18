@@ -89,7 +89,7 @@ impl ValidationOutcome {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ValidationSubjectKind {
-    /// A candidate canon file (`.canons/**/*.canon.md`, `builtin:*`, or `inline:*`).
+    /// A candidate canon file (`.canons/**/*.canon.md`, `standard:*`, `extended:*`, or `inline:*`).
     #[default]
     Canon,
     /// A workspace policy-chain file (`<scope>/.canons/policy-chains.yaml`).

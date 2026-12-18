@@ -735,7 +735,7 @@ mod tests {
                 }
             }
 
-            let canon_ref = "builtin:testing/order-independent";
+            let canon_ref = "standard:testing/order-independent";
             let file_path = "src/audit/mod.rs";
             let mut post_patch = String::new();
             for i in 1..=980 {
@@ -872,7 +872,7 @@ mod tests {
                 }
             }
 
-            let canon_ref = "builtin:testing/order-independent";
+            let canon_ref = "standard:testing/order-independent";
             let file_path = "src/audit/mod.rs";
             let mut large_file = String::new();
             for i in 1..=320 {
@@ -982,7 +982,7 @@ mod tests {
                 }
             }
 
-            let canon_ref = "builtin:testing/order-independent";
+            let canon_ref = "standard:testing/order-independent";
             let file_path = "src/small.rs";
             let ws = WorkspaceSnapshot::new()
                 .with_file_content(file_path, "pub fn ok() -> usize { 1 }\n")

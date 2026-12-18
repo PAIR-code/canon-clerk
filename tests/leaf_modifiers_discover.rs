@@ -69,7 +69,7 @@ mod discover_modifiers {
 
         let disc = execute_discover(
             &DiscoverOptions {
-                include_builtins: false,
+                include_standard_canons: false,
                 ..DiscoverOptions::default()
             },
             Caseload::new().with_intake(CaseloadIntake {
@@ -165,7 +165,7 @@ mod discover_modifiers {
 
         let disc = execute_discover_on_disk(
             &DiscoverOptions {
-                include_builtins: false,
+                include_standard_canons: false,
                 ..DiscoverOptions::default()
             },
             Caseload::new().with_intake(CaseloadIntake {

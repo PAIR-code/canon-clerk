@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-mod builtins_cli;
 mod cli;
 mod common;
 mod consistency_bench;
 mod content_riders_cli;
 mod sort_cli;
+mod standard_cli;
 mod verbose_cli;
 mod vet_cli;

@@ -19,8 +19,8 @@ use crate::caseload::{AnnotationLevel, CodeAnnotation};
 use crate::discover::GlobPattern;
 use crate::policy::{
     CompiledCanonPolicyRule, CompiledPathPolicyRule, PathPolicySelector, PolicyCanonSelector,
-    PolicyFilePathKind, classify_policy_file_path, diagnose_unmatched_builtin_glob,
-    diagnose_unmatched_extended_glob, parse_policy_file,
+    PolicyFilePathKind, classify_policy_file_path, diagnose_unmatched_extended_glob,
+    diagnose_unmatched_standard_glob, parse_policy_file,
 };
 
 const CANON_POLICY_CHAIN_KEY: &str = "canon-policy-chain";
@@ -97,8 +97,8 @@ fn lint_canon_policy_chain(
         }
 
         match &rule.selector {
-            PolicyCanonSelector::Builtin(glob) => {
-                if let Some(message) = diagnose_unmatched_builtin_glob(glob) {
+            PolicyCanonSelector::Standard(glob) => {
+                if let Some(message) = diagnose_unmatched_standard_glob(glob) {
                     out.push(CodeAnnotation {
                         path: path.to_string(),
                         start_line: line,
@@ -107,7 +107,7 @@ fn lint_canon_policy_chain(
                         end_column: Some(col),
                         annotation_level: AnnotationLevel::Warning,
                         message,
-                        title: Some("unmatched-builtin-selector".to_string()),
+                        title: Some("unmatched-standard-selector".to_string()),
                     });
                 }
             }
@@ -237,11 +237,11 @@ fn canon_selector_subsumes(earlier: &PolicyCanonSelector, later: &PolicyCanonSel
         (
             PolicyCanonSelector::Default,
             PolicyCanonSelector::Default
-            | PolicyCanonSelector::Builtin(_)
+            | PolicyCanonSelector::Standard(_)
             | PolicyCanonSelector::Parents(_)
             | PolicyCanonSelector::Local(_),
         ) => true,
-        (PolicyCanonSelector::Builtin(e), PolicyCanonSelector::Builtin(l))
+        (PolicyCanonSelector::Standard(e), PolicyCanonSelector::Standard(l))
         | (PolicyCanonSelector::Extended(e), PolicyCanonSelector::Extended(l))
         | (PolicyCanonSelector::Parents(e), PolicyCanonSelector::Parents(l))
         | (PolicyCanonSelector::Local(e), PolicyCanonSelector::Local(l)) => {
@@ -285,7 +285,7 @@ fn format_canon_selector(selector: &PolicyCanonSelector) -> String {
     match selector {
         PolicyCanonSelector::All => "all".to_string(),
         PolicyCanonSelector::Default => "default".to_string(),
-        PolicyCanonSelector::Builtin(g) => format!("builtin:{}", g.as_str()),
+        PolicyCanonSelector::Standard(g) => format!("standard:{}", g.as_str()),
         PolicyCanonSelector::Extended(g) => format!("extended:{}", g.as_str()),
         PolicyCanonSelector::Parents(g) => format!("parents:{}", g.as_str()),
         PolicyCanonSelector::Local(g) => g.as_str().to_string(),
@@ -384,8 +384,8 @@ mod tests {
     fn test_canon_policy_chain_unreachable_after_all_and_builtin_wildcard() {
         let yaml = "\
 canon-policy-chain:
-  - deny: \"builtin:**\"
-  - allow: \"builtin:cli/*\"
+  - deny: \"standard:**\"
+  - allow: \"standard:cli/*\"
   - allow: default
   - deny: \"security/*\"
 ";
@@ -411,11 +411,11 @@ canon-policy-chain:
     fn test_canon_policy_chain_exhibits_narrowing_has_no_false_positives() {
         let yaml = "\
 canon-policy-chain:
-  - deny: \"builtin:cli/*\"
+  - deny: \"standard:cli/*\"
     exhibits:
       - \"vendor/**\"
-  - allow: \"builtin:cli/*\"
-  - deny: \"builtin:cli/*\"
+  - allow: \"standard:cli/*\"
+  - deny: \"standard:cli/*\"
     exhibits:
       - \"vendor/**\"
 ";
@@ -478,15 +478,15 @@ survey-context-chain:
     fn test_unmatched_builtin_selector_warnings_have_line_coords_and_suggestions() {
         let yaml = "\
 canon-policy-chain:
-  - allow: \"builtin:cli/**\"
-  - deny: \"builtin:api-desgin/**\"
-  - deny: \"builtin:*\"
-  - deny: \"builtin:cli/boolean-cli-flags-must-use-positive-polarty\"
+  - allow: \"standard:cli/**\"
+  - deny: \"standard:api-desgin/**\"
+  - deny: \"standard:*\"
+  - deny: \"standard:cli/boolean-cli-flags-must-use-positive-polarty\"
 ";
         let diags = lint_policy_file_source(".canons/policy-chains.yaml", yaml);
         let unmatched: Vec<&CodeAnnotation> = diags
             .iter()
-            .filter(|d| d.title.as_deref() == Some("unmatched-builtin-selector"))
+            .filter(|d| d.title.as_deref() == Some("unmatched-standard-selector"))
             .collect();
         assert_eq!(unmatched.len(), 3, "{diags:?}");
 
@@ -496,15 +496,15 @@ canon-policy-chain:
                 .message
                 .contains("Did you mean domain 'api-design'")
         );
-        assert!(unmatched[0].message.contains("Available builtin domains:"));
+        assert!(unmatched[0].message.contains("Available standard domains:"));
 
         assert_eq!(unmatched[1].start_line, 4);
-        assert!(unmatched[1].message.contains("builtin:**"));
+        assert!(unmatched[1].message.contains("standard:**"));
 
         assert_eq!(unmatched[2].start_line, 5);
         assert!(
             unmatched[2].message.contains(
-                "Did you mean 'builtin:cli/boolean-cli-flags-must-use-positive-polarity'"
+                "Did you mean 'standard:cli/boolean-cli-flags-must-use-positive-polarity'"
             )
         );
     }
@@ -540,10 +540,10 @@ canon-policy-chain:
                 "{diags_unreach:?}"
             );
 
-            // Cross-realm zero-match annotations emit unmatched-builtin-selector and unmatched-extended-selector
+            // Cross-realm zero-match annotations emit unmatched-standard-selector and unmatched-extended-selector
             let yaml_cross = "\
 canon-policy-chain:
-  - deny: \"builtin:readme-authoring/**\"
+  - deny: \"standard:readme-authoring/**\"
   - allow: \"extended:cli/**\"
 ";
             let diags_cross = lint_policy_file_source(".canons/policy-chains.yaml", yaml_cross);
@@ -553,7 +553,7 @@ canon-policy-chain:
                 .collect();
             assert_eq!(
                 cross_titles,
-                vec!["unmatched-builtin-selector", "unmatched-extended-selector"],
+                vec!["unmatched-standard-selector", "unmatched-extended-selector"],
                 "{diags_cross:?}"
             );
             assert!(
@@ -561,7 +561,7 @@ canon-policy-chain:
                     .message
                     .contains("extended:readme-authoring/**")
             );
-            assert!(diags_cross[1].message.contains("builtin:cli/**"));
+            assert!(diags_cross[1].message.contains("standard:cli/**"));
         }
     }
 }

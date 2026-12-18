@@ -374,7 +374,7 @@ mod tests {
             assert!(
                 disc.candidate_canons
                     .iter()
-                    .any(|c| c.starts_with("builtin:"))
+                    .any(|c| c.starts_with("standard:"))
             );
         }
 
@@ -411,7 +411,7 @@ mod tests {
                     ..FilingSourceArgs::default()
                 },
                 canons: CanonSelectionArgs {
-                    no_builtins: true,
+                    no_standard_canons: true,
                     ..CanonSelectionArgs::default()
                 },
                 format: DiscoverFormat::Compact,
@@ -436,7 +436,7 @@ mod tests {
             // Create a valid root policy file and an ignored nested policy file inside `.canons/security/`
             std::fs::write(
                 ws.path().join(".canons/policy-chains.yaml"),
-                "canon-policy-chain:\n  - deny: \"builtin:**\"\n  - deny: \"readme-must-be-concise\"\n",
+                "canon-policy-chain:\n  - deny: \"standard:**\"\n  - deny: \"readme-must-be-concise\"\n",
             )
             .expect("write root policy file");
             std::fs::create_dir_all(ws.path().join(".canons/security")).expect("mkdir security");
@@ -495,16 +495,16 @@ mod tests {
 
             for (raw_yaml, expected_substr) in [
                 (
-                    "canon-policy-chain:\n  - deny: \"builtins:cli/**\"\n",
-                    "Did you mean `builtin:`?",
+                    "canon-policy-chain:\n  - deny: \"standards:cli/**\"\n",
+                    "Did you mean `standard:`?",
                 ),
                 (
                     "canon-policy-chain:\n  - deny: \"inline:foo\"\n",
                     "CLI-only",
                 ),
                 (
-                    "canon-policy-chain:\n  - deny: \"builtin:cli\"\n",
-                    "builtin:cli/**",
+                    "canon-policy-chain:\n  - deny: \"standard:cli\"\n",
+                    "standard:cli/**",
                 ),
             ] {
                 std::fs::write(ws.path().join(".canons/policy-chains.yaml"), raw_yaml)
@@ -520,16 +520,16 @@ mod tests {
                 );
             }
 
-            // Zero-match valid builtin selector must remain non-fatal (exit 0)
+            // Zero-match valid standard selector must remain non-fatal (exit 0)
             std::fs::write(
                 ws.path().join(".canons/policy-chains.yaml"),
-                "canon-policy-chain:\n  - deny: \"builtin:api-desgin/**\"\n",
+                "canon-policy-chain:\n  - deny: \"standard:api-desgin/**\"\n",
             )
             .expect("write zero-match policy file");
             let mut stdin = Cursor::new(b"");
             let mut stdout = Vec::new();
             let caseload = run_discover_in_workspace(&args, &mut stdin, &mut stdout, ws.path())
-                .expect("zero-match builtin selector must be non-fatal");
+                .expect("zero-match standard selector must be non-fatal");
             assert!(caseload.discovery.is_some());
         }
 
@@ -538,7 +538,7 @@ mod tests {
             let ws = TempDiscoverWorkspace::new("policy-validate-all-canons");
             std::fs::write(
                 ws.path().join(".canons/policy-chains.yaml"),
-                "canon-policy-chain:\n  - deny: \"builtin:**\"\n  - deny: \"readme-must-be-concise\"\n",
+                "canon-policy-chain:\n  - deny: \"standard:**\"\n  - deny: \"readme-must-be-concise\"\n",
             )
             .expect("write policy file");
 
@@ -605,7 +605,7 @@ mod tests {
                     ..FilingSourceArgs::default()
                 },
                 canons: CanonSelectionArgs {
-                    no_builtins: true,
+                    no_standard_canons: true,
                     ..CanonSelectionArgs::default()
                 },
                 ..DiscoverArgs::default()

@@ -343,7 +343,7 @@ fn short_canon_name(id: &str) -> String {
 }
 
 fn canon_pack_name(id: &str) -> String {
-    id.strip_prefix("builtin:")
+    id.strip_prefix("standard:")
         .unwrap_or(id)
         .split('/')
         .next()

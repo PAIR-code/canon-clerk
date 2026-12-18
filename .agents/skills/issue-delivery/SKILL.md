@@ -22,7 +22,7 @@ Coordinates Canon Clerk's atomic contribution skills into a four-phase delivery 
    ```bash
    ./.agents/skills/github-issues/scripts/issue-view.sh <number> --comments
    ```
-2. Verify prerequisites and current repository state in `main/`, including any relevant canons under `.canons/` and `builtins/`.
+2. Verify prerequisites and current repository state in `main/`, including any relevant canons under `.canons/` and `canons/`.
 3. Surface ambiguities, scope conflicts, canon constraints, or open design decisions concisely.
 4. **Checkpoint (Sign-Off):** Pause and wait for user approval before editing files or scaffolding a worktree, unless the user explicitly authorized proceeding autonomously.
 
