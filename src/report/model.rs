@@ -17,7 +17,9 @@
 use super::telemetry_join::TelemetrySummary;
 use crate::admit::DEFAULT_ADMIT_THRESHOLD;
 use crate::audit::DEFAULT_AUDIT_THRESHOLD;
-use crate::caseload::{Caseload, CodeAnnotation, ExhibitVettingScores, VerdictStatus};
+use crate::caseload::{
+    Caseload, CodeAnnotation, ExhibitChunkAssessment, ExhibitVettingScores, VerdictStatus,
+};
 use crate::docket::DEFAULT_DOCKET_THRESHOLD;
 use crate::vet::{
     DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD, DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD,
@@ -77,6 +79,10 @@ pub struct ExhibitEntry {
     pub admissibility_score: f64,
     /// Admitted vs. excluded status.
     pub admitted: bool,
+    /// Optional per-chunk admissibility scores when an oversized exhibit was partitioned into
+    /// multiple bounded chunks (`total_chunks > 1`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub chunks: Vec<ExhibitChunkAssessment>,
     /// Optional per-file discriminative `vet` scores when persisted on `Caseload.vetting`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vet_scores: Option<ExhibitVettingScores>,
@@ -87,6 +93,19 @@ pub struct ExhibitEntry {
 }
 
 impl ExhibitEntry {
+    /// Returns the 1-based `chunk_index` of the max-pooled peak chunk (highest
+    /// `admissibility_score`, breaking ties by lowest `chunk_index` to match `admit` aggregation),
+    /// or `None` when unchunked.
+    pub(crate) fn peak_chunk_index(&self) -> Option<usize> {
+        self.chunks
+            .iter()
+            .max_by(|a, b| {
+                a.admissibility_score
+                    .total_cmp(&b.admissibility_score)
+                    .then_with(|| b.chunk_index.cmp(&a.chunk_index))
+            })
+            .map(|c| c.chunk_index)
+    }
     /// Derives per-exhibit `vet` clearance provenance when `self.vet_contested == Some(false)`
     /// using typed per-exhibit scores and `thresholds`.
     pub(crate) fn vet_clearance(&self, thresholds: &StageThresholds) -> Option<VetClearance> {

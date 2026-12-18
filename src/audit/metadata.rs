@@ -243,6 +243,7 @@ mod tests {
             admissibility_summary: "Relevant".to_string(),
             admissibility_score: 0.95,
             admissibility_status: AdmissibilityStatus::Admitted,
+            chunks: Vec::new(),
         };
         let mut out = String::new();
         append_commit_messages_exhibit(&mut out, &exhibit, &intake);

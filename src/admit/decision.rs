@@ -21,7 +21,7 @@ use super::{AdmitError, AdmitOptions, DEFAULT_ADMIT_MAX_CONCURRENT_CALLS};
 use crate::canon::Canon;
 use crate::caseload::{
     AdmissibilityStatus, Caseload, CaseloadDiscovery, CaseloadEvidence, CaseloadIntake,
-    ExhibitAssessment, HeuristicNode, normalize_admissibility_score,
+    ExhibitAssessment, ExhibitChunkAssessment, HeuristicNode, normalize_admissibility_score,
 };
 use crate::concurrency::execute_bounded_stage_work;
 use crate::discover::WorkspaceSnapshot;
@@ -406,28 +406,27 @@ fn fold_pair_batch(
 }
 
 /// Aggregates per-chunk scores into one deterministic [`ExhibitAssessment`] per
-/// `(canon_ref, exhibit_id)` via order-independent max-pooling (`max(chunk_scores)`).
+/// `(canon_ref, exhibit_id)` via order-independent max-pooling (`max(chunk_scores)`), persisting
+/// the sorted per-chunk breakdown when `total_chunks > 1`.
 fn aggregate_chunk_scores(
     chunk_scores: Vec<ChunkScore>,
     threshold: f64,
 ) -> Vec<(String, ExhibitAssessment)> {
-    let mut best_by_pair: BTreeMap<(String, String), ChunkScore> = BTreeMap::new();
+    let mut by_pair: BTreeMap<(String, String), Vec<ChunkScore>> = BTreeMap::new();
     for candidate in chunk_scores {
         let key = (candidate.canon_ref.clone(), candidate.exhibit_id.clone());
-        match best_by_pair.get(&key) {
-            Some(existing)
-                if existing.score > candidate.score
-                    || (existing.score == candidate.score
-                        && existing.chunk_index <= candidate.chunk_index) => {}
-            _ => {
-                best_by_pair.insert(key, candidate);
-            }
-        }
+        by_pair.entry(key).or_default().push(candidate);
     }
 
-    best_by_pair
+    by_pair
         .into_values()
-        .map(|best| {
+        .filter_map(|mut group| {
+            group.sort_by_key(|c| c.chunk_index);
+            let best = group.iter().max_by(|a, b| {
+                a.score
+                    .total_cmp(&b.score)
+                    .then_with(|| b.chunk_index.cmp(&a.chunk_index))
+            })?;
             let admissibility_status = AdmissibilityStatus::from_score(best.score, threshold);
             let admissibility_summary = if best.total_chunks > 1 {
                 let qualifier = ChunkPosition {
@@ -451,15 +450,30 @@ fn aggregate_chunk_scores(
                     admissibility_status.as_str()
                 )
             };
-            (
-                best.canon_ref,
+            let chunks = if best.total_chunks > 1 {
+                group
+                    .iter()
+                    .map(|c| ExhibitChunkAssessment {
+                        chunk_index: c.chunk_index,
+                        total_chunks: c.total_chunks,
+                        start_line: c.line_range.map(|(s, _)| s),
+                        end_line: c.line_range.map(|(_, e)| e),
+                        admissibility_score: c.score,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Some((
+                best.canon_ref.clone(),
                 ExhibitAssessment {
-                    file_path: best.exhibit_id,
+                    file_path: best.exhibit_id.clone(),
                     admissibility_summary,
                     admissibility_score: best.score,
                     admissibility_status,
+                    chunks,
                 },
-            )
+            ))
         })
         .collect()
 }
@@ -921,6 +935,99 @@ mod tests {
             assert_eq!(items[0].admissibility_status, AdmissibilityStatus::Admitted);
             assert!((items[0].admissibility_score - 0.88).abs() < 1e-9);
             assert!(items[0].admissibility_summary.contains("max of "));
+            let total = items[0].chunks.len();
+            assert!(total > 1);
+            let expected_indices: Vec<usize> = (1..=total).collect();
+            let actual_indices: Vec<usize> =
+                items[0].chunks.iter().map(|c| c.chunk_index).collect();
+            assert_eq!(actual_indices, expected_indices);
+            assert!(items[0].chunks.iter().all(|c| c.total_chunks == total
+                && c.start_line.is_some()
+                && c.end_line.is_some()));
+            assert!((items[0].chunks[total - 1].admissibility_score - 0.88).abs() < 1e-9);
+            assert!(
+                items[0]
+                    .chunks
+                    .iter()
+                    .take(total - 1)
+                    .all(|c| (c.admissibility_score - 0.10).abs() < 1e-9)
+            );
+        }
+
+        #[test]
+        fn test_admit_single_chunk_target_file_omits_persisted_chunks() {
+            struct SingleChunkDecisions;
+            impl StructuredModelProvider for SingleChunkDecisions {
+                fn generate_structured(
+                    &self,
+                    _request: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    panic!("must execute discriminative Noul path")
+                }
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    let scores = request
+                        .questions
+                        .keys()
+                        .map(|k| (k.clone(), 0.75))
+                        .collect();
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "gemini-decision-2".to_string(),
+                        latency_ms: 15,
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+
+            let canon_ref = "builtin:testing/order-independent";
+            let file_path = "src/small.rs";
+            let ws = WorkspaceSnapshot::new()
+                .with_file_content(file_path, "pub fn ok() -> usize { 1 }\n")
+                .with_canon_markdown(
+                    "---\ntrigger-policy-chain:\n  - allow: \"**/*.rs\"\n---\nConcurrent test assertions MUST be order-independent.\n",
+                    &ParseCanonOptions::with_source_ref(canon_ref),
+                );
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    target_paths: vec![file_path.to_string()],
+                    ..CaseloadIntake::default()
+                })
+                .with_discovery(CaseloadDiscovery {
+                    mode: DiscoveryMode::Triggered,
+                    candidate_canons: vec![canon_ref.to_string()],
+                    triggers_join: BTreeMap::from([(
+                        canon_ref.to_string(),
+                        vec![file_path.to_string()],
+                    )]),
+                    ..CaseloadDiscovery::default()
+                })
+                .with_validation(CaseloadValidation::default())
+                .with_config(
+                    CaseloadConfig::default()
+                        .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
+                )
+                .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    CanonDocketAssessment {
+                        colorability_summary: "ok".to_string(),
+                        colorability_score: 0.9,
+                        colorability_status: ColorabilityStatus::Docketed,
+                    },
+                )])));
+
+            let out = execute_admit(
+                &AdmitOptions::default(),
+                caseload,
+                &ws,
+                &SingleChunkDecisions,
+            )
+            .expect("single-chunk target file admit");
+            let items = &out.evidence.expect("evidence populated").exhibits[canon_ref];
+            assert_eq!(items.len(), 1);
+            assert!(items[0].chunks.is_empty());
         }
     }
 }

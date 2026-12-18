@@ -267,6 +267,7 @@ mod sort_tests {
             admissibility_summary: path.to_string(),
             admissibility_score: score,
             admissibility_status: status,
+            chunks: Vec::new(),
         };
         let exhibits = BTreeMap::from([
             (

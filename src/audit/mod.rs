@@ -535,12 +535,14 @@ mod tests {
                     admissibility_summary: "Defines `--auditThreshold` flag.".to_string(),
                     admissibility_score: 0.95,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 },
                 ExhibitAssessment {
                     file_path: "src/internal/excluded_helper.rs".to_string(),
                     admissibility_summary: "Unrelated internal helper.".to_string(),
                     admissibility_score: 0.08,
                     admissibility_status: AdmissibilityStatus::Excluded,
+                    chunks: Vec::new(),
                 },
             ],
         );
@@ -552,12 +554,14 @@ mod tests {
                     admissibility_summary: "`feat(cli):` triggers README requirement.".to_string(),
                     admissibility_score: 0.92,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 },
                 ExhibitAssessment {
                     file_path: "src/cli/audit.rs".to_string(),
                     admissibility_summary: "Adds new user-facing CLI command.".to_string(),
                     admissibility_score: 0.89,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 },
             ],
         );
@@ -789,6 +793,7 @@ mod tests {
                     admissibility_summary: "Legacy hidden alias.".to_string(),
                     admissibility_score: 0.90,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 }],
             );
             exhibits.insert(
@@ -798,6 +803,7 @@ mod tests {
                     admissibility_summary: "PR title prefix.".to_string(),
                     admissibility_score: 0.95,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 }],
             );
 
@@ -1110,12 +1116,14 @@ mod tests {
                     admissibility_summary: "PR title".to_string(),
                     admissibility_score: 0.90,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 },
                 ExhibitAssessment {
                     file_path: "README.md".to_string(),
                     admissibility_summary: "companion README".to_string(),
                     admissibility_score: 0.96,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 },
             ];
 
@@ -1144,6 +1152,7 @@ mod tests {
                     admissibility_summary: "module diff".to_string(),
                     admissibility_score: 0.91,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 });
             }
 
@@ -1564,6 +1573,7 @@ mod tests {
                         admissibility_summary: "ok".to_string(),
                         admissibility_score: 0.95,
                         admissibility_status: AdmissibilityStatus::Admitted,
+                        chunks: Vec::new(),
                     }],
                 )])))
                 .with_vetting(vetting);

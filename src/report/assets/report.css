@@ -323,12 +323,18 @@ table.matrix tr.matrix-row:hover {
 }
 .ex-pill {
   display: inline-flex;
+  align-items: center;
   gap: 4px;
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 11px;
   background: color-mix(in srgb, var(--chart-3) 18%, transparent);
   color: var(--fg);
+}
+.ex-chunks {
+  font-size: 10px;
+  color: var(--muted);
+  margin-left: 2px;
 }
 .ex-pill-pass,
 .cell-hit-pass {

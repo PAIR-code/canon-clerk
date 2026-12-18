@@ -76,7 +76,8 @@ pub(super) struct RowSpec {
 
 pub(super) fn collect_polarization_sections(model: &ReportModel) -> Vec<PolarizationSection> {
     let mut sections = Vec::new();
-    push_docket_admit_sections(model, &mut sections);
+    push_docket_section(model, &mut sections);
+    push_admit_section(model, &mut sections);
     let has_vet_exhibits = push_vet_exhibit_section(model, &mut sections);
     push_vet_section(model, has_vet_exhibits, &mut sections);
     push_audit_section(model, &mut sections);
@@ -132,7 +133,7 @@ fn push_single_section(
     push_section(sections, stage, stage.title(), description, rows);
 }
 
-fn push_docket_admit_sections(model: &ReportModel, sections: &mut Vec<PolarizationSection>) {
+fn push_docket_section(model: &ReportModel, sections: &mut Vec<PolarizationSection>) {
     let docket_dots: Vec<ScoreDot> = model
         .canons
         .iter()
@@ -168,46 +169,148 @@ fn push_docket_admit_sections(model: &ReportModel, sections: &mut Vec<Polarizati
         },
         docket_dots,
     );
+}
 
+fn collect_admit_chunk_dots(model: &ReportModel, ad_th: f64) -> Vec<ScoreDot> {
+    model
+        .canons
+        .iter()
+        .flat_map(|c| {
+            c.exhibits.iter().flat_map(move |e| {
+                let peak_idx = e.peak_chunk_index();
+                e.chunks.iter().map(move |ch| {
+                    let is_peak = peak_idx == Some(ch.chunk_index);
+                    let chunk_admitted = ch.admissibility_score >= ad_th;
+                    let line_str = match (ch.start_line, ch.end_line) {
+                        (Some(s), Some(end)) => format!(" L{s}-L{end}"),
+                        _ => String::new(),
+                    };
+                    let peak_str = if is_peak { " (peak)" } else { "" };
+                    ScoreDot {
+                        sort_key: (
+                            c.canon_path.clone(),
+                            format!("{}#{:04}", e.exhibit_path, ch.chunk_index),
+                        ),
+                        score: ch.admissibility_score,
+                        color: if chunk_admitted {
+                            "var(--chart-1)"
+                        } else {
+                            "var(--muted)"
+                        },
+                        opacity: match (chunk_admitted, is_peak) {
+                            (true, true) => "0.95",
+                            (true, false) => "0.75",
+                            (false, true) => "0.65",
+                            (false, false) => "0.40",
+                        },
+                        radius: if is_peak { 4.5 } else { 3.5 },
+                        tip: format!(
+                            "{} x {} [chunk {}/{}{line_str}] — admit {:.3}{peak_str}",
+                            c.short_name,
+                            short_path(&e.exhibit_path),
+                            ch.chunk_index,
+                            ch.total_chunks,
+                            ch.admissibility_score
+                        ),
+                        trial_anchor: c.audit_summary.as_ref().map(|_| c.anchor_id.clone()),
+                    }
+                })
+            })
+        })
+        .collect()
+}
+
+fn push_admit_section(model: &ReportModel, sections: &mut Vec<PolarizationSection>) {
+    let ad_th = model.thresholds.admit;
     let admit_dots: Vec<ScoreDot> = model
         .canons
         .iter()
         .flat_map(|c| {
-            c.exhibits.iter().map(move |e| ScoreDot {
-                sort_key: (c.canon_path.clone(), e.exhibit_path.clone()),
-                score: e.admissibility_score,
-                color: if e.admitted {
-                    "var(--chart-1)"
+            c.exhibits.iter().map(move |e| {
+                let tip = if e.chunks.is_empty() {
+                    format!(
+                        "{} x {} — admit {:.3}",
+                        c.short_name,
+                        short_path(&e.exhibit_path),
+                        e.admissibility_score
+                    )
                 } else {
-                    "var(--muted)"
-                },
-                opacity: if e.admitted { "0.85" } else { "0.45" },
-                radius: 4.0,
-                tip: format!(
-                    "{} x {} — admit {:.3}",
-                    c.short_name,
-                    short_path(&e.exhibit_path),
-                    e.admissibility_score
-                ),
-                trial_anchor: c.audit_summary.as_ref().map(|_| c.anchor_id.clone()),
+                    let total = e
+                        .chunks
+                        .first()
+                        .map_or(e.chunks.len(), |ch| ch.total_chunks);
+                    format!(
+                        "{} x {} — admit {:.3} (max of {total} chunks)",
+                        c.short_name,
+                        short_path(&e.exhibit_path),
+                        e.admissibility_score
+                    )
+                };
+                ScoreDot {
+                    sort_key: (c.canon_path.clone(), e.exhibit_path.clone()),
+                    score: e.admissibility_score,
+                    color: if e.admitted {
+                        "var(--chart-1)"
+                    } else {
+                        "var(--muted)"
+                    },
+                    opacity: if e.admitted { "0.85" } else { "0.45" },
+                    radius: 4.0,
+                    tip,
+                    trial_anchor: c.audit_summary.as_ref().map(|_| c.anchor_id.clone()),
+                }
             })
         })
         .collect();
-    let ad_th = model.thresholds.admit;
-    push_single_section(
-        sections,
-        PolarizationStage::Admit,
-        format!(
-            "Per-exhibit admissibility for docketed canons (\u{2265} {ad_th:.2} admits the file or metadata plane as evidence; < {ad_th:.2} excludes it)."
-        ),
-        RowSpec {
-            name: "admissible",
-            thresh: ad_th,
-            left_label: "exclude",
-            right_label: "admit",
-        },
-        admit_dots,
-    );
+
+    let chunk_dots = collect_admit_chunk_dots(model, ad_th);
+    if !chunk_dots.is_empty() {
+        let mut rows = Vec::new();
+        push_non_empty_row(
+            &mut rows,
+            RowSpec {
+                name: "chunk",
+                thresh: ad_th,
+                left_label: "exclude",
+                right_label: "admit",
+            },
+            chunk_dots,
+        );
+        push_non_empty_row(
+            &mut rows,
+            RowSpec {
+                name: "exhibit",
+                thresh: ad_th,
+                left_label: "exclude",
+                right_label: "admit",
+            },
+            admit_dots,
+        );
+        push_section(
+            sections,
+            PolarizationStage::Admit,
+            PolarizationStage::Admit.title(),
+            format!(
+                "Per-chunk and max-pooled per-exhibit admissibility for docketed canons (\u{2265} {ad_th:.2} admits the file or metadata plane as evidence; < {ad_th:.2} excludes it)."
+            ),
+            rows,
+        );
+    } else {
+        push_single_section(
+            sections,
+            PolarizationStage::Admit,
+            format!(
+                "Per-exhibit admissibility for docketed canons (\u{2265} {ad_th:.2} admits the file or metadata plane as evidence; < {ad_th:.2} excludes it)."
+            ),
+            RowSpec {
+                name: "admissible",
+                thresh: ad_th,
+                left_label: "exclude",
+                right_label: "admit",
+            },
+            admit_dots,
+        );
+    }
 }
 
 fn push_audit_section(model: &ReportModel, sections: &mut Vec<PolarizationSection>) {

@@ -46,7 +46,8 @@ pub use docket::{
     CanonDocketAssessment, CaseloadDocket, ColorabilityStatus, normalize_colorability_score,
 };
 pub use evidence::{
-    AdmissibilityStatus, CaseloadEvidence, ExhibitAssessment, normalize_admissibility_score,
+    AdmissibilityStatus, CaseloadEvidence, ExhibitAssessment, ExhibitChunkAssessment,
+    normalize_admissibility_score,
 };
 pub use intake::{
     CaseloadIntake, CommitMessageContext, ContentOmissionReason, FileArtifact, FileChangeStatus,

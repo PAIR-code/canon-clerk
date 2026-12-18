@@ -176,6 +176,7 @@ fn project_canon(
                         exhibit_path: e.file_path.clone(),
                         admissibility_score: e.admissibility_score,
                         admitted,
+                        chunks: e.chunks.clone(),
                         vet_scores,
                         vet_contested,
                     }

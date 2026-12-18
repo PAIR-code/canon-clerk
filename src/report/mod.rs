@@ -17,6 +17,7 @@
 mod csp;
 mod html;
 mod html_sections;
+mod html_trials;
 mod markdown;
 mod markdown_sections;
 mod model;
@@ -109,18 +110,17 @@ mod tests {
                 colorability_status: ColorabilityStatus::Dismissed,
             },
         );
-        let mut exhibits = BTreeMap::new();
-        exhibits.insert(
+        let exhibits = BTreeMap::from([(
             "builtin:test/rule-a".to_string(),
             vec![ExhibitAssessment {
                 file_path: "src/app.rs".to_string(),
                 admissibility_summary: "admitted".to_string(),
                 admissibility_score: 0.88,
                 admissibility_status: crate::caseload::AdmissibilityStatus::Admitted,
+                chunks: Vec::new(),
             }],
-        );
-        let mut vet_cases = BTreeMap::new();
-        vet_cases.insert(
+        )]);
+        let vet_cases = BTreeMap::from([(
             "builtin:test/rule-a".to_string(),
             CanonVettingAssessment {
                 vetting_summary: "contested".to_string(),
@@ -133,7 +133,7 @@ mod tests {
                 contested_exhibits: vec!["src/app.rs".to_string()],
                 contested_spans: Vec::new(),
             },
-        );
+        )]);
         Caseload {
             version: "1.0".to_string(),
             intake: Some(intake),
@@ -734,6 +734,7 @@ mod tests {
                             admissibility_summary: "admitted".to_string(),
                             admissibility_score: 0.9,
                             admissibility_status: crate::caseload::AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
                         }],
                     );
                     ev.active_cases.push(id.clone());
@@ -829,6 +830,7 @@ mod tests {
                             admissibility_summary: "admitted".to_string(),
                             admissibility_score: 0.9,
                             admissibility_status: crate::caseload::AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
                         }],
                     );
                     ev.active_cases.push(id_str.clone());
@@ -960,12 +962,14 @@ mod tests {
                 admissibility_score: 0.72,
                 admissibility_status: AdmissibilityStatus::Admitted,
                 admissibility_summary: "admitted".to_string(),
+                chunks: Vec::new(),
             });
             list.push(ExhibitAssessment {
                 file_path: "src/excused.rs".to_string(),
                 admissibility_score: 0.85,
                 admissibility_status: AdmissibilityStatus::Admitted,
                 admissibility_summary: "admitted".to_string(),
+                chunks: Vec::new(),
             });
             let case = caseload
                 .vetting
@@ -1030,6 +1034,75 @@ mod tests {
                 "src/absent.rs (admit 0.720) · vet 0.300",
                 "src/excused.rs (admit 0.850) · vet 0.200",
                 "src/app.rs (admit 0.880) · vet 0.250",
+            ] {
+                assert!(html.contains(needle), "HTML missing {needle}");
+            }
+        }
+    }
+
+    mod admit_chunk_granularity {
+        use super::*;
+
+        #[test]
+        fn test_admit_chunk_scores_render_chunk_and_exhibit_rows_and_matrix_provenance() {
+            let unchunked_html = render_html(&build_report_model(&sample_caseload(), None));
+            assert!(unchunked_html.contains(">admissible<"));
+            assert!(!unchunked_html.contains(">chunk<"));
+            assert!(!unchunked_html.contains("class=\"ex-chunks\""));
+
+            let mut chunked = sample_caseload();
+            chunked
+                .evidence
+                .as_mut()
+                .expect("evidence")
+                .exhibits
+                .get_mut("builtin:test/rule-a")
+                .expect("rule-a exhibits")[0]
+                .chunks = vec![
+                crate::caseload::ExhibitChunkAssessment {
+                    chunk_index: 1,
+                    total_chunks: 4,
+                    start_line: Some(1),
+                    end_line: Some(400),
+                    admissibility_score: 0.08,
+                },
+                crate::caseload::ExhibitChunkAssessment {
+                    chunk_index: 2,
+                    total_chunks: 4,
+                    start_line: Some(401),
+                    end_line: Some(800),
+                    admissibility_score: 0.11,
+                },
+                crate::caseload::ExhibitChunkAssessment {
+                    chunk_index: 3,
+                    total_chunks: 4,
+                    start_line: Some(801),
+                    end_line: Some(1318),
+                    admissibility_score: 0.14,
+                },
+                crate::caseload::ExhibitChunkAssessment {
+                    chunk_index: 4,
+                    total_chunks: 4,
+                    start_line: Some(1319),
+                    end_line: Some(1411),
+                    admissibility_score: 0.88,
+                },
+            ];
+
+            let html = render_html(&build_report_model(&chunked, None));
+            let chunk_row_pos = html.find(">chunk<").expect("chunk row in Admit Scores");
+            let exhibit_row_pos = html.find(">exhibit<").expect("exhibit row in Admit Scores");
+            assert!(
+                chunk_row_pos < exhibit_row_pos,
+                "chunk row must render above exhibit row"
+            );
+            assert!(!html.contains(">admissible<"));
+            for needle in [
+                "rule-a x app.rs [chunk 1/4 L1-L400] — admit 0.080",
+                "rule-a x app.rs [chunk 4/4 L1319-L1411] — admit 0.880 (peak)",
+                "rule-a x app.rs — admit 0.880 (max of 4 chunks)",
+                "<span class=\"ex-chunks\">4ch</span>",
+                "src/app.rs (admit 0.880 · max of 4 chunks: #1 L1-L400 0.080, #2 L401-L800 0.110, #3 L801-L1318 0.140, #4 L1319-L1411 0.880*)",
             ] {
                 assert!(html.contains(needle), "HTML missing {needle}");
             }
