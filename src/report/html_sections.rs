@@ -102,7 +102,7 @@ fn append_chunk_tip(tip: &mut String, ex: &ExhibitEntry) {
         } else {
             ""
         };
-        let _ = write!(tip, " {:.3}{peak}", ch.score);
+        let _ = write!(tip, " {:.3}{peak}", ch.admissibility_score);
     }
 }
 

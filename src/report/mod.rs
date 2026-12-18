@@ -1064,28 +1064,28 @@ mod tests {
                     total_chunks: 4,
                     start_line: Some(1),
                     end_line: Some(400),
-                    score: 0.08,
+                    admissibility_score: 0.08,
                 },
                 crate::caseload::ExhibitChunkAssessment {
                     chunk_index: 2,
                     total_chunks: 4,
                     start_line: Some(401),
                     end_line: Some(800),
-                    score: 0.11,
+                    admissibility_score: 0.11,
                 },
                 crate::caseload::ExhibitChunkAssessment {
                     chunk_index: 3,
                     total_chunks: 4,
                     start_line: Some(801),
                     end_line: Some(1318),
-                    score: 0.14,
+                    admissibility_score: 0.14,
                 },
                 crate::caseload::ExhibitChunkAssessment {
                     chunk_index: 4,
                     total_chunks: 4,
                     start_line: Some(1319),
                     end_line: Some(1411),
-                    score: 0.88,
+                    admissibility_score: 0.88,
                 },
             ];
 

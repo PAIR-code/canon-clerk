@@ -93,14 +93,15 @@ pub struct ExhibitEntry {
 }
 
 impl ExhibitEntry {
-    /// Returns the 1-based `chunk_index` of the max-pooled peak chunk (highest `score`, breaking
-    /// ties by lowest `chunk_index` to match `admit` aggregation), or `None` when unchunked.
+    /// Returns the 1-based `chunk_index` of the max-pooled peak chunk (highest
+    /// `admissibility_score`, breaking ties by lowest `chunk_index` to match `admit` aggregation),
+    /// or `None` when unchunked.
     pub(crate) fn peak_chunk_index(&self) -> Option<usize> {
         self.chunks
             .iter()
             .max_by(|a, b| {
-                a.score
-                    .total_cmp(&b.score)
+                a.admissibility_score
+                    .total_cmp(&b.admissibility_score)
                     .then_with(|| b.chunk_index.cmp(&a.chunk_index))
             })
             .map(|c| c.chunk_index)

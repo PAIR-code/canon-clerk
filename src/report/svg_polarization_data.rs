@@ -180,7 +180,7 @@ fn collect_admit_chunk_dots(model: &ReportModel, ad_th: f64) -> Vec<ScoreDot> {
                 let peak_idx = e.peak_chunk_index();
                 e.chunks.iter().map(move |ch| {
                     let is_peak = peak_idx == Some(ch.chunk_index);
-                    let chunk_admitted = ch.score >= ad_th;
+                    let chunk_admitted = ch.admissibility_score >= ad_th;
                     let line_str = match (ch.start_line, ch.end_line) {
                         (Some(s), Some(end)) => format!(" L{s}-L{end}"),
                         _ => String::new(),
@@ -191,7 +191,7 @@ fn collect_admit_chunk_dots(model: &ReportModel, ad_th: f64) -> Vec<ScoreDot> {
                             c.canon_path.clone(),
                             format!("{}#{:04}", e.exhibit_path, ch.chunk_index),
                         ),
-                        score: ch.score,
+                        score: ch.admissibility_score,
                         color: if chunk_admitted {
                             "var(--chart-1)"
                         } else {
@@ -210,7 +210,7 @@ fn collect_admit_chunk_dots(model: &ReportModel, ad_th: f64) -> Vec<ScoreDot> {
                             short_path(&e.exhibit_path),
                             ch.chunk_index,
                             ch.total_chunks,
-                            ch.score
+                            ch.admissibility_score
                         ),
                         trial_anchor: c.audit_summary.as_ref().map(|_| c.anchor_id.clone()),
                     }

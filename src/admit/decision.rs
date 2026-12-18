@@ -458,7 +458,7 @@ fn aggregate_chunk_scores(
                         total_chunks: c.total_chunks,
                         start_line: c.line_range.map(|(s, _)| s),
                         end_line: c.line_range.map(|(_, e)| e),
-                        score: c.score,
+                        admissibility_score: c.score,
                     })
                     .collect()
             } else {
@@ -944,13 +944,13 @@ mod tests {
             assert!(items[0].chunks.iter().all(|c| c.total_chunks == total
                 && c.start_line.is_some()
                 && c.end_line.is_some()));
-            assert!((items[0].chunks[total - 1].score - 0.88).abs() < 1e-9);
+            assert!((items[0].chunks[total - 1].admissibility_score - 0.88).abs() < 1e-9);
             assert!(
                 items[0]
                     .chunks
                     .iter()
                     .take(total - 1)
-                    .all(|c| (c.score - 0.10).abs() < 1e-9)
+                    .all(|c| (c.admissibility_score - 0.10).abs() < 1e-9)
             );
         }
 

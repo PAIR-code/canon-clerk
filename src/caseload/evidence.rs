@@ -177,7 +177,7 @@ pub struct ExhibitChunkAssessment {
         serialize_with = "serialize_admissibility_score",
         deserialize_with = "deserialize_admissibility_score"
     )]
-    pub score: f64,
+    pub admissibility_score: f64,
 }
 
 impl PartialEq for ExhibitChunkAssessment {
@@ -186,7 +186,8 @@ impl PartialEq for ExhibitChunkAssessment {
             && self.total_chunks == other.total_chunks
             && self.start_line == other.start_line
             && self.end_line == other.end_line
-            && canonical_score_bits(self.score) == canonical_score_bits(other.score)
+            && canonical_score_bits(self.admissibility_score)
+                == canonical_score_bits(other.admissibility_score)
     }
 }
 
@@ -537,14 +538,14 @@ mod tests {
                                 total_chunks: 2,
                                 start_line: Some(401),
                                 end_line: Some(650),
-                                score: 0.72,
+                                admissibility_score: 0.72,
                             },
                             ExhibitChunkAssessment {
                                 chunk_index: 1,
                                 total_chunks: 2,
                                 start_line: Some(1),
                                 end_line: Some(400),
-                                score: 0.08,
+                                admissibility_score: 0.08,
                             },
                         ],
                     },
