@@ -157,6 +157,7 @@ pub(crate) fn expand_diff_patch_lines(input: DiffHeadExpandInput<'_>) -> Vec<Exh
 }
 
 /// Formats a unified diff patch with head-context expansion into a 1-based line-annotated string.
+#[cfg(test)]
 pub(crate) fn format_diff_patch_with_head_context(input: DiffHeadExpandInput<'_>) -> String {
     let lines = expand_diff_patch_lines(input);
     render_exhibit_lines(&lines)

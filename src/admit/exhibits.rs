@@ -14,6 +14,9 @@
 
 //! Candidate exhibit resolution and structured rendering for `admit` (`docs/architecture/nodes/admit.md` §4).
 
+use super::chunking::{
+    ChunkedBody, MAX_MICRO_EXHIBIT_CHARS, partition_diff_lines, partition_snapshot_text,
+};
 use crate::canon::{Canon, CanonScope, InspectToken};
 use crate::caseload::{
     CaseloadDiscovery, CaseloadIntake, DiscoveryMode, FileArtifact, LinkedIssueContext,
@@ -22,7 +25,23 @@ use crate::discover::{WorkspaceSnapshot, scope_relative_path};
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-const MAX_MICRO_EXHIBIT_CHARS: usize = 8_192;
+/// One rendered candidate exhibit chunk for discriminative `admit` screening.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RenderedExhibitChunk {
+    /// Stable unique chunk identifier (`exhibit_id` for single-chunk exhibits;
+    /// `"{exhibit_id}#chunk-{chunk_index}"` for multi-chunk exhibits).
+    pub(super) chunk_key: String,
+    /// Canonical exhibit identifier (`file_path` or metadata plane token).
+    pub(super) exhibit_id: String,
+    /// 1-based chunk index (`1..=total_chunks`).
+    pub(super) chunk_index: usize,
+    /// Total chunks generated for this exhibit (`>= 1`).
+    pub(super) total_chunks: usize,
+    /// Optional 1-based inclusive post-image line range `(start_line, end_line)`.
+    pub(super) line_range: Option<(usize, usize)>,
+    /// Rendered Markdown section ready for insertion into `DecisionRequest::state`.
+    pub(super) rendered: String,
+}
 
 /// Returns `true` if `exhibit_id` names a reserved filing metadata plane rather than a file path.
 pub(super) fn is_metadata_plane_id(exhibit_id: &str) -> bool {
@@ -112,20 +131,34 @@ pub(super) fn resolve_case_candidate_exhibits(
     unique.into_iter().collect()
 }
 
-/// Appends the formatted representation of a single candidate exhibit (`file_path` or metadata plane).
-pub(super) fn append_candidate_exhibit_section(
-    out: &mut String,
+/// Renders a single candidate exhibit (`file_path` or metadata plane) into one or more bounded
+/// chunks for discriminative `admit` screening.
+pub(super) fn render_candidate_exhibit_chunks(
     exhibit_id: &str,
     intake: &CaseloadIntake,
     workspace: &WorkspaceSnapshot,
     diff_head_lines: usize,
-) {
+) -> Vec<RenderedExhibitChunk> {
     match exhibit_id {
-        "pr_title" => append_pr_title_exhibit(out, intake),
-        "pr_body" => append_pr_body_exhibit(out, intake),
-        "commit_messages" => append_commit_messages_exhibit(out, intake),
-        "linked_issues" => append_linked_issues_exhibit(out, intake),
-        file_path => append_file_exhibit(out, file_path, intake, workspace, diff_head_lines),
+        "pr_title" | "pr_body" | "commit_messages" | "linked_issues" => {
+            let mut out = String::with_capacity(512);
+            match exhibit_id {
+                "pr_title" => append_pr_title_exhibit(&mut out, intake),
+                "pr_body" => append_pr_body_exhibit(&mut out, intake),
+                "commit_messages" => append_commit_messages_exhibit(&mut out, intake),
+                "linked_issues" => append_linked_issues_exhibit(&mut out, intake),
+                _ => unreachable!(),
+            }
+            vec![RenderedExhibitChunk {
+                chunk_key: exhibit_id.to_string(),
+                exhibit_id: exhibit_id.to_string(),
+                chunk_index: 1,
+                total_chunks: 1,
+                line_range: None,
+                rendered: out,
+            }]
+        }
+        file_path => render_file_exhibit_chunks(file_path, intake, workspace, diff_head_lines),
     }
 }
 
@@ -212,85 +245,158 @@ fn format_linked_issue_metadata(issue: &LinkedIssueContext) -> String {
     }
 }
 
-fn append_file_exhibit(
-    out: &mut String,
+fn render_file_exhibit_chunks(
     file_path: &str,
     intake: &CaseloadIntake,
     workspace: &WorkspaceSnapshot,
     diff_head_lines: usize,
-) {
+) -> Vec<RenderedExhibitChunk> {
     if let Some(artifact) = intake.diffs.get(file_path) {
-        append_diff_artifact_exhibit(out, artifact, intake, workspace, diff_head_lines);
-    } else {
-        let _ = writeln!(
-            out,
-            "### Candidate Exhibit: `{file_path}` (Target Workspace File)"
-        );
-        if let Some(content) = workspace
-            .file_contents
-            .get(file_path)
-            .and_then(|s| non_blank(Some(s.as_str())))
-        {
-            let bounded = truncate_chars(content, MAX_MICRO_EXHIBIT_CHARS, "file snapshot");
-            let _ = writeln!(out, "```text\n{bounded}\n```");
-        } else {
-            let _ = writeln!(out, "(Target file path materialized in workspace scope.)");
-        }
+        return render_diff_artifact_chunks(artifact, intake, workspace, diff_head_lines);
     }
+
+    let descriptor = "Target Workspace File".to_string();
+    if let Some(content) = workspace
+        .file_contents
+        .get(file_path)
+        .and_then(|s| non_blank(Some(s.as_str())))
+    {
+        let bodies = partition_snapshot_text(file_path, content, MAX_MICRO_EXHIBIT_CHARS);
+        return build_rendered_chunks(file_path, &descriptor, "text", bodies);
+    }
+
+    let mut out = String::with_capacity(256);
+    let _ = writeln!(out, "### Candidate Exhibit: `{file_path}` ({descriptor})");
+    let _ = writeln!(out, "(Target file path materialized in workspace scope.)");
     let _ = writeln!(out, "- Exact `file_path`: `{file_path}`\n");
+    vec![RenderedExhibitChunk {
+        chunk_key: file_path.to_string(),
+        exhibit_id: file_path.to_string(),
+        chunk_index: 1,
+        total_chunks: 1,
+        line_range: None,
+        rendered: out,
+    }]
 }
 
-fn append_diff_artifact_exhibit(
-    out: &mut String,
+fn render_diff_artifact_chunks(
     artifact: &FileArtifact,
     intake: &CaseloadIntake,
     workspace: &WorkspaceSnapshot,
     diff_head_lines: usize,
-) {
-    match &artifact.previous_path {
-        Some(prev) => {
-            let _ = writeln!(
-                out,
-                "### Candidate Exhibit: `{}` ({} from `{}`, +{} / -{})",
-                artifact.path,
-                artifact.status.as_str(),
-                prev,
-                artifact.lines_added,
-                artifact.lines_deleted
-            );
-        }
-        None => {
-            let _ = writeln!(
-                out,
-                "### Candidate Exhibit: `{}` ({}, +{} / -{})",
-                artifact.path,
-                artifact.status.as_str(),
-                artifact.lines_added,
-                artifact.lines_deleted
-            );
-        }
-    }
+) -> Vec<RenderedExhibitChunk> {
+    let descriptor = match &artifact.previous_path {
+        Some(prev) => format!(
+            "{} from `{}`, +{} / -{}",
+            artifact.status.as_str(),
+            prev,
+            artifact.lines_added,
+            artifact.lines_deleted
+        ),
+        None => format!(
+            "{}, +{} / -{}",
+            artifact.status.as_str(),
+            artifact.lines_added,
+            artifact.lines_deleted
+        ),
+    };
 
-    if let Some(patch) = non_blank(artifact.patch.as_deref()) {
-        let rendered = crate::audit::format_diff_artifact_patch(
-            artifact,
-            patch,
+    if non_blank(artifact.patch.as_deref()).is_some()
+        && let Some((true, lines)) = crate::audit::extract_file_exhibit_lines(
+            &artifact.path,
             intake,
             workspace,
             diff_head_lines,
-        );
-        let bounded = truncate_chars(&rendered, MAX_MICRO_EXHIBIT_CHARS, "patch");
-        let _ = writeln!(out, "```diff\n{bounded}\n```");
-    } else if let Some(content) = non_blank(artifact.content.as_deref()).or_else(|| {
+        )
+    {
+        let bodies = partition_diff_lines(&lines, MAX_MICRO_EXHIBIT_CHARS);
+        return build_rendered_chunks(&artifact.path, &descriptor, "diff", bodies);
+    }
+
+    if let Some(content) = non_blank(artifact.content.as_deref()).or_else(|| {
         workspace
             .file_contents
             .get(&artifact.path)
             .and_then(|s| non_blank(Some(s.as_str())))
     }) {
-        let bounded = truncate_chars(content, MAX_MICRO_EXHIBIT_CHARS, "file snapshot");
-        let _ = writeln!(out, "```text\n{bounded}\n```");
-    } else if let Some(reason) = artifact.patch_omission_reason {
+        let bodies = partition_snapshot_text(&artifact.path, content, MAX_MICRO_EXHIBIT_CHARS);
+        return build_rendered_chunks(&artifact.path, &descriptor, "text", bodies);
+    }
+
+    let mut out = String::with_capacity(256);
+    let _ = writeln!(
+        out,
+        "### Candidate Exhibit: `{}` ({descriptor})",
+        artifact.path
+    );
+    if let Some(reason) = artifact.patch_omission_reason {
         let _ = writeln!(out, "(Diff patch omitted: {:?})", reason);
+    }
+    let _ = writeln!(out, "- Exact `file_path`: `{}`\n", artifact.path);
+    vec![RenderedExhibitChunk {
+        chunk_key: artifact.path.clone(),
+        exhibit_id: artifact.path.clone(),
+        chunk_index: 1,
+        total_chunks: 1,
+        line_range: None,
+        rendered: out,
+    }]
+}
+
+fn build_rendered_chunks(
+    file_path: &str,
+    descriptor: &str,
+    fence_lang: &str,
+    bodies: Vec<ChunkedBody>,
+) -> Vec<RenderedExhibitChunk> {
+    let total_chunks = bodies.len().max(1);
+    bodies
+        .into_iter()
+        .enumerate()
+        .map(|(idx, body)| {
+            let chunk_index = idx + 1;
+            let chunk_key = if total_chunks == 1 {
+                file_path.to_string()
+            } else {
+                format!("{file_path}#chunk-{chunk_index}")
+            };
+            let mut out = String::with_capacity(body.content.len() + 160);
+            if total_chunks == 1 {
+                let _ = writeln!(out, "### Candidate Exhibit: `{file_path}` ({descriptor})");
+            } else {
+                let qualifier = format_chunk_qualifier(chunk_index, total_chunks, body.line_range);
+                let _ = writeln!(
+                    out,
+                    "### Candidate Exhibit: `{file_path}` [{qualifier}] ({descriptor})"
+                );
+            }
+            let _ = writeln!(out, "```{fence_lang}\n{}\n```", body.content);
+            if total_chunks == 1 {
+                let _ = writeln!(out, "- Exact `file_path`: `{file_path}`\n");
+            } else {
+                let qualifier = format_chunk_qualifier(chunk_index, total_chunks, body.line_range);
+                let _ = writeln!(out, "- Exact `file_path`: `{file_path}` ({qualifier})\n");
+            }
+            RenderedExhibitChunk {
+                chunk_key,
+                exhibit_id: file_path.to_string(),
+                chunk_index,
+                total_chunks,
+                line_range: body.line_range,
+                rendered: out,
+            }
+        })
+        .collect()
+}
+
+pub(super) fn format_chunk_qualifier(
+    chunk_index: usize,
+    total_chunks: usize,
+    line_range: Option<(usize, usize)>,
+) -> String {
+    match line_range {
+        Some((start, end)) => format!("chunk {chunk_index}/{total_chunks}, L{start}-L{end}"),
+        None => format!("chunk {chunk_index}/{total_chunks}"),
     }
 }
 
@@ -350,14 +456,14 @@ mod tests {
         ));
         assert!(is_metadata_id_present("commit_messages", &intake));
 
-        let mut rendered = String::new();
-        append_candidate_exhibit_section(
-            &mut rendered,
+        let chunks = render_candidate_exhibit_chunks(
             "commit_messages",
             &intake,
             &WorkspaceSnapshot::default(),
             crate::spans::DEFAULT_DIFF_HEAD_LINES,
         );
+        assert_eq!(chunks.len(), 1);
+        let rendered = &chunks[0].rendered;
         assert!(rendered.contains("### Candidate Exhibit: `commit_messages`"));
         assert!(rendered.contains("1. [deadbee] feat(cli): support commit_messages"));
         assert!(rendered.contains("- Exact `file_path`: `commit_messages`"));
@@ -389,26 +495,22 @@ mod tests {
             "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\nline 4\nnew 5\nline 6\n\nRationale: keep me visible.\n",
         );
 
-        let mut expanded = String::new();
-        append_candidate_exhibit_section(
-            &mut expanded,
+        let expanded_chunks = render_candidate_exhibit_chunks(
             "builtins/example.canon.md",
             &intake,
             &ws,
             crate::spans::DEFAULT_DIFF_HEAD_LINES,
         );
+        assert_eq!(expanded_chunks.len(), 1);
+        let expanded = &expanded_chunks[0].rendered;
         assert!(expanded.contains("    1 | ---"));
         assert!(expanded.contains("+   5 | new 5"));
         assert!(expanded.contains("    8 | Rationale: keep me visible."));
 
-        let mut disabled = String::new();
-        append_candidate_exhibit_section(
-            &mut disabled,
-            "builtins/example.canon.md",
-            &intake,
-            &ws,
-            0,
-        );
+        let disabled_chunks =
+            render_candidate_exhibit_chunks("builtins/example.canon.md", &intake, &ws, 0);
+        assert_eq!(disabled_chunks.len(), 1);
+        let disabled = &disabled_chunks[0].rendered;
         assert!(!disabled.contains("    1 | ---"));
         assert!(!disabled.contains("Rationale: keep me visible."));
         assert!(disabled.contains("+   5 | new 5"));
