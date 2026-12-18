@@ -1175,6 +1175,7 @@ mod tests {
                 admissibility_summary: "CLI flag definition.".to_string(),
                 admissibility_score: 0.95,
                 admissibility_status: AdmissibilityStatus::Admitted,
+                chunks: Vec::new(),
             };
             let docket_cases = BTreeMap::from([
                 (

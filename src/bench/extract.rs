@@ -327,6 +327,7 @@ mod tests {
                     admissibility_summary: "Defines CLI flag group.".to_string(),
                     admissibility_score: 0.92,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 }],
             );
             let admit_caseload =
@@ -394,6 +395,7 @@ mod tests {
                     admissibility_summary: "Out of range".to_string(),
                     admissibility_score: 1.5,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 }],
             );
             let bad_admit = Caseload::new().with_evidence(CaseloadEvidence::from_exhibits(bad_map));

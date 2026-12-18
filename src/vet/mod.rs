@@ -543,6 +543,7 @@ mod tests {
             admissibility_summary: "relevant".to_string(),
             admissibility_score: 0.92,
             admissibility_status: AdmissibilityStatus::Admitted,
+            chunks: Vec::new(),
         };
         let exhibits = BTreeMap::from([
             (clean_ref.to_string(), vec![item.clone()]),
@@ -690,6 +691,7 @@ mod tests {
                 admissibility_summary: "companion doc".to_string(),
                 admissibility_score: 0.96,
                 admissibility_status: AdmissibilityStatus::Admitted,
+                chunks: Vec::new(),
             }];
             let big_body: String = (1..=350)
                 .map(|ln| format!("+pub fn generated_item_{ln}() -> usize {{ {ln} }}\n"))
@@ -720,6 +722,7 @@ mod tests {
                     admissibility_summary: "domain module".to_string(),
                     admissibility_score: 0.90,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 });
             }
             let caseload = Caseload::new()
@@ -928,12 +931,14 @@ mod tests {
                         admissibility_summary: "big file".to_string(),
                         admissibility_score: 0.95,
                         admissibility_status: AdmissibilityStatus::Admitted,
+                        chunks: Vec::new(),
                     },
                     ExhibitAssessment {
                         file_path: "src/clean.rs".to_string(),
                         admissibility_summary: "clean file".to_string(),
                         admissibility_score: 0.95,
                         admissibility_status: AdmissibilityStatus::Admitted,
+                        chunks: Vec::new(),
                     },
                 ],
             )]);
@@ -1063,6 +1068,7 @@ mod tests {
                     admissibility_summary: "admitted".to_string(),
                     admissibility_score: 0.95,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 });
             }
 
@@ -1189,12 +1195,14 @@ mod tests {
                             admissibility_summary: "near cap".to_string(),
                             admissibility_score: 0.95,
                             admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
                         },
                         ExhibitAssessment {
                             file_path: "src/clean.rs".to_string(),
                             admissibility_summary: "clean".to_string(),
                             admissibility_score: 0.95,
                             admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
                         },
                     ],
                 )])));
@@ -1293,12 +1301,14 @@ mod tests {
                             admissibility_summary: "clock".to_string(),
                             admissibility_score: 0.95,
                             admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
                         },
                         ExhibitAssessment {
                             file_path: "src/clean.rs".to_string(),
                             admissibility_summary: "clean".to_string(),
                             admissibility_score: 0.95,
                             admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
                         },
                     ],
                 )])));
@@ -1407,6 +1417,7 @@ mod tests {
                         admissibility_summary: "admitted".to_string(),
                         admissibility_score: 0.85,
                         admissibility_status: AdmissibilityStatus::Admitted,
+                        chunks: Vec::new(),
                     }],
                 )])));
 
@@ -1573,6 +1584,7 @@ Exception: Well-known protocol constants (such as HTTP 400 or exit code 2) MAY b
                                 admissibility_summary: "admitted".to_string(),
                                 admissibility_score: 0.95,
                                 admissibility_status: AdmissibilityStatus::Admitted,
+                                chunks: Vec::new(),
                             }],
                         )])))
                 };
@@ -1717,18 +1729,21 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                             admissibility_summary: "admitted".to_string(),
                             admissibility_score: 0.90,
                             admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
                         },
                         ExhibitAssessment {
                             file_path: "src/excused.rs".to_string(),
                             admissibility_summary: "admitted".to_string(),
                             admissibility_score: 0.90,
                             admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
                         },
                         ExhibitAssessment {
                             file_path: "src/violator.rs".to_string(),
                             admissibility_summary: "admitted".to_string(),
                             admissibility_score: 0.95,
                             admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
                         },
                     ],
                 )])));
@@ -1823,12 +1838,14 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                             admissibility_summary: "slice a".to_string(),
                             admissibility_score: 0.95,
                             admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
                         },
                         ExhibitAssessment {
                             file_path: "src/slice_b.rs".to_string(),
                             admissibility_summary: "slice b".to_string(),
                             admissibility_score: 0.95,
                             admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
                         },
                     ],
                 )])));

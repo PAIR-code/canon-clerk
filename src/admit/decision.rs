@@ -21,7 +21,7 @@ use super::{AdmitError, AdmitOptions, DEFAULT_ADMIT_MAX_CONCURRENT_CALLS};
 use crate::canon::Canon;
 use crate::caseload::{
     AdmissibilityStatus, Caseload, CaseloadDiscovery, CaseloadEvidence, CaseloadIntake,
-    ExhibitAssessment, HeuristicNode, normalize_admissibility_score,
+    ExhibitAssessment, ExhibitChunkAssessment, HeuristicNode, normalize_admissibility_score,
 };
 use crate::concurrency::execute_bounded_stage_work;
 use crate::discover::WorkspaceSnapshot;
@@ -406,28 +406,27 @@ fn fold_pair_batch(
 }
 
 /// Aggregates per-chunk scores into one deterministic [`ExhibitAssessment`] per
-/// `(canon_ref, exhibit_id)` via order-independent max-pooling (`max(chunk_scores)`).
+/// `(canon_ref, exhibit_id)` via order-independent max-pooling (`max(chunk_scores)`), persisting
+/// the sorted per-chunk breakdown when `total_chunks > 1`.
 fn aggregate_chunk_scores(
     chunk_scores: Vec<ChunkScore>,
     threshold: f64,
 ) -> Vec<(String, ExhibitAssessment)> {
-    let mut best_by_pair: BTreeMap<(String, String), ChunkScore> = BTreeMap::new();
+    let mut by_pair: BTreeMap<(String, String), Vec<ChunkScore>> = BTreeMap::new();
     for candidate in chunk_scores {
         let key = (candidate.canon_ref.clone(), candidate.exhibit_id.clone());
-        match best_by_pair.get(&key) {
-            Some(existing)
-                if existing.score > candidate.score
-                    || (existing.score == candidate.score
-                        && existing.chunk_index <= candidate.chunk_index) => {}
-            _ => {
-                best_by_pair.insert(key, candidate);
-            }
-        }
+        by_pair.entry(key).or_default().push(candidate);
     }
 
-    best_by_pair
+    by_pair
         .into_values()
-        .map(|best| {
+        .filter_map(|mut group| {
+            group.sort_by_key(|c| c.chunk_index);
+            let best = group.iter().max_by(|a, b| {
+                a.score
+                    .total_cmp(&b.score)
+                    .then_with(|| b.chunk_index.cmp(&a.chunk_index))
+            })?;
             let admissibility_status = AdmissibilityStatus::from_score(best.score, threshold);
             let admissibility_summary = if best.total_chunks > 1 {
                 let qualifier = ChunkPosition {
@@ -451,15 +450,30 @@ fn aggregate_chunk_scores(
                     admissibility_status.as_str()
                 )
             };
-            (
-                best.canon_ref,
+            let chunks = if best.total_chunks > 1 {
+                group
+                    .iter()
+                    .map(|c| ExhibitChunkAssessment {
+                        chunk_index: c.chunk_index,
+                        total_chunks: c.total_chunks,
+                        start_line: c.line_range.map(|(s, _)| s),
+                        end_line: c.line_range.map(|(_, e)| e),
+                        score: c.score,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Some((
+                best.canon_ref.clone(),
                 ExhibitAssessment {
-                    file_path: best.exhibit_id,
+                    file_path: best.exhibit_id.clone(),
                     admissibility_summary,
                     admissibility_score: best.score,
                     admissibility_status,
+                    chunks,
                 },
-            )
+            ))
         })
         .collect()
 }
@@ -921,6 +935,41 @@ mod tests {
             assert_eq!(items[0].admissibility_status, AdmissibilityStatus::Admitted);
             assert!((items[0].admissibility_score - 0.88).abs() < 1e-9);
             assert!(items[0].admissibility_summary.contains("max of "));
+            let total = items[0].chunks.len();
+            assert!(total > 1);
+            let expected_indices: Vec<usize> = (1..=total).collect();
+            let actual_indices: Vec<usize> =
+                items[0].chunks.iter().map(|c| c.chunk_index).collect();
+            assert_eq!(actual_indices, expected_indices);
+            assert!(items[0].chunks.iter().all(|c| c.total_chunks == total
+                && c.start_line.is_some()
+                && c.end_line.is_some()));
+            assert!((items[0].chunks[total - 1].score - 0.88).abs() < 1e-9);
+            assert!(
+                items[0]
+                    .chunks
+                    .iter()
+                    .take(total - 1)
+                    .all(|c| (c.score - 0.10).abs() < 1e-9)
+            );
+        }
+
+        #[test]
+        fn test_aggregate_chunk_scores_omits_chunks_for_single_chunk_exhibit() {
+            let single = aggregate_chunk_scores(
+                vec![ChunkScore {
+                    canon_ref: "builtin:testing/order-independent".to_string(),
+                    exhibit_id: "src/small.rs".to_string(),
+                    chunk_index: 1,
+                    total_chunks: 1,
+                    line_range: Some((1, 20)),
+                    score: 0.42,
+                    resolved_model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
+                }],
+                0.5,
+            );
+            assert_eq!(single.len(), 1);
+            assert!(single[0].1.chunks.is_empty());
         }
     }
 }

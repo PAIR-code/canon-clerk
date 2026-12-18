@@ -127,7 +127,26 @@ where
     Ok(raw_map)
 }
 
+fn sort_and_dedup_chunks(chunks: &mut Vec<ExhibitChunkAssessment>) {
+    chunks.sort_by_key(|c| c.chunk_index);
+    chunks.dedup_by_key(|c| c.chunk_index);
+}
+
+fn deserialize_sorted_chunks<'de, D>(
+    deserializer: D,
+) -> Result<Vec<ExhibitChunkAssessment>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let mut chunks = Vec::<ExhibitChunkAssessment>::deserialize(deserializer)?;
+    sort_and_dedup_chunks(&mut chunks);
+    Ok(chunks)
+}
+
 fn sort_and_dedup_exhibits(list: &mut Vec<ExhibitAssessment>) {
+    for exhibit in list.iter_mut() {
+        sort_and_dedup_chunks(&mut exhibit.chunks);
+    }
     list.sort_by(|a, b| a.file_path.cmp(&b.file_path));
     list.dedup_by(|a, b| a.file_path == b.file_path);
 }
@@ -139,6 +158,39 @@ fn canonical_score_bits(score: f64) -> u64 {
         score.to_bits()
     }
 }
+
+/// Per-chunk evidentiary relevance score for an oversized exhibit partitioned during `admit` (`docs/architecture/nodes/admit.md` §3).
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ExhibitChunkAssessment {
+    /// 1-based chunk index (`1..=total_chunks`).
+    pub chunk_index: usize,
+    /// Total chunks generated for the exhibit (`> 1` when persisted).
+    pub total_chunks: usize,
+    /// Optional 1-based inclusive start line of this chunk in the exhibit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_line: Option<usize>,
+    /// Optional 1-based inclusive end line of this chunk in the exhibit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<usize>,
+    /// Continuous evidentiary relevance score in `[0.0, 1.0]` for this chunk.
+    #[serde(
+        serialize_with = "serialize_admissibility_score",
+        deserialize_with = "deserialize_admissibility_score"
+    )]
+    pub score: f64,
+}
+
+impl PartialEq for ExhibitChunkAssessment {
+    fn eq(&self, other: &Self) -> bool {
+        self.chunk_index == other.chunk_index
+            && self.total_chunks == other.total_chunks
+            && self.start_line == other.start_line
+            && self.end_line == other.end_line
+            && canonical_score_bits(self.score) == canonical_score_bits(other.score)
+    }
+}
+
+impl Eq for ExhibitChunkAssessment {}
 
 /// Micro evidentiary relevance assessment for a single candidate exhibit under an active case (`docs/architecture/nodes/admit.md` §3).
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -155,6 +207,15 @@ pub struct ExhibitAssessment {
     pub admissibility_score: f64,
     /// Deterministically derived admissibility status (`"admitted"` or `"excluded"`).
     pub admissibility_status: AdmissibilityStatus,
+    /// Optional per-chunk scores when an oversized exhibit was partitioned into multiple bounded
+    /// chunks (`total_chunks > 1`), deterministically ordered by `chunk_index`. Omitted on
+    /// single-chunk exhibits and legacy caseloads.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "deserialize_sorted_chunks"
+    )]
+    pub chunks: Vec<ExhibitChunkAssessment>,
 }
 
 impl PartialEq for ExhibitAssessment {
@@ -164,6 +225,7 @@ impl PartialEq for ExhibitAssessment {
             && canonical_score_bits(self.admissibility_score)
                 == canonical_score_bits(other.admissibility_score)
             && self.admissibility_status == other.admissibility_status
+            && self.chunks == other.chunks
     }
 }
 
@@ -286,12 +348,14 @@ mod tests {
                         admissibility_summary: "Modifies z module.".to_string(),
                         admissibility_score: 0.91,
                         admissibility_status: AdmissibilityStatus::Admitted,
+                        chunks: Vec::new(),
                     },
                     ExhibitAssessment {
                         file_path: "pr_title".to_string(),
                         admissibility_summary: "Generic PR title.".to_string(),
                         admissibility_score: 0.12,
                         admissibility_status: AdmissibilityStatus::Excluded,
+                        chunks: Vec::new(),
                     },
                 ],
             );
@@ -302,6 +366,7 @@ mod tests {
                     admissibility_summary: "Unrelated helper file.".to_string(),
                     admissibility_score: 0.08,
                     admissibility_status: AdmissibilityStatus::Excluded,
+                    chunks: Vec::new(),
                 }],
             );
             exhibits.insert(
@@ -311,6 +376,7 @@ mod tests {
                     admissibility_summary: "Contains required Closes #291 reference.".to_string(),
                     admissibility_score: 0.96,
                     admissibility_status: AdmissibilityStatus::Admitted,
+                    chunks: Vec::new(),
                 }],
             );
 
@@ -399,12 +465,14 @@ mod tests {
                         admissibility_summary: "Irrelevant title.".to_string(),
                         admissibility_score: -0.0,
                         admissibility_status: AdmissibilityStatus::Excluded,
+                        chunks: Vec::new(),
                     },
                     ExhibitAssessment {
                         file_path: "src/cli/admit/mod.rs".to_string(),
                         admissibility_summary: "Defines CLI flags.".to_string(),
                         admissibility_score: 0.94,
                         admissibility_status: AdmissibilityStatus::Admitted,
+                        chunks: Vec::new(),
                     },
                 ],
             );
@@ -439,6 +507,73 @@ mod tests {
             );
             assert_eq!(AdmissibilityStatus::Admitted.as_str(), "admitted");
             assert_eq!(AdmissibilityStatus::Excluded.as_str(), "excluded");
+        }
+
+        #[test]
+        fn test_exhibit_chunks_omitted_when_empty_and_round_tripped_sorted_when_present() {
+            let mut exhibits = BTreeMap::new();
+            exhibits.insert(
+                "builtin:test/rule".to_string(),
+                vec![
+                    ExhibitAssessment {
+                        file_path: "src/small.rs".to_string(),
+                        admissibility_summary: "single chunk".to_string(),
+                        admissibility_score: 0.25,
+                        admissibility_status: AdmissibilityStatus::Excluded,
+                        chunks: Vec::new(),
+                    },
+                    ExhibitAssessment {
+                        file_path: "src/large.rs".to_string(),
+                        admissibility_summary: "max of 2 chunks".to_string(),
+                        admissibility_score: 0.72,
+                        admissibility_status: AdmissibilityStatus::Admitted,
+                        chunks: vec![
+                            ExhibitChunkAssessment {
+                                chunk_index: 2,
+                                total_chunks: 2,
+                                start_line: Some(401),
+                                end_line: Some(650),
+                                score: 0.72,
+                            },
+                            ExhibitChunkAssessment {
+                                chunk_index: 1,
+                                total_chunks: 2,
+                                start_line: Some(1),
+                                end_line: Some(400),
+                                score: 0.08,
+                            },
+                        ],
+                    },
+                ],
+            );
+
+            let evidence = CaseloadEvidence::from_exhibits(exhibits);
+            let encoded = serde_json::to_value(&evidence).expect("serialize evidence");
+            let items = encoded["exhibits"]["builtin:test/rule"]
+                .as_array()
+                .expect("exhibits array");
+            // Sorted by file_path: src/large.rs then src/small.rs
+            assert_eq!(items[0]["file_path"], "src/large.rs");
+            let encoded_chunks = items[0]["chunks"].as_array().expect("chunks serialized");
+            assert_eq!(encoded_chunks.len(), 2);
+            assert_eq!(encoded_chunks[0]["chunk_index"], 1);
+            assert_eq!(encoded_chunks[0]["start_line"], 1);
+            assert_eq!(encoded_chunks[0]["end_line"], 400);
+            assert_eq!(encoded_chunks[1]["chunk_index"], 2);
+            assert_eq!(encoded_chunks[1]["start_line"], 401);
+            assert_eq!(encoded_chunks[1]["end_line"], 650);
+
+            assert_eq!(items[1]["file_path"], "src/small.rs");
+            assert!(
+                items[1].get("chunks").is_none(),
+                "single-chunk exhibit must omit chunks field"
+            );
+
+            // Round-trip preserves chunks and tolerates legacy JSON without chunks
+            let decoded: CaseloadEvidence =
+                serde_json::from_value(encoded).expect("deserialize evidence");
+            assert_eq!(decoded, evidence);
+            assert!(decoded.exhibits["builtin:test/rule"][1].chunks.is_empty());
         }
     }
 }
