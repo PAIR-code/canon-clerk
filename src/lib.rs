@@ -62,7 +62,10 @@ pub use bench::{
     execute_consistency_bench_observed, render_consistency_markdown, run_consistency_bench_cli,
     run_consistency_bench_hermetic,
 };
-pub use builtin::{BUILTIN_CANONS, BuiltinCanon, builtin_canons, find_builtin_canon};
+pub use builtin::{
+    BUILTIN_CANONS, BuiltinCanon, EXTENDED_CANONS, builtin_canons, extended_canons,
+    find_builtin_canon, find_extended_canon,
+};
 pub use canon::{
     Canon, CanonBody, CanonMetadata, CanonParseError, CanonScope, CanonSourceInfo, CanonSourceKind,
     CanonToken, CanonTokenKind, DEFAULT_FALLBACK_ID, DEFAULT_INSPECT_PLANES, DirectiveName,

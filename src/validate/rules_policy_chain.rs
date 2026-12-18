@@ -20,7 +20,7 @@ use crate::discover::GlobPattern;
 use crate::policy::{
     CompiledCanonPolicyRule, CompiledPathPolicyRule, PathPolicySelector, PolicyCanonSelector,
     PolicyFilePathKind, classify_policy_file_path, diagnose_unmatched_builtin_glob,
-    parse_policy_file,
+    diagnose_unmatched_extended_glob, parse_policy_file,
 };
 
 const CANON_POLICY_CHAIN_KEY: &str = "canon-policy-chain";
@@ -96,19 +96,36 @@ fn lint_canon_policy_chain(
             });
         }
 
-        if let PolicyCanonSelector::Builtin(glob) = &rule.selector
-            && let Some(message) = diagnose_unmatched_builtin_glob(glob)
-        {
-            out.push(CodeAnnotation {
-                path: path.to_string(),
-                start_line: line,
-                end_line: line,
-                start_column: Some(col),
-                end_column: Some(col),
-                annotation_level: AnnotationLevel::Warning,
-                message,
-                title: Some("unmatched-builtin-selector".to_string()),
-            });
+        match &rule.selector {
+            PolicyCanonSelector::Builtin(glob) => {
+                if let Some(message) = diagnose_unmatched_builtin_glob(glob) {
+                    out.push(CodeAnnotation {
+                        path: path.to_string(),
+                        start_line: line,
+                        end_line: line,
+                        start_column: Some(col),
+                        end_column: Some(col),
+                        annotation_level: AnnotationLevel::Warning,
+                        message,
+                        title: Some("unmatched-builtin-selector".to_string()),
+                    });
+                }
+            }
+            PolicyCanonSelector::Extended(glob) => {
+                if let Some(message) = diagnose_unmatched_extended_glob(glob) {
+                    out.push(CodeAnnotation {
+                        path: path.to_string(),
+                        start_line: line,
+                        end_line: line,
+                        start_column: Some(col),
+                        end_column: Some(col),
+                        annotation_level: AnnotationLevel::Warning,
+                        message,
+                        title: Some("unmatched-extended-selector".to_string()),
+                    });
+                }
+            }
+            _ => {}
         }
 
         if let Some((prev_idx, prev)) = rules[..idx]
@@ -217,7 +234,15 @@ fn canon_rule_subsumes(earlier: &CompiledCanonPolicyRule, later: &CompiledCanonP
 fn canon_selector_subsumes(earlier: &PolicyCanonSelector, later: &PolicyCanonSelector) -> bool {
     match (earlier, later) {
         (PolicyCanonSelector::All, _) => true,
+        (
+            PolicyCanonSelector::Default,
+            PolicyCanonSelector::Default
+            | PolicyCanonSelector::Builtin(_)
+            | PolicyCanonSelector::Parents(_)
+            | PolicyCanonSelector::Local(_),
+        ) => true,
         (PolicyCanonSelector::Builtin(e), PolicyCanonSelector::Builtin(l))
+        | (PolicyCanonSelector::Extended(e), PolicyCanonSelector::Extended(l))
         | (PolicyCanonSelector::Parents(e), PolicyCanonSelector::Parents(l))
         | (PolicyCanonSelector::Local(e), PolicyCanonSelector::Local(l)) => {
             is_bare_catch_all_glob(e.as_str())
@@ -259,7 +284,9 @@ fn normalize_pattern(raw: &str) -> &str {
 fn format_canon_selector(selector: &PolicyCanonSelector) -> String {
     match selector {
         PolicyCanonSelector::All => "all".to_string(),
+        PolicyCanonSelector::Default => "default".to_string(),
         PolicyCanonSelector::Builtin(g) => format!("builtin:{}", g.as_str()),
+        PolicyCanonSelector::Extended(g) => format!("extended:{}", g.as_str()),
         PolicyCanonSelector::Parents(g) => format!("parents:{}", g.as_str()),
         PolicyCanonSelector::Local(g) => g.as_str().to_string(),
     }
@@ -359,7 +386,7 @@ mod tests {
 canon-policy-chain:
   - deny: \"builtin:**\"
   - allow: \"builtin:cli/*\"
-  - allow: all
+  - allow: default
   - deny: \"security/*\"
 ";
         let diags = lint_policy_file_source(".canons/policy-chains.yaml", yaml);

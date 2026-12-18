@@ -25,6 +25,8 @@ pub enum CanonSourceKind {
     Workspace,
     /// Built-in standard canon bundled in the binary (`builtin:<path>`).
     Builtin,
+    /// Opt-in extended canon bundled in the binary (`extended:<path>`).
+    Extended,
     /// Ephemeral inline canon supplied directly via CLI invocation (`inline:<path>`).
     Inline,
     /// External library canon pack (`<pack-alias>:<path>`).
@@ -116,6 +118,14 @@ pub fn resolve_source_info(raw_ref: &str) -> Option<CanonSourceInfo> {
                 None,
                 clean_rest.to_string(),
             )
+        } else if let Some(rest) = normalized.strip_prefix("extended:") {
+            let clean_rest = rest.trim_start_matches('/');
+            (
+                CanonSourceKind::Extended,
+                format!("extended:{clean_rest}"),
+                None,
+                clean_rest.to_string(),
+            )
         } else if let Some(rest) = normalized.strip_prefix("inline:") {
             let clean_rest = rest.trim_start_matches('/');
             (
@@ -150,7 +160,10 @@ pub fn resolve_source_info(raw_ref: &str) -> Option<CanonSourceInfo> {
     let (raw_scope, rel_path) = extract_relative_to_canons(&internal_path);
     let scope = match source_kind {
         CanonSourceKind::Workspace => raw_scope,
-        CanonSourceKind::Builtin | CanonSourceKind::Inline | CanonSourceKind::Pack(_) => None,
+        CanonSourceKind::Builtin
+        | CanonSourceKind::Extended
+        | CanonSourceKind::Inline
+        | CanonSourceKind::Pack(_) => None,
     };
 
     let diagnostic_path = strip_canon_ext(&rel_path).trim_matches('/').to_string();

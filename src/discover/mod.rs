@@ -261,9 +261,11 @@ fn execute_discover_with_root(
         linked_issues: active_linked_issues.then_some(true),
     };
 
-    let corpus_count = Some(filtered_canons.len());
+    let universe_count = Some(filtered_canons.len());
+    let corpus_count = Some(count_active_corpus(&filtered_canons, active_policy));
     let discovery = CaseloadDiscovery {
         mode: DiscoveryMode::Triggered,
+        universe_count,
         corpus_count,
         target_files,
         policy_files,
@@ -341,9 +343,12 @@ fn build_all_canons_discovery(
     for canon_ref in &candidate_canons {
         triggers_join.insert(canon_ref.clone(), Vec::new());
     }
+    let universe_count = Some(filtered_canons.len());
+    let corpus_count = Some(count_active_corpus(filtered_canons, active_policy));
     CaseloadDiscovery {
         mode: DiscoveryMode::AllCanons,
-        corpus_count: Some(filtered_canons.len()),
+        universe_count,
+        corpus_count,
         target_files: target_files.clone(),
         policy_files,
         file_type_files,
@@ -354,6 +359,19 @@ fn build_all_canons_discovery(
             ..ActiveExhibits::default()
         },
         triggers_join,
+    }
+}
+
+fn count_active_corpus(
+    filtered_canons: &BTreeMap<String, &Canon>,
+    active_policy: Option<&WorkspacePolicySet>,
+) -> usize {
+    match active_policy {
+        None => filtered_canons.len(),
+        Some(policy) => filtered_canons
+            .iter()
+            .filter(|(canon_ref, canon)| policy.is_policy_active(canon_ref, canon))
+            .count(),
     }
 }
 

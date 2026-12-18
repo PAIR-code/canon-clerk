@@ -20,6 +20,10 @@ pub(super) fn is_builtin_canon(canon_ref: &str, canon: &Canon) -> bool {
     canon.source_kind == Some(CanonSourceKind::Builtin) || canon_ref.starts_with("builtin:")
 }
 
+pub(super) fn is_extended_canon(canon_ref: &str, canon: &Canon) -> bool {
+    canon.source_kind == Some(CanonSourceKind::Extended) || canon_ref.starts_with("extended:")
+}
+
 pub(super) fn is_inline_canon(canon_ref: &str, canon: &Canon) -> bool {
     canon.source_kind == Some(CanonSourceKind::Inline) || canon_ref.starts_with("inline:")
 }
@@ -27,9 +31,12 @@ pub(super) fn is_inline_canon(canon_ref: &str, canon: &Canon) -> bool {
 pub(super) fn is_workspace_canon(canon_ref: &str, canon: &Canon) -> bool {
     match canon.source_kind {
         Some(CanonSourceKind::Workspace) => true,
-        Some(CanonSourceKind::Builtin | CanonSourceKind::Inline | CanonSourceKind::Pack(_)) => {
-            false
-        }
+        Some(
+            CanonSourceKind::Builtin
+            | CanonSourceKind::Extended
+            | CanonSourceKind::Inline
+            | CanonSourceKind::Pack(_),
+        ) => false,
         None => resolve_source_info(canon_ref)
             .is_some_and(|info| info.source_kind == CanonSourceKind::Workspace),
     }

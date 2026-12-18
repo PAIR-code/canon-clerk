@@ -174,6 +174,14 @@ fn parse_canon_policy_rule(
         ));
     };
     let selector = parse_canon_selector(path, idx, selector_str)?;
+    if action == PolicyAction::Allow && selector == PolicyCanonSelector::All {
+        return Err(invalid_policy(
+            path,
+            format!(
+                "`{CANON_POLICY_CHAIN_KEY}[{idx}]` forbids `allow: all` because the `extended:` realm contains opt-in and potentially mutually incompatible rule packs (`SPEC.md` §7.2). Use `- allow: default` for default-on realms (`local` + `builtin:`) plus explicit `- allow: \"extended:<pack>/**\"` entries for opt-in packs."
+            ),
+        ));
+    }
 
     let exhibits = match mapping.get(Value::String("exhibits".to_string())) {
         None => None,
@@ -204,6 +212,10 @@ fn parse_canon_selector(
         return Ok(PolicyCanonSelector::All);
     }
 
+    if trimmed == "default" {
+        return Ok(PolicyCanonSelector::Default);
+    }
+
     if let Some(rest) = trimmed.strip_prefix("builtin:") {
         let glob = parse_selector_glob(SelectorGlobInput {
             path,
@@ -212,6 +224,16 @@ fn parse_canon_selector(
             raw_pattern: rest,
         })?;
         return Ok(PolicyCanonSelector::Builtin(glob));
+    }
+
+    if let Some(rest) = trimmed.strip_prefix("extended:") {
+        let glob = parse_selector_glob(SelectorGlobInput {
+            path,
+            rule_index: idx,
+            realm: SelectorRealm::Extended,
+            raw_pattern: rest,
+        })?;
+        return Ok(PolicyCanonSelector::Extended(glob));
     }
 
     if let Some(rest) = trimmed.strip_prefix("parents:") {
@@ -237,7 +259,7 @@ fn parse_canon_selector(
         return Err(invalid_policy(
             path,
             format!(
-                "`{CANON_POLICY_CHAIN_KEY}[{idx}]` selector `{trimmed}` uses `inline:`, which is CLI-only (`--canon-name`/`--canon-body`) and cannot be referenced in `.canons/policy-chains.yaml`. Valid prefixes are `builtin:` and `parents:` (or omit the prefix for local `.canons/` paths)."
+                "`{CANON_POLICY_CHAIN_KEY}[{idx}]` selector `{trimmed}` uses `inline:`, which is CLI-only (`--canon-name`/`--canon-body`) and cannot be referenced in `.canons/policy-chains.yaml`. Valid prefixes are `builtin:`, `extended:`, and `parents:` (or omit the prefix for local `.canons/` paths)."
             ),
         ));
     }
@@ -267,6 +289,7 @@ fn parse_canon_selector(
 #[derive(Clone, Copy)]
 enum SelectorRealm {
     Builtin,
+    Extended,
     Parents,
     Local,
 }
@@ -275,13 +298,14 @@ impl SelectorRealm {
     fn prefix(self) -> &'static str {
         match self {
             Self::Builtin => "builtin:",
+            Self::Extended => "extended:",
             Self::Parents => "parents:",
             Self::Local => "",
         }
     }
 
     fn requires_domain_slash(self) -> bool {
-        matches!(self, Self::Builtin)
+        matches!(self, Self::Builtin | Self::Extended)
     }
 }
 

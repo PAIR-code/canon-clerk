@@ -12,14 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Compile-time embedded `builtin:<domain>/<stem>` standard canon registry (`SPEC.md` §3.1).
+//! Compile-time embedded `builtin:<domain>/<stem>` and `extended:<domain>/<stem>` canon registries (`SPEC.md` §3.1).
 
-/// A single curated standard canon embedded into the binary at compile time.
+/// A single curated standard or extended canon embedded into the binary at compile time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BuiltinCanon {
-    /// Canonical source-qualified reference (`builtin:<domain>/<stem>`, without `.canon.md`).
+    /// Canonical source-qualified reference (`builtin:<domain>/<stem>` or `extended:<domain>/<stem>`, without `.canon.md`).
     pub source_ref: &'static str,
-    /// Domain pack directory name (e.g. `"cli"`, `"canon-authoring"`).
+    /// Domain pack directory name (e.g. `"cli"`, `"canon-authoring"`, `"readme-authoring"`).
     pub domain: &'static str,
     /// Canon file stem without `.canon.md` extension.
     pub stem: &'static str,
@@ -40,6 +40,19 @@ pub fn find_builtin_canon(source_ref: &str) -> Option<&'static BuiltinCanon> {
         .binary_search_by_key(&source_ref, |entry| entry.source_ref)
         .ok()
         .map(|idx| &BUILTIN_CANONS[idx])
+}
+
+/// Returns all embedded opt-in `extended:*` canons in deterministic lexicographical order by `source_ref`.
+pub fn extended_canons() -> &'static [BuiltinCanon] {
+    EXTENDED_CANONS
+}
+
+/// Looks up an embedded opt-in extended canon by its canonical `extended:<domain>/<stem>` reference.
+pub fn find_extended_canon(source_ref: &str) -> Option<&'static BuiltinCanon> {
+    EXTENDED_CANONS
+        .binary_search_by_key(&source_ref, |entry| entry.source_ref)
+        .ok()
+        .map(|idx| &EXTENDED_CANONS[idx])
 }
 
 #[cfg(test)]

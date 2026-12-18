@@ -58,7 +58,9 @@ pub use path_chain::{
     parse_trigger_policy_entry_syntax, parse_trigger_policy_entry_with_catalog,
 };
 pub use selector_diagnostics::UnmatchedBuiltinSelectorDiagnostic;
-pub(crate) use selector_diagnostics::diagnose_unmatched_builtin_glob;
+pub(crate) use selector_diagnostics::{
+    diagnose_unmatched_builtin_glob, diagnose_unmatched_extended_glob,
+};
 pub use survey::DEFAULT_SURVEY_CONTEXT_PATHS;
 
 use crate::canon::{Canon, CanonScope};
@@ -67,7 +69,7 @@ use crate::discover::glob_matcher::{
 };
 pub(crate) use parse::parse_policy_file;
 use scope_helpers::{
-    canon_diagnostic_path, canon_scope, is_builtin_canon, is_inline_canon,
+    canon_diagnostic_path, canon_scope, is_builtin_canon, is_extended_canon, is_inline_canon,
     is_strict_ancestor_scope, is_workspace_canon,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -303,7 +305,9 @@ fn scope_ancestor_chain(start_scope: Option<&str>) -> Vec<Option<String>> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PolicyCanonSelector {
     All,
+    Default,
     Builtin(GlobPattern),
+    Extended(GlobPattern),
     Parents(GlobPattern),
     Local(GlobPattern),
 }
@@ -312,8 +316,15 @@ impl PolicyCanonSelector {
     fn matches(&self, canon_ref: &str, canon: &Canon, config_scope: Option<&str>) -> bool {
         match self {
             Self::All => true,
+            Self::Default => !is_extended_canon(canon_ref, canon),
             Self::Builtin(glob) => {
                 if !is_builtin_canon(canon_ref, canon) {
+                    return false;
+                }
+                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
+            }
+            Self::Extended(glob) => {
+                if !is_extended_canon(canon_ref, canon) {
                     return false;
                 }
                 canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
@@ -403,10 +414,15 @@ impl WorkspacePolicySet {
     }
 
     /// Evaluates whether `(canon, file_path)` is allowed under the nearest-scope-first lexical cascade
-    /// (`[child <scope>/.canons/policy-chains.yaml -> parent ... -> root .canons/policy-chains.yaml -> implicit allow]`).
+    /// (`[child <scope>/.canons/policy-chains.yaml -> parent ... -> root .canons/policy-chains.yaml -> realm default]`),
+    /// where `local` and `builtin:` default to `allow` and `extended:` defaults to `deny`.
     pub fn allows_file_exhibit(&self, canon_ref: &str, canon: &Canon, file_path: &str) -> bool {
-        if is_inline_canon(canon_ref, canon) || self.files_by_scope.is_empty() {
+        if is_inline_canon(canon_ref, canon) {
             return true;
+        }
+        let default_allow = !is_extended_canon(canon_ref, canon);
+        if self.files_by_scope.is_empty() {
+            return default_allow;
         }
         let scopes = file_scope_chain(file_path);
         evaluate_scope_cascade(&self.files_by_scope, &scopes, |scope, compiled| {
@@ -426,15 +442,19 @@ impl WorkspacePolicySet {
             }
             None
         })
-        .is_none_or(|action| action == PolicyAction::Allow)
+        .map_or(default_allow, |action| action == PolicyAction::Allow)
     }
 
     /// Evaluates unconditional `canon-policy-chain:` rules (omitted `exhibits:`) anchored at the canon's own scope
-    /// (`[<canon-scope>/.canons/policy-chains.yaml -> ancestor ... -> root .canons/policy-chains.yaml -> implicit allow]`),
+    /// (`[<canon-scope>/.canons/policy-chains.yaml -> ancestor ... -> root .canons/policy-chains.yaml -> realm default]`),
     /// used for metadata-only filings and `--all-canons` (`SPEC.md` §7.3).
     pub fn allows_unconditional(&self, canon_ref: &str, canon: &Canon) -> bool {
-        if is_inline_canon(canon_ref, canon) || self.files_by_scope.is_empty() {
+        if is_inline_canon(canon_ref, canon) {
             return true;
+        }
+        let default_allow = !is_extended_canon(canon_ref, canon);
+        if self.files_by_scope.is_empty() {
+            return default_allow;
         }
         let anchor = canon_scope(canon_ref, canon);
         let scopes = scope_ancestor_chain(anchor.as_deref());
@@ -449,7 +469,61 @@ impl WorkspacePolicySet {
             }
             None
         })
-        .is_none_or(|action| action == PolicyAction::Allow)
+        .map_or(default_allow, |action| action == PolicyAction::Allow)
+    }
+
+    /// Returns `true` if `canon` is eligible under `<scope>/.canons/policy-chains.yaml` in at least
+    /// one applicable scope (used to compute the PR-invariant policy-active `corpus_count`).
+    ///
+    /// Guarantees `candidates <= corpus_count`:
+    /// - `inline:` canons are always active.
+    /// - `extended:` canons are active iff at least one applicable scope chain can match an `allow`
+    ///   rule (unconditional or `exhibits:`-scoped) before any unconditional `deny`.
+    /// - Default-on (`local` / `builtin:`) canons are active unless unconditionally denied across
+    ///   every applicable scope chain (`exhibits:`-scoped `deny` rules do not exclude them).
+    pub fn is_policy_active(&self, canon_ref: &str, canon: &Canon) -> bool {
+        if is_inline_canon(canon_ref, canon) {
+            return true;
+        }
+        let default_allow = !is_extended_canon(canon_ref, canon);
+        if self.files_by_scope.is_empty() {
+            return default_allow;
+        }
+
+        let anchor = canon_scope(canon_ref, canon);
+        let mut candidate_scopes: Vec<Option<&str>> = vec![anchor.as_deref()];
+        for scope_key in self.files_by_scope.keys() {
+            let Some(dir) = scope_key.as_deref() else {
+                continue;
+            };
+            let within_anchor = match anchor.as_deref() {
+                None => true,
+                Some(anc) => dir == anc || is_strict_ancestor_scope(Some(anc), dir),
+            };
+            if within_anchor && !candidate_scopes.contains(&Some(dir)) {
+                candidate_scopes.push(Some(dir));
+            }
+        }
+
+        candidate_scopes.into_iter().any(|start_scope| {
+            let scopes = scope_ancestor_chain(start_scope);
+            for scope in scopes {
+                let Some(compiled) = self.files_by_scope.get(&scope) else {
+                    continue;
+                };
+                for rule in &compiled.canon_policy_chain {
+                    if !rule.selector.matches(canon_ref, canon, scope.as_deref()) {
+                        continue;
+                    }
+                    match (rule.action, rule.exhibits.is_some()) {
+                        (PolicyAction::Allow, _) => return true,
+                        (PolicyAction::Deny, false) => return false,
+                        (PolicyAction::Deny, true) => {}
+                    }
+                }
+            }
+            default_allow
+        })
     }
     /// Evaluates whether a workspace-relative `file_path` is included by `survey-context-chain:`
     /// under the nearest-scope-first lexical cascade:

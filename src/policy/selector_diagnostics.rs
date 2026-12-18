@@ -12,17 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Shared zero-match diagnostics for embedded `builtin:` canon policy selectors (`SPEC.md` §7.2).
+//! Shared zero-match diagnostics for embedded `builtin:` and `extended:` canon policy selectors (`SPEC.md` §7.2).
 
 use super::file_type::levenshtein;
 use super::parse::invalid_policy;
 use super::{CompiledPolicyFile, POLICY_CHAINS_FILENAME, PolicyCanonSelector, PolicyError};
-use crate::builtin::builtin_canons;
+use crate::builtin::{BuiltinCanon, builtin_canons, extended_canons};
 use crate::discover::glob_matcher::GlobPattern;
 use std::collections::{BTreeMap, BTreeSet};
 
 const CANON_POLICY_CHAIN_KEY: &str = "canon-policy-chain";
-const VALID_CANON_SELECTOR_PREFIXES: &[&str] = &["builtin", "parents"];
+const VALID_CANON_SELECTOR_PREFIXES: &[&str] = &["builtin", "extended", "parents"];
 
 /// Structured context for reporting an unrecognized `<prefix>:` selector realm in `canon-policy-chain:`.
 pub(crate) struct UnknownPrefixContext<'a> {
@@ -40,7 +40,7 @@ impl UnknownPrefixContext<'_> {
         invalid_policy(
             self.path,
             format!(
-                "`{CANON_POLICY_CHAIN_KEY}[{}]` selector `{}` uses unrecognized realm prefix `{}:`.{suggestion} Valid prefixes are `builtin:` and `parents:` (`inline:` canons are CLI-only; omit the prefix for local `.canons/` paths).",
+                "`{CANON_POLICY_CHAIN_KEY}[{}]` selector `{}` uses unrecognized realm prefix `{}:`.{suggestion} Valid prefixes are `builtin:`, `extended:`, and `parents:` (`inline:` canons are CLI-only; omit the prefix for local `.canons/` paths).",
                 self.rule_index, self.selector, self.prefix,
             ),
         )
@@ -83,15 +83,28 @@ pub(super) fn collect_unmatched_builtin_selectors(
             Some(dir) => format!("{dir}/.canons/{POLICY_CHAINS_FILENAME}"),
         };
         for (rule_index, rule) in compiled.canon_policy_chain.iter().enumerate() {
-            if let PolicyCanonSelector::Builtin(glob) = &rule.selector
-                && let Some(message) = diagnose_unmatched_builtin_glob(glob)
-            {
-                diagnostics.push(UnmatchedBuiltinSelectorDiagnostic {
-                    policy_path: policy_path.clone(),
-                    rule_index,
-                    selector: format!("builtin:{}", glob.as_str()),
-                    message,
-                });
+            match &rule.selector {
+                PolicyCanonSelector::Builtin(glob) => {
+                    if let Some(message) = diagnose_unmatched_builtin_glob(glob) {
+                        diagnostics.push(UnmatchedBuiltinSelectorDiagnostic {
+                            policy_path: policy_path.clone(),
+                            rule_index,
+                            selector: format!("builtin:{}", glob.as_str()),
+                            message,
+                        });
+                    }
+                }
+                PolicyCanonSelector::Extended(glob) => {
+                    if let Some(message) = diagnose_unmatched_extended_glob(glob) {
+                        diagnostics.push(UnmatchedBuiltinSelectorDiagnostic {
+                            policy_path: policy_path.clone(),
+                            rule_index,
+                            selector: format!("extended:{}", glob.as_str()),
+                            message,
+                        });
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -103,17 +116,68 @@ pub(super) fn collect_unmatched_builtin_selectors(
     diagnostics
 }
 
+#[derive(Clone, Copy)]
+enum EmbeddedRealm {
+    Builtin,
+    Extended,
+}
+
+impl EmbeddedRealm {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Builtin => "builtin",
+            Self::Extended => "extended",
+        }
+    }
+
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Builtin => "builtin:",
+            Self::Extended => "extended:",
+        }
+    }
+
+    fn canons(self) -> &'static [BuiltinCanon] {
+        match self {
+            Self::Builtin => builtin_canons(),
+            Self::Extended => extended_canons(),
+        }
+    }
+
+    fn sibling(self) -> Self {
+        match self {
+            Self::Builtin => Self::Extended,
+            Self::Extended => Self::Builtin,
+        }
+    }
+}
+
 /// Checks whether a `builtin:` selector glob matches at least one canon in the compile-time
 /// embedded `builtin:` registry.
 ///
 /// Returns `None` when at least one embedded canon matches the glob, or `Some(message)` containing
 /// actionable remediation when zero embedded canons match.
 pub(crate) fn diagnose_unmatched_builtin_glob(glob: &GlobPattern) -> Option<String> {
-    let canons = builtin_canons();
+    diagnose_unmatched_embedded_glob(EmbeddedRealm::Builtin, glob)
+}
+
+/// Checks whether an `extended:` selector glob matches at least one canon in the compile-time
+/// embedded `extended:` registry.
+///
+/// Returns `None` when at least one embedded extended canon matches the glob, or `Some(message)`
+/// containing actionable remediation when zero embedded extended canons match.
+pub(crate) fn diagnose_unmatched_extended_glob(glob: &GlobPattern) -> Option<String> {
+    diagnose_unmatched_embedded_glob(EmbeddedRealm::Extended, glob)
+}
+
+fn diagnose_unmatched_embedded_glob(realm: EmbeddedRealm, glob: &GlobPattern) -> Option<String> {
+    let prefix = realm.prefix();
+    let label = realm.label();
+    let canons = realm.canons();
     let matches_any = canons.iter().any(|entry| {
         let diag_path = entry
             .source_ref
-            .strip_prefix("builtin:")
+            .strip_prefix(prefix)
             .unwrap_or(entry.source_ref);
         glob.is_match(diag_path)
     });
@@ -123,10 +187,9 @@ pub(crate) fn diagnose_unmatched_builtin_glob(glob: &GlobPattern) -> Option<Stri
 
     let pattern = glob.as_str();
     if pattern == "*" {
-        return Some(
-            "Selector 'builtin:*' in 'canon-policy-chain' matches zero embedded canons because single '*' does not cross '/' in '<domain>/<stem>' paths. Use 'builtin:**' (or 'builtin:*/*') to match all embedded canons."
-                .to_string(),
-        );
+        return Some(format!(
+            "Selector '{prefix}*' in 'canon-policy-chain' matches zero embedded canons because single '*' does not cross '/' in '<domain>/<stem>' paths. Use '{prefix}**' (or '{prefix}*/*') to match all embedded canons."
+        ));
     }
 
     let domains: BTreeSet<&str> = canons.iter().map(|entry| entry.domain).collect();
@@ -134,32 +197,48 @@ pub(crate) fn diagnose_unmatched_builtin_glob(glob: &GlobPattern) -> Option<Stri
 
     let Some((domain_part, rest_part)) = pattern.split_once('/') else {
         return Some(format!(
-            "Selector 'builtin:{pattern}' in 'canon-policy-chain' matches zero embedded canons. Available builtin domains: {domains_csv}."
+            "Selector '{prefix}{pattern}' in 'canon-policy-chain' matches zero embedded canons. Available {label} domains: {domains_csv}."
         ));
     };
 
     if has_glob_meta(domain_part) {
         return Some(format!(
-            "Selector 'builtin:{pattern}' in 'canon-policy-chain' matches zero embedded canons. Available builtin domains: {domains_csv}."
+            "Selector '{prefix}{pattern}' in 'canon-policy-chain' matches zero embedded canons. Available {label} domains: {domains_csv}."
         ));
     }
 
     if !domains.contains(domain_part) {
+        let sibling = realm.sibling();
+        let sibling_domains: BTreeSet<&str> =
+            sibling.canons().iter().map(|entry| entry.domain).collect();
+        if sibling_domains.contains(domain_part) {
+            let sibling_prefix = sibling.prefix();
+            let sibling_label = sibling.label();
+            let replacement = if rest_part.is_empty() {
+                format!("{sibling_prefix}{domain_part}/**")
+            } else {
+                format!("{sibling_prefix}{domain_part}/{rest_part}")
+            };
+            return Some(format!(
+                "Selector '{prefix}{pattern}' in 'canon-policy-chain' matches zero embedded {label} canons: domain '{domain_part}' belongs to the '{sibling_label}:' realm, not '{label}:'. Use '{replacement}' instead."
+            ));
+        }
+
         let lower_domain = domain_part.to_ascii_lowercase();
         let max_dist = (lower_domain.len() / 3).clamp(2, 3);
         let suggestion = closest_match(&lower_domain, domains.iter().copied(), max_dist)
             .map(|best| {
-                format!(" Did you mean domain '{best}' (e.g., 'builtin:{best}/{rest_part}')?")
+                format!(" Did you mean domain '{best}' (e.g., '{prefix}{best}/{rest_part}')?")
             })
             .unwrap_or_default();
         return Some(format!(
-            "Selector 'builtin:{pattern}' in 'canon-policy-chain' matches zero embedded canons: unknown builtin domain '{domain_part}'.{suggestion} Available builtin domains: {domains_csv}."
+            "Selector '{prefix}{pattern}' in 'canon-policy-chain' matches zero embedded canons: unknown {label} domain '{domain_part}'.{suggestion} Available {label} domains: {domains_csv}."
         ));
     }
 
     if rest_part.is_empty() {
         return Some(format!(
-            "Selector 'builtin:{pattern}' in 'canon-policy-chain' matches zero embedded canons (trailing '/' matches no '<domain>/<stem>' path). Use 'builtin:{domain_part}/**' (or 'builtin:{domain_part}/*')."
+            "Selector '{prefix}{pattern}' in 'canon-policy-chain' matches zero embedded canons (trailing '/' matches no '<domain>/<stem>' path). Use '{prefix}{domain_part}/**' (or '{prefix}{domain_part}/*')."
         ));
     }
 
@@ -172,16 +251,16 @@ pub(crate) fn diagnose_unmatched_builtin_glob(glob: &GlobPattern) -> Option<Stri
             .map(|entry| entry.stem);
         if let Some(best_stem) = closest_match(&lower_stem, domain_stems, max_dist) {
             return Some(format!(
-                "Selector 'builtin:{pattern}' in 'canon-policy-chain' matches zero embedded canons in domain '{domain_part}'. Did you mean 'builtin:{domain_part}/{best_stem}'?"
+                "Selector '{prefix}{pattern}' in 'canon-policy-chain' matches zero embedded canons in domain '{domain_part}'. Did you mean '{prefix}{domain_part}/{best_stem}'?"
             ));
         }
         return Some(format!(
-            "Selector 'builtin:{pattern}' in 'canon-policy-chain' matches zero embedded canons in domain '{domain_part}'. Verify the canon stem or use 'builtin:{domain_part}/**' to target the entire domain."
+            "Selector '{prefix}{pattern}' in 'canon-policy-chain' matches zero embedded canons in domain '{domain_part}'. Verify the canon stem or use '{prefix}{domain_part}/**' to target the entire domain."
         ));
     }
 
     Some(format!(
-        "Selector 'builtin:{pattern}' in 'canon-policy-chain' matches zero embedded canons in domain '{domain_part}'. Verify the pattern against embedded 'builtin:{domain_part}/*' canons."
+        "Selector '{prefix}{pattern}' in 'canon-policy-chain' matches zero embedded canons in domain '{domain_part}'. Verify the pattern against embedded '{prefix}{domain_part}/*' canons."
     ))
 }
 
