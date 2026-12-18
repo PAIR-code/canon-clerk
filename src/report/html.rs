@@ -17,8 +17,8 @@
 use super::csp::build_report_csp;
 use super::html_sections::write_matrix_card;
 use super::html_trials::write_trials_card;
-use super::model::ReportModel;
-use super::svg_charts::{escape_xml, format_ms, render_score_sections};
+use super::model::{CanonFate, CanonLifecycle, ReportModel};
+use super::svg_charts::{escape_xml, render_score_sections};
 use super::svg_polarization_data::PolarizationStage;
 use super::svg_sankey::{SankeyRender, render_sankey};
 use super::svg_telemetry_charts::{
@@ -48,7 +48,7 @@ pub fn render_html(model: &ReportModel) -> String {
     );
 
     write_header(&mut out, model);
-    write_kpi_strip(&mut out, model);
+    write_failing_canons_callout(&mut out, model);
     write_sankey_card(&mut out, model);
     let next_section = write_score_cards(&mut out, model, 2);
     write_telemetry_charts(&mut out, model, next_section);
@@ -86,81 +86,52 @@ fn write_header(out: &mut String, model: &ReportModel) {
     if model.telemetry.is_some() {
         out.push_str("<span class=\"badge mono\">+ Telemetry</span>");
     }
-    let _ = write!(
+    let _ = writeln!(
         out,
-        "</div><h1>{}</h1><p class=\"sub\">{}</p></div><div class=\"hdr-stats mono\">",
+        "</div><h1>{}</h1><p class=\"sub\">{}</p></div></header>",
         escape_xml(title),
         escape_xml(sub)
     );
-
-    if let Some(tel) = &model.telemetry {
-        let _ = write!(
-            out,
-            "<div class=\"stat-box\"><div class=\"stat-lbl\">Wall-Clock</div><div class=\"stat-val\">{}</div></div>\
-             <div class=\"stat-box\"><div class=\"stat-lbl\">Output Tokens</div><div class=\"stat-val\">{}</div></div>",
-            format_ms(tel.total_duration_ms),
-            tel.total_completion_tokens
-        );
-    }
-    let sieve_denom = model
-        .funnel
-        .corpus_count
-        .filter(|&c| c > 0)
-        .unwrap_or(model.funnel.candidates);
-    if sieve_denom > 0 {
-        let trials = model.funnel.audit_passed + model.funnel.audit_failed;
-        let pruned_pct = 100.0 * (sieve_denom.saturating_sub(trials) as f64) / (sieve_denom as f64);
-        let _ = write!(
-            out,
-            "<div class=\"stat-box\"><div class=\"stat-lbl\">Sieve Pruned</div><div class=\"stat-val\">{pruned_pct:.1}%</div></div>"
-        );
-    }
-    out.push_str("</div></header>\n");
 }
 
-fn write_kpi_strip(out: &mut String, model: &ReportModel) {
-    let f = &model.funnel;
-    let candidates_sub = match (f.corpus_count, f.untriggered) {
-        (Some(corpus), Some(ut)) if corpus > 0 => {
-            format!(
-                "{ut} of {corpus} un-triggered · {} file(s)",
-                model.modified_files
-            )
-        }
-        _ => format!("{} modified file(s)", model.modified_files),
-    };
-    let items = [
-        ("Candidates", f.candidates.to_string(), candidates_sub),
-        (
-            "Docketed",
-            f.docketed.to_string(),
-            format!("{} dismissed", f.dismissed),
-        ),
-        (
-            "Admitted Exhibits",
-            f.admitted_exhibits.to_string(),
-            format!("{} cases ({} excl)", f.admitted_cases, f.excluded_exhibits),
-        ),
-        (
-            "Vetted (0 out tok)",
-            f.vetted.to_string(),
-            format!("{} contested", f.contested),
-        ),
-        (
-            "Audit Trials",
-            (f.audit_passed + f.audit_failed).to_string(),
-            format!("{} pass · {} fail", f.audit_passed, f.audit_failed),
-        ),
-    ];
-    out.push_str("<section class=\"kpi-grid\">");
-    for (lbl, val, sub) in items {
+fn write_failing_canons_callout(out: &mut String, model: &ReportModel) {
+    let failing: Vec<&CanonLifecycle> = model
+        .canons
+        .iter()
+        .filter(|c| c.fate == CanonFate::Fail)
+        .collect();
+    if failing.is_empty() {
+        return;
+    }
+    let _ = write!(
+        out,
+        "<section class=\"fail-callout\" aria-label=\"Failing canons\">\
+         <div class=\"fail-callout-hdr\">\
+         <span class=\"badge badge-fail mono\">FAILING CANONS ({})</span>\
+         <span class=\"sub\">Jump to forensic trial record</span>\
+         </div><div class=\"fail-links\">",
+        failing.len()
+    );
+    for c in &failing {
+        let duplicate_short = failing
+            .iter()
+            .filter(|other| other.short_name == c.short_name)
+            .count()
+            > 1;
+        let display = if duplicate_short && !c.pack.is_empty() {
+            format!("{}/{}", c.pack, c.short_name)
+        } else {
+            c.short_name.clone()
+        };
+        let anchor = escape_xml(&c.anchor_id);
         let _ = write!(
             out,
-            "<div class=\"kpi\"><div class=\"sub\">{lbl}</div><div class=\"kpi-val mono\">{val}</div><div class=\"sub\">{}</div></div>",
-            escape_xml(&sub)
+            "<a class=\"fail-link mono\" href=\"#trial-{anchor}\" data-trial=\"{anchor}\" title=\"{}\">{}</a>",
+            escape_xml(&c.canon_path),
+            escape_xml(&display)
         );
     }
-    out.push_str("</section>\n");
+    out.push_str("</div></section>\n");
 }
 
 fn write_sankey_card(out: &mut String, model: &ReportModel) {
