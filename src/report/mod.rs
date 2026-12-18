@@ -1108,4 +1108,65 @@ mod tests {
             }
         }
     }
+
+    mod sankey_empty_stages {
+        use super::*;
+
+        #[test]
+        fn test_html_sankey_rider_renders_conditionally_from_caseload() {
+            // 1. Full audit run where every stage has work: no rider.
+            let full = sample_caseload();
+            let full_model = build_report_model(&full, None);
+            assert!(full_model.executed_stages.audit);
+            let full_html = render_html(&full_model);
+            assert!(
+                !full_html.contains("class=\"sankey-rider\""),
+                "full audit run with work must omit sankey-rider"
+            );
+
+            // 2. Partial vet run (`verdict: None`): rider defines `not run` only.
+            let mut partial_vet = sample_caseload();
+            partial_vet.verdict = None;
+            let partial_model = build_report_model(&partial_vet, None);
+            assert!(partial_model.executed_stages.vet);
+            assert!(!partial_model.executed_stages.audit);
+            let partial_html = render_html(&partial_model);
+            assert!(partial_html.contains("<ul class=\"sankey-rider\">"));
+            assert!(partial_html.contains("<li><code>not run</code>"));
+            assert!(!partial_html.contains("<li><code>skipped</code>"));
+
+            // 3. Full audit run where vet cleared all cases: rider defines `skipped` only.
+            let mut all_cleared = sample_caseload();
+            if let Some(vetting) = all_cleared.vetting.as_mut() {
+                vetting.contested_cases.clear();
+                vetting.vetted_cases.push("builtin:test/rule-a".to_string());
+                if let Some(case) = vetting.cases.get_mut("builtin:test/rule-a") {
+                    case.vetting_score = 0.95;
+                    case.vetting_status = VettingStatus::Vetted;
+                }
+            }
+            all_cleared.verdict = Some(CaseloadVerdict::from_adjudications(Vec::new()));
+            let cleared_html = render_html(&build_report_model(&all_cleared, None));
+            assert!(cleared_html.contains("<ul class=\"sankey-rider\">"));
+            assert!(cleared_html.contains("<li><code>skipped</code>"));
+            assert!(!cleared_html.contains("<li><code>not run</code>"));
+
+            // 4. Partial vet run where docket dismissed all candidates: rider defines both.
+            let mut pruned_partial = sample_caseload();
+            if let Some(docket) = pruned_partial.docket.as_mut() {
+                docket.active_docket.clear();
+                for case in docket.cases.values_mut() {
+                    case.colorability_score = 0.10;
+                    case.colorability_status = ColorabilityStatus::Dismissed;
+                }
+            }
+            pruned_partial.evidence = Some(CaseloadEvidence::default());
+            pruned_partial.vetting = Some(CaseloadVetting::default());
+            pruned_partial.verdict = None;
+            let both_html = render_html(&build_report_model(&pruned_partial, None));
+            assert!(both_html.contains("<ul class=\"sankey-rider\">"));
+            assert!(both_html.contains("<li><code>not run</code>"));
+            assert!(both_html.contains("<li><code>skipped</code>"));
+        }
+    }
 }

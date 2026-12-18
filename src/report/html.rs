@@ -20,7 +20,7 @@ use super::html_trials::write_trials_card;
 use super::model::ReportModel;
 use super::svg_charts::{escape_xml, format_ms, render_score_sections};
 use super::svg_polarization_data::PolarizationStage;
-use super::svg_sankey::render_sankey_svg;
+use super::svg_sankey::render_sankey;
 use super::svg_telemetry_charts::{
     render_burst_tpm_svg, render_token_volume_svg, render_waterfall_svg,
 };
@@ -164,13 +164,13 @@ fn write_kpi_strip(out: &mut String, model: &ReportModel) {
 }
 
 fn write_sankey_card(out: &mut String, model: &ReportModel) {
-    let svg = render_sankey_svg(model);
+    let sankey = render_sankey(model);
     let subtitle = if model.funnel.corpus_count.is_some_and(|c| c > 0) {
         "Canon corpus flowing through <code>discover</code>, <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>."
     } else {
         "Candidate canons flowing through <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>."
     };
-    let _ = writeln!(
+    let _ = write!(
         out,
         "<section class=\"card\"><div class=\"card-hdr\"><div>\
          <h2>1. The Caseload Sieve — Canon Attrition Funnel</h2>\
@@ -181,8 +181,29 @@ fn write_sankey_card(out: &mut String, model: &ReportModel) {
          <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--muted);opacity:0.45\"></span>Dismissed</span>\
          <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--success)\"></span>Pass</span>\
          <span class=\"leg-item\"><span class=\"swatch\" style=\"background:var(--error)\"></span>Fail</span>\
-         </div></div><div class=\"svg-wrap\">{svg}</div></section>"
+         </div></div><div class=\"svg-wrap\">{}</div>",
+        sankey.svg
     );
+    write_sankey_rider(out, sankey.has_not_run, sankey.has_skipped);
+    out.push_str("</section>\n");
+}
+
+fn write_sankey_rider(out: &mut String, has_not_run: bool, has_skipped: bool) {
+    if !has_not_run && !has_skipped {
+        return;
+    }
+    out.push_str("<ul class=\"sankey-rider\">");
+    if has_not_run {
+        out.push_str(
+            "<li><code>not run</code> &mdash; stage was not scheduled in this invocation.</li>",
+        );
+    }
+    if has_skipped {
+        out.push_str(
+            "<li><code>skipped</code> &mdash; stage had no cases to process because upstream stages pruned or cleared all candidates.</li>",
+        );
+    }
+    out.push_str("</ul>");
 }
 
 fn stage_legend_html(stage: PolarizationStage) -> &'static str {
