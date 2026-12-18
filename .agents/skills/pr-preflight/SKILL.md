@@ -77,8 +77,16 @@ To validate a candidate PR title alone before calling `gh pr create` or `gh pr e
 2. **Self-Adjudicate Contested `vet` Shortlists (Exit Code `1`):** When `preflight.sh` exits `0`, offline checks passed and `0` cases were contested. When offline checks pass and `canon-clerk vet` flags contested cases, `preflight.sh` propagates exit `1` and streams `vet`'s contested shortlist (each canon's direct/exception scores and localized spans):
    - **Inspect** each contested canon against its localized spans (or modified exhibits).
    - **Fix real violations** and re-run `preflight.sh`.
-   - **Escalate uncertain borderline cases** via a targeted `git diff upstream/main | cargo run --locked -- audit --diff - --canon <path>` (with `--pr-title`/`--pr-body` if relevant) or full `preflight.sh --no-checks --audit` for an independent second opinion.
-   - **Benign false positives:** If after reading the canon you are confident a contested item is compliant, you do not need to force `vet` to exit `0`—CI enforces full `canon-clerk audit` as the authoritative gate on every PR.
+   - **Escalate low-scoring or borderline cases to targeted `audit` before pushing:** For any contested `vet` item scoring below `0.35`—or any low-scoring item you are inclined to dismiss as a false positive—do not self-adjudicate purely by eye. Run a targeted local `audit` with PR metadata forwarded first:
+     ```bash
+     ./.agents/skills/pr-preflight/scripts/preflight.sh \
+       --no-checks --audit \
+       --pr-title "<title>" \
+       --pr-body-file <path> \
+       -- --canon <path|glob>
+     ```
+     (Repeat `--canon <path|glob>` to check multiple contested canons in one pass, or omit `-- --canon ...` to run a full `preflight.sh --no-checks --audit`.)
+   - **Benign false positives:** Only dismiss a contested item without fixing it after confirming compliance (including targeted `audit` for items below `0.35` or any borderline dismissal); you do not need to force `vet` to exit `0`—CI enforces full `canon-clerk audit` as the authoritative gate on every PR.
 3. **Stage or Commit New Files First:** `preflight.sh` diffs tracked files against the `upstream/main` merge-base (`git diff <merge-base>`). Stage new files with `git add` (or commit them) before running `preflight.sh` so they are included in the diff.
 4. **Draft PR Body to a File and Forward Both `--pr-title` and `--pr-body-file` Before Opening a PR:** Draft the candidate PR body to a file (for example `/tmp/pr-body.md`) first, pass both `--pr-title` and `--pr-body-file` to `preflight.sh` so PR-title and PR-body canons evaluate locally (omitting `--pr-body` / `--pr-body-file` emits a warning and skips PR-body canons), and reuse that exact `--body-file` when calling `gh pr create`.
 5. **Inspect Shunted Logs on Failure:** Output exceeding 8KB is automatically shunted to `/tmp/pr-preflight-<step>-<timestamp>.log`; passing intermediate steps (`check`, `zizmor`) emit a short 5-line raw tail plus the shunted path to preserve stdout budget for the final `vet`/`audit` output, while failures and live output include a 60-line raw tail plus the full log path. Inspect the full file rather than re-running individual commands blindly.

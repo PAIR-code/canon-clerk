@@ -49,7 +49,7 @@ Coordinates Canon Clerk's atomic contribution skills into a four-phase delivery 
      --pr-title "type(scope): subject (#<number>)" \
      --pr-body-file /tmp/pr-body-<number>.md
    ```
-   - Self-adjudicate any contested `vet` shortlist per `pr-preflight` invariants.
+   - Self-adjudicate any contested `vet` shortlist per `pr-preflight` invariants: for any contested item scoring below `0.35` (or any low-scoring item you are inclined to dismiss as a false positive), run a targeted local `audit` (`preflight.sh --no-checks --audit --pr-title ... --pr-body-file ... -- --canon <path|glob>`) before pushing rather than dismissing purely by eye.
    - Fix real findings in follow-up commits and re-run `preflight.sh` until checks pass and all real findings are resolved.
 7. **Checkpoint (Push & PR Sign-Off):** Summarize the commits, pre-flight result, and candidate PR title/body, then pause for user sign-off before pushing or opening the PR.
 
