@@ -35,7 +35,7 @@ use evaluate::{
     DiscoverEvalContext, evaluate_candidate_canon, warn_nested_workspace_configs,
     warn_unmatched_builtin_selectors,
 };
-use filter::{count_active_corpus, filter_canons};
+use filter::{CanonFilterOptions, count_active_corpus, filter_canons};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::Path;
@@ -192,9 +192,11 @@ fn execute_discover_with_root(
     let filtered_canons = filter_canons(
         &workspace.canons,
         &parsed_inline_canons,
-        &options.canon_patterns,
-        options.include_builtins,
-        options.include_workspace_canons,
+        &CanonFilterOptions {
+            canon_patterns: &options.canon_patterns,
+            include_builtins: options.include_builtins,
+            include_workspace_canons: options.include_workspace_canons,
+        },
     )?;
     let target_files = match &caseload.intake {
         Some(intake) => materialize_target_files(intake, workspace)?,

@@ -32,204 +32,206 @@ fn base_extended_workspace() -> WorkspaceSnapshot {
         )
 }
 
-#[test]
-fn test_extended_realm_default_off_opt_in_and_cli_isolation() {
-    let base_ws = base_extended_workspace();
-    let total_universe = 1 + builtin_canons().len() + extended_canons().len();
-    let default_active = 1 + builtin_canons().len();
-    let readme_pack_count = extended_canons()
-        .iter()
-        .filter(|e| e.domain == "readme-authoring")
-        .count();
+mod policy_activation_and_isolation {
+    use super::*;
 
-    // 1. Default-off suppression without policy file
-    let disc_default = execute_discover(
-        &DiscoverOptions {
-            all_canons: true,
-            ..DiscoverOptions::default()
-        },
-        Caseload::new(),
-        &base_ws,
-    )
-    .expect("discover default all-canons")
-    .discovery
-    .expect("discovery");
-
-    assert_eq!(disc_default.universe_count, Some(total_universe));
-    assert_eq!(disc_default.corpus_count, Some(default_active));
-    assert_eq!(disc_default.candidate_canons.len(), default_active);
-    assert!(
-        disc_default
-            .candidate_canons
+    #[test]
+    fn test_extended_realm_default_off_opt_in_and_cli_isolation() {
+        let base_ws = base_extended_workspace();
+        let total_universe = 1 + builtin_canons().len() + extended_canons().len();
+        let default_active = 1 + builtin_canons().len();
+        let readme_pack_count = extended_canons()
             .iter()
-            .all(|c| !c.starts_with("extended:"))
-    );
+            .filter(|e| e.domain == "readme-authoring")
+            .count();
 
-    // 2. Root policy enabling extended:readme-authoring/** activates them in --all-canons
-    let ws_root_allow = base_ws.with_policy_file(
-        ".canons/policy-chains.yaml",
-        "canon-policy-chain:\n  - allow: \"extended:readme-authoring/**\"\n",
-    );
-    let disc_root_all = execute_discover(
-        &DiscoverOptions {
-            all_canons: true,
-            ..DiscoverOptions::default()
-        },
-        Caseload::new(),
-        &ws_root_allow,
-    )
-    .expect("discover root-enabled all-canons")
-    .discovery
-    .expect("discovery");
-    assert_eq!(disc_root_all.universe_count, Some(total_universe));
-    assert_eq!(
-        disc_root_all.corpus_count,
-        Some(default_active + readme_pack_count)
-    );
-    assert_eq!(
-        disc_root_all.candidate_canons.len(),
-        default_active + readme_pack_count
-    );
+        let disc_default = execute_discover(
+            &DiscoverOptions {
+                all_canons: true,
+                ..DiscoverOptions::default()
+            },
+            Caseload::new(),
+            &base_ws,
+        )
+        .expect("discover default all-canons")
+        .discovery
+        .expect("discovery");
 
-    // 3. --no-builtins excludes builtin:* only and preserves policy-enabled extended:* canons
-    let disc_no_builtins = execute_discover(
-        &DiscoverOptions {
-            all_canons: true,
-            include_builtins: false,
-            ..DiscoverOptions::default()
-        },
-        Caseload::new(),
-        &ws_root_allow,
-    )
-    .expect("discover --no-builtins")
-    .discovery
-    .expect("discovery");
-    assert!(
-        disc_no_builtins
-            .candidate_canons
-            .iter()
-            .all(|c| !c.starts_with("builtin:"))
-    );
-    assert_eq!(
-        disc_no_builtins.candidate_canons.len(),
-        1 + readme_pack_count
-    );
+        assert_eq!(disc_default.universe_count, Some(total_universe));
+        assert_eq!(disc_default.corpus_count, Some(default_active));
+        assert_eq!(disc_default.candidate_canons.len(), default_active);
+        assert!(
+            disc_default
+                .candidate_canons
+                .iter()
+                .all(|c| !c.starts_with("extended:"))
+        );
 
-    // 4. Solo --canon-name remains isolated to inline canon and does not pull in extended:*
-    let mut inline_canons = BTreeMap::new();
-    inline_canons.insert(
-        "inline:ad-hoc".to_string(),
-        "Code MUST be clear.".to_string(),
-    );
-    let disc_inline_only = execute_discover(
-        &DiscoverOptions {
-            all_canons: true,
-            include_builtins: false,
-            include_workspace_canons: false,
-            inline_canons,
-            ..DiscoverOptions::default()
-        },
-        Caseload::new(),
-        &ws_root_allow,
-    )
-    .expect("discover solo inline")
-    .discovery
-    .expect("discovery");
-    assert_eq!(
-        disc_inline_only.candidate_canons,
-        vec!["inline:ad-hoc".to_string()]
-    );
+        let ws_root_allow = base_ws.with_policy_file(
+            ".canons/policy-chains.yaml",
+            "canon-policy-chain:\n  - allow: \"extended:readme-authoring/**\"\n",
+        );
+        let disc_root_all = execute_discover(
+            &DiscoverOptions {
+                all_canons: true,
+                ..DiscoverOptions::default()
+            },
+            Caseload::new(),
+            &ws_root_allow,
+        )
+        .expect("discover root-enabled all-canons")
+        .discovery
+        .expect("discovery");
+        assert_eq!(disc_root_all.universe_count, Some(total_universe));
+        assert_eq!(
+            disc_root_all.corpus_count,
+            Some(default_active + readme_pack_count)
+        );
+        assert_eq!(
+            disc_root_all.candidate_canons.len(),
+            default_active + readme_pack_count
+        );
+
+        let disc_no_builtins = execute_discover(
+            &DiscoverOptions {
+                all_canons: true,
+                include_builtins: false,
+                ..DiscoverOptions::default()
+            },
+            Caseload::new(),
+            &ws_root_allow,
+        )
+        .expect("discover --no-builtins")
+        .discovery
+        .expect("discovery");
+        assert!(
+            disc_no_builtins
+                .candidate_canons
+                .iter()
+                .all(|c| !c.starts_with("builtin:"))
+        );
+        assert_eq!(
+            disc_no_builtins.candidate_canons.len(),
+            1 + readme_pack_count
+        );
+
+        let mut inline_canons = BTreeMap::new();
+        inline_canons.insert(
+            "inline:ad-hoc".to_string(),
+            "Code MUST be clear.".to_string(),
+        );
+        let disc_inline_only = execute_discover(
+            &DiscoverOptions {
+                all_canons: true,
+                include_builtins: false,
+                include_workspace_canons: false,
+                inline_canons,
+                ..DiscoverOptions::default()
+            },
+            Caseload::new(),
+            &ws_root_allow,
+        )
+        .expect("discover solo inline")
+        .discovery
+        .expect("discovery");
+        assert_eq!(
+            disc_inline_only.candidate_canons,
+            vec!["inline:ad-hoc".to_string()]
+        );
+    }
 }
 
-#[test]
-fn test_extended_realm_cli_overrides_and_monorepo_child_scope_anchoring() {
-    let base_ws = base_extended_workspace();
-    let default_active = 1 + builtin_canons().len();
-    let readme_pack_count = extended_canons()
-        .iter()
-        .filter(|e| e.domain == "readme-authoring")
-        .count();
+mod cli_overrides_and_child_scopes {
+    use super::*;
 
-    // 1. CLI --canon extended:readme-authoring (bare domain) and --canon extended:** override default-off
-    let disc_cli_domain = execute_discover(
-        &DiscoverOptions {
-            all_canons: true,
-            canon_patterns: vec!["extended:readme-authoring".to_string()],
-            ..DiscoverOptions::default()
-        },
-        Caseload::new(),
-        &base_ws,
-    )
-    .expect("discover --canon extended:readme-authoring")
-    .discovery
-    .expect("discovery");
-    assert_eq!(disc_cli_domain.candidate_canons.len(), readme_pack_count);
-    assert_eq!(disc_cli_domain.corpus_count, Some(readme_pack_count));
-
-    let disc_cli_all_ext = execute_discover(
-        &DiscoverOptions {
-            all_canons: true,
-            canon_patterns: vec!["extended:**".to_string()],
-            ..DiscoverOptions::default()
-        },
-        Caseload::new(),
-        &base_ws,
-    )
-    .expect("discover --canon extended:**")
-    .discovery
-    .expect("discovery");
-    assert_eq!(
-        disc_cli_all_ext.candidate_canons.len(),
-        extended_canons().len()
-    );
-
-    // 2. Child-scope allow applies to file-triggered runs under child scope, NOT root-anchored --all-canons
-    let ws_child_allow = base_ws
-        .with_canon_markdown(
-            "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\n---\nExtended docs MUST be clear.",
-            &ParseCanonOptions::with_source_ref("extended:demo/child-scoped-docs"),
-        )
-        .with_policy_file(
-            "packages/docs/.canons/policy-chains.yaml",
-            "canon-policy-chain:\n  - allow: \"extended:demo/**\"\n",
-        );
-    let disc_child_plenary = execute_discover(
-        &DiscoverOptions {
-            all_canons: true,
-            ..DiscoverOptions::default()
-        },
-        Caseload::new(),
-        &ws_child_allow,
-    )
-    .expect("discover child-allow plenary")
-    .discovery
-    .expect("discovery");
-    assert!(
-        disc_child_plenary
-            .candidate_canons
+    #[test]
+    fn test_extended_realm_cli_overrides_and_monorepo_child_scope_anchoring() {
+        let base_ws = base_extended_workspace();
+        let default_active = 1 + builtin_canons().len();
+        let readme_pack_count = extended_canons()
             .iter()
-            .all(|c| !c.starts_with("extended:"))
-    );
-    assert_eq!(disc_child_plenary.corpus_count, Some(default_active + 1));
+            .filter(|e| e.domain == "readme-authoring")
+            .count();
 
-    let disc_child_triggered = execute_discover(
-        &DiscoverOptions::default(),
-        Caseload::new().with_intake(CaseloadIntake {
-            target_paths: vec!["packages/docs/README.md".to_string()],
-            ..CaseloadIntake::default()
-        }),
-        &ws_child_allow,
-    )
-    .expect("discover child-allow triggered")
-    .discovery
-    .expect("discovery");
-    assert!(
-        disc_child_triggered
-            .candidate_canons
-            .contains(&"extended:demo/child-scoped-docs".to_string())
-    );
-    assert!(
-        disc_child_triggered.candidate_canons.len()
-            <= disc_child_triggered.corpus_count.unwrap_or(0)
-    );
+        let disc_cli_domain = execute_discover(
+            &DiscoverOptions {
+                all_canons: true,
+                canon_patterns: vec!["extended:readme-authoring".to_string()],
+                ..DiscoverOptions::default()
+            },
+            Caseload::new(),
+            &base_ws,
+        )
+        .expect("discover --canon extended:readme-authoring")
+        .discovery
+        .expect("discovery");
+        assert_eq!(disc_cli_domain.candidate_canons.len(), readme_pack_count);
+        assert_eq!(disc_cli_domain.corpus_count, Some(readme_pack_count));
+
+        let disc_cli_all_ext = execute_discover(
+            &DiscoverOptions {
+                all_canons: true,
+                canon_patterns: vec!["extended:**".to_string()],
+                ..DiscoverOptions::default()
+            },
+            Caseload::new(),
+            &base_ws,
+        )
+        .expect("discover --canon extended:**")
+        .discovery
+        .expect("discovery");
+        assert_eq!(
+            disc_cli_all_ext.candidate_canons.len(),
+            extended_canons().len()
+        );
+
+        let ws_child_allow = base_ws
+            .with_canon_markdown(
+                "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\n---\nExtended docs MUST be clear.",
+                &ParseCanonOptions::with_source_ref("extended:demo/child-scoped-docs"),
+            )
+            .with_policy_file(
+                "packages/docs/.canons/policy-chains.yaml",
+                "canon-policy-chain:\n  - allow: \"extended:demo/**\"\n",
+            );
+        let disc_child_plenary = execute_discover(
+            &DiscoverOptions {
+                all_canons: true,
+                ..DiscoverOptions::default()
+            },
+            Caseload::new(),
+            &ws_child_allow,
+        )
+        .expect("discover child-allow plenary")
+        .discovery
+        .expect("discovery");
+        assert!(
+            disc_child_plenary
+                .candidate_canons
+                .iter()
+                .all(|c| !c.starts_with("extended:"))
+        );
+        assert_eq!(disc_child_plenary.corpus_count, Some(default_active + 1));
+
+        let disc_child_triggered = execute_discover(
+            &DiscoverOptions::default(),
+            Caseload::new().with_intake(CaseloadIntake {
+                target_paths: vec!["packages/docs/README.md".to_string()],
+                ..CaseloadIntake::default()
+            }),
+            &ws_child_allow,
+        )
+        .expect("discover child-allow triggered")
+        .discovery
+        .expect("discovery");
+        assert!(
+            disc_child_triggered
+                .candidate_canons
+                .contains(&"extended:demo/child-scoped-docs".to_string())
+        );
+        assert!(
+            disc_child_triggered.candidate_canons.len()
+                <= disc_child_triggered.corpus_count.unwrap_or(0)
+        );
+    }
 }

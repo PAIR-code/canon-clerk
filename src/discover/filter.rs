@@ -22,23 +22,33 @@ use crate::canon::{CANON_FILE_EXT, Canon, CanonSourceKind};
 use crate::policy::WorkspacePolicySet;
 use std::collections::BTreeMap;
 
+/// Structured selection filters for [`filter_canons`].
+pub(super) struct CanonFilterOptions<'a> {
+    pub(super) canon_patterns: &'a [String],
+    pub(super) include_builtins: bool,
+    pub(super) include_workspace_canons: bool,
+}
+
 /// Filters loaded workspace and inline canons according to `--canon`, `--no-builtins`, and
 /// isolated `--canon-name` selection flags.
+///
+/// # Errors
+///
+/// Returns [`DiscoverError::InvalidGlob`] if any `--canon` pattern has invalid glob syntax,
+/// or [`DiscoverError::PathEscapesWorkspace`] if any pattern contains `..` directory traversal.
 pub(super) fn filter_canons<'a>(
     workspace_canons: &'a BTreeMap<String, Canon>,
     inline_canons: &'a BTreeMap<String, Canon>,
-    canon_patterns: &[String],
-    include_builtins: bool,
-    include_workspace_canons: bool,
+    options: &CanonFilterOptions<'_>,
 ) -> Result<BTreeMap<String, &'a Canon>, DiscoverError> {
-    let matchers = compile_canon_filter_globs(canon_patterns)?;
+    let matchers = compile_canon_filter_globs(options.canon_patterns)?;
     let mut out = BTreeMap::new();
 
     for (key, canon) in workspace_canons {
-        if !include_builtins && canon.source_kind == Some(CanonSourceKind::Builtin) {
+        if !options.include_builtins && canon.source_kind == Some(CanonSourceKind::Builtin) {
             continue;
         }
-        if !include_workspace_canons
+        if !options.include_workspace_canons
             && !matches!(
                 canon.source_kind,
                 Some(CanonSourceKind::Builtin | CanonSourceKind::Inline)

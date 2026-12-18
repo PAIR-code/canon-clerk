@@ -115,6 +115,7 @@ GITHUB_ACTIONS=true GEMINI_API_KEY=canary-unisolated-test-key cargo test
 
 echo "=== 9/9: Validating Repository Canons ==="
 cargo run --locked -- validate --all-canons --max-warnings 0
+cargo run --locked -- validate --all-canons --canon 'extended:**' --max-warnings 0
 
 echo ""
 echo "=== All Checks Passed Successfully ==="

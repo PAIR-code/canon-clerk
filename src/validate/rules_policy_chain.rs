@@ -509,54 +509,59 @@ canon-policy-chain:
         );
     }
 
-    #[test]
-    fn test_default_vs_all_subsumption_and_cross_realm_unmatched_diagnostics() {
-        // deny: default does NOT subsume extended:, while deny: all DOES subsume extended:.
-        let yaml_reachable = "\
+    mod extended_realm_lints {
+        use super::*;
+
+        #[test]
+        fn test_default_vs_all_subsumption_and_cross_realm_unmatched_diagnostics() {
+            // deny: default does NOT subsume extended:, while deny: all DOES subsume extended:.
+            let yaml_reachable = "\
 canon-policy-chain:
   - deny: default
   - allow: \"extended:readme-authoring/**\"
 ";
-        let diags_ok = lint_policy_file_source(".canons/policy-chains.yaml", yaml_reachable);
-        assert!(diags_ok.is_empty(), "{diags_ok:?}");
+            let diags_ok = lint_policy_file_source(".canons/policy-chains.yaml", yaml_reachable);
+            assert!(diags_ok.is_empty(), "{diags_ok:?}");
 
-        let yaml_unreachable = "\
+            let yaml_unreachable = "\
 canon-policy-chain:
   - deny: all
   - allow: \"extended:readme-authoring/**\"
 ";
-        let diags_unreach = lint_policy_file_source(".canons/policy-chains.yaml", yaml_unreachable);
-        let titles: Vec<&str> = diags_unreach
-            .iter()
-            .filter_map(|d| d.title.as_deref())
-            .collect();
-        assert_eq!(
-            titles,
-            vec!["unreachable-policy-entry"],
-            "{diags_unreach:?}"
-        );
+            let diags_unreach =
+                lint_policy_file_source(".canons/policy-chains.yaml", yaml_unreachable);
+            let titles: Vec<&str> = diags_unreach
+                .iter()
+                .filter_map(|d| d.title.as_deref())
+                .collect();
+            assert_eq!(
+                titles,
+                vec!["unreachable-policy-entry"],
+                "{diags_unreach:?}"
+            );
 
-        // Cross-realm zero-match annotations emit unmatched-builtin-selector and unmatched-extended-selector
-        let yaml_cross = "\
+            // Cross-realm zero-match annotations emit unmatched-builtin-selector and unmatched-extended-selector
+            let yaml_cross = "\
 canon-policy-chain:
   - deny: \"builtin:readme-authoring/**\"
   - allow: \"extended:cli/**\"
 ";
-        let diags_cross = lint_policy_file_source(".canons/policy-chains.yaml", yaml_cross);
-        let cross_titles: Vec<&str> = diags_cross
-            .iter()
-            .filter_map(|d| d.title.as_deref())
-            .collect();
-        assert_eq!(
-            cross_titles,
-            vec!["unmatched-builtin-selector", "unmatched-extended-selector"],
-            "{diags_cross:?}"
-        );
-        assert!(
-            diags_cross[0]
-                .message
-                .contains("extended:readme-authoring/**")
-        );
-        assert!(diags_cross[1].message.contains("builtin:cli/**"));
+            let diags_cross = lint_policy_file_source(".canons/policy-chains.yaml", yaml_cross);
+            let cross_titles: Vec<&str> = diags_cross
+                .iter()
+                .filter_map(|d| d.title.as_deref())
+                .collect();
+            assert_eq!(
+                cross_titles,
+                vec!["unmatched-builtin-selector", "unmatched-extended-selector"],
+                "{diags_cross:?}"
+            );
+            assert!(
+                diags_cross[0]
+                    .message
+                    .contains("extended:readme-authoring/**")
+            );
+            assert!(diags_cross[1].message.contains("builtin:cli/**"));
+        }
     }
 }

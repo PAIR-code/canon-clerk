@@ -25,19 +25,41 @@ struct BuiltinEntry {
     rel_path: String,
 }
 
+#[derive(Clone, Copy)]
+enum EmbeddedRealm {
+    Builtin,
+    Extended,
+}
+
+impl EmbeddedRealm {
+    fn dir_name(self) -> &'static str {
+        match self {
+            Self::Builtin => "builtins",
+            Self::Extended => "extended",
+        }
+    }
+
+    fn realm_prefix(self) -> &'static str {
+        match self {
+            Self::Builtin => "builtin",
+            Self::Extended => "extended",
+        }
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-    let builtins_root = manifest_dir.join("builtins");
-    let extended_root = manifest_dir.join("extended");
+    let builtins_root = manifest_dir.join(EmbeddedRealm::Builtin.dir_name());
+    let extended_root = manifest_dir.join(EmbeddedRealm::Extended.dir_name());
     println!("cargo:rerun-if-changed=builtins");
     println!("cargo:rerun-if-changed=builtins/file-types.yaml");
     println!("cargo:rerun-if-changed=extended");
 
-    let mut builtin_entries = collect_embedded_entries(&builtins_root, "builtins", "builtin")?;
+    let mut builtin_entries = collect_embedded_entries(&builtins_root, EmbeddedRealm::Builtin)?;
     builtin_entries.sort_by(|a, b| a.source_ref.cmp(&b.source_ref));
 
     let mut extended_entries = if extended_root.is_dir() {
-        collect_embedded_entries(&extended_root, "extended", "extended")?
+        collect_embedded_entries(&extended_root, EmbeddedRealm::Extended)?
     } else {
         Vec::new()
     };
@@ -71,9 +93,10 @@ fn write_embedded_array(generated: &mut String, const_name: &str, entries: &[Bui
 
 fn collect_embedded_entries(
     realm_root: &PathBuf,
-    dir_name: &str,
-    realm_prefix: &str,
+    realm: EmbeddedRealm,
 ) -> Result<Vec<BuiltinEntry>, Box<dyn Error>> {
+    let dir_name = realm.dir_name();
+    let realm_prefix = realm.realm_prefix();
     let mut entries = Vec::new();
     let mut domain_dirs = Vec::new();
 

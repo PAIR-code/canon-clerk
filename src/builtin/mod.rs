@@ -182,124 +182,94 @@ mod tests {
         snapshot.existing_files.clear();
     }
 
-    #[test]
-    fn test_extended_registry_is_non_empty_sorted_lookupable_and_disjoint_from_builtins() {
-        let extended = extended_canons();
-        assert!(!extended.is_empty(), "embedded extended corpus must exist");
+    mod extended_registry {
+        use super::*;
 
-        for pair in extended.windows(2) {
-            assert!(
-                pair[0].source_ref < pair[1].source_ref,
-                "extended registry must be strictly sorted: {} >= {}",
-                pair[0].source_ref,
-                pair[1].source_ref
-            );
-        }
+        #[test]
+        fn test_extended_registry_is_non_empty_sorted_lookupable_and_disjoint_from_builtins() {
+            let extended = extended_canons();
+            assert!(!extended.is_empty(), "embedded extended corpus must exist");
 
-        let builtin_domains: BTreeSet<&str> = builtin_canons().iter().map(|e| e.domain).collect();
-        let mut extended_domains = BTreeSet::new();
-        for entry in extended {
-            assert_eq!(
-                entry.source_ref,
-                format!("extended:{}/{}", entry.domain, entry.stem)
-            );
-            assert!(!entry.source_ref.ends_with(".canon.md"));
-            assert!(!entry.raw_markdown.trim().is_empty());
-            assert_eq!(find_extended_canon(entry.source_ref), Some(entry));
-            extended_domains.insert(entry.domain);
-        }
-
-        let overlap: Vec<&str> = builtin_domains
-            .intersection(&extended_domains)
-            .copied()
-            .collect();
-        assert!(
-            overlap.is_empty(),
-            "builtins/ and extended/ domains must be strictly disjoint; overlapping domains: {overlap:?}"
-        );
-        assert_eq!(find_extended_canon("extended:nonexistent/rule"), None);
-    }
-
-    #[test]
-    fn test_extended_registry_matches_extended_directory_on_disk() {
-        let extended_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("extended");
-        let mut disk_refs = BTreeSet::new();
-        for domain_entry in fs::read_dir(&extended_root).expect("read extended/") {
-            let domain_entry = domain_entry.expect("domain dir entry");
-            let domain_path = domain_entry.path();
-            if !domain_path.is_dir() {
-                continue;
+            for pair in extended.windows(2) {
+                assert!(
+                    pair[0].source_ref < pair[1].source_ref,
+                    "extended registry must be strictly sorted: {} >= {}",
+                    pair[0].source_ref,
+                    pair[1].source_ref
+                );
             }
-            let domain = domain_entry.file_name().to_string_lossy().into_owned();
-            for file_entry in fs::read_dir(&domain_path).expect("read domain dir") {
-                let file_entry = file_entry.expect("file entry");
-                let file_path = file_entry.path();
-                if !file_path.is_file() {
+
+            let builtin_domains: BTreeSet<&str> =
+                builtin_canons().iter().map(|e| e.domain).collect();
+            let mut extended_domains = BTreeSet::new();
+            for entry in extended {
+                assert_eq!(
+                    entry.source_ref,
+                    format!("extended:{}/{}", entry.domain, entry.stem)
+                );
+                assert!(!entry.source_ref.ends_with(".canon.md"));
+                assert!(!entry.raw_markdown.trim().is_empty());
+                assert_eq!(find_extended_canon(entry.source_ref), Some(entry));
+                extended_domains.insert(entry.domain);
+            }
+
+            let overlap: Vec<&str> = builtin_domains
+                .intersection(&extended_domains)
+                .copied()
+                .collect();
+            assert!(
+                overlap.is_empty(),
+                "builtins/ and extended/ domains must be strictly disjoint; overlapping domains: {overlap:?}"
+            );
+            assert_eq!(find_extended_canon("extended:nonexistent/rule"), None);
+        }
+
+        #[test]
+        fn test_extended_registry_matches_extended_directory_on_disk() {
+            let extended_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("extended");
+            let mut disk_refs = BTreeSet::new();
+            for domain_entry in fs::read_dir(&extended_root).expect("read extended/") {
+                let domain_entry = domain_entry.expect("domain dir entry");
+                let domain_path = domain_entry.path();
+                if !domain_path.is_dir() {
                     continue;
                 }
-                let name = file_entry.file_name().to_string_lossy().into_owned();
-                if let Some(stem) = name.strip_suffix(".canon.md") {
-                    disk_refs.insert(format!("extended:{domain}/{stem}"));
+                let domain = domain_entry.file_name().to_string_lossy().into_owned();
+                for file_entry in fs::read_dir(&domain_path).expect("read domain dir") {
+                    let file_entry = file_entry.expect("file entry");
+                    let file_path = file_entry.path();
+                    if !file_path.is_file() {
+                        continue;
+                    }
+                    let name = file_entry.file_name().to_string_lossy().into_owned();
+                    if let Some(stem) = name.strip_suffix(".canon.md") {
+                        disk_refs.insert(format!("extended:{domain}/{stem}"));
+                    }
                 }
             }
+            let embedded_refs: BTreeSet<String> = extended_canons()
+                .iter()
+                .map(|entry| entry.source_ref.to_string())
+                .collect();
+            assert_eq!(embedded_refs, disk_refs);
         }
-        let embedded_refs: BTreeSet<String> = extended_canons()
-            .iter()
-            .map(|entry| entry.source_ref.to_string())
-            .collect();
-        assert_eq!(embedded_refs, disk_refs);
-    }
 
-    #[test]
-    fn test_all_embedded_extended_canons_parse_and_validate_with_zero_errors_and_zero_warnings() {
-        let snapshot = WorkspaceSnapshot::new().with_extended();
-        let mut candidate_canons = Vec::new();
-
-        for entry in extended_canons() {
-            let opts = ParseCanonOptions::with_source_ref(entry.source_ref);
-            let parsed = parse_canon(entry.raw_markdown, &opts)
-                .unwrap_or_else(|err| panic!("failed to parse {}: {err}", entry.source_ref));
+        #[test]
+        fn test_synthetic_extended_canon_parses_with_extended_source_kind_and_isolates_file_tree() {
+            let source_ref = "extended:synthetic-pack/example-invariant";
+            let raw = "---\ntrigger-policy-chain:\n  - allow: \"**/*.rs\"\ntags:\n  - synthetic-pack\n---\nFunctions MUST return explicit errors.\n\nRationale: Synthetic test fixture for extended realm sourcing.\n";
+            let opts = ParseCanonOptions::with_source_ref(source_ref);
+            let parsed = parse_canon(raw, &opts).expect("parse synthetic extended canon");
             assert_eq!(parsed.source_kind, Some(CanonSourceKind::Extended));
-            assert_eq!(parsed.source_ref.as_deref(), Some(entry.source_ref));
+            assert_eq!(parsed.source_ref.as_deref(), Some(source_ref));
             assert_eq!(parsed.file_path, None);
-            candidate_canons.push(entry.source_ref.to_string());
+
+            let snapshot = WorkspaceSnapshot::new().with_extended();
+            assert!(
+                snapshot.existing_files.is_empty(),
+                "with_extended() must not populate existing_files"
+            );
+            assert_eq!(snapshot.canons.len(), extended_canons().len());
         }
-
-        assert!(
-            snapshot.existing_files.is_empty(),
-            "with_extended() must not populate existing_files"
-        );
-        assert_eq!(snapshot.canons.len(), extended_canons().len());
-
-        let caseload = Caseload::new().with_discovery(CaseloadDiscovery {
-            mode: DiscoveryMode::AllCanons,
-            candidate_canons,
-            ..CaseloadDiscovery::default()
-        });
-
-        let validated = execute_validate(
-            &ValidateOptions {
-                max_warnings: Some(0),
-            },
-            caseload,
-            &snapshot,
-        )
-        .expect("validate embedded extended canons");
-
-        let validation = validated.validation.expect("validation populated");
-        let mut failures = Vec::new();
-        for (canon_ref, meta) in &validation.results {
-            if meta.error_count > 0 || meta.warning_count > 0 {
-                failures.push(format!(
-                    "{canon_ref}: {} errors, {} warnings: {:?}",
-                    meta.error_count, meta.warning_count, meta.diagnostics
-                ));
-            }
-        }
-        assert!(
-            failures.is_empty() && !validation.has_errors,
-            "embedded extended canons must pass validate with 0 errors and 0 warnings:\n{}",
-            failures.join("\n")
-        );
     }
 }

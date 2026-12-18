@@ -47,7 +47,7 @@ impl CanonScope {
 /// Resolved sourcing provenance and path components for a Canon (`SPEC.md` §3.1, §4.2.1).
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct CanonSourceInfo {
-    /// Source-qualified reference (`<workspace-path>`, `builtin:<path>`, or `<pack>:<path>`).
+    /// Source-qualified reference (`<workspace-path>`, `builtin:<path>`, `extended:<path>`, `inline:<path>`, or `<pack>:<path>`).
     pub source_ref: String,
     /// Sourcing tier classification.
     pub source_kind: CanonSourceKind,
