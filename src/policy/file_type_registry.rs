@@ -183,10 +183,13 @@ impl WorkspaceFileTypeRegistry {
     }
 
     /// Resolves the [`FileTypeCatalog`] visible to `canon` (`SPEC.md` §7.5):
-    /// - Embedded `builtin:*` canons always evaluate against [`FileTypeCatalog::builtin`].
+    /// - Embedded `builtin:*` and `extended:*` canons always evaluate against [`FileTypeCatalog::builtin`].
     /// - Workspace canons and root-scoped `inline:*` canons evaluate against their scope's catalog.
     pub fn catalog_for_canon(&self, canon: &Canon) -> &FileTypeCatalog {
-        if canon.source_kind == Some(CanonSourceKind::Builtin) {
+        if matches!(
+            canon.source_kind,
+            Some(CanonSourceKind::Builtin | CanonSourceKind::Extended)
+        ) {
             return FileTypeCatalog::builtin();
         }
         self.catalog_for_scope(canon.scope.as_deref().map(Path::new))

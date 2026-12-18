@@ -112,12 +112,11 @@ Model bindings cascade deterministically across explicit per-node CLI flags (`--
 
 ## The Canon Corpus
 
-Canon Clerk embeds a production-grade corpus of **modular, domain-scoped `builtin:*` canons** directly into the binary (sourced from [`builtins/`](builtins/)), alongside Canon Clerk's own repo-local dogfood rules in [`.canons/`](.canons/)—all adhering to the formal specification ([`SPEC.md`](SPEC.md)):
+Canon Clerk embeds two first-party canon realms directly into the binary—default-on **`builtin:*`** standard packs ([`builtins/`](builtins/)) and opt-in **`extended:*`** opinionated packs ([`extended/`](extended/), activated explicitly via `.canons/policy-chains.yaml` or `--canon extended:...`, inspectable via `canon-clerk discover --all-canons --canon 'extended:**'`)—alongside Canon Clerk's own repo-local dogfood rules in [`.canons/`](.canons/), all adhering to the formal specification ([`SPEC.md`](SPEC.md)):
 
 | Domain Pack | Source Path | Governed Conventions |
 | :--- | :--- | :--- |
 | 🧭 **Agent Orientation** | [`builtins/agent-orientation/`](builtins/agent-orientation/) | Unconditional AI assistant orientation in `AGENTS.md` across worktrees and clones. |
-| 🤖 **Agent Scripts** | [`builtins/agent-scripts/`](builtins/agent-scripts/) | Runtime script standards for AI agent helpers: POSIX shell portability, command echo traces, passthrough fidelity, and `>8KB` output shunting. |
 | 🧩 **Agent Skills** | [`builtins/agent-skills/`](builtins/agent-skills/) | Procedural runtime execution targets and non-duplicative skill metadata. |
 | 🔌 **API Design** | [`builtins/api-design/`](builtins/api-design/) | Single-source defaults, additive exclusions, co-located option/result types, streaming multi-resource APIs, and domain encapsulation. |
 | 🏗️ **Architecture** | [`builtins/architecture/`](builtins/architecture/) | Pure format validators, explicit library dependencies, narrow module option boundaries, and Hexagonal workspace isolation. |
@@ -128,19 +127,20 @@ Canon Clerk embeds a production-grade corpus of **modular, domain-scoped `builti
 | ✨ **Code Quality** | [`builtins/code-quality/`](builtins/code-quality/) | Substantiated static-analysis suppressions with documented rationale. |
 | ⚡ **Concurrency & Async I/O** | [`builtins/concurrency/`](builtins/concurrency/) | Persistent, continuously driven runtime lifecycles for shared pooled or multiplexed asynchronous I/O clients. |
 | ⚙️ **Configuration** | [`builtins/configuration/`](builtins/configuration/) | Orthogonal configuration namespaces, `<provider>:<name>` specifier qualification, and deterministic specificity cascades. |
-| 🏷️ **Conventional Commits** | [`builtins/conventional-commits/`](builtins/conventional-commits/) | Semantic commit and PR invariants (`feat` for user-facing functionality, `fix` for user-facing defect repairs). |
 | 📚 **Documentation** | [`builtins/documentation/`](builtins/documentation/) | Living specification single-sourcing: delegating cross-cutting contracts, omitting hardcoded collection counts, and referencing externally defined taxonomies by concept. |
 | 🔀 **Git Workflow** | [`builtins/git-workflow/`](builtins/git-workflow/) | Sanctioned issue scope hygiene and independent precursor domain-contract delivery. |
-| 📐 **OpenSpec** | [`builtins/openspec/`](builtins/openspec/) | Reference pack for Spec-Driven Development: living spec synchronization on `feat`/`fix` changes and conceptual capability modeling. |
 | 🔍 **Parser Design** | [`builtins/parser-design/`](builtins/parser-design/) | Lexical/semantic phase separation, AST repeated-node cardinality, blank-payload normalization, and fault-tolerant diagnostics. |
-| 📝 **README Authoring** | [`builtins/readme-authoring/`](builtins/readme-authoring/) | Inverted pyramid orientation (lead with what and why), no unreleased roadmaps, feature parity, responsive dark/light hero banners, and shunting architecture to `docs/`. |
 | 🛡️ **Repository Governance** | [`builtins/repo-governance/`](builtins/repo-governance/) | GitHub Actions workflow script and CLI delegation hygiene. |
 | 🔒 **Security** | [`builtins/security/`](builtins/security/) | Workspace-external secret storage and POSIX `0600` owner-only credential file enforcement. |
 | 🐚 **Shell Scripts** | [`builtins/shell-scripts/`](builtins/shell-scripts/) | General shell script hygiene: fail-fast exit handling, pure-shell execution, `EXIT`/`INT`/`TERM` temp-file cleanup, stream separation, and non-interactive safety. |
 | 🧪 **Testing** | [`builtins/testing/`](builtins/testing/) | Single-purpose test inputs, behavioral contract assertions, topical sub-suite structure, live-service test segregation, and change-detector prohibition. |
 | 🔖 **Versioning** | [`builtins/versioning/`](builtins/versioning/) | Omission of speculative backwards-compatibility shims during pre-`1.0` (`0.y.z`) refactors. |
-| 🎨 **Visual Identity** | [`builtins/visual-identity/`](builtins/visual-identity/) | Standalone brand iconography isolation, transparent canvas defaults, and defringed alpha perimeter standards. |
-| 🏛️ **Repo-Local Dogfooding** | [`.canons/`](.canons/) | Repository-specific dogfood policies: conceptual architecture docs, curated `llms.txt` indexing, spec alignment, `.github/settings.json` metadata parity, third-party GitHub App restrictions, and portable built-in standards. |
+| 🤖 **Agent Scripts** *(opt-in)* | [`extended/agent-scripts/`](extended/agent-scripts/) | Runtime script standards for AI agent helpers: POSIX shell portability, command echo traces, passthrough fidelity, and `>8KB` output shunting. |
+| 🏷️ **Conventional Commits** *(opt-in)* | [`extended/conventional-commits/`](extended/conventional-commits/) | Semantic commit and PR invariants (`feat` for user-facing functionality, `fix` for user-facing defect repairs). |
+| 📐 **OpenSpec** *(opt-in)* | [`extended/openspec/`](extended/openspec/) | Reference pack for Spec-Driven Development: living spec synchronization on `feat`/`fix` changes and conceptual capability modeling. |
+| 📝 **README Authoring** *(opt-in)* | [`extended/readme-authoring/`](extended/readme-authoring/) | Inverted pyramid orientation (lead with what and why), no unreleased roadmaps, feature parity, responsive dark/light hero banners, and shunting architecture to `docs/`. |
+| 🎨 **Visual Identity** *(opt-in)* | [`extended/visual-identity/`](extended/visual-identity/) | Standalone brand iconography isolation, transparent canvas defaults, and defringed alpha perimeter standards. |
+| 🏛️ **Repo-Local Dogfooding** | [`.canons/`](.canons/) | Repository-specific dogfood policies: conceptual architecture docs, curated `llms.txt` indexing, spec alignment, `.github/settings.json` metadata parity, third-party GitHub App restrictions, and portable embedded standards. |
 
 ### Adopting Canons Alongside the CLI
 

@@ -58,7 +58,9 @@ pub use path_chain::{
     parse_trigger_policy_entry_syntax, parse_trigger_policy_entry_with_catalog,
 };
 pub use selector_diagnostics::UnmatchedBuiltinSelectorDiagnostic;
-pub(crate) use selector_diagnostics::diagnose_unmatched_builtin_glob;
+pub(crate) use selector_diagnostics::{
+    diagnose_unmatched_builtin_glob, diagnose_unmatched_extended_glob,
+};
 pub use survey::DEFAULT_SURVEY_CONTEXT_PATHS;
 
 use crate::canon::{Canon, CanonScope};
@@ -66,9 +68,10 @@ use crate::discover::glob_matcher::{
     GlobPattern, is_ignored_path, normalize_workspace_path, scope_relative_path,
 };
 pub(crate) use parse::parse_policy_file;
+pub(crate) use scope_helpers::PolicyCanonSelector;
 use scope_helpers::{
-    canon_diagnostic_path, canon_scope, is_builtin_canon, is_inline_canon,
-    is_strict_ancestor_scope, is_workspace_canon,
+    canon_scope, file_scope_chain, is_extended_canon, is_inline_canon, is_strict_ancestor_scope,
+    scope_ancestor_chain,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -277,73 +280,6 @@ where
 }
 
 /// Returns the ordered nearest-scope-first ancestor scope chain for a workspace-relative file path:
-/// `[deepest_dir, parent_dir, ..., None (repo root)]`.
-fn file_scope_chain(file_path: &str) -> Vec<Option<String>> {
-    let clean = file_path.trim().replace('\\', "/");
-    let trimmed = clean.trim_start_matches("./").trim_matches('/');
-    let parent = trimmed.rsplit_once('/').map(|(dir, _)| dir);
-    scope_ancestor_chain(parent)
-}
-
-/// Returns the ordered nearest-scope-first ancestor scope chain starting at `start_scope`
-/// and terminating at `None` (repository root).
-fn scope_ancestor_chain(start_scope: Option<&str>) -> Vec<Option<String>> {
-    let mut chain = Vec::new();
-    let mut current = start_scope
-        .map(|s| s.trim_matches('/'))
-        .filter(|s| !s.is_empty() && *s != ".");
-    while let Some(dir) = current {
-        chain.push(Some(dir.to_string()));
-        current = dir.rsplit_once('/').map(|(parent, _)| parent);
-    }
-    chain.push(None);
-    chain
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum PolicyCanonSelector {
-    All,
-    Builtin(GlobPattern),
-    Parents(GlobPattern),
-    Local(GlobPattern),
-}
-
-impl PolicyCanonSelector {
-    fn matches(&self, canon_ref: &str, canon: &Canon, config_scope: Option<&str>) -> bool {
-        match self {
-            Self::All => true,
-            Self::Builtin(glob) => {
-                if !is_builtin_canon(canon_ref, canon) {
-                    return false;
-                }
-                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
-            }
-            Self::Local(glob) => {
-                if !is_workspace_canon(canon_ref, canon) {
-                    return false;
-                }
-                if canon_scope(canon_ref, canon).as_deref() != config_scope {
-                    return false;
-                }
-                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
-            }
-            Self::Parents(glob) => {
-                let Some(child_scope) = config_scope else {
-                    return false;
-                };
-                if !is_workspace_canon(canon_ref, canon) {
-                    return false;
-                }
-                let c_scope = canon_scope(canon_ref, canon);
-                if !is_strict_ancestor_scope(c_scope.as_deref(), child_scope) {
-                    return false;
-                }
-                canon_diagnostic_path(canon_ref, canon).is_some_and(|path| glob.is_match(&path))
-            }
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CompiledCanonPolicyRule {
     pub(crate) action: PolicyAction,
@@ -403,10 +339,15 @@ impl WorkspacePolicySet {
     }
 
     /// Evaluates whether `(canon, file_path)` is allowed under the nearest-scope-first lexical cascade
-    /// (`[child <scope>/.canons/policy-chains.yaml -> parent ... -> root .canons/policy-chains.yaml -> implicit allow]`).
+    /// (`[child <scope>/.canons/policy-chains.yaml -> parent ... -> root .canons/policy-chains.yaml -> realm default]`),
+    /// where `local` and `builtin:` default to `allow` and `extended:` defaults to `deny`.
     pub fn allows_file_exhibit(&self, canon_ref: &str, canon: &Canon, file_path: &str) -> bool {
-        if is_inline_canon(canon_ref, canon) || self.files_by_scope.is_empty() {
+        if is_inline_canon(canon_ref, canon) {
             return true;
+        }
+        let default_allow = !is_extended_canon(canon_ref, canon);
+        if self.files_by_scope.is_empty() {
+            return default_allow;
         }
         let scopes = file_scope_chain(file_path);
         evaluate_scope_cascade(&self.files_by_scope, &scopes, |scope, compiled| {
@@ -426,15 +367,19 @@ impl WorkspacePolicySet {
             }
             None
         })
-        .is_none_or(|action| action == PolicyAction::Allow)
+        .map_or(default_allow, |action| action == PolicyAction::Allow)
     }
 
     /// Evaluates unconditional `canon-policy-chain:` rules (omitted `exhibits:`) anchored at the canon's own scope
-    /// (`[<canon-scope>/.canons/policy-chains.yaml -> ancestor ... -> root .canons/policy-chains.yaml -> implicit allow]`),
+    /// (`[<canon-scope>/.canons/policy-chains.yaml -> ancestor ... -> root .canons/policy-chains.yaml -> realm default]`),
     /// used for metadata-only filings and `--all-canons` (`SPEC.md` §7.3).
     pub fn allows_unconditional(&self, canon_ref: &str, canon: &Canon) -> bool {
-        if is_inline_canon(canon_ref, canon) || self.files_by_scope.is_empty() {
+        if is_inline_canon(canon_ref, canon) {
             return true;
+        }
+        let default_allow = !is_extended_canon(canon_ref, canon);
+        if self.files_by_scope.is_empty() {
+            return default_allow;
         }
         let anchor = canon_scope(canon_ref, canon);
         let scopes = scope_ancestor_chain(anchor.as_deref());
@@ -449,7 +394,61 @@ impl WorkspacePolicySet {
             }
             None
         })
-        .is_none_or(|action| action == PolicyAction::Allow)
+        .map_or(default_allow, |action| action == PolicyAction::Allow)
+    }
+
+    /// Returns `true` if `canon` is eligible under `<scope>/.canons/policy-chains.yaml` in at least
+    /// one applicable scope (used to compute the PR-invariant policy-active `corpus_count`).
+    ///
+    /// Guarantees `candidates <= corpus_count`:
+    /// - `inline:` canons are always active.
+    /// - `extended:` canons are active iff at least one applicable scope chain can match an `allow`
+    ///   rule (unconditional or `exhibits:`-scoped) before any unconditional `deny`.
+    /// - Default-on (`local` / `builtin:`) canons are active unless unconditionally denied across
+    ///   every applicable scope chain (`exhibits:`-scoped `deny` rules do not exclude them).
+    pub fn is_policy_active(&self, canon_ref: &str, canon: &Canon) -> bool {
+        if is_inline_canon(canon_ref, canon) {
+            return true;
+        }
+        let default_allow = !is_extended_canon(canon_ref, canon);
+        if self.files_by_scope.is_empty() {
+            return default_allow;
+        }
+
+        let anchor = canon_scope(canon_ref, canon);
+        let mut candidate_scopes: Vec<Option<&str>> = vec![anchor.as_deref()];
+        for scope_key in self.files_by_scope.keys() {
+            let Some(dir) = scope_key.as_deref() else {
+                continue;
+            };
+            let within_anchor = match anchor.as_deref() {
+                None => true,
+                Some(anc) => dir == anc || is_strict_ancestor_scope(Some(anc), dir),
+            };
+            if within_anchor && !candidate_scopes.contains(&Some(dir)) {
+                candidate_scopes.push(Some(dir));
+            }
+        }
+
+        candidate_scopes.into_iter().any(|start_scope| {
+            let scopes = scope_ancestor_chain(start_scope);
+            for scope in scopes {
+                let Some(compiled) = self.files_by_scope.get(&scope) else {
+                    continue;
+                };
+                for rule in &compiled.canon_policy_chain {
+                    if !rule.selector.matches(canon_ref, canon, scope.as_deref()) {
+                        continue;
+                    }
+                    match (rule.action, rule.exhibits.is_some()) {
+                        (PolicyAction::Allow, _) => return true,
+                        (PolicyAction::Deny, false) => return false,
+                        (PolicyAction::Deny, true) => {}
+                    }
+                }
+            }
+            default_allow
+        })
     }
     /// Evaluates whether a workspace-relative `file_path` is included by `survey-context-chain:`
     /// under the nearest-scope-first lexical cascade:
@@ -896,6 +895,192 @@ survey-context-chain:
             assert!(
                 matches!(err, PolicyError::InvalidPolicyFile { .. }),
                 "case `{label}` produced unexpected error: {err:?}"
+            );
+        }
+    }
+
+    mod extended_realm_policy {
+        use super::*;
+
+        #[test]
+        fn test_extended_realm_defaults_opt_in_default_vs_all_and_fail_fast_guards() {
+            use crate::canon::ParseCanonOptions;
+            use crate::discover::parse_canon_or_fallback;
+
+            let local = parse_canon_or_fallback(
+                "Local MUST hold.",
+                &ParseCanonOptions::with_source_ref(".canons/local-rule.canon.md"),
+            );
+            let builtin = parse_canon_or_fallback(
+                "Builtin MUST hold.",
+                &ParseCanonOptions::with_source_ref("builtin:cli/example-rule"),
+            );
+            let extended = parse_canon_or_fallback(
+                "Extended MUST hold.",
+                &ParseCanonOptions::with_source_ref(
+                    "extended:readme-authoring/readme-must-lead-with-what-and-why",
+                ),
+            );
+
+            // 1. Empty policy set: local & builtin default allow; extended defaults deny.
+            let empty = WorkspacePolicySet::default();
+            assert!(empty.allows_unconditional(".canons/local-rule.canon.md", &local));
+            assert!(empty.allows_unconditional("builtin:cli/example-rule", &builtin));
+            assert!(!empty.allows_unconditional(
+                "extended:readme-authoring/readme-must-lead-with-what-and-why",
+                &extended
+            ));
+            assert!(!empty.allows_file_exhibit(
+                "extended:readme-authoring/readme-must-lead-with-what-and-why",
+                &extended,
+                "README.md"
+            ));
+            assert!(empty.is_policy_active(".canons/local-rule.canon.md", &local));
+            assert!(empty.is_policy_active("builtin:cli/example-rule", &builtin));
+            assert!(!empty.is_policy_active(
+                "extended:readme-authoring/readme-must-lead-with-what-and-why",
+                &extended
+            ));
+
+            // 2. allow: all is forbidden fail-fast with actionable remediation.
+            let mut bad_allow_all = BTreeMap::new();
+            bad_allow_all.insert(
+                ".canons/policy-chains.yaml".to_string(),
+                "canon-policy-chain:\n  - allow: all\n".to_string(),
+            );
+            let err = WorkspacePolicySet::compile(&bad_allow_all)
+                .expect_err("allow: all must fail fast in canon-policy-chain");
+            let msg = err.to_string();
+            assert!(msg.contains("allow: all"), "{msg}");
+            assert!(msg.contains("allow: default"), "{msg}");
+            assert!(msg.contains("extended:"), "{msg}");
+
+            // 3. Bare extended:<domain> fails fast directing to extended:<domain>/**.
+            let mut bare_extended = BTreeMap::new();
+            bare_extended.insert(
+                ".canons/policy-chains.yaml".to_string(),
+                "canon-policy-chain:\n  - allow: \"extended:readme-authoring\"\n".to_string(),
+            );
+            let err = WorkspacePolicySet::compile(&bare_extended)
+                .expect_err("bare extended:<domain> must fail fast");
+            assert!(
+                err.to_string().contains("extended:readme-authoring/**"),
+                "{err}"
+            );
+        }
+
+        #[test]
+        fn test_extended_realm_default_vs_all_cascade_and_active_corpus() {
+            use crate::canon::ParseCanonOptions;
+            use crate::discover::parse_canon_or_fallback;
+
+            let local = parse_canon_or_fallback(
+                "Local MUST hold.",
+                &ParseCanonOptions::with_source_ref(".canons/local-rule.canon.md"),
+            );
+            let builtin = parse_canon_or_fallback(
+                "Builtin MUST hold.",
+                &ParseCanonOptions::with_source_ref("builtin:cli/example-rule"),
+            );
+            let extended = parse_canon_or_fallback(
+                "Extended MUST hold.",
+                &ParseCanonOptions::with_source_ref(
+                    "extended:readme-authoring/readme-must-lead-with-what-and-why",
+                ),
+            );
+
+            // allow: default allows local & builtin while letting extended fall through to deny;
+            // deny: default suppresses local & builtin while keeping explicit extended allow;
+            // child deny: all halts fall-through for root-enabled extended.
+            let mut cascade = BTreeMap::new();
+            cascade.insert(
+                ".canons/policy-chains.yaml".to_string(),
+                r#"
+canon-policy-chain:
+  - allow: "extended:readme-authoring/**"
+  - deny: default
+"#
+                .to_string(),
+            );
+            cascade.insert(
+                "packages/vendor/.canons/policy-chains.yaml".to_string(),
+                "canon-policy-chain:\n  - deny: all\n".to_string(),
+            );
+            cascade.insert(
+                "packages/greenfield/.canons/policy-chains.yaml".to_string(),
+                "canon-policy-chain:\n  - allow: default\n".to_string(),
+            );
+            let compiled = WorkspacePolicySet::compile(&cascade).expect("compile cascade");
+            assert!(!compiled.allows_unconditional(".canons/local-rule.canon.md", &local));
+            assert!(!compiled.allows_unconditional("builtin:cli/example-rule", &builtin));
+            assert!(compiled.allows_unconditional(
+                "extended:readme-authoring/readme-must-lead-with-what-and-why",
+                &extended
+            ));
+            // Child deny: all blocks root-enabled extended
+            assert!(!compiled.allows_file_exhibit(
+                "extended:readme-authoring/readme-must-lead-with-what-and-why",
+                &extended,
+                "packages/vendor/README.md"
+            ));
+            // Child allow: default re-enables local & builtin and lets extended fall through to root allow
+            assert!(compiled.allows_file_exhibit(
+                "builtin:cli/example-rule",
+                &builtin,
+                "packages/greenfield/src/lib.rs"
+            ));
+            assert!(compiled.allows_file_exhibit(
+                "extended:readme-authoring/readme-must-lead-with-what-and-why",
+                &extended,
+                "packages/greenfield/README.md"
+            ));
+            // Policy-active static predicate: builtin is re-enabled in packages/greenfield, extended in root
+            assert!(compiled.is_policy_active("builtin:cli/example-rule", &builtin));
+            assert!(compiled.is_policy_active(
+                "extended:readme-authoring/readme-must-lead-with-what-and-why",
+                &extended
+            ));
+
+            // 5. Explicit allow: "extended:**" is syntactically valid and enables extended canons.
+            let mut allow_all_ext = BTreeMap::new();
+            allow_all_ext.insert(
+                ".canons/policy-chains.yaml".to_string(),
+                "canon-policy-chain:\n  - allow: \"extended:**\"\n".to_string(),
+            );
+            let compiled_ext =
+                WorkspacePolicySet::compile(&allow_all_ext).expect("compile extended:**");
+            assert!(compiled_ext.allows_unconditional(
+                "extended:readme-authoring/readme-must-lead-with-what-and-why",
+                &extended
+            ));
+        }
+
+        #[test]
+        fn test_cross_realm_zero_match_diagnostics_suggest_sibling_realm() {
+            let mut files = BTreeMap::new();
+            files.insert(
+                ".canons/policy-chains.yaml".to_string(),
+                r#"
+canon-policy-chain:
+  - deny: "builtin:readme-authoring/**"
+  - allow: "extended:cli/**"
+"#
+                .to_string(),
+            );
+            let policy = WorkspacePolicySet::compile(&files).expect("compile policy");
+            let diags = policy.unmatched_builtin_selectors();
+            assert_eq!(diags.len(), 2, "{diags:?}");
+            assert!(
+                diags[0]
+                    .message
+                    .contains("Use 'extended:readme-authoring/**' instead"),
+                "{}",
+                diags[0].message
+            );
+            assert!(
+                diags[1].message.contains("Use 'builtin:cli/**' instead"),
+                "{}",
+                diags[1].message
             );
         }
     }

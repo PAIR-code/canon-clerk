@@ -66,8 +66,13 @@ pub struct CaseloadDiscovery {
     /// Active discovery mode (`"triggered"` vs. `"all-canons"`).
     #[serde(default)]
     pub mode: DiscoveryMode,
-    /// Optional total number of canons evaluated during `discover` after CLI realm/selector filtering
-    /// and prior to trigger, precondition, and policy pruning. Omitted when absent on legacy caseloads.
+    /// Optional total number of canons loaded across all active realms after CLI realm/selector
+    /// filtering and before workspace policy chains. Omitted when absent on legacy caseloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub universe_count: Option<usize>,
+    /// Optional policy-considered (active) statutory corpus count eligible under
+    /// `<scope>/.canons/policy-chains.yaml` prior to trigger and precondition pruning.
+    /// Omitted when absent on legacy caseloads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corpus_count: Option<usize>,
     /// Stably sorted repository-relative POSIX target file paths materialized from `.intake` directives and diffs.
@@ -112,6 +117,7 @@ mod tests {
 
         let discovery = CaseloadDiscovery {
             mode: DiscoveryMode::Triggered,
+            universe_count: None,
             corpus_count: None,
             target_files: vec!["src/caseload/mod.rs".to_string(), "src/lib.rs".to_string()],
             policy_files: Vec::new(),

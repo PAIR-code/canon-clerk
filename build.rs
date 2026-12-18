@@ -25,17 +25,58 @@ struct BuiltinEntry {
     rel_path: String,
 }
 
+#[derive(Clone, Copy)]
+enum EmbeddedRealm {
+    Builtin,
+    Extended,
+}
+
+impl EmbeddedRealm {
+    fn dir_name(self) -> &'static str {
+        match self {
+            Self::Builtin => "builtins",
+            Self::Extended => "extended",
+        }
+    }
+
+    fn realm_prefix(self) -> &'static str {
+        match self {
+            Self::Builtin => "builtin",
+            Self::Extended => "extended",
+        }
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-    let builtins_root = manifest_dir.join("builtins");
+    let builtins_root = manifest_dir.join(EmbeddedRealm::Builtin.dir_name());
+    let extended_root = manifest_dir.join(EmbeddedRealm::Extended.dir_name());
     println!("cargo:rerun-if-changed=builtins");
     println!("cargo:rerun-if-changed=builtins/file-types.yaml");
+    println!("cargo:rerun-if-changed=extended");
 
-    let mut entries = collect_builtin_entries(&builtins_root)?;
-    entries.sort_by(|a, b| a.source_ref.cmp(&b.source_ref));
+    let mut builtin_entries = collect_embedded_entries(&builtins_root, EmbeddedRealm::Builtin)?;
+    builtin_entries.sort_by(|a, b| a.source_ref.cmp(&b.source_ref));
 
-    let mut generated = String::from("pub const BUILTIN_CANONS: &[BuiltinCanon] = &[\n");
-    for entry in &entries {
+    let mut extended_entries = if extended_root.is_dir() {
+        collect_embedded_entries(&extended_root, EmbeddedRealm::Extended)?
+    } else {
+        Vec::new()
+    };
+    extended_entries.sort_by(|a, b| a.source_ref.cmp(&b.source_ref));
+
+    let mut generated = String::new();
+    write_embedded_array(&mut generated, "BUILTIN_CANONS", &builtin_entries);
+    write_embedded_array(&mut generated, "EXTENDED_CANONS", &extended_entries);
+
+    let out_dir = PathBuf::from(env::var("OUT_DIR")?);
+    fs::write(out_dir.join("builtins_generated.rs"), generated)?;
+    Ok(())
+}
+
+fn write_embedded_array(generated: &mut String, const_name: &str, entries: &[BuiltinEntry]) {
+    let _ = writeln!(generated, "pub const {const_name}: &[BuiltinCanon] = &[");
+    for entry in entries {
         let _ = writeln!(generated, "    BuiltinCanon {{");
         let _ = writeln!(generated, "        source_ref: {:?},", entry.source_ref);
         let _ = writeln!(generated, "        domain: {:?},", entry.domain);
@@ -48,17 +89,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         let _ = writeln!(generated, "    }},");
     }
     generated.push_str("];\n");
-
-    let out_dir = PathBuf::from(env::var("OUT_DIR")?);
-    fs::write(out_dir.join("builtins_generated.rs"), generated)?;
-    Ok(())
 }
 
-fn collect_builtin_entries(builtins_root: &PathBuf) -> Result<Vec<BuiltinEntry>, Box<dyn Error>> {
+fn collect_embedded_entries(
+    realm_root: &PathBuf,
+    realm: EmbeddedRealm,
+) -> Result<Vec<BuiltinEntry>, Box<dyn Error>> {
+    let dir_name = realm.dir_name();
+    let realm_prefix = realm.realm_prefix();
     let mut entries = Vec::new();
     let mut domain_dirs = Vec::new();
 
-    for item in fs::read_dir(builtins_root)? {
+    for item in fs::read_dir(realm_root)? {
         let item = item?;
         let path = item.path();
         if !path.is_dir() {
@@ -73,7 +115,7 @@ fn collect_builtin_entries(builtins_root: &PathBuf) -> Result<Vec<BuiltinEntry>,
     domain_dirs.sort_by(|a, b| a.0.cmp(&b.0));
 
     for (domain, dir_path) in domain_dirs {
-        println!("cargo:rerun-if-changed=builtins/{domain}");
+        println!("cargo:rerun-if-changed={dir_name}/{domain}");
         let mut files = Vec::new();
         for item in fs::read_dir(&dir_path)? {
             let item = item?;
@@ -89,10 +131,10 @@ fn collect_builtin_entries(builtins_root: &PathBuf) -> Result<Vec<BuiltinEntry>,
         files.sort_by(|a, b| a.0.cmp(&b.0));
 
         for (file_name, stem) in files {
-            let rel_path = format!("builtins/{domain}/{file_name}");
+            let rel_path = format!("{dir_name}/{domain}/{file_name}");
             println!("cargo:rerun-if-changed={rel_path}");
             entries.push(BuiltinEntry {
-                source_ref: format!("builtin:{domain}/{stem}"),
+                source_ref: format!("{realm_prefix}:{domain}/{stem}"),
                 domain: domain.clone(),
                 stem,
                 rel_path,

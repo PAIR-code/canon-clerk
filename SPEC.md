@@ -59,19 +59,21 @@ A nominal canon file that fails to embody these attributes SHOULD still be enfor
 ## 3. Sourcing, Discovery & Scoping
 
 ### 3.1 Sourcing Categories
-Canons evaluate from four sourcing tiers:
+Canons evaluate from five sourcing tiers:
 
 1. **Local Workspace Canons:**  
-   Authored directly in the subject repository (e.g. `.canons/agent-orientation/agents-md-must-be-unconditional.canon.md` or `packages/ui/.canons/prs-must-verify-accessibility.canon.md`). Identified by workspace-relative file paths, preserving native IDE link clickability and terminal editor jumps.
-2. **Built-in Standard Canons:**  
-   Core standard canons bundled directly into the `canon-clerk` binary (e.g. `builtin:canon-authoring/canon-invariants-must-omit-conjunctive-obligations`). Provided out-of-the-box for instant codex validation without requiring downstream repositories to re-author baseline engineering rules.
-3. **Library Canons (Rule Packs):**  
-   External canon rule packs imported or linked via workspace configuration under a unique pack namespace alias (e.g. `security:auth/tokens-must-expire`).
-4. **Ephemeral Inline Canons:**  
+   Authored directly in the subject repository (e.g. `.canons/agent-orientation/agents-md-must-be-unconditional.canon.md` or `packages/ui/.canons/prs-must-verify-accessibility.canon.md`). Identified by workspace-relative file paths, preserving native IDE link clickability and terminal editor jumps. Default-on under workspace policy fall-through.
+2. **Built-in Standard Canons (`builtin:`):**  
+   Core standard canons shipped with a conformant implementation (e.g. `builtin:canon-authoring/canon-invariants-must-omit-conjunctive-obligations`). Provided out-of-the-box and default-on for instant baseline codex validation without requiring downstream repositories to re-author universal engineering rules.
+3. **Extended Opt-In Canons (`extended:`):**  
+   Curated, first-party canons shipped alongside `builtin:` by a conformant implementation (e.g. `extended:readme-authoring/readme-must-lead-with-what-and-why`), covering opinionated, domain-specific, higher-blast-radius, or competing-school-of-thought rule packs. Unlike `builtin:` canons, `extended:` canons are **disabled by default** (falling through to implicit `deny` in `canon-policy-chain:`) and are activated explicitly via `.canons/policy-chains.yaml` or CLI `--canon`. Domain names MUST be disjoint between `builtin:` and `extended:` to eliminate cross-realm ambiguity.
+4. **Library Canons (Rule Packs):**  
+   External canon rule packs imported or linked via workspace configuration under a unique pack namespace alias (e.g. `security:auth/tokens-must-expire`). The realm prefixes `builtin`, `extended`, `inline`, and `parents` are reserved and MUST NOT be bound as external pack aliases.
+5. **Ephemeral Inline Canons (`inline:`):**  
    Ad-hoc canons supplied directly via CLI invocation without creating files on disk (e.g. `inline:no-eval` or `inline:security/no-eval`). Isolated from the workspace file tree (`exists:` preconditions and `--all-targets`) while still participating in standard frontmatter defaults, static `validate` linting, and `Caseload` archival.
 
 > [!NOTE]
-> **Design Precedent:** The source-qualified identifier syntax (`builtin:<path>`, `inline:<path>`, and `<pack-alias>:<path>`) follows standard precedent established by tools such as Bazel repository labels (`@repo//pkg:target`) and ESLint rule plugins (`@scope/plugin/rule-name`). Local rules preserve workspace-relative file paths to guarantee native IDE link clickability and terminal editor jumps.
+> **Design Precedent:** The source-qualified identifier syntax (`builtin:<path>`, `extended:<path>`, `inline:<path>`, and `<pack-alias>:<path>`) follows standard precedent established by tools such as Bazel repository labels (`@repo//pkg:target`) and ESLint rule plugins (`@scope/plugin/rule-name`). Local rules preserve workspace-relative file paths to guarantee native IDE link clickability and terminal editor jumps.
 
 ### 3.2 Workspace Discovery & Scoping
 Within the local workspace, discovery locates repository canons:
@@ -124,6 +126,7 @@ When optional metadata fields are omitted, implementations MUST resolve them acc
    * *Example (Local Implicit):* `.canons/prs-must-include-tests.canon.md` -> `prs-must-include-tests`
    * *Example (Nested Local Implicit):* `.canons/auth/tokens-must-expire.canon.md` -> `tokens-must-expire` (diagnostic path: `auth/tokens-must-expire`)
    * *Example (Builtin Implicit):* `builtin:canon-authoring/canon-invariants-must-omit-conjunctive-obligations` -> `canon-invariants-must-omit-conjunctive-obligations` (diagnostic path: `canon-authoring/canon-invariants-must-omit-conjunctive-obligations`)
+   * *Example (Extended Implicit):* `extended:readme-authoring/readme-must-lead-with-what-and-why` -> `readme-must-lead-with-what-and-why` (diagnostic path: `readme-authoring/readme-must-lead-with-what-and-why`)
    * *Example (Inline Implicit):* `inline:security/no-eval` -> `no-eval` (diagnostic path: `security/no-eval`)
    * *Example (Pack Implicit):* `security:auth/tokens-must-expire` -> `tokens-must-expire` (diagnostic path: `auth/tokens-must-expire`)
    * *Example (Explicit):* `id: "Auth: Token Expiry (v2)"` -> `auth-token-expiry-v2`
@@ -386,7 +389,7 @@ Unlike static linters, canon evaluators do not employ a deterministic pre-parser
 2. **Decision-Model Subject Precision (RECOMMENDED):**  
    Canons SHOULD maximize semantic precision for forward-pass decision models (`docket`, `admit`, `vet`) by naming the exact governed construct as the filename's subject rather than repeating a broader enclosing directory prefix when a narrower subject improves screening accuracy. Because forward-pass decision models evaluate canon paths, derived `id`s, and derived `title`s alongside body text without multi-step reasoning, directory structure (e.g., `.canons/cli/`) SHOULD provide topical grouping while the filename stem matches the specificity of the body invariant (e.g., `boolean-cli-flags-must-use-positive-polarity.canon.md` rather than `cli-flags-must-use-positive-polarity.canon.md` when the invariant governs boolean CLI flags).
 3. **Collision Resistance & Disambiguation:**  
-   Within Canon Clerk, canon identity and uniqueness are governed by their source-qualified reference (workspace-relative path for local canons, `builtin:<path>` for standard rules, or `<pack-alias>:<path>` for library canons):
+   Within Canon Clerk, canon identity and uniqueness are governed by their source-qualified reference (workspace-relative path for local canons, `builtin:<path>` for standard rules, `extended:<path>` for opt-in shipped rules, or `<pack-alias>:<path>` for library canons):
    * Within a single directory or pack root, filesystem uniqueness structurally prevents identical paths.
    * Canons sharing identical filenames or derived `id`s across disparate sources (e.g. `builtin:auth/tokens-must-expire` vs local `.canons/auth/tokens-must-expire.canon.md`) or disjoint monorepo scopes (e.g. `packages/auth/.canons/tokens-must-expire.canon.md` vs `packages/billing/.canons/tokens-must-expire.canon.md`) represent distinct statutory authorities and do NOT collide.
    * In user-facing reports, summaries, and CLI outputs where bare `id`s would be ambiguous within an active evaluation run, implementations SHOULD qualify the display name using the canon's diagnostic path or source-qualified reference (e.g. `auth/tokens-must-expire`, `builtin:canon-authoring/canon-invariants-must-omit-conjunctive-obligations`, `security:auth/tokens-must-expire`).
@@ -426,11 +429,20 @@ canon-policy-chain:
   # inherited repo/ancestor canon without breaking subordination (no ../)
   - deny: "parents:architecture/foo"
 
+  # Explicitly opt in to an extended shipped pack repo-wide (omit exhibits: so
+  # each canon's own trigger-policy-chain governs which files it evaluates)
+  - allow: "extended:readme-authoring/**"
+
   # Explicitly opt in to all canon-authoring builtins
   - allow: "builtin:canon-authoring/*"
 
-  # Catch-all: deny anything unmatched from here down
-  - deny: all
+  # Catch-all: allow default-on realms (local + builtin:) while letting
+  # unmatched extended: packs fall through to implicit deny
+  - allow: default
+
+  # Or use `deny: all` as a universal kill switch / subtree isolator (halting
+  # fall-through for local, builtin:, and extended: alike):
+  # - deny: all
 
 survey-context-chain:
   # Exclude generated or noisy manifests from repository-identity survey
@@ -441,17 +453,19 @@ survey-context-chain:
   - allow: "README.md"
 ```
 
-* **`canon-policy-chain:`** Ordered list of policy chain entries evaluated top-to-bottom (first match wins, default: `allow`). Each entry MUST be a mapping specifying:
+* **`canon-policy-chain:`** Ordered list of policy chain entries evaluated top-to-bottom (first match wins). Each entry MUST be a mapping specifying:
   * **Action & Canon Selector (REQUIRED):** Exactly one action key—`allow` or `deny`—whose value is a non-empty `<canon-selector>` string:
-    * `all` — matches every canon in scope.
+    * `default` — matches default-on realms (`local`, `parents:`, and `builtin:`, leaving room for explicitly mounted future `packs:` to be default-on), while letting `extended:` canons continue falling through to enclosing scopes and their implicit `deny`. Both `allow: default` (safe catch-all or greenfield child-scope reset) and `deny: default` (opt out of baseline while keeping explicit `extended:` packs) are valid.
+    * `all` — matches every canon in scope across all realms (`local`, `parents:`, `builtin:`, and `extended:`). `deny: all` is the universal kill switch and monorepo subtree isolator. **`allow: all` MUST be rejected fail-fast (exit code `2`)** in `canon-policy-chain:` because `extended:` contains opt-in and potentially mutually incompatible rule packs; implementations MUST emit actionable remediation recommending `allow: default` plus explicit `allow: "extended:<pack>/**"` selectors (`allow: all` remains valid in path-based `trigger-policy-chain:` and `survey-context-chain:`).
     * `builtin:<path-or-glob>` — matches embedded built-in standard canons (e.g., `builtin:**`, `builtin:api-design/**`, `builtin:canon-authoring/*`).
+    * `extended:<path-or-glob>` — matches embedded opt-in extended canons (e.g., `extended:readme-authoring/**`, `extended:conventional-commits/*`). `allow: "extended:**"` is syntactically valid as an explicit, deliberate opt-in to all shipped extended packs, though pack-scoped selectors (`extended:<domain>/**`) are RECOMMENDED.
     * `parents:<path-or-glob>` — pseudo-realm matching local canons residing in any strictly enclosing ancestor `<ancestor>/.canons/` scope by their `.canons/`-relative diagnostic path ([Section 4.2](#42-deterministic-derivation-rules)), allowing child scopes to selectively override inherited canons without `../` traversal or hardcoded repo-root paths. In root `.canons/policy-chains.yaml`, `parents:` selectors match zero canons.
     * `<path-or-glob>` — matches local canons residing inside `<scope>/.canons/` (evaluated relative to `<scope>/.canons/`).
-    * **Extension Normalization:** The canonical selector form is extensionless (matching [Section 4.2](#42-deterministic-derivation-rules) diagnostic paths and `builtin:`/`<pack>:` references). An optional trailing `.canon.md` suffix MUST be accepted and stripped during normalization for both exact references and globs.
+    * **Extension Normalization:** The canonical selector form is extensionless (matching [Section 4.2](#42-deterministic-derivation-rules) diagnostic paths and `builtin:`/`extended:`/`<pack>:` references). An optional trailing `.canon.md` suffix MUST be accepted and stripped during normalization for both exact references and globs.
     * **Glob Matching:** Selectors support standard glob syntax (`*`, `**`, `{alt1,alt2}`) without implicit directory-prefix expansion; subtrees MUST be matched explicitly using `/*` or `/**`.
   * **`exhibits:` (OPTIONAL):** A single path glob string (coerced to a 1-element list) or list of path globs relative to `<scope>/`, evaluated as logical OR:
-    * **Omitted `exhibits:`** matches unconditionally across all exhibit planes (including metadata-only filings and plenary `--all-canons` discovery).
-    * **Present `exhibits:`** filters matching file exhibits only. A canon is dropped only if zero triggered exhibits survive policy filtering.
+    * **Omitted `exhibits:`** matches unconditionally across all exhibit planes (including metadata-only filings and plenary `--all-canons` discovery). To enable an `extended:` pack repository-wide, authors SHOULD omit `exhibits:` (since canons already declare their own `trigger-policy-chain:`).
+    * **Present `exhibits:`** filters matching file exhibits only—use it to narrow activation or denial to specific paths. A canon is dropped only if zero triggered exhibits survive policy filtering. Note that `exhibits:`-scoped rules are skipped during unconditional non-file-anchored evaluations (`--all-canons`, metadata-only filings, and `apprise --intent`).
 * **`survey-context-chain:`** Ordered list of repository-identity context entries evaluated top-to-bottom (first match wins) for the `survey` stage. Each entry MUST be a mapping specifying:
   * **Action & Path Selector (REQUIRED):** Exactly one action key—`allow` or `deny`—whose value is a non-empty `<scope>/`-relative path glob string or the sentinel `all` (matching every file under `<scope>/`).
   * **No Auxiliary Keys:** `survey-context-chain:` entries MUST NOT declare `exhibits:` or other auxiliary keys.
@@ -461,30 +475,34 @@ survey-context-chain:
   * Malformed YAML or a non-mapping root document.
   * Unrecognized top-level or rule keys, including clerk runtime credential/provider/budget keys (`providers`, `defaults`, `nodes`, `apiKey`, `reasoning_budget`, `max_file_chars`, `max_total_chars`, etc.).
   * Rule entries missing both `allow` and `deny`, or combining both `allow` and `deny` in the same entry.
-  * Unrecognized `<prefix>:` realm prefixes in `canon-policy-chain:` selectors (any `:` appearing before the first `/` or `\`, such as `builtins:`, `inline:`, `ext:`, or `tag:`/`inspect:` deferred prefixes), with actionable remediation listing valid prefixes (`builtin:`, `parents:`), noting `inline:` is CLI-only, and suggesting close prefix typos.
-  * Bare built-in realm domain selectors in `canon-policy-chain:` containing no `/` and no glob metacharacters (`*`, `?`, `[`, `{`)—such as `builtin:cli`—which structurally match zero `<domain>/<stem>` built-in canons, with remediation directing the author to `builtin:<domain>/**` (or `builtin:<domain>/*`).
+  * `allow: all` in `canon-policy-chain:`, with targeted remediation explaining why (`extended:` contains opt-in and potentially mutually incompatible packs) and recommending `allow: default` plus explicit `allow: "extended:<pack>/**"` selectors.
+  * Unrecognized `<prefix>:` realm prefixes in `canon-policy-chain:` selectors (any `:` appearing before the first `/` or `\`, such as `builtins:`, `inline:`, `ext:`, or `tag:`/`inspect:` deferred prefixes), with actionable remediation listing valid prefixes (`builtin:`, `extended:`, `parents:`), noting `inline:` is CLI-only, and suggesting close prefix typos.
+  * Bare embedded-realm domain selectors in `canon-policy-chain:` containing no `/` and no glob metacharacters (`*`, `?`, `[`, `{`)—such as `builtin:cli` or `extended:readme-authoring`—which structurally match zero `<domain>/<stem>` embedded canons, with remediation directing the author to `<realm>:<domain>/**` (or `<realm>:<domain>/*`).
   * Empty or syntactically invalid glob patterns in canon selectors, `exhibits:`, or `survey-context-chain:`.
   * Leading `/` absolute paths or directory traversal (`../`) in canon selectors, `exhibits:`, or `survey-context-chain:`.
-* **Zero-Match Built-In Selector Warnings:** When a syntactically valid `builtin:` selector in `canon-policy-chain:` matches zero canons in the active built-in `builtin:` catalog, implementations MUST NOT fail fast (preserving cross-version compatibility), and SHOULD emit a non-fatal diagnostic warning during `discover` and `validate` with actionable remediation (suggesting `builtin:**` for `builtin:*`, edit-distance domain suggestions plus the valid built-in domain list for unknown domains, and edit-distance stem suggestions when `<domain>` is valid).
+* **Zero-Match Embedded-Selector Warnings:** When a syntactically valid `builtin:` or `extended:` selector in `canon-policy-chain:` matches zero canons in its embedded catalog, implementations MUST NOT fail fast (preserving cross-version compatibility), and SHOULD emit a non-fatal diagnostic warning during `discover` and `validate` with actionable remediation: suggesting `<realm>:**` for `<realm>:*`, cross-checking the sibling embedded realm (`extended:` vs. `builtin:`) to recommend the exact sibling selector when `<domain>` exists there, providing edit-distance domain suggestions plus the valid domain list for unknown domains, and providing edit-distance stem suggestions when `<domain>` is valid.
 
 ### 7.3 Evaluation Semantics & Monorepo Cascading
 
-* **Ordered First-Match-Wins Chain:**
-  * `canon-policy-chain:` rules evaluate in declaration order over `(canon, exhibit)` pairs, stopping at the **first matching rule** and defaulting to **`allow`** if no rule matches.
+* **Ordered First-Match-Wins Chain & Realm Fall-Through Defaults:**
+  * `canon-policy-chain:` rules evaluate in declaration order over `(canon, exhibit)` pairs, stopping at the **first matching rule**. When no rule matches across all enclosing scopes, fall-through defaults depend on the canon's realm:
+    * `local` and `builtin:` canons fall through to implicit **`allow`**.
+    * `extended:` canons fall through to implicit **`deny`**.
   * `survey-context-chain:` rules evaluate in declaration order over candidate workspace files, stopping at the **first matching rule**, falling through to the built-in root default allowlist (`README.md`, `README.txt`, `README`, `llms.txt`, `Cargo.toml`, `package.json`, `pyproject.toml`, `go.mod`), and defaulting to **`deny`** otherwise.
 * **Implicit Lexical Cascade (Nearest-Scope-First):**
-  * For any target file exhibit or candidate survey file under `<scope>/`, rules evaluate in order `[child <scope>/.canons/policy-chains.yaml -> parent ... -> root .canons/policy-chains.yaml -> chain default]`, stopping at the first match.
-  * When no file exhibit anchors `canon-policy-chain:` evaluation (metadata-only filings or `--all-canons`), rules anchor at the canon's own scope (`[<canon-scope>/.canons/policy-chains.yaml -> ancestor ... -> root .canons/policy-chains.yaml -> implicit allow]`, where global and `builtin:*` canons have `<canon-scope>` equal to the repository root).
+  * For any target file exhibit or candidate survey file under `<scope>/`, rules evaluate in order `[child <scope>/.canons/policy-chains.yaml -> parent ... -> root .canons/policy-chains.yaml -> realm/chain default]`, stopping at the first match.
+  * When no file exhibit anchors `canon-policy-chain:` evaluation (metadata-only filings, `--all-canons`, or `apprise --intent`), rules anchor at the canon's own scope (`[<canon-scope>/.canons/policy-chains.yaml -> ancestor ... -> root .canons/policy-chains.yaml -> realm default]`, where global, `builtin:*`, and `extended:*` canons have `<canon-scope>` equal to the repository root). Consequently, an `allow: "extended:..."` declared strictly in a child scope applies to file-triggered runs under that child scope, not root-anchored plenary runs.
 * **Fall-Through & Subtree Isolation Without `root: true`:**
   * A child policy file with targeted rules overrides matching items and falls through to ancestor policy files for everything else.
-  * A child policy file ending with `- deny: all` halts fall-through completely, isolating vendored or transplanted subtrees (or disabling `survey` cleanly when placed in root `.canons/policy-chains.yaml`).
+  * A child policy file ending with `- deny: all` halts fall-through completely across all realms (`local`, `builtin:`, and `extended:`), isolating vendored or transplanted subtrees (or disabling `survey` cleanly when placed in root `.canons/policy-chains.yaml`).
+  * A child policy file ending with `- allow: default` resets default-on realms (`local` + `builtin:`) to `allow` without accidentally enabling `extended:` packs (which continue falling through to enclosing scopes and implicit `deny`).
 
 ### 7.4 CLI Precedence
 
 Explicit CLI flags MUST take precedence over workspace `.canons/policy-chains.yaml`:
 
-* `--canon <selector>` explicitly overrides `canon-policy-chain:` `deny` rules for the targeted canon(s).
-* `--no-builtins` excludes built-in canons regardless of `allow: "builtin:..."` rules in `canon-policy-chain:`.
+* `--canon <selector>` explicitly overrides `canon-policy-chain:` `deny` rules and default-off realm suppression for the targeted canon(s) (e.g., `--canon extended:readme-authoring` or `--canon 'extended:**'` activates targeted `extended:` canons regardless of workspace policy).
+* `--no-builtins` excludes `builtin:*` canons only (regardless of `allow: "builtin:..."` rules in `canon-policy-chain:`) and MUST NOT suppress explicitly enabled `extended:` canons.
 * `--builtins` remains the positive-polarity corpus-loading toggle (default-on) and does NOT bypass `canon-policy-chain:` `deny` rules.
 * `--survey-context <glob>` explicitly replaces `survey-context-chain:` rules and the built-in root default stack for the active invocation.
 * `--no-survey-context` explicitly disables repository-identity context collection (producing an empty `.survey` record) regardless of `survey-context-chain:` rules or built-in defaults.
@@ -500,7 +518,7 @@ Repositories, monorepo subtrees, and canon packs MAY define additional declarati
   * Slugs and aliases defined in `<scope>/.canons/file-types.yaml` are visible to canons in `<scope>/.canons/` and all descendant scopes `<scope>/<subpath>/.canons/`, and are **invisible** to parent scopes and sibling scopes.
   * Child `<scope>/.canons/file-types.yaml` definitions MAY compose on top of built-in and ancestor-scope slugs via `file-type:` references, and chain-inferred subsumption (`subsumes`) applies transitively across the merged scope catalog.
   * Disjoint sibling scopes (e.g., `packages/api/.canons/file-types.yaml` and `packages/web/.canons/file-types.yaml`) are isolated and MAY independently define the same local slug or alias name with different rules.
-  * Embedded `builtin:*` canons ALWAYS evaluate against the immutable built-in catalog alone; root-scoped `inline:*` canons see root `.canons/file-types.yaml` in addition to built-ins.
+  * Embedded `builtin:*` and `extended:*` canons ALWAYS evaluate against the immutable built-in catalog alone; root-scoped `inline:*` canons see root `.canons/file-types.yaml` in addition to built-ins.
 * **Defining-Scope Glob Anchoring:** Path globs in `<def-scope>/.canons/file-types.yaml` MUST be evaluated strictly relative to `<def-scope>/` (with the built-in catalog anchored at repository root `""`). Authors who want a pattern to match recursively across descendant scopes MUST opt in explicitly via a `**/` prefix (e.g., `**/*.proto`, `**/gen/**`). Leading `/` absolute paths and `../` directory traversal segments MUST be rejected fail-fast (exit code `2`).
 * **Immutability & Non-Shadowing (Fail-Fast Exit Code `2`):** Built-in and ancestor-scope `file-type:` vocabularies are strictly immutable. Implementations MUST fail fast with CLI exit code `2` if any discovered `<scope>/.canons/file-types.yaml`:
   * Contains malformed YAML, unrecognized top-level keys (anything other than `file-types` or `aliases`), invalid slug/alias syntax, empty chains, invalid policy entries, leading `/`, or `../` traversal.

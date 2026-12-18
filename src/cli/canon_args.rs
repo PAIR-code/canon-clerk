@@ -24,11 +24,11 @@ use std::io::Read;
 /// Composable CLI argument group for canon selection and discovery filtering.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct CanonSelectionArgs {
-    /// Discover or validate all canons across the repository corpus, bypassing path trigger matching.
+    /// Discover or validate all active canons across the repository corpus, bypassing path trigger matching.
     #[arg(
         long = "all-canons",
         help_heading = "Canon Selection",
-        help = "Evaluate all repository canons, bypassing trigger matching"
+        help = "Evaluate all active repository canons (respecting policy-chains.yaml), bypassing trigger matching"
     )]
     pub all_canons: bool,
 
@@ -82,12 +82,12 @@ pub struct CanonSelectionArgs {
     )]
     pub builtins: bool,
 
-    /// Exclude compile-time embedded `builtin:*` standard canons during discovery.
+    /// Exclude compile-time embedded `builtin:*` standard canons during discovery (does not suppress policy-enabled `extended:*` canons).
     #[arg(
         long = "no-builtins",
         overrides_with = "builtins",
         help_heading = "Canon Selection",
-        help = "Exclude embedded builtin:* standard canons"
+        help = "Exclude embedded builtin:* standard canons only (use --canon '.canons/**' for local-only)"
     )]
     pub no_builtins: bool,
 }

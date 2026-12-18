@@ -15,6 +15,7 @@
 //! Core domain execution engine for the `discover` Caseload DAG stage (`docs/architecture/nodes/discover.md`).
 
 mod evaluate;
+mod filter;
 pub mod glob_matcher;
 pub mod workspace;
 
@@ -34,10 +35,10 @@ use evaluate::{
     DiscoverEvalContext, evaluate_candidate_canon, warn_nested_workspace_configs,
     warn_unmatched_builtin_selectors,
 };
+use filter::{CanonFilterOptions, count_active_corpus, filter_canons};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::Path;
-use workspace::compile_canon_filter_globs;
 
 /// Domain input parameters for executing the `discover` pipeline stage.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,9 +192,11 @@ fn execute_discover_with_root(
     let filtered_canons = filter_canons(
         &workspace.canons,
         &parsed_inline_canons,
-        &options.canon_patterns,
-        options.include_builtins,
-        options.include_workspace_canons,
+        &CanonFilterOptions {
+            canon_patterns: &options.canon_patterns,
+            include_builtins: options.include_builtins,
+            include_workspace_canons: options.include_workspace_canons,
+        },
     )?;
     let target_files = match &caseload.intake {
         Some(intake) => materialize_target_files(intake, workspace)?,
@@ -226,6 +229,24 @@ fn execute_discover_with_root(
         raw_head_cache: HashMap::new(),
     };
 
+    let discovery = build_triggered_discovery(
+        &filtered_canons,
+        active_policy,
+        &mut eval_ctx,
+        policy_files,
+        file_type_files,
+    );
+
+    Ok(caseload.with_discovery(discovery))
+}
+
+fn build_triggered_discovery(
+    filtered_canons: &BTreeMap<String, &Canon>,
+    active_policy: Option<&WorkspacePolicySet>,
+    eval_ctx: &mut DiscoverEvalContext<'_>,
+    policy_files: Vec<String>,
+    file_type_files: Vec<String>,
+) -> CaseloadDiscovery {
     let mut candidate_canons = Vec::new();
     let mut active_files_set = BTreeSet::new();
     let mut active_pr_title = false;
@@ -234,8 +255,8 @@ fn execute_discover_with_root(
     let mut active_linked_issues = false;
     let mut triggers_join = BTreeMap::new();
 
-    for (canon_ref, canon) in &filtered_canons {
-        if let Some(eval) = evaluate_candidate_canon(canon_ref, canon, &mut eval_ctx) {
+    for (canon_ref, canon) in filtered_canons {
+        if let Some(eval) = evaluate_candidate_canon(canon_ref, canon, eval_ctx) {
             candidate_canons.push(canon_ref.clone());
             for f in &eval.matched_files {
                 active_files_set.insert(f.clone());
@@ -251,7 +272,7 @@ fn execute_discover_with_root(
         }
     }
 
-    let inline_canons = collect_inline_canons(&candidate_canons, &filtered_canons);
+    let inline_canons = collect_inline_canons(&candidate_canons, filtered_canons);
 
     let active_exhibits = ActiveExhibits {
         files: active_files_set.into_iter().collect(),
@@ -261,20 +282,18 @@ fn execute_discover_with_root(
         linked_issues: active_linked_issues.then_some(true),
     };
 
-    let corpus_count = Some(filtered_canons.len());
-    let discovery = CaseloadDiscovery {
+    CaseloadDiscovery {
         mode: DiscoveryMode::Triggered,
-        corpus_count,
-        target_files,
+        universe_count: Some(filtered_canons.len()),
+        corpus_count: Some(count_active_corpus(filtered_canons, active_policy)),
+        target_files: eval_ctx.target_files.to_vec(),
         policy_files,
         file_type_files,
         candidate_canons,
         inline_canons,
         active_exhibits,
         triggers_join,
-    };
-
-    Ok(caseload.with_discovery(discovery))
+    }
 }
 
 /// Materializes a [`WorkspaceSnapshot`] from `workspace_root` on disk and executes [`execute_discover`].
@@ -341,9 +360,12 @@ fn build_all_canons_discovery(
     for canon_ref in &candidate_canons {
         triggers_join.insert(canon_ref.clone(), Vec::new());
     }
+    let universe_count = Some(filtered_canons.len());
+    let corpus_count = Some(count_active_corpus(filtered_canons, active_policy));
     CaseloadDiscovery {
         mode: DiscoveryMode::AllCanons,
-        corpus_count: Some(filtered_canons.len()),
+        universe_count,
+        corpus_count,
         target_files: target_files.clone(),
         policy_files,
         file_type_files,
@@ -369,40 +391,6 @@ fn collect_inline_canons(
                 .then(|| (canon_ref.clone(), canon.raw_content.clone()))
         })
         .collect()
-}
-
-fn filter_canons<'a>(
-    workspace_canons: &'a BTreeMap<String, Canon>,
-    inline_canons: &'a BTreeMap<String, Canon>,
-    canon_patterns: &[String],
-    include_builtins: bool,
-    include_workspace_canons: bool,
-) -> Result<BTreeMap<String, &'a Canon>, DiscoverError> {
-    let matchers = compile_canon_filter_globs(canon_patterns)?;
-    let mut out = BTreeMap::new();
-
-    for (key, canon) in workspace_canons {
-        if !include_builtins && canon.source_kind == Some(CanonSourceKind::Builtin) {
-            continue;
-        }
-        if !include_workspace_canons
-            && !matches!(
-                canon.source_kind,
-                Some(CanonSourceKind::Builtin | CanonSourceKind::Inline)
-            )
-        {
-            continue;
-        }
-        if matchers.is_empty() || matchers.iter().any(|m| m.is_match(key)) {
-            out.insert(key.clone(), canon);
-        }
-    }
-
-    for (key, canon) in inline_canons {
-        out.insert(key.clone(), canon);
-    }
-
-    Ok(out)
 }
 
 fn materialize_target_files(

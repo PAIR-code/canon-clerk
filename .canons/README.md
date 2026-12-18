@@ -2,7 +2,7 @@
 
 This directory contains **repo-local (`internal`) dogfood canons** specific to the `canon-clerk` repository itself (architecture doc discipline, `llms.txt` hygiene, `SPEC.md` exemplar alignment, GitHub repository metadata parity, and built-in corpus portability).
 
-Looking for the reusable, domain-scoped standard rule packs embedded into the `canon-clerk` binary (`builtin:<domain>/<slug>`)? See [`builtins/`](../builtins/) (indexed in the root [`README.md`](../README.md#the-canon-corpus)).
+Looking for the reusable, domain-scoped standard rule packs embedded into the `canon-clerk` binary (`builtin:<domain>/<slug>` and opt-in `extended:<domain>/<slug>`)? See [`builtins/`](../builtins/) and [`extended/`](../extended/) (indexed in the root [`README.md`](../README.md#the-canon-corpus)).
 
 ## Conventions
 
