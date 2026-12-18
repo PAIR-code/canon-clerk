@@ -413,18 +413,18 @@ impl Default for StageThresholds {
     }
 }
 
-/// Per-stage execution presence projected directly from `Caseload`'s `Option` namespaces.
+/// Pipeline stages recorded as executed in the projected `Caseload`.
 #[derive(Serialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ExecutedStages {
-    /// Whether `discover` (`Caseload.discovery`) executed.
+    /// Whether the `discover` stage executed.
     pub discover: bool,
-    /// Whether `docket` (`Caseload.docket`) executed.
+    /// Whether the `docket` stage executed.
     pub docket: bool,
-    /// Whether `admit` (`Caseload.evidence`) executed.
+    /// Whether the `admit` stage executed.
     pub admit: bool,
-    /// Whether `vet` (`Caseload.vetting`) executed.
+    /// Whether the `vet` stage executed.
     pub vet: bool,
-    /// Whether `audit` (`Caseload.verdict`) executed.
+    /// Whether the `audit` stage executed.
     pub audit: bool,
 }
 
@@ -457,7 +457,7 @@ pub struct ReportModel {
     pub modified_files: usize,
     /// Resolved effective stage thresholds (from `Caseload`, falling back to stage defaults).
     pub thresholds: StageThresholds,
-    /// Per-stage execution presence derived from `Caseload`'s `Option` namespaces.
+    /// Pipeline stages recorded as executed in the projected `Caseload`.
     pub executed_stages: ExecutedStages,
     /// Aggregate funnel counts across executed stages.
     pub funnel: FunnelCounts,

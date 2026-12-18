@@ -20,7 +20,7 @@ use super::html_trials::write_trials_card;
 use super::model::ReportModel;
 use super::svg_charts::{escape_xml, format_ms, render_score_sections};
 use super::svg_polarization_data::PolarizationStage;
-use super::svg_sankey::render_sankey;
+use super::svg_sankey::{SankeyRender, render_sankey};
 use super::svg_telemetry_charts::{
     render_burst_tpm_svg, render_token_volume_svg, render_waterfall_svg,
 };
@@ -184,21 +184,21 @@ fn write_sankey_card(out: &mut String, model: &ReportModel) {
          </div></div><div class=\"svg-wrap\">{}</div>",
         sankey.svg
     );
-    write_sankey_rider(out, sankey.has_not_run, sankey.has_skipped);
+    write_sankey_rider(out, &sankey);
     out.push_str("</section>\n");
 }
 
-fn write_sankey_rider(out: &mut String, has_not_run: bool, has_skipped: bool) {
-    if !has_not_run && !has_skipped {
+fn write_sankey_rider(out: &mut String, sankey: &SankeyRender) {
+    if !sankey.has_not_run && !sankey.has_skipped {
         return;
     }
     out.push_str("<ul class=\"sankey-rider\">");
-    if has_not_run {
+    if sankey.has_not_run {
         out.push_str(
             "<li><code>not run</code> &mdash; stage was not scheduled in this invocation.</li>",
         );
     }
-    if has_skipped {
+    if sankey.has_skipped {
         out.push_str(
             "<li><code>skipped</code> &mdash; stage had no cases to process because upstream stages pruned or cleared all candidates.</li>",
         );
