@@ -51,6 +51,17 @@ pub(super) fn warn_nested_workspace_configs(existing_files: &BTreeSet<String>) {
     }
 }
 
+pub(super) fn warn_unmatched_builtin_selectors(policy_set: &WorkspacePolicySet) {
+    for diag in policy_set.unmatched_builtin_selectors() {
+        tracing::warn!(
+            path = %diag.policy_path,
+            selector = %diag.selector,
+            "{}",
+            diag.message
+        );
+    }
+}
+
 pub(super) struct DiscoverEvalContext<'a> {
     pub(super) intake: &'a CaseloadIntake,
     pub(super) target_files: &'a [String],

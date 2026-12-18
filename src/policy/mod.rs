@@ -28,6 +28,7 @@ mod path_chain;
 mod path_chain_eval;
 mod path_chain_parse;
 mod scope_helpers;
+mod selector_diagnostics;
 mod survey;
 
 pub use content_matcher::{CompiledContentMatcher, ContentMatcher};
@@ -56,6 +57,8 @@ pub use path_chain::{
     parse_and_compile_path_policy_entry, parse_path_policy_entry, parse_trigger_policy_entry,
     parse_trigger_policy_entry_syntax, parse_trigger_policy_entry_with_catalog,
 };
+pub use selector_diagnostics::UnmatchedBuiltinSelectorDiagnostic;
+pub(crate) use selector_diagnostics::diagnose_unmatched_builtin_glob;
 pub use survey::DEFAULT_SURVEY_CONTEXT_PATHS;
 
 use crate::canon::{Canon, CanonScope};
@@ -391,6 +394,36 @@ impl WorkspacePolicySet {
         &self.policy_files
     }
 
+    /// Returns non-fatal diagnostics for any `builtin:` selector in `canon-policy-chain:` across
+    /// all compiled policy files that matches zero canons in the compile-time embedded registry.
+    pub fn unmatched_builtin_selectors(&self) -> Vec<UnmatchedBuiltinSelectorDiagnostic> {
+        let mut diagnostics = Vec::new();
+        for (scope, compiled) in &self.files_by_scope {
+            let policy_path = match scope {
+                None => format!(".canons/{POLICY_CHAINS_FILENAME}"),
+                Some(dir) => format!("{dir}/.canons/{POLICY_CHAINS_FILENAME}"),
+            };
+            for (rule_index, rule) in compiled.canon_policy_chain.iter().enumerate() {
+                if let PolicyCanonSelector::Builtin(glob) = &rule.selector
+                    && let Some(message) = diagnose_unmatched_builtin_glob(glob)
+                {
+                    diagnostics.push(UnmatchedBuiltinSelectorDiagnostic {
+                        policy_path: policy_path.clone(),
+                        rule_index,
+                        selector: format!("builtin:{}", glob.as_str()),
+                        message,
+                    });
+                }
+            }
+        }
+        diagnostics.sort_by(|a, b| {
+            a.policy_path
+                .cmp(&b.policy_path)
+                .then(a.rule_index.cmp(&b.rule_index))
+        });
+        diagnostics
+    }
+
     /// Evaluates whether `(canon, file_path)` is allowed under the nearest-scope-first lexical cascade
     /// (`[child <scope>/.canons/policy-chains.yaml -> parent ... -> root .canons/policy-chains.yaml -> implicit allow]`).
     pub fn allows_file_exhibit(&self, canon_ref: &str, canon: &Canon, file_path: &str) -> bool {
@@ -616,6 +649,109 @@ mod tests {
                 "case `{label}` produced unexpected error: {err:?}"
             );
         }
+    }
+
+    #[test]
+    fn test_selector_hygiene_rejects_unknown_prefixes_and_bare_builtin_domains() {
+        let cases = [
+            (
+                "plural builtins typo",
+                "canon-policy-chain:\n  - deny: 'builtins:cli/**'",
+                vec![
+                    "unrecognized realm prefix `builtins:`",
+                    "Did you mean `builtin:`?",
+                ],
+            ),
+            (
+                "singular parent typo",
+                "canon-policy-chain:\n  - deny: 'parent:arch/**'",
+                vec![
+                    "unrecognized realm prefix `parent:`",
+                    "Did you mean `parents:`?",
+                ],
+            ),
+            (
+                "uppercase BUILTIN typo",
+                "canon-policy-chain:\n  - deny: 'BUILTIN:cli/**'",
+                vec![
+                    "unrecognized realm prefix `BUILTIN:`",
+                    "Did you mean `builtin:`?",
+                ],
+            ),
+            (
+                "inline prefix rejected as CLI-only",
+                "canon-policy-chain:\n  - deny: 'inline:foo'",
+                vec!["CLI-only", "builtin:", "parents:"],
+            ),
+            (
+                "unknown ext prefix lists valid prefixes",
+                "canon-policy-chain:\n  - deny: 'ext:readme-authoring/**'",
+                vec!["unrecognized realm prefix `ext:`", "builtin:", "parents:"],
+            ),
+            (
+                "bare builtin domain rejected",
+                "canon-policy-chain:\n  - deny: 'builtin:cli'",
+                vec!["bare domain", "builtin:cli/**"],
+            ),
+            (
+                "bare builtin domain with extension rejected",
+                "canon-policy-chain:\n  - deny: 'builtin:cli.canon.md'",
+                vec!["bare domain", "builtin:cli/**"],
+            ),
+        ];
+
+        for (label, raw, expected_substrings) in cases {
+            let mut files = BTreeMap::new();
+            files.insert(".canons/policy-chains.yaml".to_string(), raw.to_string());
+            let err = WorkspacePolicySet::compile(&files)
+                .expect_err(&format!("case `{label}` must fail"));
+            let msg = err.to_string();
+            for needle in expected_substrings {
+                assert!(
+                    msg.contains(needle),
+                    "case `{label}` error `{msg}` missing expected `{needle}`"
+                );
+            }
+        }
+
+        // Single-segment local and parents selectors remain valid (workspace canons can live at `.canons/<stem>.canon.md`).
+        let mut valid_files = BTreeMap::new();
+        valid_files.insert(
+            "packages/ui/.canons/policy-chains.yaml".to_string(),
+            "canon-policy-chain:\n  - deny: 'local-rule'\n  - deny: 'parents:root-rule'\n"
+                .to_string(),
+        );
+        WorkspacePolicySet::compile(&valid_files)
+            .expect("single-segment local and parents selectors must remain valid");
+    }
+
+    #[test]
+    fn test_unmatched_builtin_selectors_diagnostics_on_compiled_policy_set() {
+        let mut files = BTreeMap::new();
+        files.insert(
+            ".canons/policy-chains.yaml".to_string(),
+            "\
+canon-policy-chain:
+  - allow: 'builtin:cli/**'
+  - deny: 'builtin:api-desgin/**'
+  - deny: 'builtin:*'
+"
+            .to_string(),
+        );
+        let set = WorkspacePolicySet::compile(&files).expect("valid syntax compiles");
+        let diags = set.unmatched_builtin_selectors();
+        assert_eq!(diags.len(), 2, "{diags:?}");
+        assert_eq!(diags[0].policy_path, ".canons/policy-chains.yaml");
+        assert_eq!(diags[0].rule_index, 1);
+        assert_eq!(diags[0].selector, "builtin:api-desgin/**");
+        assert!(
+            diags[0]
+                .message
+                .contains("Did you mean domain 'api-design'")
+        );
+        assert_eq!(diags[1].rule_index, 2);
+        assert_eq!(diags[1].selector, "builtin:*");
+        assert!(diags[1].message.contains("builtin:**"));
     }
 
     #[test]

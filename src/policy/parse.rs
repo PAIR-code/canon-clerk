@@ -14,6 +14,7 @@
 
 //! Fail-fast YAML schema parser and validator for `<scope>/.canons/policy-chains.yaml` (`SPEC.md` §7.2).
 
+use super::selector_diagnostics::{has_glob_meta, unknown_selector_prefix_error};
 use super::survey::{SURVEY_CONTEXT_CHAIN_KEY, parse_survey_context_chain};
 use super::{
     CompiledCanonPolicyRule, CompiledPolicyFile, PolicyAction, PolicyCanonSelector, PolicyError,
@@ -204,12 +205,12 @@ fn parse_canon_selector(
     }
 
     if let Some(rest) = trimmed.strip_prefix("builtin:") {
-        let glob = parse_selector_glob(path, idx, "builtin:", rest)?;
+        let glob = parse_selector_glob(path, idx, "builtin:", rest, true)?;
         return Ok(PolicyCanonSelector::Builtin(glob));
     }
 
     if let Some(rest) = trimmed.strip_prefix("parents:") {
-        let glob = parse_selector_glob(path, idx, "parents:", rest)?;
+        let glob = parse_selector_glob(path, idx, "parents:", rest, false)?;
         return Ok(PolicyCanonSelector::Parents(glob));
     }
 
@@ -222,7 +223,29 @@ fn parse_canon_selector(
         ));
     }
 
-    let glob = parse_selector_glob(path, idx, "", trimmed)?;
+    if trimmed.starts_with("inline:") {
+        return Err(invalid_policy(
+            path,
+            format!(
+                "`{CANON_POLICY_CHAIN_KEY}[{idx}]` selector `{trimmed}` uses `inline:`, which is CLI-only (`--canon-name`/`--canon-body`) and cannot be referenced in `.canons/policy-chains.yaml`. Valid prefixes are `builtin:` and `parents:` (or omit the prefix for local `.canons/` paths)."
+            ),
+        ));
+    }
+
+    if let Some((prefix, _rest)) = trimmed.split_once(':')
+        && !prefix.contains('/')
+        && !prefix.contains('\\')
+    {
+        return Err(unknown_selector_prefix_error(
+            path,
+            CANON_POLICY_CHAIN_KEY,
+            idx,
+            trimmed,
+            prefix,
+        ));
+    }
+
+    let glob = parse_selector_glob(path, idx, "", trimmed, false)?;
     Ok(PolicyCanonSelector::Local(glob))
 }
 
@@ -231,6 +254,7 @@ fn parse_selector_glob(
     idx: usize,
     prefix: &str,
     raw_pattern: &str,
+    reject_bare_domain: bool,
 ) -> Result<GlobPattern, PolicyError> {
     let trimmed = raw_pattern.trim();
     if trimmed.is_empty() {
@@ -253,6 +277,19 @@ fn parse_selector_glob(
             path,
             format!(
                 "`{CANON_POLICY_CHAIN_KEY}[{idx}]` selector `{prefix}{raw_pattern}` is empty after extension normalization."
+            ),
+        ));
+    }
+
+    if reject_bare_domain
+        && !has_glob_meta(stripped)
+        && !stripped.contains('/')
+        && !stripped.contains('\\')
+    {
+        return Err(invalid_policy(
+            path,
+            format!(
+                "`{CANON_POLICY_CHAIN_KEY}[{idx}]` selector `{prefix}{raw_pattern}` specifies a bare domain without `/` or glob wildcards and would match zero embedded canons (embedded canons use `<domain>/<stem>` paths). Use `{prefix}{stripped}/**` (or `{prefix}{stripped}/*`) instead."
             ),
         ));
     }

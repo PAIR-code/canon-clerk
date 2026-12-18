@@ -483,6 +483,57 @@ mod tests {
         }
 
         #[test]
+        fn test_policy_selector_hygiene_cli_exit_code_2_and_non_fatal_zero_match() {
+            let ws = TempDiscoverWorkspace::new("policy-selector-hygiene-cli");
+            let args = DiscoverArgs {
+                canons: CanonSelectionArgs {
+                    all_canons: true,
+                    ..CanonSelectionArgs::default()
+                },
+                ..DiscoverArgs::default()
+            };
+
+            for (raw_yaml, expected_substr) in [
+                (
+                    "canon-policy-chain:\n  - deny: \"builtins:cli/**\"\n",
+                    "Did you mean `builtin:`?",
+                ),
+                (
+                    "canon-policy-chain:\n  - deny: \"inline:foo\"\n",
+                    "CLI-only",
+                ),
+                (
+                    "canon-policy-chain:\n  - deny: \"builtin:cli\"\n",
+                    "builtin:cli/**",
+                ),
+            ] {
+                std::fs::write(ws.path().join(".canons/policy-chains.yaml"), raw_yaml)
+                    .expect("write policy file");
+                let mut stdin = Cursor::new(b"");
+                let mut stdout = Vec::new();
+                let err = run_discover_in_workspace(&args, &mut stdin, &mut stdout, ws.path())
+                    .expect_err("invalid selector must fail fast");
+                assert_eq!(err.exit_code(), 2);
+                assert!(
+                    err.to_string().contains(expected_substr),
+                    "error `{err}` missing `{expected_substr}`"
+                );
+            }
+
+            // Zero-match valid builtin selector must remain non-fatal (exit 0)
+            std::fs::write(
+                ws.path().join(".canons/policy-chains.yaml"),
+                "canon-policy-chain:\n  - deny: \"builtin:api-desgin/**\"\n",
+            )
+            .expect("write zero-match policy file");
+            let mut stdin = Cursor::new(b"");
+            let mut stdout = Vec::new();
+            let caseload = run_discover_in_workspace(&args, &mut stdin, &mut stdout, ws.path())
+                .expect("zero-match builtin selector must be non-fatal");
+            assert!(caseload.discovery.is_some());
+        }
+
+        #[test]
         fn test_validate_all_canons_respects_unconditional_policy_file() {
             let ws = TempDiscoverWorkspace::new("policy-validate-all-canons");
             std::fs::write(
