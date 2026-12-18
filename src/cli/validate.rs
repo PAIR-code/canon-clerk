@@ -911,5 +911,43 @@ survey-context-chain:
             assert!(out.contains("root-parents-selector-noop"), "{out}");
             assert!(out.contains("prefer-all-sentinel"), "{out}");
         }
+
+        #[test]
+        fn test_validate_reports_unmatched_builtin_selector_and_ignores_valid_under_no_builtins() {
+            let dir = TempDir::new("policy-chains-unmatched-builtin");
+            dir.write_file(
+                ".canons/items-must-hold.canon.md",
+                "Items MUST stay clean.\n",
+            );
+            dir.write_file(
+                ".canons/policy-chains.yaml",
+                "\
+canon-policy-chain:
+  - allow: \"builtin:cli/**\"
+  - deny: \"builtin:api-desgin/**\"
+",
+            );
+
+            let args = ValidateArgs {
+                canons: CanonSelectionArgs {
+                    all_canons: true,
+                    no_builtins: true,
+                    ..CanonSelectionArgs::default()
+                },
+                max_warnings: Some(0),
+                ..ValidateArgs::default()
+            };
+            let mut stdout = Vec::new();
+            let err = run_validate_hermetic(&args, &mut Cursor::new(b""), &mut stdout, dir.path())
+                .expect_err("unmatched builtin selector warning must trip --max-warnings 0");
+            assert_eq!(err.exit_code(), 1);
+
+            let out = String::from_utf8(stdout).expect("utf8");
+            // Only the typo'd selector warns; valid `builtin:cli/**` does not false-positive under `--no-builtins`.
+            assert!(out.contains("Warnings         : 1"), "{out}");
+            assert!(out.contains(".canons/policy-chains.yaml:3:"), "{out}");
+            assert!(out.contains("unmatched-builtin-selector"), "{out}");
+            assert!(out.contains("Did you mean domain 'api-design'"), "{out}");
+        }
     }
 }

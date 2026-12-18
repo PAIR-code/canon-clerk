@@ -30,7 +30,10 @@ use crate::caseload::{
     IntakeScope,
 };
 use crate::policy::{PolicyError, WorkspaceFileTypeRegistry, WorkspacePolicySet};
-use evaluate::{DiscoverEvalContext, evaluate_candidate_canon, warn_nested_workspace_configs};
+use evaluate::{
+    DiscoverEvalContext, evaluate_candidate_canon, warn_nested_workspace_configs,
+    warn_unmatched_builtin_selectors,
+};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::Path;
@@ -172,6 +175,7 @@ fn execute_discover_with_root(
     warn_nested_workspace_configs(&workspace.existing_files);
 
     let policy_set = WorkspacePolicySet::compile(&workspace.policy_files)?;
+    warn_unmatched_builtin_selectors(&policy_set);
     let policy_files = policy_set.policy_files().to_vec();
     let active_policy = options.canon_patterns.is_empty().then_some(&policy_set);
 

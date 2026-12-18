@@ -461,8 +461,11 @@ survey-context-chain:
   * Malformed YAML or a non-mapping root document.
   * Unrecognized top-level or rule keys, including clerk runtime credential/provider/budget keys (`providers`, `defaults`, `nodes`, `apiKey`, `reasoning_budget`, `max_file_chars`, `max_total_chars`, etc.).
   * Rule entries missing both `allow` and `deny`, or combining both `allow` and `deny` in the same entry.
+  * Unrecognized `<prefix>:` realm prefixes in `canon-policy-chain:` selectors (any `:` appearing before the first `/` or `\`, such as `builtins:`, `inline:`, `ext:`, or `tag:`/`inspect:` deferred prefixes), with actionable remediation listing valid prefixes (`builtin:`, `parents:`), noting `inline:` is CLI-only, and suggesting close prefix typos.
+  * Bare built-in realm domain selectors in `canon-policy-chain:` containing no `/` and no glob metacharacters (`*`, `?`, `[`, `{`)—such as `builtin:cli`—which structurally match zero `<domain>/<stem>` built-in canons, with remediation directing the author to `builtin:<domain>/**` (or `builtin:<domain>/*`).
   * Empty or syntactically invalid glob patterns in canon selectors, `exhibits:`, or `survey-context-chain:`.
   * Leading `/` absolute paths or directory traversal (`../`) in canon selectors, `exhibits:`, or `survey-context-chain:`.
+* **Zero-Match Built-In Selector Warnings:** When a syntactically valid `builtin:` selector in `canon-policy-chain:` matches zero canons in the active built-in `builtin:` catalog, implementations MUST NOT fail fast (preserving cross-version compatibility), and SHOULD emit a non-fatal diagnostic warning during `discover` and `validate` with actionable remediation (suggesting `builtin:**` for `builtin:*`, edit-distance domain suggestions plus the valid built-in domain list for unknown domains, and edit-distance stem suggestions when `<domain>` is valid).
 
 ### 7.3 Evaluation Semantics & Monorepo Cascading
 

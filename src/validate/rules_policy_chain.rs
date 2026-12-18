@@ -19,7 +19,8 @@ use crate::caseload::{AnnotationLevel, CodeAnnotation};
 use crate::discover::GlobPattern;
 use crate::policy::{
     CompiledCanonPolicyRule, CompiledPathPolicyRule, PathPolicySelector, PolicyCanonSelector,
-    PolicyFilePathKind, classify_policy_file_path, parse_policy_file,
+    PolicyFilePathKind, classify_policy_file_path, diagnose_unmatched_builtin_glob,
+    parse_policy_file,
 };
 
 const CANON_POLICY_CHAIN_KEY: &str = "canon-policy-chain";
@@ -92,6 +93,21 @@ fn lint_canon_policy_chain(
                     format_canon_selector(&rule.selector)
                 ),
                 title: Some("root-parents-selector-noop".to_string()),
+            });
+        }
+
+        if let PolicyCanonSelector::Builtin(glob) = &rule.selector
+            && let Some(message) = diagnose_unmatched_builtin_glob(glob)
+        {
+            out.push(CodeAnnotation {
+                path: path.to_string(),
+                start_line: line,
+                end_line: line,
+                start_column: Some(col),
+                end_column: Some(col),
+                annotation_level: AnnotationLevel::Warning,
+                message,
+                title: Some("unmatched-builtin-selector".to_string()),
             });
         }
 
@@ -429,5 +445,40 @@ survey-context-chain:
 ";
         let diags = lint_policy_file_source(".canons/policy-chains.yaml", yaml);
         assert!(diags.is_empty(), "{diags:?}");
+    }
+
+    #[test]
+    fn test_unmatched_builtin_selector_warnings_have_line_coords_and_suggestions() {
+        let yaml = "\
+canon-policy-chain:
+  - allow: \"builtin:cli/**\"
+  - deny: \"builtin:api-desgin/**\"
+  - deny: \"builtin:*\"
+  - deny: \"builtin:cli/boolean-cli-flags-must-use-positive-polarty\"
+";
+        let diags = lint_policy_file_source(".canons/policy-chains.yaml", yaml);
+        let unmatched: Vec<&CodeAnnotation> = diags
+            .iter()
+            .filter(|d| d.title.as_deref() == Some("unmatched-builtin-selector"))
+            .collect();
+        assert_eq!(unmatched.len(), 3, "{diags:?}");
+
+        assert_eq!(unmatched[0].start_line, 3);
+        assert!(
+            unmatched[0]
+                .message
+                .contains("Did you mean domain 'api-design'")
+        );
+        assert!(unmatched[0].message.contains("Available builtin domains:"));
+
+        assert_eq!(unmatched[1].start_line, 4);
+        assert!(unmatched[1].message.contains("builtin:**"));
+
+        assert_eq!(unmatched[2].start_line, 5);
+        assert!(
+            unmatched[2].message.contains(
+                "Did you mean 'builtin:cli/boolean-cli-flags-must-use-positive-polarity'"
+            )
+        );
     }
 }
