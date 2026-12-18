@@ -1,13 +1,14 @@
 ---
 trigger-policy-chain:
   - allow: "builtins/**/*.canon.md"
+  - allow: "extended/**/*.canon.md"
 inspect:
   - diff
 tags:
   - internal
   - repo-governance
 ---
-Built-in canons under `builtins/` (which lack the `internal` tag) MUST enforce reusable standards NOT limited to this specific project. They MUST be free from repository-specific paths, tooling, or internal assumptions.
+Embedded canons under `builtins/` and `extended/` (which lack the `internal` tag) MUST enforce reusable standards NOT limited to this specific project. They MUST be free from repository-specific paths, tooling, or internal assumptions.
 
 Rationale: Built-in canons are compiled into the binary as portable `builtin:*` rules for community adoption; contaminating them with project-specifics precludes reuse.
 
