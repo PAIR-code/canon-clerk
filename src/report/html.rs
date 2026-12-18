@@ -15,7 +15,8 @@
 //! Self-contained, zero-external-asset HTML report renderer (`canon-clerk report --format html`).
 
 use super::csp::build_report_csp;
-use super::html_sections::{write_matrix_card, write_trials_card};
+use super::html_sections::write_matrix_card;
+use super::html_trials::write_trials_card;
 use super::model::ReportModel;
 use super::svg_charts::{escape_xml, format_ms, render_score_sections};
 use super::svg_polarization_data::PolarizationStage;
