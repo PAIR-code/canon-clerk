@@ -27,6 +27,27 @@ pub(super) const C_FAIL: &str = "var(--error)";
 struct SankeyCol(usize);
 
 #[derive(Clone, Copy)]
+struct NodeIdx(usize);
+
+impl NodeIdx {
+    const fn to(self, dst: Self) -> Edge {
+        Edge { src: self, dst }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct SankeyColumns {
+    pub(super) has_corpus: bool,
+    pub(super) has_classify: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Edge {
+    src: NodeIdx,
+    dst: NodeIdx,
+}
+
+#[derive(Clone, Copy)]
 enum SankeyColor {
     Active,
     Warn,
@@ -133,18 +154,18 @@ fn resolve_vet_buckets(f: &FunnelCounts) -> VetSankeyBuckets {
     }
 }
 
-fn push_node(nodes: &mut Vec<SankeyNode>, node: SankeyNode) -> usize {
-    let idx = nodes.len();
+fn push_node(nodes: &mut Vec<SankeyNode>, node: SankeyNode) -> NodeIdx {
+    let idx = NodeIdx(nodes.len());
     nodes.push(node);
     idx
 }
 
-fn link(src: usize, dst: usize, val: usize, color: &'static str, tip: String) -> SankeyLink {
+fn link(edge: Edge, val: usize, color: SankeyColor, tip: String) -> SankeyLink {
     SankeyLink {
-        src,
-        dst,
+        src: edge.src.0,
+        dst: edge.dst.0,
         val,
-        color,
+        color: color.css(),
         tip,
     }
 }
@@ -153,12 +174,11 @@ fn push_leading_stage(
     nodes: &mut Vec<SankeyNode>,
     links: &mut Vec<SankeyLink>,
     model: &ReportModel,
-    has_corpus: bool,
-    has_classify: bool,
-) -> (usize, usize) {
+    cols: SankeyColumns,
+) -> (NodeIdx, SankeyCol) {
     let f = &model.funnel;
     let mut col = 0usize;
-    let idx_cand = if let Some(corpus) = f.corpus_count.filter(|&n| has_corpus && n > 0) {
+    let idx_cand = if let Some(corpus) = f.corpus_count.filter(|&n| cols.has_corpus && n > 0) {
         let ut = f
             .untriggered
             .unwrap_or_else(|| corpus.saturating_sub(f.candidates));
@@ -180,23 +200,21 @@ fn push_leading_stage(
             nodes,
             count_node(SankeyCol(col), ut, "un-triggered", SankeyColor::Muted),
         );
-        links.push(SankeyLink {
-            src: idx_corpus,
-            dst: cand,
-            val: f.candidates,
-            color: C_ACTIVE,
-            tip: format!(
+        links.push(link(
+            idx_corpus.to(cand),
+            f.candidates,
+            SankeyColor::Active,
+            format!(
                 "{} candidate canon(s) matched in discover (out of {corpus})",
                 f.candidates
             ),
-        });
-        links.push(SankeyLink {
-            src: idx_corpus,
-            dst: idx_ut,
-            val: ut,
-            color: C_MUTED,
-            tip: format!("{ut} canon(s) pruned deterministically in discover (0 tokens)"),
-        });
+        ));
+        links.push(link(
+            idx_corpus.to(idx_ut),
+            ut,
+            SankeyColor::Muted,
+            format!("{ut} canon(s) pruned deterministically in discover (0 tokens)"),
+        ));
         cand
     } else {
         push_node(
@@ -210,8 +228,8 @@ fn push_leading_stage(
         )
     };
 
-    if !has_classify {
-        return (idx_cand, col + 1);
+    if !cols.has_classify {
+        return (idx_cand, SankeyCol(col + 1));
     }
 
     col += 1;
@@ -226,113 +244,97 @@ fn push_leading_stage(
         count_node(SankeyCol(col), pruned, "pruned", SankeyColor::Muted),
     );
     let cls_thresh = model.thresholds.classify;
-    links.push(SankeyLink {
-        src: idx_cand,
-        dst: idx_fwd,
-        val: fwd,
-        color: C_ACTIVE,
-        tip: format!("{fwd} candidate(s) forwarded by classify (threshold {cls_thresh:.2})"),
-    });
-    links.push(SankeyLink {
-        src: idx_cand,
-        dst: idx_pruned,
-        val: pruned,
-        color: C_MUTED,
-        tip: format!(
+    links.push(link(
+        idx_cand.to(idx_fwd),
+        fwd,
+        SankeyColor::Active,
+        format!("{fwd} candidate(s) forwarded by classify (threshold {cls_thresh:.2})"),
+    ));
+    links.push(link(
+        idx_cand.to(idx_pruned),
+        pruned,
+        SankeyColor::Muted,
+        format!(
             "{pruned} candidate(s) pruned by semantic-class: rules (threshold {cls_thresh:.2})"
         ),
-    });
-    (idx_fwd, col + 1)
+    ));
+    (idx_fwd, SankeyCol(col + 1))
 }
 
 fn push_docket_admit_stage(
     nodes: &mut Vec<SankeyNode>,
     links: &mut Vec<SankeyLink>,
     model: &ReportModel,
-    docket_src: usize,
-    col: usize,
-) -> (usize, usize) {
+    docket_src: NodeIdx,
+    col: SankeyCol,
+) -> (NodeIdx, SankeyCol) {
     let f = &model.funnel;
     let idx_docketed = push_node(
         nodes,
-        count_node(SankeyCol(col), f.docketed, "docketed", SankeyColor::Active),
+        count_node(col, f.docketed, "docketed", SankeyColor::Active),
     );
     let idx_dismissed = push_node(
         nodes,
-        count_node(SankeyCol(col), f.dismissed, "dismissed", SankeyColor::Muted),
+        count_node(col, f.dismissed, "dismissed", SankeyColor::Muted),
     );
-    let adm_col = col + 1;
+    let adm_col = SankeyCol(col.0 + 1);
     let adm_sub = format!("{} exhibits", f.admitted_exhibits);
     let idx_admitted = push_node(
         nodes,
-        count_node(
-            SankeyCol(adm_col),
-            f.admitted_cases,
-            &adm_sub,
-            SankeyColor::Active,
-        ),
+        count_node(adm_col, f.admitted_cases, &adm_sub, SankeyColor::Active),
     );
     let idx_excluded = push_node(
         nodes,
-        count_node(
-            SankeyCol(adm_col),
-            f.excluded_cases,
-            "0 exhibits",
-            SankeyColor::Muted,
-        ),
+        count_node(adm_col, f.excluded_cases, "0 exhibits", SankeyColor::Muted),
     );
     let dk_thresh = model.thresholds.docket;
     links.extend([
         link(
-            docket_src,
-            idx_docketed,
+            docket_src.to(idx_docketed),
             f.docketed,
-            C_ACTIVE,
+            SankeyColor::Active,
             format!(
                 "{} case(s) opened in docket (>= {dk_thresh:.2})",
                 f.docketed
             ),
         ),
         link(
-            docket_src,
-            idx_dismissed,
+            docket_src.to(idx_dismissed),
             f.dismissed,
-            C_MUTED,
+            SankeyColor::Muted,
             format!(
                 "{} candidate(s) dismissed in docket (< {dk_thresh:.2})",
                 f.dismissed
             ),
         ),
         link(
-            idx_docketed,
-            idx_admitted,
+            idx_docketed.to(idx_admitted),
             f.admitted_cases,
-            C_ACTIVE,
+            SankeyColor::Active,
             format!(
                 "{} active case(s) with {} admitted exhibit(s)",
                 f.admitted_cases, f.admitted_exhibits
             ),
         ),
         link(
-            idx_docketed,
-            idx_excluded,
+            idx_docketed.to(idx_excluded),
             f.excluded_cases,
-            C_MUTED,
+            SankeyColor::Muted,
             format!(
                 "{} docketed case(s) excluded with 0 admitted exhibits",
                 f.excluded_cases
             ),
         ),
     ]);
-    (idx_admitted, adm_col + 1)
+    (idx_admitted, SankeyCol(adm_col.0 + 1))
 }
 
 fn push_vet_audit_stage(
     nodes: &mut Vec<SankeyNode>,
     links: &mut Vec<SankeyLink>,
     f: &FunnelCounts,
-    idx_admitted: usize,
-    vet_col: usize,
+    idx_admitted: NodeIdx,
+    vet_col: SankeyCol,
 ) {
     let vb = resolve_vet_buckets(f);
     let vet_specs = [
@@ -367,22 +369,33 @@ fn push_vet_audit_stage(
             "case(s) cleared in vet (de facto compliant: construct absent)",
         ),
     ];
-    let mut vet_idxs = [0usize; 5];
+    let mut vet_idxs = [NodeIdx(0); 5];
     for (slot, (val, sub, color, tip_suffix)) in vet_idxs.iter_mut().zip(vet_specs) {
-        *slot = push_node(nodes, count_node(SankeyCol(vet_col), val, sub, color));
+        *slot = push_node(nodes, count_node(vet_col, val, sub, color));
         links.push(link(
-            idx_admitted,
-            *slot,
+            idx_admitted.to(*slot),
             val,
-            color.css(),
+            color,
             format!("{val} {tip_suffix}"),
         ));
     }
-    let audit_col = vet_col + 1;
+    let audit_col = SankeyCol(vet_col.0 + 1);
+    push_audit_stage(nodes, links, f, &vb, vet_idxs[0], vet_idxs[1], audit_col);
+}
+
+fn push_audit_stage(
+    nodes: &mut Vec<SankeyNode>,
+    links: &mut Vec<SankeyLink>,
+    f: &FunnelCounts,
+    vb: &VetSankeyBuckets,
+    idx_insuff: NodeIdx,
+    idx_unver_exc: NodeIdx,
+    audit_col: SankeyCol,
+) {
     let idx_fail = push_node(
         nodes,
         sankey_node(
-            SankeyCol(audit_col),
+            audit_col,
             f.audit_failed,
             format!("{} FAIL", f.audit_failed),
             "violation",
@@ -392,7 +405,7 @@ fn push_vet_audit_stage(
     let idx_pass = push_node(
         nodes,
         sankey_node(
-            SankeyCol(audit_col),
+            audit_col,
             f.audit_passed,
             format!("{} PASS", f.audit_passed),
             "audited",
@@ -401,48 +414,39 @@ fn push_vet_audit_stage(
     );
     let audit_specs = [
         (
-            vet_idxs[0],
-            idx_fail,
+            idx_insuff.to(idx_fail),
             vb.insuff_failed,
-            C_FAIL,
+            SankeyColor::Fail,
             "insufficient-evidence trial(s) failed compliance",
         ),
         (
-            vet_idxs[0],
-            idx_pass,
+            idx_insuff.to(idx_pass),
             vb.insuff_passed,
-            C_PASS,
+            SankeyColor::Pass,
             "insufficient-evidence trial(s) passed compliance",
         ),
         (
-            vet_idxs[1],
-            idx_fail,
+            idx_unver_exc.to(idx_fail),
             vb.exc_failed,
-            C_FAIL,
+            SankeyColor::Fail,
             "unverified-exception trial(s) failed compliance",
         ),
         (
-            vet_idxs[1],
-            idx_pass,
+            idx_unver_exc.to(idx_pass),
             vb.exc_passed,
-            C_PASS,
+            SankeyColor::Pass,
             "unverified-exception trial(s) passed compliance",
         ),
     ];
-    for (src, dst, val, color, tip_suffix) in audit_specs {
-        links.push(link(src, dst, val, color, format!("{val} {tip_suffix}")));
+    for (edge, val, color, tip_suffix) in audit_specs {
+        links.push(link(edge, val, color, format!("{val} {tip_suffix}")));
     }
 }
 
-pub(super) fn build_sankey_graph(
-    model: &ReportModel,
-    has_corpus: bool,
-    has_classify: bool,
-) -> SankeyGraph {
+pub(super) fn build_sankey_graph(model: &ReportModel, cols: SankeyColumns) -> SankeyGraph {
     let mut nodes = Vec::with_capacity(16);
     let mut links = Vec::with_capacity(18);
-    let (docket_src, next_col) =
-        push_leading_stage(&mut nodes, &mut links, model, has_corpus, has_classify);
+    let (docket_src, next_col) = push_leading_stage(&mut nodes, &mut links, model, cols);
     let (idx_admitted, vet_col) =
         push_docket_admit_stage(&mut nodes, &mut links, model, docket_src, next_col);
     push_vet_audit_stage(&mut nodes, &mut links, &model.funnel, idx_admitted, vet_col);

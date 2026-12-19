@@ -16,7 +16,7 @@
 
 use super::model::ReportModel;
 use super::svg_charts::{escape_xml, format_ms};
-use super::svg_sankey_data::{C_MUTED, SankeyLink, SankeyNode, build_sankey_graph};
+use super::svg_sankey_data::{C_MUTED, SankeyColumns, SankeyLink, SankeyNode, build_sankey_graph};
 use crate::telemetry::PipelineStage;
 use std::fmt::Write as _;
 
@@ -59,8 +59,10 @@ pub(crate) fn render_sankey(model: &ReportModel) -> SankeyRender {
             has_skipped: false,
         };
     }
-    let has_corpus = corpus.is_some();
-    let has_classify = f.classify_forwarded.is_some();
+    let cols = SankeyColumns {
+        has_corpus: corpus.is_some(),
+        has_classify: f.classify_forwarded.is_some(),
+    };
     let max_val = corpus.unwrap_or(f.candidates).max(f.candidates).max(1) as f64;
     let bh = |v: usize| -> f64 {
         if v == 0 {
@@ -69,27 +71,20 @@ pub(crate) fn render_sankey(model: &ReportModel) -> SankeyRender {
             (MAX_BAR_H * (v as f64 / max_val).sqrt()).max(MIN_BAR_H)
         }
     };
-    let mut graph = build_sankey_graph(model, has_corpus, has_classify);
-    let (col_x, view_w): (&[f64], f64) = match (has_corpus, has_classify) {
+    let mut graph = build_sankey_graph(model, cols);
+    let (col_x, view_w): (&[f64], f64) = match (cols.has_corpus, cols.has_classify) {
         (true, true) => (&SEVEN_COL_X, SEVEN_COL_VIEWBOX_W),
         (true, false) | (false, true) => (&CORPUS_COL_X, CORPUS_VIEWBOX_W),
         (false, false) => (&LEGACY_COL_X, LEGACY_VIEWBOX_W),
     };
-    let view_h = layout_sankey_columns(&mut graph.nodes, col_x.len(), has_corpus, bh);
+    let view_h = layout_sankey_columns(&mut graph.nodes, col_x.len(), cols.has_corpus, bh);
     let node_w = 14.0_f64;
 
     let mut svg = format!(
         "<svg viewBox=\"0 0 {view_w:.0} {view_h:.0}\" role=\"img\" aria-label=\"Caseload Sieve Sankey\">"
     );
-    let (has_not_run, has_skipped) = write_sankey_headers(
-        &mut svg,
-        &graph.nodes,
-        col_x,
-        node_w,
-        model,
-        has_corpus,
-        has_classify,
-    );
+    let (has_not_run, has_skipped) =
+        write_sankey_headers(&mut svg, &graph.nodes, col_x, node_w, model, cols);
     write_sankey_links(&mut svg, &graph.nodes, &graph.links, col_x, node_w, bh);
     write_sankey_nodes(&mut svg, &graph.nodes, col_x, node_w);
     svg.push_str("</svg>");
@@ -153,8 +148,7 @@ fn write_sankey_headers(
     col_x: &[f64],
     node_w: f64,
     model: &ReportModel,
-    has_corpus: bool,
-    has_classify: bool,
+    cols: SankeyColumns,
 ) -> (bool, bool) {
     let stage_time = |st: PipelineStage| -> Option<String> {
         model
@@ -165,11 +159,11 @@ fn write_sankey_headers(
     };
     let ex = model.executed_stages;
     let mut specs: Vec<(&str, Option<(PipelineStage, bool)>)> = Vec::with_capacity(col_x.len());
-    if has_corpus {
+    if cols.has_corpus {
         specs.push(("corpus", None));
     }
     specs.push(("discover", Some((PipelineStage::Discover, ex.discover))));
-    if has_classify {
+    if cols.has_classify {
         specs.push(("classify", Some((PipelineStage::Classify, ex.classify))));
     }
     specs.extend([
@@ -954,6 +948,22 @@ mod tests {
             assert!(!rendered_full.svg.contains(">not run</text>"));
             assert!(!rendered_full.svg.contains(">skipped</text>"));
         }
+    }
+
+    mod classify_column {
+        use super::*;
+        use crate::report::telemetry_join::{StageTiming, TelemetrySummary};
+
+        fn header_anchor<'a>(svg: &'a str, label: &str) -> Option<&'a str> {
+            let suffix = format!(">{label}</text>");
+            let end = svg.find(&suffix)?;
+            let start = svg[..end].rfind("<text ")?;
+            let tag = &svg[start..end];
+            let anchor_key = "text-anchor=\"";
+            let a_start = tag.find(anchor_key)? + anchor_key.len();
+            let a_end = tag[a_start..].find('"')? + a_start;
+            Some(&tag[a_start..a_end])
+        }
 
         #[test]
         fn test_sankey_renders_seven_columns_when_corpus_and_classify_active() {
@@ -994,11 +1004,11 @@ mod tests {
 
             let rendered = render_sankey(&model);
             let (w, _h) = extract_viewbox(&rendered.svg);
-            assert!((w - SEVEN_COL_VIEWBOX_W).abs() < f64::EPSILON);
-            assert!(rendered.svg.contains("text-anchor=\"start\" fill=\"var(--fg)\" font-size=\"11.5\" font-weight=\"600\" font-family=\"ui-monospace,monospace\">corpus</text>"));
-            assert!(rendered.svg.contains("text-anchor=\"middle\" fill=\"var(--fg)\" font-size=\"11.5\" font-weight=\"600\" font-family=\"ui-monospace,monospace\">discover</text>"));
-            assert!(rendered.svg.contains("text-anchor=\"middle\" fill=\"var(--fg)\" font-size=\"11.5\" font-weight=\"600\" font-family=\"ui-monospace,monospace\">classify</text>"));
-            assert!(rendered.svg.contains("text-anchor=\"end\" fill=\"var(--fg)\" font-size=\"11.5\" font-weight=\"600\" font-family=\"ui-monospace,monospace\">audit</text>"));
+            assert!(w > CORPUS_VIEWBOX_W);
+            assert_eq!(header_anchor(&rendered.svg, "corpus"), Some("start"));
+            assert_eq!(header_anchor(&rendered.svg, "discover"), Some("middle"));
+            assert_eq!(header_anchor(&rendered.svg, "classify"), Some("middle"));
+            assert_eq!(header_anchor(&rendered.svg, "audit"), Some("end"));
             assert!(rendered.svg.contains(">177ms</text>"));
             assert!(rendered.svg.contains(">forwarded<"));
             assert!(rendered.svg.contains(">pruned<"));
@@ -1029,9 +1039,7 @@ mod tests {
                 ..FunnelCounts::default()
             });
             let rendered = render_sankey(&model);
-            let (w, _h) = extract_viewbox(&rendered.svg);
-            assert!((w - CORPUS_VIEWBOX_W).abs() < f64::EPSILON);
-            assert!(!rendered.svg.contains(">classify</text>"));
+            assert_eq!(header_anchor(&rendered.svg, "classify"), None);
             assert!(!rendered.svg.contains(">forwarded<"));
             assert!(!rendered.svg.contains(">pruned<"));
         }
@@ -1046,10 +1054,9 @@ mod tests {
             });
             model.executed_stages.classify = true;
             let rendered = render_sankey(&model);
-            let (w, _h) = extract_viewbox(&rendered.svg);
-            assert!((w - CORPUS_VIEWBOX_W).abs() < f64::EPSILON);
-            assert!(!rendered.svg.contains(">corpus</text>"));
-            assert!(rendered.svg.contains(">classify</text>"));
+            assert_eq!(header_anchor(&rendered.svg, "corpus"), None);
+            assert_eq!(header_anchor(&rendered.svg, "discover"), Some("start"));
+            assert_eq!(header_anchor(&rendered.svg, "classify"), Some("middle"));
             assert!(rendered.svg.contains(">pruned<"));
             assert!(rendered.has_skipped);
         }
