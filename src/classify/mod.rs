@@ -150,10 +150,12 @@ impl From<DiscoverError> for ClassifyError {
     }
 }
 
-fn validate_options(options: &ClassifyOptions) -> Result<f64, ClassifyError> {
+fn validate_options(
+    options: &ClassifyOptions,
+    catalog: &SemanticClassCatalog,
+) -> Result<f64, ClassifyError> {
     let threshold = normalize_classification_score(options.threshold)
         .map_err(|detail| ClassifyError::InvalidThreshold { detail })?;
-    let catalog = SemanticClassCatalog::embedded();
     for slug in &options.semantic_classes {
         let trimmed = slug.trim();
         if !catalog.contains(trimmed) {
@@ -196,8 +198,10 @@ fn build_exhibit_state(item: &ExhibitWorkItem, max_state_chars: usize) -> String
     state
 }
 
-fn build_noul_questions(slugs: &[String]) -> Result<BTreeMap<String, String>, ClassifyError> {
-    let catalog = SemanticClassCatalog::embedded();
+fn build_noul_questions(
+    slugs: &[String],
+    catalog: &SemanticClassCatalog,
+) -> Result<BTreeMap<String, String>, ClassifyError> {
     let mut questions = BTreeMap::new();
     for slug in slugs {
         let def = catalog
@@ -207,10 +211,11 @@ fn build_noul_questions(slugs: &[String]) -> Result<BTreeMap<String, String>, Cl
                 suggestion: catalog.suggest_slug(slug).map(str::to_string),
             })?;
         let prompt = format!(
-            "Question: {}\n\
-             - Answer YES when the file in `state` clearly matches `{slug}` ({}).\n\
+            "Question: Does the file in `state` clearly match `{slug}`?\n\
+             - `{slug}`: {}\n\
+             - Answer YES when the file clearly matches `{slug}`.\n\
              - Answer NO otherwise.",
-            def.hypothesis, def.description
+            def.description
         );
         questions.insert(slug.clone(), prompt);
     }
@@ -219,6 +224,7 @@ fn build_noul_questions(slugs: &[String]) -> Result<BTreeMap<String, String>, Cl
 
 fn score_missing_exhibits(
     options: &ClassifyOptions,
+    catalog: &SemanticClassCatalog,
     intake: &CaseloadIntake,
     workspace: &WorkspaceSnapshot,
     workspace_root: Option<&Path>,
@@ -259,7 +265,7 @@ fn score_missing_exhibits(
         provider,
         |_idx, item| {
             let state = build_exhibit_state(item, budget.max_state_chars);
-            let questions = build_noul_questions(&item.slugs)?;
+            let questions = build_noul_questions(&item.slugs, catalog)?;
             let req = DecisionRequest {
                 model_specifier: options.model.clone(),
                 state,
@@ -356,7 +362,33 @@ pub fn execute_classify(
     workspace_root: Option<&Path>,
     provider: &dyn StructuredModelProvider,
 ) -> Result<Caseload, ClassifyError> {
-    let threshold = validate_options(options)?;
+    execute_classify_with_catalog(
+        options,
+        SemanticClassCatalog::embedded(),
+        caseload,
+        workspace,
+        workspace_root,
+        provider,
+    )
+}
+
+/// Executes the `classify` stage against an explicit [`SemanticClassCatalog`] (enabling
+/// out-of-band calibration sweeps over candidate `semantic-classes.yaml` catalogs).
+///
+/// # Errors
+///
+/// Returns [`ClassifyError`] on invalid options, missing `.intake`, standalone target file
+/// discovery/materialization failures ([`ClassifyError::Discovery`]), generative model
+/// misconfiguration, or provider failures.
+pub fn execute_classify_with_catalog(
+    options: &ClassifyOptions,
+    catalog: &SemanticClassCatalog,
+    caseload: Caseload,
+    workspace: &WorkspaceSnapshot,
+    workspace_root: Option<&Path>,
+    provider: &dyn StructuredModelProvider,
+) -> Result<Caseload, ClassifyError> {
+    let threshold = validate_options(options, catalog)?;
     let Some(intake) = caseload.intake.clone() else {
         return Err(ClassifyError::MissingIntake);
     };
@@ -376,6 +408,7 @@ pub fn execute_classify(
         let missing = compute_missing(&demanded, &merged_scores);
         let newly_scored = score_missing_exhibits(
             options,
+            catalog,
             &intake,
             workspace,
             workspace_root,
@@ -404,13 +437,10 @@ pub fn execute_classify(
         return Ok(caseload.with_classification(classification));
     }
 
-    // Standalone mode: score materialized target files across full built-in vocabulary (or filtered slugs).
+    // Standalone mode: score materialized target files across full catalog vocabulary (or filtered slugs).
     let target_files = materialize_target_files(&intake, workspace)?;
     let slugs: Vec<String> = if options.semantic_classes.is_empty() {
-        SemanticClassCatalog::embedded()
-            .slugs()
-            .map(str::to_string)
-            .collect()
+        catalog.slugs().map(str::to_string).collect()
     } else {
         let dedup: BTreeSet<String> = options
             .semantic_classes
@@ -432,6 +462,7 @@ pub fn execute_classify(
     let missing = compute_missing(&demanded, &merged_scores);
     let newly_scored = score_missing_exhibits(
         options,
+        catalog,
         &intake,
         workspace,
         workspace_root,
