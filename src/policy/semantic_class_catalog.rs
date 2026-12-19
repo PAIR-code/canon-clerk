@@ -350,40 +350,48 @@ pub(super) fn parse_optional_semantic_classes(
 mod tests {
     use super::*;
 
-    #[test]
-    fn embedded_catalog_loads_all_nine_initial_slugs() {
-        let cat = SemanticClassCatalog::embedded();
-        let expected = [
-            "audience:ai",
-            "audience:human",
-            "diataxis:explanation",
-            "diataxis:how-to",
-            "diataxis:reference",
-            "diataxis:tutorial",
-            "doc:adr",
-            "doc:rfc",
-            "doc:spec",
-        ];
-        let actual: Vec<&str> = cat.slugs().collect();
-        assert_eq!(actual, expected);
-        for slug in expected {
-            let def = cat.get(slug).expect("slug must exist");
-            assert!(!def.description.is_empty());
-            assert!(!def.hypothesis.is_empty());
+    mod embedded_catalog {
+        use super::*;
+
+        #[test]
+        fn embedded_catalog_loads_all_nine_initial_slugs() {
+            let cat = SemanticClassCatalog::embedded();
+            let expected = [
+                "audience:ai",
+                "audience:human",
+                "diataxis:explanation",
+                "diataxis:how-to",
+                "diataxis:reference",
+                "diataxis:tutorial",
+                "doc:adr",
+                "doc:rfc",
+                "doc:spec",
+            ];
+            let actual: Vec<&str> = cat.slugs().collect();
+            assert_eq!(actual, expected);
+            for slug in expected {
+                let def = cat.get(slug).expect("slug must exist");
+                assert!(!def.description.is_empty());
+                assert!(!def.hypothesis.is_empty());
+            }
         }
     }
 
-    #[test]
-    fn embedded_catalog_suggests_aliases_and_typos() {
-        let cat = SemanticClassCatalog::embedded();
-        assert_eq!(cat.suggest_slug("tutorial"), Some("diataxis:tutorial"));
-        assert_eq!(cat.suggest_slug("adr"), Some("doc:adr"));
-        assert_eq!(cat.suggest_slug("readership:ai"), Some("audience:ai"));
-        assert_eq!(cat.suggest_slug("DIATAXIS:HOW-TO"), Some("diataxis:how-to"));
-        assert_eq!(
-            cat.suggest_slug("diataxis:tutorail"),
-            Some("diataxis:tutorial")
-        );
-        assert_eq!(cat.suggest_slug("completely-unrelated-xyz"), None);
+    mod slug_suggestions {
+        use super::*;
+
+        #[test]
+        fn embedded_catalog_suggests_aliases_and_typos() {
+            let cat = SemanticClassCatalog::embedded();
+            assert_eq!(cat.suggest_slug("tutorial"), Some("diataxis:tutorial"));
+            assert_eq!(cat.suggest_slug("adr"), Some("doc:adr"));
+            assert_eq!(cat.suggest_slug("readership:ai"), Some("audience:ai"));
+            assert_eq!(cat.suggest_slug("DIATAXIS:HOW-TO"), Some("diataxis:how-to"));
+            assert_eq!(
+                cat.suggest_slug("diataxis:tutorail"),
+                Some("diataxis:tutorial")
+            );
+            assert_eq!(cat.suggest_slug("completely-unrelated-xyz"), None);
+        }
     }
 }

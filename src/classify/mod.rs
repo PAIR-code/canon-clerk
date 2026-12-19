@@ -182,12 +182,18 @@ fn truncate_to_chars(text: &str, max_chars: usize) -> String {
     out
 }
 
-fn build_exhibit_state(file_path: &str, content: &str, max_state_chars: usize) -> String {
+struct ExhibitWorkItem {
+    file_path: String,
+    slugs: Vec<String>,
+    content: String,
+}
+
+fn build_exhibit_state(item: &ExhibitWorkItem, max_state_chars: usize) -> String {
     let mut state = String::new();
-    let _ = writeln!(state, "File Path: {file_path}\n");
+    let _ = writeln!(state, "File Path: {}\n", item.file_path);
     state.push_str("File Content:\n");
     let remaining = max_state_chars.saturating_sub(state.chars().count());
-    state.push_str(&truncate_to_chars(content, remaining));
+    state.push_str(&truncate_to_chars(&item.content, remaining));
     state
 }
 
@@ -230,7 +236,7 @@ fn score_missing_exhibits(
     }
 
     let budget = DecisionBudgetProfile::for_model(&options.model);
-    let mut work_items: Vec<(String, Vec<String>, String)> = Vec::new();
+    let mut work_items: Vec<ExhibitWorkItem> = Vec::new();
     for (file_path, slugs) in missing {
         if slugs.is_empty() {
             continue;
@@ -241,26 +247,30 @@ fn score_missing_exhibits(
             // Non-scannable (deleted, binary, missing): fail closed without invoking model.
             continue;
         };
-        work_items.push((file_path.clone(), slugs.clone(), content));
+        work_items.push(ExhibitWorkItem {
+            file_path: file_path.clone(),
+            slugs: slugs.clone(),
+            content,
+        });
     }
 
     let results: Vec<(String, BTreeMap<String, f64>)> = execute_bounded_stage_work(
         &work_items,
         options.concurrency.get(),
         provider,
-        |_idx, (file_path, slugs, content)| {
-            let state = build_exhibit_state(file_path, content, budget.max_state_chars);
-            let questions = build_noul_questions(slugs)?;
+        |_idx, item| {
+            let state = build_exhibit_state(item, budget.max_state_chars);
+            let questions = build_noul_questions(&item.slugs)?;
             let req = DecisionRequest {
                 model_specifier: options.model.clone(),
                 state,
                 questions,
                 timeout: options.timeout,
-                call_label: Some(format!("classify {file_path}")),
+                call_label: Some(format!("classify {}", item.file_path)),
             };
             let resp = provider.evaluate_decisions(&req)?;
             let mut exhibit_scores = BTreeMap::new();
-            for slug in slugs {
+            for slug in &item.slugs {
                 let raw = resp
                     .scores
                     .get(slug)
@@ -270,7 +280,10 @@ fn score_missing_exhibits(
                 let normalized = normalize_classification_score(raw).unwrap_or(0.0);
                 exhibit_scores.insert(slug.clone(), normalized);
             }
-            Ok::<_, ClassifyError>(((file_path.clone(), exhibit_scores), file_path.clone()))
+            Ok::<_, ClassifyError>((
+                (item.file_path.clone(), exhibit_scores),
+                item.file_path.clone(),
+            ))
         },
     )?;
 
