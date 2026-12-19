@@ -39,8 +39,7 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 use std::time::Duration;
 
-/// Default semantic classification threshold in `[0.0, 1.0]` (`docs/architecture/nodes/classify.md` §3).
-pub const DEFAULT_CLASSIFY_THRESHOLD: f64 = 0.5;
+pub use crate::caseload::DEFAULT_CLASSIFY_THRESHOLD;
 
 /// Default maximum concurrent per-exhibit `classify` calls on cloud profiles.
 pub const DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS: usize = 4;

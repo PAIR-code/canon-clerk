@@ -32,7 +32,9 @@ mod vetting_types;
 pub use apprisal::{
     ApprisalStatus, CanonApprisalAssessment, CaseloadApprisal, normalize_unit_score,
 };
-pub use classification::{CaseloadClassification, normalize_classification_score};
+pub use classification::{
+    CaseloadClassification, DEFAULT_CLASSIFY_THRESHOLD, normalize_classification_score,
+};
 pub use config::{
     CaseloadConfig, DEFAULT_AUDIT_THINKING_LEVEL, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
     DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_LOCAL_DISCRIMINATOR_MODEL,

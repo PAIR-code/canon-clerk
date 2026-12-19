@@ -18,6 +18,9 @@ use super::discovery::ActiveExhibits;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 
+/// Default semantic classification threshold in `[0.0, 1.0]` (`docs/architecture/nodes/classify.md` §3).
+pub const DEFAULT_CLASSIFY_THRESHOLD: f64 = 0.5;
+
 /// Validates that a semantic classification score or threshold is finite and within `[0.0, 1.0]`,
 /// normalizing `-0.0` to `0.0`.
 ///
@@ -91,11 +94,12 @@ impl CaseloadClassification {
     /// Constructs a standalone classification record with raw per-exhibit scores and threshold.
     ///
     /// `threshold` must be finite and within `[0.0, 1.0]` (`-0.0` normalizes to `0.0`);
-    /// non-finite or out-of-range values fall back to `0.5`.
+    /// non-finite or out-of-range values fall back to [`DEFAULT_CLASSIFY_THRESHOLD`].
     #[must_use]
     pub fn standalone(threshold: f64, scores: BTreeMap<String, BTreeMap<String, f64>>) -> Self {
         Self {
-            threshold: normalize_classification_score(threshold).unwrap_or(0.5),
+            threshold: normalize_classification_score(threshold)
+                .unwrap_or(DEFAULT_CLASSIFY_THRESHOLD),
             scores,
             candidate_canons: None,
             active_exhibits: None,
