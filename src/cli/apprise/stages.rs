@@ -198,26 +198,29 @@ fn resolve_apprise_screen(
         .config
         .as_ref()
         .and_then(|c| c.model_for(HeuristicNode::Screen))
-        .unwrap_or_default()
+        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL)
         .to_string();
     let screen_timeout_ms =
         args.transport
             .resolve_timeout_ms_for_model(env, stored, &screen_model)?;
     let screen_opts = ScreenOptions {
+        model: screen_model,
         threshold: screen_threshold,
         timeout: std::time::Duration::from_millis(screen_timeout_ms),
     };
+    let active_provider: &dyn crate::provider::StructuredModelProvider = match backend {
+        ClosureBackend::Hermetic { provider, .. } => *provider,
+        ClosureBackend::LiveDisk { .. } => live_provider.ok_or_else(|| {
+            CliError::usage(
+                "Cannot execute `screen` without a resolved live provider.\n  \
+                 Hint: Run `canon-clerk configure` first or pass `--provider <slug>` / `--screen-model <PROVIDER:MODEL>`.",
+            )
+        })?,
+    };
     let out = telemetry
-        .run_stage(PipelineStage::Screen, |scope| match backend {
-            ClosureBackend::Hermetic { provider, .. } => {
-                let instrumented = scope.instrument_provider(*provider);
-                execute_screen(&screen_opts, configured, &instrumented)
-            }
-            ClosureBackend::LiveDisk { .. } => {
-                let active = live_provider.ok_or(crate::screen::ScreenError::MissingConfig)?;
-                let instrumented = scope.instrument_provider(active);
-                execute_screen(&screen_opts, configured, &instrumented)
-            }
+        .run_stage(PipelineStage::Screen, |scope| {
+            let instrumented = scope.instrument_provider(active_provider);
+            execute_screen(&screen_opts, configured, &instrumented)
         })
         .map_err(map_screen_error)?;
     let disp = out
@@ -375,28 +378,31 @@ fn run_apprise_stage(
 ) -> Result<Caseload, CliError> {
     let apprise_model = cfg_snapshot
         .model_for(HeuristicNode::Apprise)
-        .unwrap_or_default();
+        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
     let timeout_ms = args
         .transport
         .resolve_timeout_ms_for_model(env, stored, apprise_model)?;
     let apprise_opts = AppriseOptions {
+        model: apprise_model.to_string(),
         threshold,
         timeout_ms,
         max_canons_per_call: tuning.max_canons_per_call,
         max_concurrent_calls: tuning.max_concurrent_calls,
     };
+    let active_provider: &dyn crate::provider::StructuredModelProvider = match backend {
+        ClosureBackend::Hermetic { provider, .. } => *provider,
+        ClosureBackend::LiveDisk { .. } => live_provider.ok_or_else(|| {
+            CliError::usage(
+                "Cannot execute `apprise` screening without a resolved live provider.\n  \
+                 Hint: Run `canon-clerk configure` first or invoke `canon-clerk apprise` directly to resolve configuration JIT.",
+            )
+        })?,
+    };
 
     telemetry
-        .run_stage(PipelineStage::Apprise, |scope| match backend {
-            ClosureBackend::Hermetic { provider, .. } => {
-                let instrumented = scope.instrument_provider(*provider);
-                execute_apprise(&apprise_opts, screened, snapshot, &instrumented)
-            }
-            ClosureBackend::LiveDisk { .. } => {
-                let active = live_provider.ok_or(crate::apprise::AppriseError::MissingConfig)?;
-                let instrumented = scope.instrument_provider(active);
-                execute_apprise(&apprise_opts, screened, snapshot, &instrumented)
-            }
+        .run_stage(PipelineStage::Apprise, |scope| {
+            let instrumented = scope.instrument_provider(active_provider);
+            execute_apprise(&apprise_opts, screened, snapshot, &instrumented)
         })
         .map_err(|err| CliError::usage(err.to_string()))
 }

@@ -21,7 +21,7 @@ use super::{AdmitError, AdmitOptions, DEFAULT_ADMIT_MAX_CONCURRENT_CALLS};
 use crate::canon::Canon;
 use crate::caseload::{
     AdmissibilityStatus, Caseload, CaseloadDiscovery, CaseloadEvidence, CaseloadIntake,
-    ExhibitAssessment, ExhibitChunkAssessment, HeuristicNode, normalize_admissibility_score,
+    ExhibitAssessment, ExhibitChunkAssessment, normalize_admissibility_score,
 };
 use crate::concurrency::execute_bounded_stage_work;
 use crate::discover::WorkspaceSnapshot;
@@ -99,12 +99,7 @@ pub(super) fn execute_admit_decisions(
         .discovery
         .as_ref()
         .ok_or(AdmitError::MissingDiscovery)?;
-    let admit_model = caseload
-        .config
-        .as_ref()
-        .and_then(|c| c.model_for(HeuristicNode::Admit))
-        .ok_or(AdmitError::MissingConfig)?
-        .to_string();
+    let admit_model = options.model.clone();
 
     let mut unique_exhibits = BTreeSet::new();
     for (_, _, candidate_exhibits) in &non_empty_cases {
@@ -484,9 +479,8 @@ mod tests {
     use crate::admit::execute_admit;
     use crate::canon::ParseCanonOptions;
     use crate::caseload::{
-        CanonDocketAssessment, CaseloadConfig, CaseloadDocket, CaseloadValidation,
-        ColorabilityStatus, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-        DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode,
+        CanonDocketAssessment, CaseloadDocket, CaseloadValidation, ColorabilityStatus,
+        DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode,
     };
     use crate::provider::{GenerationRequest, GenerationResponse, TokenUsage};
 
@@ -553,12 +547,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default().with_node_model(
-                        HeuristicNode::Admit,
-                        DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL,
-                    ),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -568,8 +556,16 @@ mod tests {
                     },
                 )])));
 
-            let out = execute_admit(&AdmitOptions::default(), caseload, &ws, &StubAdmitDecisions)
-                .expect("admit decision screening");
+            let out = execute_admit(
+                &AdmitOptions {
+                    model: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
+                    ..AdmitOptions::default()
+                },
+                caseload,
+                &ws,
+                &StubAdmitDecisions,
+            )
+            .expect("admit decision screening");
             let evidence = out.evidence.expect("evidence populated");
             assert_eq!(evidence.active_cases, vec![canon_ref.to_string()]);
             let items = &evidence.exhibits[canon_ref];
@@ -628,7 +624,7 @@ mod tests {
                 files.push(p);
             }
 
-            let make_caseload = |model: &str| {
+            let make_caseload = || {
                 Caseload::new()
                     .with_intake(CaseloadIntake {
                         target_paths: files.clone(),
@@ -641,9 +637,6 @@ mod tests {
                         ..CaseloadDiscovery::default()
                     })
                     .with_validation(CaseloadValidation::default())
-                    .with_config(
-                        CaseloadConfig::default().with_node_model(HeuristicNode::Admit, model),
-                    )
                     .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                         canon_ref.to_string(),
                         CanonDocketAssessment {
@@ -658,8 +651,11 @@ mod tests {
                 batch_sizes: Mutex::new(Vec::new()),
             };
             execute_admit(
-                &AdmitOptions::default(),
-                make_caseload(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
+                &AdmitOptions {
+                    model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
+                    ..AdmitOptions::default()
+                },
+                make_caseload(),
                 &ws,
                 &gemini_probe,
             )
@@ -670,8 +666,11 @@ mod tests {
                 batch_sizes: Mutex::new(Vec::new()),
             };
             execute_admit(
-                &AdmitOptions::default(),
-                make_caseload(DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL),
+                &AdmitOptions {
+                    model: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
+                    ..AdmitOptions::default()
+                },
+                make_caseload(),
                 &ws,
                 &jev_probe,
             )
@@ -801,10 +800,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -907,10 +902,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -1005,10 +996,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {

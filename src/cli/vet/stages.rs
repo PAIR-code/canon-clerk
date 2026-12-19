@@ -340,14 +340,15 @@ fn build_vet_cascade_stage_opts(
 ) -> (DocketOptions, AdmitOptions, VetOptions) {
     let docket_model = cfg_snapshot
         .model_for(HeuristicNode::Docket)
-        .unwrap_or_default();
+        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
     let admit_model = cfg_snapshot
         .model_for(HeuristicNode::Admit)
-        .unwrap_or_default();
+        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
     let vet_model = cfg_snapshot
         .model_for(HeuristicNode::Vet)
-        .unwrap_or_default();
+        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
     let docket_opts = DocketOptions {
+        model: docket_model.to_string(),
         threshold: inputs.thresholds.docket_threshold,
         timeout_ms: inputs
             .explicit_timeout_ms
@@ -356,6 +357,7 @@ fn build_vet_cascade_stage_opts(
         max_concurrent_calls: inputs.docket_concurrency,
     };
     let admit_opts = AdmitOptions {
+        model: admit_model.to_string(),
         threshold: inputs.thresholds.admit_threshold,
         timeout_ms: inputs
             .explicit_timeout_ms
@@ -364,6 +366,7 @@ fn build_vet_cascade_stage_opts(
         diff_head_lines: inputs.diff_head_lines,
     };
     let vet_opts = VetOptions {
+        model: vet_model.to_string(),
         threshold: inputs.thresholds.vet_threshold,
         timeout_ms: inputs
             .explicit_timeout_ms

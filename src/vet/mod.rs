@@ -23,8 +23,7 @@ use crate::canon::Canon;
 use crate::caseload::{
     Caseload, CaseloadDiscovery, CaseloadIntake, CaseloadVetting,
     DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_LOCAL_DISCRIMINATOR_MODEL,
-    DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, ExhibitAssessment, HeuristicNode,
-    normalize_vetting_score,
+    DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, ExhibitAssessment, normalize_vetting_score,
 };
 use crate::configure::is_discriminative_model;
 use crate::discover::WorkspaceSnapshot;
@@ -60,6 +59,8 @@ pub const ENV_VET_CONCURRENCY: &str = "CANON_CLERK_VET_CONCURRENCY";
 /// Domain input parameters for executing the `vet` pipeline stage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VetOptions {
+    /// Resolved discriminative `<provider>:<model>` specifier for `vet` (defaults to [`DEFAULT_GOOGLE_DISCRIMINATOR_MODEL`]).
+    pub model: String,
     /// Prima facie direct-compliance score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_THRESHOLD`]).
     pub threshold: f64,
     /// Discriminative exception-claim escalation threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_EXCEPTION_THRESHOLD`]).
@@ -79,6 +80,7 @@ pub struct VetOptions {
 impl Default for VetOptions {
     fn default() -> Self {
         Self {
+            model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
             threshold: DEFAULT_VET_THRESHOLD,
             exception_threshold: DEFAULT_VET_EXCEPTION_THRESHOLD,
             construct_present_threshold: DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD,
@@ -105,8 +107,6 @@ pub enum VetError {
     ValidationFailed,
     /// Direct prerequisite `.evidence` namespace is missing from the incoming `Caseload`.
     MissingEvidence,
-    /// Prerequisite `.config` namespace is missing when active cases require vetting.
-    MissingConfig,
     /// A generative model was configured on `vet` instead of a discriminative `Noul` model.
     UnsupportedGenerativeModel { specifier: String },
     /// An active canon listed in `.evidence.active_cases` is absent from the workspace snapshot.
@@ -150,11 +150,6 @@ impl fmt::Display for VetError {
                 f,
                 "Prima facie compliance vetting (`vet`) requires a resolved `.evidence` namespace from `admit`.\n  \
                  Hint: Run `canon-clerk admit` first or invoke `canon-clerk vet` directly to execute screening upstream."
-            ),
-            Self::MissingConfig => write!(
-                f,
-                "Cannot execute `vet` without a resolved `.config` namespace on the Caseload.\n  \
-                 Hint: Run `canon-clerk configure` first or invoke `canon-clerk vet` directly to resolve configuration JIT."
             ),
             Self::UnsupportedGenerativeModel { specifier } => write!(
                 f,
@@ -292,19 +287,14 @@ pub fn execute_vet(
         )));
     }
 
-    let node_cfg = caseload
-        .config
-        .as_ref()
-        .and_then(|c| c.node(HeuristicNode::Vet))
-        .ok_or(VetError::MissingConfig)?;
-    if !is_discriminative_model(&node_cfg.model) {
+    if !is_discriminative_model(&options.model) {
         return Err(VetError::UnsupportedGenerativeModel {
-            specifier: node_cfg.model.clone(),
+            specifier: options.model.clone(),
         });
     }
     let prepared_cases = prepare_vetting_cases(
         active_entries,
-        &node_cfg.model,
+        &options.model,
         intake,
         discovery,
         workspace,
@@ -312,13 +302,13 @@ pub fn execute_vet(
     );
 
     let concurrency_limit = options.max_concurrent_calls.unwrap_or_else(|| {
-        default_concurrency_for_model(&node_cfg.model, DEFAULT_VET_MAX_CONCURRENT_CALLS)
+        default_concurrency_for_model(&options.model, DEFAULT_VET_MAX_CONCURRENT_CALLS)
     });
 
     let cases = decision::execute_discriminative_vetting(
         &prepared_cases,
         &decision::DiscriminativeVetParams {
-            vet_model: &node_cfg.model,
+            vet_model: &options.model,
             threshold: thresholds.threshold,
             exception_threshold: thresholds.exception_threshold,
             construct_present_threshold: thresholds.construct_present_threshold,
@@ -371,11 +361,10 @@ mod tests {
     use super::*;
     use crate::canon::ParseCanonOptions;
     use crate::caseload::{
-        AdmissibilityStatus, CanonDocketAssessment, CaseloadConfig, CaseloadDiscovery,
-        CaseloadDocket, CaseloadEvidence, CaseloadIntake, CaseloadValidation, ColorabilityStatus,
-        DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
-        DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode, ExhibitAssessment, FileArtifact,
-        FileChangeStatus, VettingStatus,
+        AdmissibilityStatus, CanonDocketAssessment, CaseloadDiscovery, CaseloadDocket,
+        CaseloadEvidence, CaseloadIntake, CaseloadValidation, ColorabilityStatus,
+        DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode,
+        ExhibitAssessment, FileArtifact, FileChangeStatus, VettingStatus,
     };
     use crate::provider::{
         DecisionRequest, DecisionResponse, GenerationRequest, GenerationResponse, TokenUsage,
@@ -494,7 +483,7 @@ mod tests {
         }
     }
 
-    fn sample_fixture(vet_model: &str) -> (WorkspaceSnapshot, Caseload) {
+    fn sample_fixture() -> (WorkspaceSnapshot, Caseload) {
         let clean_ref = ".canons/cli/clean-rule.md";
         let contested_ref = ".canons/cli/contested-rule.md";
         let ws = WorkspaceSnapshot::new()
@@ -560,7 +549,6 @@ mod tests {
                 ..CaseloadDiscovery::default()
             })
             .with_validation(CaseloadValidation::default())
-            .with_config(CaseloadConfig::default().with_node_model(HeuristicNode::Vet, vet_model))
             .with_docket(CaseloadDocket::from_cases(docket_cases))
             .with_evidence(CaseloadEvidence::from_exhibits(exhibits));
         (ws, caseload)
@@ -571,8 +559,7 @@ mod tests {
 
         #[test]
         fn test_empty_evidence_short_circuits_without_config_or_provider_calls() {
-            let (ws, mut caseload) = sample_fixture(DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL);
-            caseload.config = None;
+            let (ws, mut caseload) = sample_fixture();
             caseload.evidence = Some(CaseloadEvidence::default());
             let provider = MockVetProvider::empty();
 
@@ -586,7 +573,7 @@ mod tests {
 
         #[test]
         fn test_validates_options_prerequisites_and_fast_forwards_populated_vetting() {
-            let (ws, _) = sample_fixture(DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL);
+            let (ws, _) = sample_fixture();
             let provider = MockVetProvider::empty();
             assert!(matches!(
                 execute_vet(
@@ -630,7 +617,7 @@ mod tests {
 
         #[test]
         fn test_discriminative_jev_vetting_partitions_vetted_and_contested_at_080() {
-            let (ws, caseload) = sample_fixture(DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL);
+            let (ws, caseload) = sample_fixture();
             let mut provider = MockVetProvider::empty();
             provider
                 .decision_scores
@@ -641,6 +628,7 @@ mod tests {
 
             let out = execute_vet(
                 &VetOptions {
+                    model: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
                     max_concurrent_calls: Some(2),
                     ..VetOptions::default()
                 },
@@ -736,10 +724,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Vet, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -764,13 +748,12 @@ mod tests {
             clean_provider
                 .decision_scores
                 .insert("SLICE_VIOLATION_MARKER".to_string(), 0.88);
-            let vetted_out = execute_vet(
-                &VetOptions::default(),
-                caseload.clone(),
-                &ws,
-                &clean_provider,
-            )
-            .expect("multi-slice clean vet");
+            let jev_opts = VetOptions {
+                model: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
+                ..VetOptions::default()
+            };
+            let vetted_out = execute_vet(&jev_opts, caseload.clone(), &ws, &clean_provider)
+                .expect("multi-slice clean vet");
             let reqs = clean_provider.decision_requests.lock().unwrap();
             assert!(reqs.len() >= 2, "expected multiple context-budgeted slices");
             assert!(
@@ -791,13 +774,8 @@ mod tests {
             failing_provider
                 .decision_scores
                 .insert("SLICE_VIOLATION_MARKER".to_string(), 0.22);
-            let contested_out = execute_vet(
-                &VetOptions::default(),
-                caseload.clone(),
-                &ws,
-                &failing_provider,
-            )
-            .expect("multi-slice contested vet");
+            let contested_out = execute_vet(&jev_opts, caseload.clone(), &ws, &failing_provider)
+                .expect("multi-slice contested vet");
             let contested_assessment = &contested_out.vetting.unwrap().cases[canon_ref];
             assert_eq!(
                 contested_assessment.vetting_status,
@@ -823,9 +801,8 @@ mod tests {
             all_failing_provider
                 .decision_scores
                 .insert("PINNED_README_DIFF_SENTINEL".to_string(), 0.15);
-            let all_failed_out =
-                execute_vet(&VetOptions::default(), caseload, &ws, &all_failing_provider)
-                    .expect("all slices contested vet");
+            let all_failed_out = execute_vet(&jev_opts, caseload, &ws, &all_failing_provider)
+                .expect("all slices contested vet");
             let all_failed_assessment = &all_failed_out.vetting.unwrap().cases[canon_ref];
             assert_eq!(
                 all_failed_assessment.vetting_status,
@@ -839,12 +816,20 @@ mod tests {
 
         #[test]
         fn test_max_tokens_exceeded_binds_case_over_as_contested_without_aborting_siblings() {
-            let (ws, caseload) = sample_fixture(DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL);
+            let (ws, caseload) = sample_fixture();
             let mut provider = MockVetProvider::empty();
             provider.max_tokens_trigger = Some(".canons/cli/contested-rule.md".to_string());
 
-            let out = execute_vet(&VetOptions::default(), caseload, &ws, &provider)
-                .expect("oversized case falls back to contested without aborting");
+            let out = execute_vet(
+                &VetOptions {
+                    model: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
+                    ..VetOptions::default()
+                },
+                caseload,
+                &ws,
+                &provider,
+            )
+            .expect("oversized case falls back to contested without aborting");
             let vetting = out.vetting.expect("vetting");
             assert_eq!(
                 vetting.vetted_cases,
@@ -862,11 +847,19 @@ mod tests {
 
         #[test]
         fn test_generative_model_on_vet_fails_fast_with_actionable_guidance() {
-            let (ws, caseload) = sample_fixture(DEFAULT_GOOGLE_GENERATOR_MODEL);
+            let (ws, caseload) = sample_fixture();
             let provider = MockVetProvider::empty();
 
-            let err = execute_vet(&VetOptions::default(), caseload, &ws, &provider)
-                .expect_err("generator model on vet must be rejected");
+            let err = execute_vet(
+                &VetOptions {
+                    model: DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
+                    ..VetOptions::default()
+                },
+                caseload,
+                &ws,
+                &provider,
+            )
+            .expect_err("generator model on vet must be rejected");
             assert!(matches!(err, VetError::UnsupportedGenerativeModel { .. }));
             let msg = err.to_string();
             assert!(msg.contains("google:gemini-decision-2"));
@@ -878,7 +871,7 @@ mod tests {
 
         #[test]
         fn test_default_gemini_decision_model_executes_discriminative_noul_vetting() {
-            let (ws, caseload) = sample_fixture(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
+            let (ws, caseload) = sample_fixture();
             let mut provider = MockVetProvider::empty();
             provider
                 .decision_scores
@@ -953,10 +946,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Vet, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -1083,10 +1072,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Vet, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -1108,8 +1093,16 @@ mod tests {
                 .question_scores
                 .insert("file:src/mod_2.rs".to_string(), 0.18);
 
-            let out = execute_vet(&VetOptions::default(), caseload, &ws, &provider)
-                .expect("adaptive noul-cap fallback vet");
+            let out = execute_vet(
+                &VetOptions {
+                    model: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
+                    ..VetOptions::default()
+                },
+                caseload,
+                &ws,
+                &provider,
+            )
+            .expect("adaptive noul-cap fallback vet");
             let reqs = provider.decision_requests.lock().unwrap();
             assert_eq!(
                 reqs.len(),
@@ -1175,10 +1168,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Vet, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -1218,8 +1207,16 @@ mod tests {
                 .question_scores
                 .insert("file:src/clean.rs".to_string(), 0.96);
 
-            let out = execute_vet(&VetOptions::default(), caseload, &ws, &provider)
-                .expect("adaptive char-budget fallback vet");
+            let out = execute_vet(
+                &VetOptions {
+                    model: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
+                    ..VetOptions::default()
+                },
+                caseload,
+                &ws,
+                &provider,
+            )
+            .expect("adaptive char-budget fallback vet");
             let reqs = provider.decision_requests.lock().unwrap();
             assert_eq!(
                 reqs.len(),
@@ -1281,10 +1278,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Vet, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -1368,7 +1361,7 @@ mod tests {
                 }
             }
 
-            let (ws, caseload) = sample_fixture(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
+            let (ws, caseload) = sample_fixture();
             let err = execute_vet(&VetOptions::default(), caseload, &ws, &DirectOnlyProvider)
                 .expect_err("missing claims_exception must fail closed");
             assert!(matches!(
@@ -1398,10 +1391,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Vet, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -1518,7 +1507,7 @@ mod tests {
                 }
             }
 
-            let (ws, caseload) = sample_fixture(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
+            let (ws, caseload) = sample_fixture();
             let out = execute_vet(
                 &VetOptions::default(),
                 caseload,
@@ -1552,42 +1541,37 @@ Exception: Well-known protocol constants (such as HTTP 400 or exit code 2) MAY b
                     "HTTP 400 fails fast with exit code 2.\n",
                 );
 
-            let make_caseload =
-                || {
-                    Caseload::new()
-                        .with_intake(CaseloadIntake {
-                            target_paths: vec!["docs/architecture/vet.md".to_string()],
-                            ..CaseloadIntake::default()
-                        })
-                        .with_discovery(CaseloadDiscovery {
-                            mode: DiscoveryMode::Triggered,
-                            candidate_canons: vec![canon_ref.to_string()],
-                            ..CaseloadDiscovery::default()
-                        })
-                        .with_validation(CaseloadValidation::default())
-                        .with_config(CaseloadConfig::default().with_node_model(
-                            HeuristicNode::Vet,
-                            DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-                        ))
-                        .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
-                            canon_ref.to_string(),
-                            CanonDocketAssessment {
-                                colorability_summary: "docketed".to_string(),
-                                colorability_score: 0.95,
-                                colorability_status: ColorabilityStatus::Docketed,
-                            },
-                        )])))
-                        .with_evidence(CaseloadEvidence::from_exhibits(BTreeMap::from([(
-                            canon_ref.to_string(),
-                            vec![ExhibitAssessment {
-                                file_path: "docs/architecture/vet.md".to_string(),
-                                admissibility_summary: "admitted".to_string(),
-                                admissibility_score: 0.95,
-                                admissibility_status: AdmissibilityStatus::Admitted,
-                                chunks: Vec::new(),
-                            }],
-                        )])))
-                };
+            let make_caseload = || {
+                Caseload::new()
+                    .with_intake(CaseloadIntake {
+                        target_paths: vec!["docs/architecture/vet.md".to_string()],
+                        ..CaseloadIntake::default()
+                    })
+                    .with_discovery(CaseloadDiscovery {
+                        mode: DiscoveryMode::Triggered,
+                        candidate_canons: vec![canon_ref.to_string()],
+                        ..CaseloadDiscovery::default()
+                    })
+                    .with_validation(CaseloadValidation::default())
+                    .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
+                        canon_ref.to_string(),
+                        CanonDocketAssessment {
+                            colorability_summary: "docketed".to_string(),
+                            colorability_score: 0.95,
+                            colorability_status: ColorabilityStatus::Docketed,
+                        },
+                    )])))
+                    .with_evidence(CaseloadEvidence::from_exhibits(BTreeMap::from([(
+                        canon_ref.to_string(),
+                        vec![ExhibitAssessment {
+                            file_path: "docs/architecture/vet.md".to_string(),
+                            admissibility_summary: "admitted".to_string(),
+                            admissibility_score: 0.95,
+                            admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
+                        }],
+                    )])))
+            };
 
             // Case A: Clause #2 clears at 0.94 >= 0.90 while Clause #1 is 0.12 -> Vetted via max.
             let mut provider = MockVetProvider::empty();
@@ -1709,10 +1693,6 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Vet, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -1818,10 +1798,6 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Vet, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -1897,7 +1873,10 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
             }
 
             let out = execute_vet(
-                &VetOptions::default(),
+                &VetOptions {
+                    model: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
+                    ..VetOptions::default()
+                },
                 caseload,
                 &ws,
                 &TwoSliceExceptionProvider,

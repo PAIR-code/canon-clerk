@@ -16,8 +16,7 @@
 
 use crate::caseload::{
     Caseload, CaseloadScreening, CaseloadSurvey, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, HeuristicNode,
-    ScreeningScores,
+    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, ScreeningScores,
 };
 use crate::configure::is_discriminative_model;
 use crate::provider::{
@@ -82,6 +81,8 @@ requesting usage help, or starting a general support discussion?\n\
 /// Domain input parameters for executing the `screen` pipeline stage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScreenOptions {
+    /// Resolved discriminative `<provider>:<model>` specifier for `screen` (defaults to [`DEFAULT_GOOGLE_DISCRIMINATOR_MODEL`]).
+    pub model: String,
     /// Eligibility and kind score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_SCREEN_THRESHOLD`]).
     pub threshold: f64,
     /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`] milliseconds).
@@ -91,6 +92,7 @@ pub struct ScreenOptions {
 impl Default for ScreenOptions {
     fn default() -> Self {
         Self {
+            model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
             threshold: DEFAULT_SCREEN_THRESHOLD,
             timeout: Duration::from_millis(DEFAULT_GENERATION_TIMEOUT_MS),
         }
@@ -106,8 +108,6 @@ pub enum ScreenError {
     MissingIntent,
     /// Prerequisite `.survey` namespace is missing from the incoming `Caseload`.
     MissingSurvey,
-    /// Prerequisite `.config` namespace or `screen` node binding is missing.
-    MissingConfig,
     /// A generative model was configured on `screen` instead of a discriminative `Noul` model.
     UnsupportedGenerativeModel { specifier: String },
     /// Structured/decision model provider error.
@@ -125,10 +125,6 @@ impl fmt::Display for ScreenError {
             Self::MissingSurvey => write!(
                 f,
                 "missing prerequisite `.survey` namespace on Caseload for `screen`"
-            ),
-            Self::MissingConfig => write!(
-                f,
-                "missing prerequisite `.config.nodes.screen` binding on Caseload for `screen`"
             ),
             Self::UnsupportedGenerativeModel { specifier } => write!(
                 f,
@@ -248,8 +244,7 @@ fn extract_clamped_score(
 /// - [`ScreenError::InvalidThreshold`] when `options.threshold` is non-finite or outside `[0.0, 1.0]`.
 /// - [`ScreenError::MissingIntent`] when `.intake.intent` is absent or blank whitespace.
 /// - [`ScreenError::MissingSurvey`] when `.survey` is absent from `caseload`.
-/// - [`ScreenError::MissingConfig`] when `.config.nodes.screen` is absent from `caseload`.
-/// - [`ScreenError::UnsupportedGenerativeModel`] when `nodes.screen` resolves to a `Generator` model instead of a `Discriminator`.
+/// - [`ScreenError::UnsupportedGenerativeModel`] when `options.model` resolves to a `Generator` model instead of a `Discriminator`.
 /// - [`ScreenError::Provider`] when the decision provider request fails or returns a missing/non-finite dimension score.
 pub fn execute_screen(
     options: &ScreenOptions,
@@ -276,12 +271,7 @@ pub fn execute_screen(
 
     let survey = caseload.survey.as_ref().ok_or(ScreenError::MissingSurvey)?;
 
-    let model_specifier = caseload
-        .config
-        .as_ref()
-        .and_then(|c| c.node(HeuristicNode::Screen))
-        .map(|n| n.model.clone())
-        .ok_or(ScreenError::MissingConfig)?;
+    let model_specifier = options.model.clone();
 
     if !is_discriminative_model(&model_specifier) {
         return Err(ScreenError::UnsupportedGenerativeModel {
@@ -368,8 +358,7 @@ pub fn execute_screen(
 mod tests {
     use super::*;
     use crate::caseload::{
-        CaseloadConfig, CaseloadIntake, DEFAULT_GOOGLE_GENERATOR_MODEL, InquiryKind,
-        ScreeningOutcome, SurveyFile,
+        CaseloadIntake, DEFAULT_GOOGLE_GENERATOR_MODEL, InquiryKind, ScreeningOutcome, SurveyFile,
     };
     use crate::provider::{DecisionResponse, GenerationRequest, GenerationResponse, TokenUsage};
     use std::sync::Mutex;
@@ -439,13 +428,7 @@ mod tests {
             survey.total_chars = 36;
         }
 
-        Caseload::new()
-            .with_intake(intake)
-            .with_survey(survey)
-            .with_config(
-                CaseloadConfig::default()
-                    .with_node_model(HeuristicNode::Screen, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-            )
+        Caseload::new().with_intake(intake).with_survey(survey)
     }
 
     #[test]
@@ -503,12 +486,16 @@ mod tests {
     #[test]
     fn test_execute_screen_rejects_generator_model() {
         let provider = StubDecisionProvider::new(&[]);
-        let caseload = base_caseload(Some("Add flag"), false).with_config(
-            CaseloadConfig::default()
-                .with_node_model(HeuristicNode::Screen, DEFAULT_GOOGLE_GENERATOR_MODEL),
-        );
-        let err = execute_screen(&ScreenOptions::default(), caseload, &provider)
-            .expect_err("generator model must be rejected");
+        let caseload = base_caseload(Some("Add flag"), false);
+        let err = execute_screen(
+            &ScreenOptions {
+                model: DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
+                ..ScreenOptions::default()
+            },
+            caseload,
+            &provider,
+        )
+        .expect_err("generator model must be rejected");
         assert!(matches!(
             err,
             ScreenError::UnsupportedGenerativeModel { .. }

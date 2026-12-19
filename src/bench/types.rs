@@ -16,6 +16,7 @@
 
 use super::{BenchmarkStage, DEFAULT_BENCHMARK_TRIALS};
 use crate::apprise::{DEFAULT_APPRISE_MAX_CONCURRENT_CALLS, DEFAULT_APPRISE_THRESHOLD};
+use crate::caseload::ThinkingLevel;
 use crate::provider::DEFAULT_GENERATION_TIMEOUT_MS;
 use serde::{Deserialize, Serialize};
 
@@ -55,6 +56,21 @@ pub struct ConsistencyBenchOptions {
     pub trials: usize,
     /// One or more configurations to evaluate across `trials`.
     pub configs: Vec<ConsistencyConfigSpec>,
+    /// Optional projected `<provider>:<model>` specifier for `stage` (`None` falls back to the stage's canonical default model).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage_model: Option<String>,
+    /// Optional projected qualitative thinking level for `audit` trials (`None` defers to `audit_reasoning_budget`, or the default `"low"` level when both are unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_thinking_level: Option<ThinkingLevel>,
+    /// Optional projected reasoning token ceiling for `audit` trials (`None` defers to `audit_thinking_level`, or the default `"low"` level when both are unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_reasoning_budget: Option<u32>,
+    /// Optional projected `<provider>:<model>` specifier for upstream `docket` synthesis when `.docket` is absent (`None` falls back to the canonical discriminator default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub docket_model: Option<String>,
+    /// Optional projected `<provider>:<model>` specifier for upstream `admit` synthesis when `.evidence` is absent (`None` falls back to the canonical discriminator default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub admit_model: Option<String>,
 }
 
 impl Default for ConsistencyBenchOptions {
@@ -63,6 +79,11 @@ impl Default for ConsistencyBenchOptions {
             stage: BenchmarkStage::Apprise,
             trials: DEFAULT_BENCHMARK_TRIALS,
             configs: vec![ConsistencyConfigSpec::default()],
+            stage_model: None,
+            audit_thinking_level: None,
+            audit_reasoning_budget: None,
+            docket_model: None,
+            admit_model: None,
         }
     }
 }

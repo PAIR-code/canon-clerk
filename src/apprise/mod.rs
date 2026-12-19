@@ -18,8 +18,7 @@ mod decision;
 
 use crate::caseload::{
     Caseload, CaseloadApprisal, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, HeuristicNode,
-    normalize_unit_score,
+    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, normalize_unit_score,
 };
 use crate::configure::is_discriminative_model;
 use crate::discover::WorkspaceSnapshot;
@@ -44,6 +43,8 @@ pub const ENV_APPRISE_CONCURRENCY: &str = "CANON_CLERK_APPRISE_CONCURRENCY";
 /// Domain input parameters for executing the `apprise` pipeline stage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppriseOptions {
+    /// Resolved discriminative `<provider>:<model>` specifier for `apprise` (defaults to [`DEFAULT_GOOGLE_DISCRIMINATOR_MODEL`]).
+    pub model: String,
     /// Prospective applicability score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_APPRISE_THRESHOLD`]).
     pub threshold: f64,
     /// Per-request timeout ceiling in milliseconds (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`]).
@@ -57,6 +58,7 @@ pub struct AppriseOptions {
 impl Default for AppriseOptions {
     fn default() -> Self {
         Self {
+            model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
             threshold: DEFAULT_APPRISE_THRESHOLD,
             timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
             max_canons_per_call: None,
@@ -80,8 +82,6 @@ pub enum AppriseError {
     MissingDiscovery,
     /// Upstream `.validation` recorded one or more candidate canon lint errors.
     ValidationFailed,
-    /// Prerequisite `.config` namespace is missing when non-empty candidate canons require model screening.
-    MissingConfig,
     /// A generative model was configured on `apprise` instead of a discriminative `Noul` model.
     UnsupportedGenerativeModel { specifier: String },
     /// A candidate canon listed in `.discovery.candidate_canons` is absent from the workspace snapshot.
@@ -154,11 +154,6 @@ impl fmt::Display for AppriseError {
                 f,
                 "Cannot execute `apprise` because one or more candidate canons failed static validation.\n  \
                  Hint: Run `canon-clerk validate` to inspect and repair malformed candidate canons."
-            ),
-            Self::MissingConfig => write!(
-                f,
-                "Cannot execute `apprise` screening without a resolved `.config` namespace on the Caseload.\n  \
-                 Hint: Run `canon-clerk configure` first or invoke `canon-clerk apprise` directly to resolve configuration JIT."
             ),
             Self::UnsupportedGenerativeModel { specifier } => write!(
                 f,
@@ -253,14 +248,9 @@ pub fn execute_apprise(
         return Err(AppriseError::ValidationFailed);
     }
 
-    let node_cfg = caseload
-        .config
-        .as_ref()
-        .and_then(|c| c.node(HeuristicNode::Apprise))
-        .ok_or(AppriseError::MissingConfig)?;
-    if !is_discriminative_model(&node_cfg.model) {
+    if !is_discriminative_model(&options.model) {
         return Err(AppriseError::UnsupportedGenerativeModel {
-            specifier: node_cfg.model.clone(),
+            specifier: options.model.clone(),
         });
     }
 
@@ -272,8 +262,8 @@ mod tests {
     use super::*;
     use crate::canon::ParseCanonOptions;
     use crate::caseload::{
-        ApprisalStatus, CaseloadConfig, CaseloadDiscovery, CaseloadIntake, CaseloadValidation,
-        DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
+        ApprisalStatus, CaseloadDiscovery, CaseloadIntake, CaseloadValidation,
+        DEFAULT_GOOGLE_GENERATOR_MODEL,
     };
     use crate::provider::{
         DecisionRequest, DecisionResponse, GenerationRequest, GenerationResponse, TokenUsage,
@@ -376,10 +366,6 @@ mod tests {
                 ..CaseloadDiscovery::default()
             })
             .with_validation(CaseloadValidation::default())
-            .with_config(
-                CaseloadConfig::default()
-                    .with_node_model(HeuristicNode::Apprise, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-            )
     }
 
     #[test]
@@ -457,13 +443,17 @@ mod tests {
         .expect_err("missing discovery must fail");
         assert_eq!(no_disc_err, AppriseError::MissingDiscovery);
 
-        let mut gen_cfg = fixture_caseload(vec![".canons/auth/cache-expiry.md".to_string()]);
-        gen_cfg.config = Some(
-            CaseloadConfig::default()
-                .with_node_model(HeuristicNode::Apprise, DEFAULT_GOOGLE_GENERATOR_MODEL),
-        );
-        let gen_err = execute_apprise(&AppriseOptions::default(), gen_cfg, &snapshot, &provider)
-            .expect_err("generator model on apprise must be rejected");
+        let gen_cfg = fixture_caseload(vec![".canons/auth/cache-expiry.md".to_string()]);
+        let gen_err = execute_apprise(
+            &AppriseOptions {
+                model: DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
+                ..AppriseOptions::default()
+            },
+            gen_cfg,
+            &snapshot,
+            &provider,
+        )
+        .expect_err("generator model on apprise must be rejected");
         assert!(matches!(
             gen_err,
             AppriseError::UnsupportedGenerativeModel { .. }

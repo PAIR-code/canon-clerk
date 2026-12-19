@@ -87,10 +87,6 @@ pub(crate) fn map_screen_error(err: ScreenError) -> CliError {
             "Missing upstream `.survey` namespace required by `screen`.\n  \
              Hint: Run `canon-clerk survey` first or let `screen`/`apprise` execute the `[intake, survey, configure, screen]` closure without a partial `--caseload`.",
         ),
-        ScreenError::MissingConfig => CliError::usage(
-            "Missing upstream `.config.nodes.screen` binding required by `screen`.\n  \
-             Hint: Run `canon-clerk configure` or pass `--provider <slug>` / `--screen-model <PROVIDER:MODEL>`.",
-        ),
         ScreenError::UnsupportedGenerativeModel { specifier } => CliError::usage(format!(
             "Model `{specifier}` is a generative model, but `screen` requires a discriminative `Noul` model.\n  \
              Hint: Configure a discriminative model via `--screen-model <PROVIDER:MODEL>` or `CANON_CLERK_SCREEN_MODEL` (for example, `{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}`)."

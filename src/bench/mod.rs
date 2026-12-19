@@ -45,7 +45,7 @@ use crate::admit::{AdmitOptions, execute_admit};
 use crate::apprise::{AppriseOptions, execute_apprise};
 use crate::audit::{AuditOptions, execute_audit};
 use crate::caseload::{
-    Caseload, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL, HeuristicNode,
+    Caseload, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
     normalize_unit_score,
 };
 use crate::discover::WorkspaceSnapshot;
@@ -92,7 +92,7 @@ pub fn execute_consistency_bench_observed(
         .discovery
         .as_ref()
         .map_or(0, |d| d.candidate_canons.len());
-    let model = resolved_model_for_stage(options.stage, caseload);
+    let stage_model = resolved_stage_model(options);
     let mut base_caseload = clear_stage_and_downstream(options.stage, caseload.clone());
     let needs_upstream_evidence =
         matches!(options.stage, BenchmarkStage::Vet | BenchmarkStage::Audit);
@@ -102,12 +102,25 @@ pub fn execute_consistency_bench_observed(
     ) && base_caseload.docket.is_none()
         && !(needs_upstream_evidence && base_caseload.evidence.is_some())
     {
-        let docket_opts = DocketOptions::default();
+        let docket_opts = DocketOptions {
+            model: options
+                .docket_model
+                .clone()
+                .unwrap_or_else(|| DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string()),
+            ..DocketOptions::default()
+        };
         base_caseload = execute_docket(&docket_opts, base_caseload, workspace, provider)
             .map_err(ConsistencyBenchError::Docket)?;
     }
     if needs_upstream_evidence && base_caseload.evidence.is_none() {
-        base_caseload = execute_admit(&AdmitOptions::default(), base_caseload, workspace, provider)
+        let admit_opts = AdmitOptions {
+            model: options
+                .admit_model
+                .clone()
+                .unwrap_or_else(|| DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string()),
+            ..AdmitOptions::default()
+        };
+        base_caseload = execute_admit(&admit_opts, base_caseload, workspace, provider)
             .map_err(ConsistencyBenchError::Admit)?;
     }
 
@@ -116,7 +129,8 @@ pub fn execute_consistency_bench_observed(
         let mut records = Vec::with_capacity(options.trials);
         for trial_idx in 1..=options.trials {
             let record = execute_single_trial(
-                options.stage,
+                options,
+                &stage_model,
                 spec,
                 trial_idx,
                 &base_caseload,
@@ -144,7 +158,12 @@ pub fn execute_consistency_bench_observed(
             on_trial(&spec.label, &summary);
             records.push(record);
         }
-        config_reports.push(analyze_config_trials(spec, options.stage, &model, &records));
+        config_reports.push(analyze_config_trials(
+            spec,
+            options.stage,
+            &stage_model,
+            &records,
+        ));
     }
 
     Ok(ConsistencyBenchReport {
@@ -179,29 +198,26 @@ fn validate_bench_options(options: &ConsistencyBenchOptions) -> Result<(), Consi
     Ok(())
 }
 
-fn resolved_model_for_stage(stage: BenchmarkStage, caseload: &Caseload) -> String {
-    let node = stage.heuristic_node();
-    caseload
-        .config
-        .as_ref()
-        .and_then(|c| c.model_for(node))
-        .map(ToString::to_string)
-        .unwrap_or_else(|| match node {
-            HeuristicNode::Audit => DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
-            HeuristicNode::Screen
-            | HeuristicNode::Apprise
-            | HeuristicNode::Docket
-            | HeuristicNode::Admit
-            | HeuristicNode::Vet => DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
-        })
+fn resolved_stage_model(options: &ConsistencyBenchOptions) -> String {
+    options.stage_model.clone().unwrap_or_else(|| {
+        match options.stage {
+            BenchmarkStage::Audit => DEFAULT_GOOGLE_GENERATOR_MODEL,
+            BenchmarkStage::Apprise
+            | BenchmarkStage::Docket
+            | BenchmarkStage::Admit
+            | BenchmarkStage::Vet => DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
+        }
+        .to_string()
+    })
 }
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "Internal single-trial helper binding stage, config spec, trial index, base caseload, workspace, provider, and clock"
+    reason = "Internal single-trial helper binding bench options, resolved model, config spec, trial index, base caseload, workspace, provider, and clock"
 )]
 fn execute_single_trial(
-    stage: BenchmarkStage,
+    options: &ConsistencyBenchOptions,
+    stage_model: &str,
     spec: &ConsistencyConfigSpec,
     trial: usize,
     base_caseload: &Caseload,
@@ -212,9 +228,11 @@ fn execute_single_trial(
     let sink = RecordingTelemetrySink::new();
     let session = TelemetrySession::new(&sink, clock);
 
+    let stage = options.stage;
     let enriched = match stage {
         BenchmarkStage::Apprise => {
             let opts = AppriseOptions {
+                model: stage_model.to_string(),
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_canons_per_call: spec.max_canons_per_call,
@@ -229,6 +247,7 @@ fn execute_single_trial(
         }
         BenchmarkStage::Docket => {
             let opts = DocketOptions {
+                model: stage_model.to_string(),
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_canons_per_call: spec.max_canons_per_call,
@@ -243,6 +262,7 @@ fn execute_single_trial(
         }
         BenchmarkStage::Admit => {
             let opts = AdmitOptions {
+                model: stage_model.to_string(),
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_concurrent_calls: spec.max_concurrent_calls,
@@ -257,6 +277,7 @@ fn execute_single_trial(
         }
         BenchmarkStage::Vet => {
             let opts = VetOptions {
+                model: stage_model.to_string(),
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_concurrent_calls: spec.max_concurrent_calls,
@@ -271,6 +292,9 @@ fn execute_single_trial(
         }
         BenchmarkStage::Audit => {
             let opts = AuditOptions {
+                model: stage_model.to_string(),
+                thinking_level: options.audit_thinking_level,
+                reasoning_budget: options.audit_reasoning_budget,
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_concurrent_calls: spec.max_concurrent_calls,
@@ -394,8 +418,14 @@ mod tests {
             gemini_api_key: Some("test-key".to_string()),
             ..ConfigureOptions::default()
         }
-        .with_node_model(HeuristicNode::Docket, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL)
-        .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
+        .with_node_model(
+            crate::caseload::HeuristicNode::Docket,
+            DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
+        )
+        .with_node_model(
+            crate::caseload::HeuristicNode::Admit,
+            DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
+        );
         let caseload = prepare_upstream_caseload(&UpstreamCaseloadInputs {
             stage: BenchmarkStage::Docket,
             intake_opts: &intake_opts,
@@ -426,6 +456,7 @@ mod tests {
                     max_concurrent_calls: None,
                     timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
                 }],
+                ..ConsistencyBenchOptions::default()
             };
 
             let mut observed_trials = Vec::new();
@@ -616,6 +647,7 @@ mod tests {
                         max_concurrent_calls: None,
                         timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
                     }],
+                    ..ConsistencyBenchOptions::default()
                 },
                 &caseload,
                 &ws,
@@ -718,6 +750,7 @@ mod tests {
                         max_concurrent_calls: None,
                         timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
                     }],
+                    ..ConsistencyBenchOptions::default()
                 },
                 &caseload,
                 &ws,
@@ -750,6 +783,7 @@ mod tests {
                     stage: BenchmarkStage::Docket,
                     trials: 2,
                     configs: vec![ConsistencyConfigSpec::default()],
+                    ..ConsistencyBenchOptions::default()
                 },
                 &caseload,
                 &ws,
