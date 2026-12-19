@@ -405,24 +405,46 @@ mod tests {
             );
 
             // Past HTTP-date clamps to 0ms (<= 10ms cap) and retries immediately without sleeping.
+            use std::sync::Arc;
+            use std::sync::atomic::{AtomicBool, Ordering};
+            use std::time::Instant;
+
             let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            listener
+                .set_nonblocking(true)
+                .expect("set nonblocking accept");
             let addr = listener.local_addr().expect("local addr");
+            let shutdown = Arc::new(AtomicBool::new(false));
+            let server_shutdown = Arc::clone(&shutdown);
             let server = thread::spawn(move || {
-                for attempt in 1..=2 {
-                    let (mut stream, _) = listener.accept().expect("accept");
-                    let mut buf = [0_u8; 4096];
-                    let _ = stream.read(&mut buf);
-                    if attempt == 1 {
-                        let resp = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: Sun, 06 Nov 1994 08:49:37 GMT\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
-                        stream.write_all(resp.as_bytes()).expect("write 429");
-                    } else {
-                        let ok = r#"{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"ok\":true}"}]},"finishReason":"STOP"}],"modelVersion":"gemini-4-carbon"}"#;
-                        let resp = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                            ok.len(),
-                            ok
-                        );
-                        stream.write_all(resp.as_bytes()).expect("write 200");
+                let deadline = Instant::now() + Duration::from_secs(5);
+                let mut attempts = 0_u32;
+                while !server_shutdown.load(Ordering::Acquire) && Instant::now() < deadline {
+                    match listener.accept() {
+                        Ok((mut stream, _)) => {
+                            let _ = stream.set_nonblocking(false);
+                            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                            let mut buf = [0_u8; 4096];
+                            let _ = stream.read(&mut buf);
+                            attempts += 1;
+                            if attempts == 1 {
+                                let resp = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: Sun, 06 Nov 1994 08:49:37 GMT\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+                                let _ = stream.write_all(resp.as_bytes());
+                            } else {
+                                let ok = r#"{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"ok\":true}"}]},"finishReason":"STOP"}],"modelVersion":"gemini-4-carbon"}"#;
+                                let resp = format!(
+                                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                                    ok.len(),
+                                    ok
+                                );
+                                let _ = stream.write_all(resp.as_bytes());
+                                break;
+                            }
+                        }
+                        Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(_) => break,
                     }
                 }
             });
@@ -441,11 +463,11 @@ mod tests {
                 timeout: Duration::from_secs(2),
                 call_label: None,
             };
-            let resp = provider
-                .generate_structured(&req)
-                .expect("past HTTP-date must clamp to 0ms and retry immediately");
-            assert_eq!(resp.payload, json!({"ok": true}));
+            let result = provider.generate_structured(&req);
+            shutdown.store(true, Ordering::Release);
             server.join().expect("server joined");
+            let resp = result.expect("past HTTP-date must clamp to 0ms and retry immediately");
+            assert_eq!(resp.payload, json!({"ok": true}));
         }
 
         #[test]
