@@ -278,12 +278,12 @@ fn score_missing_exhibits(
 }
 
 /// Computes the union of `(exhibit_path -> sorted deduplicated semantic class slugs)` demanded
-/// by `caseload.discovery.pending_semantic`.
+/// by `caseload.discovery.pending_semantic_classes`.
 #[must_use]
 fn demanded_semantic_classes(caseload: &Caseload) -> BTreeMap<String, Vec<String>> {
     let mut per_exhibit: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     if let Some(discovery) = &caseload.discovery {
-        for exhibit_map in discovery.pending_semantic.values() {
+        for exhibit_map in discovery.pending_semantic_classes.values() {
             for (exhibit, slugs) in exhibit_map {
                 per_exhibit
                     .entry(exhibit.clone())
@@ -304,7 +304,7 @@ pub(crate) fn needs_pipeline_classification(caseload: &Caseload) -> bool {
     caseload
         .discovery
         .as_ref()
-        .is_some_and(|d| !d.pending_semantic.is_empty())
+        .is_some_and(|d| !d.pending_semantic_classes.is_empty())
 }
 
 fn compute_missing(
@@ -334,8 +334,9 @@ fn compute_missing(
 ///
 /// # Errors
 ///
-/// Returns [`ClassifyError`] on invalid options, missing `.intake`, generative model misconfiguration,
-/// or provider failures.
+/// Returns [`ClassifyError`] on invalid options, missing `.intake`, standalone target file
+/// discovery/materialization failures ([`ClassifyError::Discovery`]), generative model
+/// misconfiguration, or provider failures.
 pub fn execute_classify(
     options: &ClassifyOptions,
     caseload: Caseload,
@@ -350,7 +351,7 @@ pub fn execute_classify(
 
     if let Some(discovery) = caseload.discovery.clone() {
         // Pipeline mode: lazy skip when no candidate canon has pending semantic-class pairs.
-        if discovery.pending_semantic.is_empty() {
+        if discovery.pending_semantic_classes.is_empty() {
             return Ok(caseload);
         }
 

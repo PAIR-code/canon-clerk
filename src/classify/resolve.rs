@@ -224,7 +224,7 @@ fn resolve_pending_canon(
     Some(merged)
 }
 
-/// Folds raw per-exhibit `scores` at `threshold` against `discovery.pending_semantic` to compute
+/// Folds raw per-exhibit `scores` at `threshold` against `discovery.pending_semantic_classes` to compute
 /// the pruned `candidate_canons`, `active_exhibits`, and `triggers_join` for downstream stages.
 pub(super) fn resolve_pipeline_projection(
     intake: &CaseloadIntake,
@@ -253,7 +253,7 @@ pub(super) fn resolve_pipeline_projection(
             .get(canon_ref)
             .cloned()
             .unwrap_or_default();
-        let Some(pending_for_canon) = discovery.pending_semantic.get(canon_ref) else {
+        let Some(pending_for_canon) = discovery.pending_semantic_classes.get(canon_ref) else {
             acc.retain_canon(canon_ref, join_items);
             continue;
         };

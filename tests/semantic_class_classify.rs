@@ -202,16 +202,16 @@ mod discovery_and_classification {
             .expect("discover succeeds");
         let disc = discovered.discovery.as_ref().expect("discovery present");
 
-        // Uniform canon resolved deterministically as Allow (not in pending_semantic).
+        // Uniform canon resolved deterministically as Allow (not in pending_semantic_classes).
         assert!(
             !disc
-                .pending_semantic
+                .pending_semantic_classes
                 .contains_key(".canons/docs/uniform.canon.md"),
             "polarity-uniform suffix should not defer to classify"
         );
         // Mixed canon deferred with exact demanded slug `audience:ai`.
         assert_eq!(
-            disc.pending_semantic
+            disc.pending_semantic_classes
                 .get(".canons/docs/mixed.canon.md")
                 .and_then(|m| m.get("tutorials/intro.md")),
             Some(&vec!["audience:ai".to_string()])

@@ -256,7 +256,7 @@ fn build_triggered_discovery(
     let mut active_commit_messages = false;
     let mut active_linked_issues = false;
     let mut triggers_join = BTreeMap::new();
-    let mut pending_semantic = BTreeMap::new();
+    let mut pending_semantic_classes = BTreeMap::new();
 
     for (canon_ref, canon) in filtered_canons {
         if let Some(eval) = evaluate_candidate_canon(canon_ref, canon, eval_ctx) {
@@ -272,8 +272,8 @@ fn build_triggered_discovery(
             let mut join_items = eval.matched_files;
             join_items.extend(eval.inspected_metadata);
             triggers_join.insert(canon_ref.clone(), join_items);
-            if !eval.pending_semantic.is_empty() {
-                pending_semantic.insert(canon_ref.clone(), eval.pending_semantic);
+            if !eval.pending_semantic_classes.is_empty() {
+                pending_semantic_classes.insert(canon_ref.clone(), eval.pending_semantic_classes);
             }
         }
     }
@@ -299,7 +299,7 @@ fn build_triggered_discovery(
         inline_canons,
         active_exhibits,
         triggers_join,
-        pending_semantic,
+        pending_semantic_classes,
     }
 }
 
@@ -383,7 +383,7 @@ fn build_all_canons_discovery(
             ..ActiveExhibits::default()
         },
         triggers_join,
-        pending_semantic: BTreeMap::new(),
+        pending_semantic_classes: BTreeMap::new(),
     }
 }
 

@@ -100,7 +100,7 @@ pub struct CaseloadDiscovery {
     /// populated when `discover` provisionally admits `(canon, exhibit)` pairs whose trigger outcome
     /// depends on lazy `classify` scoring (`SPEC.md` §4.2.3). Omitted when empty.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub pending_semantic: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    pub pending_semantic_classes: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 #[cfg(test)]
@@ -140,7 +140,7 @@ mod tests {
                 linked_issues: None,
             },
             triggers_join,
-            pending_semantic: BTreeMap::new(),
+            pending_semantic_classes: BTreeMap::new(),
         };
 
         let caseload = Caseload::new().with_discovery(discovery);

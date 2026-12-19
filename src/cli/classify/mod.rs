@@ -60,7 +60,7 @@ pub(crate) fn map_classify_error(err: ClassifyError) -> CliError {
 /// Shared lazy pipeline `classify` runner invoked between `validate`+`configure` and `docket`
 /// across `docket`, `admit`, `vet`, and `audit`.
 ///
-/// No-ops cleanly at zero cost when `caseload.discovery.pending_semantic` is empty.
+/// No-ops cleanly at zero cost when `caseload.discovery.pending_semantic_classes` is empty.
 #[allow(
     clippy::too_many_arguments,
     reason = "Internal stage helper threading CLI stage args, env, stored config, timeout, workspace, backend, provider, and telemetry"

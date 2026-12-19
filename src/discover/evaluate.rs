@@ -98,7 +98,7 @@ impl<'a> DiscoverEvalContext<'a> {
 
 pub(super) struct EvaluatedCanonMatch {
     pub(super) matched_files: Vec<String>,
-    pub(super) pending_semantic: BTreeMap<String, Vec<String>>,
+    pub(super) pending_semantic_classes: BTreeMap<String, Vec<String>>,
     pub(super) inspected_metadata: Vec<String>,
     pub(super) active_pr_title: bool,
     pub(super) active_pr_body: bool,
@@ -139,7 +139,7 @@ pub(super) fn evaluate_candidate_canon(
         })
         .collect();
     let matched_set: BTreeSet<&str> = matched_files.iter().map(String::as_str).collect();
-    let pending_semantic: BTreeMap<String, Vec<String>> = raw_pending
+    let pending_semantic_classes: BTreeMap<String, Vec<String>> = raw_pending
         .into_iter()
         .filter(|(file, _)| matched_set.contains(file.as_str()))
         .collect();
@@ -153,7 +153,7 @@ pub(super) fn evaluate_candidate_canon(
 
     let mut result =
         evaluate_bipartite_inspect(canon, ctx.intake, ctx.target_files, matched_files)?;
-    result.pending_semantic = pending_semantic;
+    result.pending_semantic_classes = pending_semantic_classes;
     Some(result)
 }
 
@@ -312,7 +312,7 @@ fn evaluate_bipartite_inspect(
 
     Some(EvaluatedCanonMatch {
         matched_files: retained_files,
-        pending_semantic: BTreeMap::new(),
+        pending_semantic_classes: BTreeMap::new(),
         inspected_metadata,
         active_pr_title,
         active_pr_body,
