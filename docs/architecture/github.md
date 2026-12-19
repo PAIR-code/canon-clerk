@@ -94,10 +94,9 @@ The CLI driving adapter supports native pull request ingestion via `--github-pr 
 
 Stages translate their domain outcomes into a stage-agnostic Check Run report consisting of a check name, terminal conclusion (`success`, `failure`, `neutral`, or `skipped`), headline title, Markdown summary, optional Markdown detail text, and flat list of source annotations.
 
-For `audit` outcomes, Check Run Markdown reuses the shared `ReportModel` + GitHub Flavored Markdown / Mermaid renderer ([`report.md` §2–§3](report.md#2-pure-view-model-projection-reportmodel)) partitioned cleanly across the Checks API fields:
+For `audit` outcomes, Check Run Markdown delegates its layout, `output.summary` / `output.text` partitioning, canon/code deep linking, and structure-aware progressive truncation priority to the shared `ReportModel` GFM + Mermaid renderer ([`report.md` §2–§3](report.md#2-pure-view-model-projection-reportmodel)), with GitHub-platform overrides:
 
-- **`output.summary` (Executive Funnel & Visuals):** Headline verdict banner (with wall-clock and token telemetry summary when captured), optional 1-click *"View interactive HTML report →"* link when `--report-url` (or `CANON_CLERK_REPORT_URL`) is configured, stage-by-stage KPI table (`discover` → `docket` → `admit` → `vet` → `audit`), and Mermaid `flowchart LR` Caseload Sieve diagram (plus `xychart-beta` Stage Latency, Total Tokens by Stage, and Effective Burst Rate TPM charts when telemetry data are present).
-- **`output.text` (Forensic Details & Docket):** Collapsible `<details>` Forensic Trial Records (failing trials expanded `open` with diff-anchored `CodeAnnotation` snippets) followed by the collapsible Active Docket Summary table. When candidate canon static validation fails prior to `audit` (`caseload.verdict == None`), `output.text` preserves the structured Static Validation Diagnostics list instead.
+- **Pre-Audit Validation Failure Fallback:** When candidate canon static validation fails prior to `audit` (`caseload.verdict == None`), `output.text` preserves the structured Static Validation Diagnostics list instead of audit trial records.
 - **Short-Circuit Notices:** Missing-credentials skips (`--on-missing-credentials skip`) and pull request label bypasses (`--github-bypass-label`) retain their dedicated concise `skipped` Check Run summaries.
 
 The outbound GitHub Checks client enforces the following wire invariants over Canon Clerk's persistent background HTTP reactor (`transport.md` §2):
@@ -109,17 +108,17 @@ The outbound GitHub Checks client enforces the following wire invariants over Ca
 2. **Annotation Span Sanitization (HTTP 422 Prevention):**  
    - Normalizes line bounds to 1-based `start_line >= 1` and `end_line >= start_line`.
    - Preserves 1-based `start_column` / `end_column` strictly on single-line spans (`start_line == end_line`) and omits both column fields whenever `start_line != end_line`, preventing GitHub API HTTP `422 Unprocessable Entity` rejections on multi-line annotations.
-3. **Structure-Aware Progressive Truncation & 65,535-Character Guards:**  
-   - Both `output.summary` and `output.text` strictly honor GitHub's **65,535-character** ceiling.
-   - Before wire transmission, the shared GFM/Mermaid renderer applies **structure-aware progressive truncation** so Mermaid fenced code blocks (` ```mermaid ... ``` `) and HTML `<details>` tags are never sliced open mid-block: it prioritizes the headline, optional `--report-url` link, KPI table, Mermaid sieve, and all failing trial records before progressively truncating or omitting passing trial records and the collapsible Active Docket table, appending an explicit omission notice whenever sections are dropped.
-   - As defense-in-depth, the outbound Checks client retains a hard 65,535-character Unicode-scalar truncation guard with an explicit truncation notice on both `output.summary` and `output.text`.
+3. **Structure-Aware Progressive Truncation & Character-Ceiling Guards:**  
+   - Both `output.summary` and `output.text` strictly honor GitHub's Checks API character ceiling (`GITHUB_CHECKS_MAX_OUTPUT_CHARS`).
+   - Before wire transmission, the shared GFM/Mermaid renderer applies structure-aware progressive truncation per [`report.md` §3](report.md#github-flavored-markdown--mermaid---format-markdown) so Mermaid fenced code blocks and HTML `<details>` tags are never sliced open mid-block.
+   - As defense-in-depth, the outbound Checks client retains a hard Unicode-scalar truncation guard with an explicit truncation notice on both `output.summary` and `output.text`.
 
 ---
 
 ## 5. CLI Ergonomics, Forensics Durability & Replay
 
 1. **Duplicate Annotation Suppression & Step Summary Parity:**  
-   When `--publish-github-check` is active and neither `--format` nor `--json` is explicitly specified under `GITHUB_ACTIONS=true`, terminal `stdout` defaults to `stylish` rather than `github`. This prevents GitHub Actions from rendering duplicate `::error::` workflow commands alongside the Check Run's inline annotations, while still appending the upgraded `ReportModel` GFM/Mermaid report (combining the executive summary, optional `--report-url` link, Caseload Sieve, Forensic Trial Records, and Active Docket table under the same structure-aware progressive 65,535-character truncation budget) to `$GITHUB_STEP_SUMMARY` when set so the Actions workflow run summary page displays full results alongside the standalone Check Run. Explicit `--format github` remains available for zero-setup workflows that do not grant `checks: write`, and also receives the upgraded `$GITHUB_STEP_SUMMARY` report and optional `--report-url` link.
+   When `--publish-github-check` is active and neither `--format` nor `--json` is explicitly specified under `GITHUB_ACTIONS=true`, terminal `stdout` defaults to `stylish` rather than `github`. This prevents GitHub Actions from rendering duplicate `::error::` workflow commands alongside the Check Run's inline annotations, while still appending the shared `ReportModel` GFM/Mermaid report (governed by [`report.md` §3](report.md#github-flavored-markdown--mermaid---format-markdown), with optional `--report-url` and CI repository link context) to `$GITHUB_STEP_SUMMARY` when set so the Actions workflow run summary page displays full results alongside the standalone Check Run. Explicit `--format github` remains available for zero-setup workflows that do not grant `checks: write`, and also receives the same `$GITHUB_STEP_SUMMARY` report and optional `--report-url` link.
 2. **Forensics-First Durability:**  
    `--output-caseload <PATH>` is always flushed to disk **before** issuing any GitHub Checks API request. If GitHub returns a transient HTTP or transport error, the CLI exits with code `2` and prints an actionable replay hint referencing the saved Caseload artifact so forensics and LLM results are never lost.
 3. **Zero-Spend Replay:**  
