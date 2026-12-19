@@ -25,8 +25,9 @@ flowchart TD
     configure -.-> probe["probe (diagnostic)"]
     survey["survey (repo context)"]
 
-    validate --> docket
-    configure --> docket
+    validate --> classify["classify (lazy semantic)"]
+    configure --> classify
+    classify --> docket
     docket --> admit --> vet --> audit
 
     intake --> screen["screen (inquiry firewall)"]
@@ -48,10 +49,11 @@ When an operator or CI workflow executes a subcommand $T$, the runner constructs
 | `configure` | $\{\text{configure}\}$ | Branch A, Branch C, Diagnostic Leaf, Adjudication Track, Apprisal Track |
 | `survey` | $\{\text{survey}\}$ | Branch A, Branch B, Diagnostic Leaf, Adjudication Track, Apprisal Track |
 | `probe` | $\{\text{configure}, \text{probe}\}$ | Branch A, Branch C, Adjudication Track, Apprisal Track |
-| `docket` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{docket}\}$ | Branch C, Diagnostic Leaf, Apprisal Track, downstream Adjudication Track (`admit`, `vet`, `audit`) |
-| `admit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{docket}, \text{admit}\}$ | Branch C, Diagnostic Leaf, Apprisal Track, downstream Adjudication Track (`vet`, `audit`) |
-| `vet` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{docket}, \text{admit}, \text{vet}\}$ | Branch C, Diagnostic Leaf, Apprisal Track, `audit` |
-| `audit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{docket}, \text{admit}, \text{vet}, \text{audit}\}$ | Branch C, Diagnostic Leaf, Apprisal Track |
+| `classify` | $\{\text{intake}, \text{configure}, \text{classify}\}$ *(standalone)*; $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}\}$ *(with `.discovery` caseload)* | Branch C, Diagnostic Leaf, Apprisal Track, downstream Adjudication Track (`docket`, `admit`, `vet`, `audit`) |
+| `docket` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}\}$ | Branch C, Diagnostic Leaf, Apprisal Track, downstream Adjudication Track (`admit`, `vet`, `audit`) |
+| `admit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}\}$ | Branch C, Diagnostic Leaf, Apprisal Track, downstream Adjudication Track (`vet`, `audit`) |
+| `vet` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}, \text{vet}\}$ | Branch C, Diagnostic Leaf, Apprisal Track, `audit` |
+| `audit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}, \text{vet}, \text{audit}\}$ | Branch C, Diagnostic Leaf, Apprisal Track |
 | `screen` | $\{\text{intake}, \text{survey}, \text{configure}, \text{screen}\}$ | `discover`, `validate`, Diagnostic Leaf, Adjudication Track, `apprise` |
 | `apprise` | $\{\text{intake}, \text{discover}, \text{validate}, \text{survey}, \text{configure}, \text{screen}, \text{apprise}\}$ | Diagnostic Leaf, Adjudication Track |
 
@@ -130,10 +132,10 @@ canon-clerk vet --caseload caseload-6.json --output-caseload caseload-7.json \
 
 ### Pattern C: The Stage-Prefixed Flag Scoping Contract
 To prevent cross-stage parameter leakage in telescoping cascades, all stage-specific model, threshold, batching, and concurrency options use **explicit stage-prefixed flags**:
-- **Per-Node Model (`--<node>-model <provider:model>`):** `--screen-model`, `--apprise-model`, `--docket-model`, `--admit-model`, `--vet-model`, `--audit-model`
-- **Per-Node Threshold (`--<node>-threshold <float>`):** `--screen-threshold`, `--docket-threshold`, `--admit-threshold`, `--vet-threshold` *(asymmetric high-confidence default)*, `--audit-threshold`, `--apprise-threshold`
+- **Per-Node Model (`--<node>-model <provider:model>`):** `--classify-model`, `--screen-model`, `--apprise-model`, `--docket-model`, `--admit-model`, `--vet-model`, `--audit-model`
+- **Per-Node Threshold (`--<node>-threshold <float>`):** `--classify-threshold`, `--screen-threshold`, `--docket-threshold`, `--admit-threshold`, `--vet-threshold` *(asymmetric high-confidence default)*, `--audit-threshold`, `--apprise-threshold`
 - **Per-Node Batch Size (`--<node>-batch-size <count>`):** `--apprise-batch-size`, `--docket-batch-size`
-- **Per-Node Concurrency (`--<node>-concurrency <count>`):** `--apprise-concurrency`, `--docket-concurrency`, `--admit-concurrency`, `--vet-concurrency`, `--audit-concurrency`
+- **Per-Node Concurrency (`--<node>-concurrency <count>`):** `--classify-concurrency`, `--apprise-concurrency`, `--docket-concurrency`, `--admit-concurrency`, `--vet-concurrency`, `--audit-concurrency`
 - **Repository Survey Controls (`--survey-*` / `--no-survey-context`):** `--survey-context <glob>`, `--no-survey-context`, `--survey-max-file-chars <count>`, `--survey-max-total-chars <count>` (accepted strictly on closures containing `survey`; rejected with exit code `2` on all out-of-closure commands).
 
 #### Scoping & Validation Invariants:
