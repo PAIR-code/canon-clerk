@@ -370,6 +370,7 @@ mod tests {
     fn test_polarization_uses_model_stage_thresholds() {
         let mut model = sample_polarization_model();
         model.thresholds = StageThresholds {
+            classify: 0.55,
             docket: 0.25,
             admit: 0.75,
             vet: 0.70,

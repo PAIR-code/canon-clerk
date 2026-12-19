@@ -18,8 +18,8 @@ use super::telemetry_join::TelemetrySummary;
 use crate::admit::DEFAULT_ADMIT_THRESHOLD;
 use crate::audit::DEFAULT_AUDIT_THRESHOLD;
 use crate::caseload::{
-    Caseload, CaseloadClassification, CodeAnnotation, ExhibitChunkAssessment, ExhibitVettingScores,
-    VerdictStatus,
+    Caseload, CaseloadClassification, CodeAnnotation, DEFAULT_CLASSIFY_THRESHOLD,
+    ExhibitChunkAssessment, ExhibitVettingScores, VerdictStatus,
 };
 use crate::docket::DEFAULT_DOCKET_THRESHOLD;
 use crate::vet::{
@@ -53,6 +53,8 @@ pub enum CanonFate {
     AdmitExcluded,
     /// Dismissed during macro `docket` screening.
     DocketDismissed,
+    /// Pruned during `classify` because zero exhibits matched `semantic-class:` rules.
+    ClassifyPruned,
     /// Partial caseload where downstream stages have not executed yet.
     Pending,
 }
@@ -66,6 +68,7 @@ impl CanonFate {
             Self::Vetted => "vetted",
             Self::AdmitExcluded => "admit_excluded",
             Self::DocketDismissed => "docket_dismissed",
+            Self::ClassifyPruned => "classify_pruned",
             Self::Pending => "pending",
         }
     }
@@ -305,6 +308,12 @@ pub struct FunnelCounts {
     pub untriggered: Option<usize>,
     /// Candidate canons matched during `discover`.
     pub candidates: usize,
+    /// Candidate canons forwarded past `classify` into `docket` (omitted when pipeline `classify` did not run).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classify_forwarded: Option<usize>,
+    /// Candidate canons pruned during `classify` by `semantic-class:` rules (omitted when pipeline `classify` did not run).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classify_pruned: Option<usize>,
     /// Active cases opened during `docket`.
     pub docketed: usize,
     /// Candidate canons dismissed during `docket`.
@@ -350,6 +359,8 @@ pub struct FunnelCounts {
 /// when projecting legacy caseloads.
 #[derive(Serialize, Debug, Clone, Copy, PartialEq)]
 pub struct StageThresholds {
+    /// Effective `classify` semantic classification threshold in `[0.0, 1.0]`.
+    pub classify: f64,
     /// Effective `docket` colorability threshold in `[0.0, 1.0]`.
     pub docket: f64,
     /// Effective `admit` admissibility threshold in `[0.0, 1.0]`.
@@ -369,6 +380,10 @@ pub struct StageThresholds {
 impl StageThresholds {
     pub(super) fn from_caseload(caseload: &Caseload) -> Self {
         Self {
+            classify: caseload
+                .classification
+                .as_ref()
+                .map_or(DEFAULT_CLASSIFY_THRESHOLD, |x| x.threshold),
             docket: caseload
                 .docket
                 .as_ref()
@@ -419,6 +434,8 @@ impl Default for StageThresholds {
 pub struct ExecutedStages {
     /// Whether the `discover` stage executed.
     pub discover: bool,
+    /// Whether the `classify` stage executed.
+    pub classify: bool,
     /// Whether the `docket` stage executed.
     pub docket: bool,
     /// Whether the `admit` stage executed.
@@ -433,6 +450,7 @@ impl ExecutedStages {
     pub(super) fn from_caseload(caseload: &Caseload) -> Self {
         Self {
             discover: caseload.discovery.is_some(),
+            classify: caseload.classification.is_some(),
             docket: caseload.docket.is_some(),
             admit: caseload.evidence.is_some(),
             vet: caseload.vetting.is_some(),

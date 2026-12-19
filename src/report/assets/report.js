@@ -69,20 +69,25 @@
     const compactTbl = document.getElementById("matrix-compact");
     const gridTbl = document.getElementById("matrix-grid");
     if (compactTbl && gridTbl) {
-      const showGrid = activeLayout === "grid" && activeFilter !== "dismissed";
+      const showGrid =
+        activeLayout === "grid" &&
+        activeFilter !== "dismissed" &&
+        activeFilter !== "pruned";
       compactTbl.classList.toggle("hidden", showGrid);
       gridTbl.classList.toggle("hidden", !showGrid);
     }
     for (const tr of document.querySelectorAll("tr.matrix-row")) {
       const fate = tr.getAttribute("data-fate") || "";
       let show = false;
-      if (activeFilter === "docketed") show = fate !== "docket_dismissed";
+      if (activeFilter === "docketed")
+        show = fate !== "docket_dismissed" && fate !== "classify_pruned";
       else if (activeFilter === "active")
         show = fate === "fail" || fate === "audit_pass" || fate === "vetted";
       else if (activeFilter === "contested")
         show = fate === "fail" || fate === "audit_pass";
       else if (activeFilter === "fail") show = fate === "fail";
       else if (activeFilter === "dismissed") show = fate === "docket_dismissed";
+      else if (activeFilter === "pruned") show = fate === "classify_pruned";
       else show = true;
       tr.classList.toggle("hidden", !show);
     }

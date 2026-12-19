@@ -658,6 +658,7 @@ mod tests {
             assert_eq!(
                 custom_model.thresholds,
                 StageThresholds {
+                    classify: 0.50,
                     docket: 0.40,
                     admit: 0.65,
                     vet: 0.72,
@@ -996,13 +997,15 @@ mod tests {
                 .iter()
                 .filter(|c| c.vet_exception_satisfied_score.is_some())
                 .count();
-            assert_eq!((model.canons.len(), with_exception), (30, 16));
+            assert_eq!((model.canons.len(), with_exception), (32, 16));
             assert_eq!(
                 model.funnel,
                 FunnelCounts {
-                    corpus_count: Some(38),
+                    corpus_count: Some(40),
                     untriggered: Some(8),
-                    candidates: 30,
+                    candidates: 32,
+                    classify_forwarded: Some(30),
+                    classify_pruned: Some(2),
                     docketed: 27,
                     dismissed: 3,
                     admitted_cases: 24,
@@ -1032,7 +1035,15 @@ mod tests {
             let model = build_report_model(&caseload, None);
             let html = render_html(&model);
             assert!(html.contains("aria-label=\"Caseload Sieve Sankey\""));
+            assert!(!html.contains("Semantic Exhibit Classification"));
             for needle in [
+                ">classify<",
+                ">forwarded<",
+                ">pruned<",
+                "30 candidate(s) forwarded by classify (threshold 0.50)",
+                "2 candidate(s) pruned by semantic-class: rules (threshold 0.50)",
+                "Pruned (2)",
+                "classify pruned",
                 ">insufficient evidence<",
                 ">unverified exception<",
                 ">prima facie compliant<",
@@ -1273,6 +1284,99 @@ mod tests {
             assert!(both_html.contains("<ul class=\"sankey-rider\">"));
             assert!(both_html.contains("<li><code>not run</code>"));
             assert!(both_html.contains("<li><code>skipped</code>"));
+        }
+    }
+
+    mod classify_report {
+        use super::*;
+        use crate::caseload::CaseloadClassification;
+
+        #[test]
+        fn test_pipeline_classify_pruning_projects_fate_sankey_and_markdown() {
+            let mut caseload = sample_caseload();
+            if let Some(disc) = caseload.discovery.as_mut() {
+                disc.corpus_count = Some(10);
+                disc.candidate_canons
+                    .push("standard:test/rule-pruned".to_string());
+            }
+            let mut scores = BTreeMap::new();
+            let mut file_scores = BTreeMap::new();
+            file_scores.insert("doc:rfc".to_string(), 0.12);
+            scores.insert("src/a.rs".to_string(), file_scores);
+            caseload.classification = Some(CaseloadClassification {
+                threshold: 0.6,
+                scores,
+                candidate_canons: Some(vec![
+                    "standard:test/rule-a".to_string(),
+                    "standard:test/rule-b".to_string(),
+                ]),
+                active_exhibits: None,
+                triggers_join: None,
+                anomalies: Vec::new(),
+            });
+
+            let model = build_report_model(&caseload, None);
+            assert!(model.executed_stages.classify && model.classification.is_some());
+            assert!((model.thresholds.classify - 0.6).abs() < f64::EPSILON);
+            assert_eq!(
+                (
+                    model.funnel.candidates,
+                    model.funnel.classify_forwarded,
+                    model.funnel.classify_pruned,
+                    model.funnel.docketed,
+                    model.funnel.dismissed,
+                ),
+                (3, Some(2), Some(1), 1, 1)
+            );
+            let pruned = model
+                .canons
+                .iter()
+                .find(|c| c.canon_path == "standard:test/rule-pruned")
+                .expect("pruned canon");
+            assert_eq!(pruned.fate, CanonFate::ClassifyPruned);
+
+            let html = render_html(&model);
+            for needle in [">classify</text>", "Pruned (1)", "classify pruned"] {
+                assert!(html.contains(needle), "HTML missing {needle}");
+            }
+            assert!(!html.contains("Semantic Exhibit Classification"));
+
+            let md = render_markdown(&model);
+            for needle in [
+                "| `discover` | `classify` | `docket` |",
+                "**2** forwarded (*1* pruned)",
+                "CL[\"classify<br/>2 forwarded\"]",
+                "CP[\"Pruned<br/>semantic-class\"]",
+            ] {
+                assert!(md.contains(needle), "Markdown missing {needle}");
+            }
+            assert!(!md.contains("### Semantic Exhibit Classification"));
+        }
+
+        #[test]
+        fn test_standalone_classify_omits_sankey_column_and_preserves_json_scores() {
+            let mut scores = BTreeMap::new();
+            let mut file_scores = BTreeMap::new();
+            file_scores.insert("diataxis:tutorial".to_string(), 0.91);
+            scores.insert("docs/guide.md".to_string(), file_scores);
+
+            let caseload = Caseload {
+                classification: Some(CaseloadClassification::standalone(0.5, scores)),
+                ..Caseload::default()
+            };
+            let model = build_report_model(&caseload, None);
+            assert!(model.executed_stages.classify);
+            assert_eq!(model.funnel.classify_forwarded, None);
+            assert_eq!(model.funnel.classify_pruned, None);
+            assert!(model.classification.is_some());
+
+            let html = render_html(&model);
+            assert!(!html.contains(">classify</text>"));
+            assert!(!html.contains("Semantic Exhibit Classification"));
+
+            let md = render_markdown(&model);
+            assert!(!md.contains("| `classify` |"));
+            assert!(!md.contains("### Semantic Exhibit Classification"));
         }
     }
 }
