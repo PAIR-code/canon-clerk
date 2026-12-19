@@ -190,6 +190,10 @@ fn write_sankey_rider(out: &mut String, sankey: &SankeyRender) {
 
 fn stage_legend_html(stage: PolarizationStage) -> &'static str {
     match stage {
+        PolarizationStage::Classify => {
+            "<span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Not matched</span>\
+             <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--chart-1)\"></span>Matched</span>"
+        }
         PolarizationStage::Docket | PolarizationStage::Admit => {
             "<span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Dismissed</span>\
              <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--chart-1)\"></span>Active</span>"
@@ -207,21 +211,38 @@ fn stage_legend_html(stage: PolarizationStage) -> &'static str {
     }
 }
 
+fn write_score_anomalies_rider(out: &mut String, anomalies: &[String]) {
+    if anomalies.is_empty() {
+        return;
+    }
+    out.push_str("<ul class=\"score-rider\">");
+    for note in anomalies {
+        let _ = write!(
+            out,
+            "<li><code>anomaly</code> &mdash; {}</li>",
+            escape_xml(note)
+        );
+    }
+    out.push_str("</ul>");
+}
+
 fn write_score_cards(out: &mut String, model: &ReportModel, start_section: usize) -> usize {
     let sections = render_score_sections(model);
     let mut num = start_section;
     for sec in sections {
-        let _ = writeln!(
+        let _ = write!(
             out,
             "<section class=\"card\"><div class=\"card-hdr\"><div>\
              <h2>{num}. {}</h2>\
              <p class=\"sub\">{}</p>\
-             </div><div class=\"legend\">{}</div></div><div class=\"svg-wrap\">{}</div></section>",
+             </div><div class=\"legend\">{}</div></div><div class=\"svg-wrap\">{}</div>",
             sec.title,
             escape_xml(&sec.description),
             stage_legend_html(sec.stage),
             sec.svg
         );
+        write_score_anomalies_rider(out, &sec.anomalies);
+        out.push_str("</section>\n");
         num += 1;
     }
     num

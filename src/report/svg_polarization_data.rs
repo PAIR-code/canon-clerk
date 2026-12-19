@@ -18,10 +18,13 @@ use super::model::ReportModel;
 use super::svg_charts::short_path;
 use super::svg_polarization_vet::{push_vet_exhibit_section, push_vet_section};
 use crate::caseload::VerdictStatus;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 /// Pipeline stage represented by a standalone score polarization card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PolarizationStage {
+    Classify,
     Docket,
     Admit,
     VetExhibits,
@@ -32,6 +35,7 @@ pub(crate) enum PolarizationStage {
 impl PolarizationStage {
     pub(crate) const fn title(self) -> &'static str {
         match self {
+            Self::Classify => "Classify Scores",
             Self::Docket => "Docket Scores",
             Self::Admit => "Admit Scores",
             Self::VetExhibits => "Vet Exhibit Scores",
@@ -52,7 +56,7 @@ pub(super) struct ScoreDot {
 }
 
 pub(super) struct PolarizationRow {
-    pub(super) name: &'static str,
+    pub(super) name: Cow<'static, str>,
     pub(super) sub: String,
     pub(super) thresh: f64,
     pub(super) left_label: &'static str,
@@ -65,6 +69,7 @@ pub(super) struct PolarizationSection {
     pub(super) title: &'static str,
     pub(super) description: String,
     pub(super) rows: Vec<PolarizationRow>,
+    pub(super) anomalies: Vec<String>,
 }
 
 pub(super) struct RowSpec {
@@ -76,6 +81,7 @@ pub(super) struct RowSpec {
 
 pub(super) fn collect_polarization_sections(model: &ReportModel) -> Vec<PolarizationSection> {
     let mut sections = Vec::new();
+    push_classify_section(model, &mut sections);
     push_docket_section(model, &mut sections);
     push_admit_section(model, &mut sections);
     let has_vet_exhibits = push_vet_exhibit_section(model, &mut sections);
@@ -100,6 +106,7 @@ pub(super) fn push_section(
             title,
             description,
             rows,
+            anomalies: Vec::new(),
         });
     }
 }
@@ -111,7 +118,7 @@ pub(super) fn push_non_empty_row(
 ) {
     if !dots.is_empty() {
         rows.push(PolarizationRow {
-            name: spec.name,
+            name: Cow::Borrowed(spec.name),
             sub: format!("n={}", dots.len()),
             thresh: spec.thresh,
             left_label: spec.left_label,
@@ -131,6 +138,58 @@ fn push_single_section(
     let mut rows = Vec::new();
     push_non_empty_row(&mut rows, spec, dots);
     push_section(sections, stage, stage.title(), description, rows);
+}
+
+fn push_classify_section(model: &ReportModel, sections: &mut Vec<PolarizationSection>) {
+    let Some(classification) = model.classification.as_ref() else {
+        return;
+    };
+    let th = classification.threshold;
+    let mut by_class: BTreeMap<&str, Vec<ScoreDot>> = BTreeMap::new();
+    for (exhibit_path, class_scores) in &classification.scores {
+        for (slug, &score) in class_scores {
+            let matched = score >= th;
+            by_class.entry(slug.as_str()).or_default().push(ScoreDot {
+                sort_key: (exhibit_path.clone(), slug.clone()),
+                score,
+                color: if matched {
+                    "var(--chart-1)"
+                } else {
+                    "var(--muted)"
+                },
+                opacity: if matched { "0.85" } else { "0.45" },
+                radius: 4.0,
+                tip: format!("{exhibit_path} — {slug} {score:.3}"),
+                trial_anchor: None,
+            });
+        }
+    }
+    if by_class.is_empty() {
+        return;
+    }
+    let rows: Vec<PolarizationRow> = by_class
+        .into_iter()
+        .map(|(slug, mut dots)| {
+            dots.sort_by(|a, b| a.sort_key.cmp(&b.sort_key));
+            PolarizationRow {
+                name: Cow::Owned(slug.to_string()),
+                sub: format!("n={}", dots.len()),
+                thresh: th,
+                left_label: "not matched",
+                right_label: "matched",
+                dots,
+            }
+        })
+        .collect();
+    sections.push(PolarizationSection {
+        stage: PolarizationStage::Classify,
+        title: PolarizationStage::Classify.title(),
+        description: format!(
+            "Per-assessed-class semantic exhibit classification (\u{2265} {th:.2} matched; < {th:.2} not matched). Shaded band marks \u{00b1}0.08 borderline scores."
+        ),
+        rows,
+        anomalies: classification.anomalies.clone(),
+    });
 }
 
 fn push_docket_section(model: &ReportModel, sections: &mut Vec<PolarizationSection>) {
