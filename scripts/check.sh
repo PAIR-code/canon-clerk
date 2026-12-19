@@ -79,6 +79,22 @@ if [ -z "${RUSTFLAGS+set}" ] && command -v mold >/dev/null 2>&1; then
     export RUSTFLAGS="-C link-arg=-fuse-ld=mold"
 fi
 
+# Verify daemon reachability up front so sandboxed runs fail before steps 1-9 instead of stalling in cargo clippy or tempting RUSTC_WRAPPER="" workarounds.
+case "${RUSTC_WRAPPER:-}" in
+    sccache|*/sccache)
+        if ! SCCACHE_ERR="$("$RUSTC_WRAPPER" --show-stats 2>&1 >/dev/null)"; then
+            echo "Error: sccache is enabled via RUSTC_WRAPPER='${RUSTC_WRAPPER}' for cross-worktree build caching, but its daemon is unreachable." >&2
+            if [ -n "$SCCACHE_ERR" ]; then
+                printf '%s\n' "$SCCACHE_ERR" >&2
+            fi
+            echo "Hint: This commonly happens inside a loopback/network-restricted sandbox." >&2
+            echo "      Re-run './scripts/check.sh' outside the sandbox (or ensure the host sccache server is reachable)" >&2
+            echo "      rather than clearing RUSTC_WRAPPER, so shared cross-worktree build caching is preserved." >&2
+            exit 1
+        fi
+        ;;
+esac
+
 echo "=== 1/9: Checking License Headers ==="
 ./scripts/check-license.sh
 
