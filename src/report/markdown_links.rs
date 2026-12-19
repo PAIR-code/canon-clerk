@@ -53,28 +53,29 @@ fn append_segments(mut base: Url, segments: &[&str], fragment: Option<&str>) -> 
     Some(base.into())
 }
 
-fn repo_blob_url(
-    ctx: &MarkdownRepoContext,
-    git_ref: &str,
-    rel_path: &str,
-    fragment: Option<&str>,
-) -> Option<String> {
+struct RepoBlobTarget<'a> {
+    git_ref: &'a str,
+    rel_path: &'a str,
+    fragment: Option<&'a str>,
+}
+
+fn repo_blob_url(ctx: &MarkdownRepoContext, target: RepoBlobTarget<'_>) -> Option<String> {
     let repo = ctx.repository.trim().trim_matches('/');
     let (owner, name) = repo.split_once('/')?;
     if owner.is_empty() || name.is_empty() || name.contains('/') {
         return None;
     }
-    if !is_safe_relative_repo_path(rel_path) {
+    if !is_safe_relative_repo_path(target.rel_path) {
         return None;
     }
-    let effective_ref = git_ref.trim();
+    let effective_ref = target.git_ref.trim();
     if effective_ref.is_empty() {
         return None;
     }
     append_segments(
         ctx.server_url.clone(),
-        &[owner, name, "blob", effective_ref, rel_path],
-        fragment,
+        &[owner, name, "blob", effective_ref, target.rel_path],
+        target.fragment,
     )
 }
 
@@ -103,7 +104,14 @@ pub(super) fn canon_source_url(
         "" => DEFAULT_GITHUB_BASE_REF,
         non_empty => non_empty,
     };
-    repo_blob_url(ctx, effective_ref, rel, None)
+    repo_blob_url(
+        ctx,
+        RepoBlobTarget {
+            git_ref: effective_ref,
+            rel_path: rel,
+            fragment: None,
+        },
+    )
 }
 
 pub(super) fn annotation_source_url(
@@ -126,7 +134,14 @@ pub(super) fn annotation_source_url(
     } else {
         format!("L{}-L{}", ann.start_line, ann.end_line)
     };
-    repo_blob_url(ctx, head_sha, rel, Some(&fragment))
+    repo_blob_url(
+        ctx,
+        RepoBlobTarget {
+            git_ref: head_sha,
+            rel_path: rel,
+            fragment: Some(&fragment),
+        },
+    )
 }
 
 pub(super) fn format_canon_markdown_link(
