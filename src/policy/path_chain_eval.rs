@@ -352,8 +352,8 @@ pub fn evaluate_trigger_policy_chain_deferred<P: FileExhibitContentProvider>(
 /// Evaluates a `trigger-policy-chain:` with persisted per-exhibit `semantic-class:` scores
 /// folded at `threshold` (`score >= threshold`, `SPEC.md` §4.2.3).
 ///
-/// Returns `true` when the chain resolves to `allow`, `false` when it resolves to `deny` or
-/// falls through to the implicit trailing `deny: all`.
+/// Returns [`PolicyAction::Allow`] when the chain resolves to `allow`, or [`PolicyAction::Deny`]
+/// when it resolves to `deny` or falls through to the implicit trailing `deny: all`.
 pub fn evaluate_trigger_policy_chain_with_semantic_scores<P: FileExhibitContentProvider>(
     rules: &[CompiledPathPolicyRule],
     target: PathPolicyTarget<'_>,
@@ -361,7 +361,7 @@ pub fn evaluate_trigger_policy_chain_with_semantic_scores<P: FileExhibitContentP
     provider: &mut P,
     exhibit_scores: &BTreeMap<String, f64>,
     threshold: f64,
-) -> bool {
+) -> PolicyAction {
     let scope_rel_path = target.scope_rel_path.to_string_lossy();
     let mut cached_head: Option<Option<Vec<u8>>> = None;
 
@@ -387,8 +387,8 @@ pub fn evaluate_trigger_policy_chain_with_semantic_scores<P: FileExhibitContentP
                 continue;
             }
         }
-        return rule.action == PolicyAction::Allow;
+        return rule.action;
     }
 
-    false
+    PolicyAction::Deny
 }

@@ -48,7 +48,7 @@ pub const DEFAULT_PROBE_THINKING_LEVEL: ThinkingLevel = ThinkingLevel::Low;
 
 /// Heuristic evaluation DAG node governed by per-node model and operational cascades (`configure.md` §3–4).
 ///
-/// Variant ordering matches canonical DAG stage progression (`screen` → `apprise` → `docket` → `admit` → `vet` → `audit`).
+/// Variant ordering matches canonical DAG stage progression (`screen` → `apprise` → `classify` → `docket` → `admit` → `vet` → `audit`).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum HeuristicNode {

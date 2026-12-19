@@ -63,7 +63,7 @@ pub enum ClassifyFormat {
 /// and downstream Adjudication Track subcommands (`docket`, `admit`, `vet`, `audit`).
 #[derive(Args, Debug, Clone, Default, PartialEq)]
 pub struct ClassifyStageArgs {
-    /// Semantic classification decision threshold in `[0.0, 1.0]` (default: `0.5`; env: `CANON_CLERK_CLASSIFY_THRESHOLD`).
+    /// Semantic classification decision threshold in `[0.0, 1.0]` (when omitted, falls back to `CANON_CLERK_CLASSIFY_THRESHOLD`, `nodes.classify.threshold`, then `0.5`).
     #[arg(
         long = "classify-threshold",
         value_name = "FLOAT",
@@ -73,7 +73,7 @@ pub struct ClassifyStageArgs {
     )]
     pub classify_threshold: Option<f64>,
 
-    /// Maximum concurrent in-flight per-exhibit `classify` calls (env: `CANON_CLERK_CLASSIFY_CONCURRENCY`).
+    /// Maximum concurrent in-flight per-exhibit `classify` calls (when omitted, falls back to `CANON_CLERK_CLASSIFY_CONCURRENCY`, `nodes.classify.concurrency`, then the active model's profile default).
     #[arg(
         long = "classify-concurrency",
         value_name = "COUNT",
@@ -160,7 +160,7 @@ pub struct ClassifyArgs {
     #[command(flatten)]
     pub rejected_github_issue: RejectedGithubIssueArgs,
 
-    /// Optional repeatable semantic-class filter for standalone mode (e.g. `--semantic-class diataxis:tutorial`).
+    /// Optional repeatable semantic-class filter for standalone mode (e.g. `--semantic-class diataxis:tutorial`; when omitted/empty, scores all canonical classes defined in `canons/semantic-classes.yaml`, and ignored in pipeline mode).
     #[arg(
         long = "semantic-class",
         value_name = "SLUG",

@@ -21,7 +21,7 @@ use crate::discover::glob_matcher::scope_relative_path;
 use crate::discover::{WorkspaceSnapshot, resolve_raw_file_head, resolve_scannable_file_content};
 use crate::embedded::{find_extended_canon, find_standard_canon};
 use crate::policy::{
-    CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyTarget,
+    CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyTarget, PolicyAction,
     WorkspaceFileTypeRegistry, compile_path_policy_entry_with_catalog,
     evaluate_trigger_policy_chain_with_semantic_scores,
 };
@@ -199,7 +199,7 @@ fn resolve_pending_canon(
                 &mut provider,
                 exhibit_scores,
                 env.threshold,
-            )
+            ) == PolicyAction::Allow
         } else {
             pending_for_canon.get(&item).is_some_and(|slugs| {
                 slugs
