@@ -281,11 +281,8 @@ fi
 case "${RUSTC_WRAPPER:-}" in
   sccache|*/sccache)
     echo_cmd "$RUSTC_WRAPPER" --show-stats
-    if ! SCCACHE_ERR="$("$RUSTC_WRAPPER" --show-stats 2>&1 >/dev/null)"; then
+    if ! "$RUSTC_WRAPPER" --show-stats; then
       echo "Error: sccache is enabled via RUSTC_WRAPPER='${RUSTC_WRAPPER}' for cross-worktree build caching, but its daemon is unreachable." >&2
-      if [ -n "$SCCACHE_ERR" ]; then
-        printf '%s\n' "$SCCACHE_ERR" >&2
-      fi
       echo "Hint: This commonly happens inside a loopback/network-restricted sandbox." >&2
       echo "      Re-run './.agents/skills/pr-preflight/scripts/preflight.sh' outside the sandbox (or ensure the host sccache server is reachable)" >&2
       echo "      rather than clearing RUSTC_WRAPPER, so shared cross-worktree build caching is preserved." >&2
