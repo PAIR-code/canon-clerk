@@ -1216,6 +1216,11 @@ mod tests {
                 "2 candidate(s) pruned by semantic-class: rules (threshold 0.50)",
                 "Pruned (2)",
                 "classify pruned",
+                "<h2>2. Classify Scores</h2>",
+                ">audience:ai</text>",
+                ">diataxis:explanation</text>",
+                ">diataxis:tutorial</text>",
+                ">doc:rfc</text>",
                 ">insufficient evidence<",
                 ">unverified exception<",
                 ">prima facie compliant<",
@@ -1508,7 +1513,14 @@ mod tests {
             assert_eq!(pruned.fate, CanonFate::ClassifyPruned);
 
             let html = render_html(&model);
-            for needle in [">classify</text>", "Pruned (1)", "classify pruned"] {
+            for needle in [
+                ">classify</text>",
+                "Pruned (1)",
+                "classify pruned",
+                "<h2>2. Classify Scores</h2>",
+                ">doc:rfc</text>",
+                "<h2>3. Docket Scores</h2>",
+            ] {
                 assert!(html.contains(needle), "HTML missing {needle}");
             }
             assert!(!html.contains("Semantic Exhibit Classification"));
@@ -1544,6 +1556,8 @@ mod tests {
             let html = render_html(&model);
             assert!(!html.contains(">classify</text>"));
             assert!(!html.contains("Semantic Exhibit Classification"));
+            assert!(html.contains("<h2>2. Classify Scores</h2>"));
+            assert!(html.contains(">diataxis:tutorial</text>"));
 
             let md = render_markdown(&model);
             assert!(!md.contains("| `classify` |"));

@@ -190,6 +190,10 @@ fn write_sankey_rider(out: &mut String, sankey: &SankeyRender) {
 
 fn stage_legend_html(stage: PolarizationStage) -> &'static str {
     match stage {
+        PolarizationStage::Classify => {
+            "<span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Not matched</span>\
+             <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--chart-1)\"></span>Matched</span>"
+        }
         PolarizationStage::Docket | PolarizationStage::Admit => {
             "<span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--muted);opacity:0.6\"></span>Dismissed</span>\
              <span class=\"leg-item\"><span class=\"swatch-dot\" style=\"background:var(--chart-1)\"></span>Active</span>"

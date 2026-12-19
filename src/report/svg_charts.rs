@@ -52,6 +52,8 @@ const TRACK_INSET_X: f64 = 10.0;
 const MAX_DOT_JITTER_Y: f64 = 12.0;
 const SECTION_AXIS_H: f64 = 24.0;
 const ROW_H: f64 = 68.0;
+const MIN_PAD_L: f64 = 108.0;
+const MAX_PAD_L: f64 = 260.0;
 
 struct RowLayout {
     top: f64,
@@ -68,7 +70,7 @@ pub(crate) struct RenderedScoreSection {
 }
 
 /// Emits one full-width inline `<svg>` strip plot per populated pipeline stage, guaranteed to be
-/// ordered by canonical pipeline stage progression (`docket`, `admit`, `vet exhibits`, `vet`, `audit`).
+/// ordered by canonical pipeline stage progression (`classify`, `docket`, `admit`, `vet exhibits`, `vet`, `audit`).
 pub(crate) fn render_score_sections(model: &ReportModel) -> Vec<RenderedScoreSection> {
     collect_polarization_sections(model)
         .into_iter()
@@ -86,7 +88,13 @@ pub(crate) fn render_score_sections(model: &ReportModel) -> Vec<RenderedScoreSec
 
 fn render_single_section_svg(section: &PolarizationSection) -> String {
     let width = 720.0_f64;
-    let pad_l = 108.0_f64;
+    let max_name_chars = section
+        .rows
+        .iter()
+        .map(|r| r.name.chars().count())
+        .max()
+        .unwrap_or(0);
+    let pad_l = ((max_name_chars as f64) * 8.0 + 20.0).clamp(MIN_PAD_L, MAX_PAD_L);
     let pad_r = 18.0_f64;
     let pad_t = 6.0_f64;
     let pad_b = 4.0_f64;
@@ -175,19 +183,19 @@ fn write_polarization_row(svg: &mut String, row: &PolarizationRow, layout: RowLa
         track_y - 2.0,
         track_y + track_h + 2.0
     );
+    let row_name = escape_xml(&row.name);
+    let row_sub = escape_xml(&row.sub);
     let _ = write!(
         svg,
-        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--fg)\" font-size=\"13\" font-weight=\"600\" font-family=\"ui-monospace,monospace\">{}</text>",
+        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--fg)\" font-size=\"13\" font-weight=\"600\" font-family=\"ui-monospace,monospace\">{row_name}</text>",
         pad_l - 10.0,
-        cy - 2.0,
-        row.name
+        cy - 2.0
     );
     let _ = write!(
         svg,
-        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--muted)\" font-size=\"11.5\" font-family=\"ui-monospace,monospace\">{}</text>",
+        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"var(--muted)\" font-size=\"11.5\" font-family=\"ui-monospace,monospace\">{row_sub}</text>",
         pad_l - 10.0,
-        cy + 13.0,
-        row.sub
+        cy + 13.0
     );
 
     let n = row.dots.len();
@@ -659,5 +667,156 @@ mod tests {
         );
         assert!(vet_exc_sat[0].3.starts_with("exc-sat-rule"));
         assert!(vet_exc_sat[1].3.starts_with("contested-rule"));
+    }
+
+    mod classify_scores {
+        use super::*;
+
+        fn classify_sample_model() -> ReportModel {
+            let mut model = sample_polarization_model();
+            let mut scores = BTreeMap::new();
+            scores.insert(
+                "docs/tutorial.md".to_string(),
+                BTreeMap::from([
+                    ("diataxis:tutorial".to_string(), 0.88),
+                    ("audience:ai".to_string(), 0.65),
+                ]),
+            );
+            scores.insert(
+                "docs/adr-001.md".to_string(),
+                BTreeMap::from([
+                    ("diataxis:tutorial".to_string(), 0.22),
+                    ("doc:adr".to_string(), 0.91),
+                ]),
+            );
+            model.classification = Some(crate::caseload::CaseloadClassification::standalone(
+                0.65, scores,
+            ));
+            model
+        }
+
+        #[test]
+        fn test_classify_scores_strip_plot_multi_class_ordering_and_pad_l() {
+            let sections = render_score_sections(&classify_sample_model());
+            assert_eq!(sections[0].stage, PolarizationStage::Classify);
+            assert_eq!(sections[0].title, "Classify Scores");
+            assert_eq!(sections[1].stage, PolarizationStage::Docket);
+
+            let classify = &sections[0];
+            assert!(classify.description.contains("0.65"));
+
+            // Rows appear in deterministic alphabetical order by semantic-class slug.
+            let ordered_labels = [
+                ">audience:ai</text>",
+                ">diataxis:tutorial</text>",
+                ">doc:adr</text>",
+            ];
+            let mut last_pos = 0;
+            for expected in ordered_labels {
+                let pos = classify.svg[last_pos..]
+                    .find(expected)
+                    .map(|p| last_pos + p)
+                    .unwrap_or_else(|| panic!("missing or out-of-order class row: {expected}"));
+                last_pos = pos + expected.len();
+            }
+            for needle in [
+                ">n=1</text>",
+                ">n=2</text>",
+                "\u{2190} not matched",
+                "matched \u{2192}",
+                // Long slug `diataxis:tutorial` (17 chars) expands pad_l beyond default 108.0 -> 156.0.
+                "<rect x=\"156.0\" y=\"",
+            ] {
+                assert!(classify.svg.contains(needle), "missing {needle}");
+            }
+        }
+
+        #[test]
+        fn test_classify_scores_strip_plot_threshold_and_dot_polarity() {
+            let sections = render_score_sections(&classify_sample_model());
+            let classify = &sections[0];
+            // Threshold line at 0.65: (156 + 10) + 0.65 * (546 - 20) = 507.9.
+            assert!(classify.svg.contains("x1=\"507.9\" y1=\""));
+
+            // 1 (audience:ai) + 2 (diataxis:tutorial) + 1 (doc:adr) = 4 dots.
+            let circles = extract_circles(&classify.svg);
+            let summary: Vec<(&str, &str)> = circles
+                .iter()
+                .map(|c| (c.3.as_str(), c.4.as_str()))
+                .collect();
+            assert_eq!(
+                summary,
+                vec![
+                    ("docs/tutorial.md — audience:ai 0.650", "var(--chart-1)"),
+                    ("docs/adr-001.md — diataxis:tutorial 0.220", "var(--muted)"),
+                    (
+                        "docs/tutorial.md — diataxis:tutorial 0.880",
+                        "var(--chart-1)"
+                    ),
+                    ("docs/adr-001.md — doc:adr 0.910", "var(--chart-1)"),
+                ]
+            );
+        }
+
+        #[test]
+        fn test_classify_scores_omitted_when_absent_or_empty() {
+            // Absent classification
+            let mut model = sample_polarization_model();
+            model.classification = None;
+            let sections = render_score_sections(&model);
+            assert!(
+                sections
+                    .iter()
+                    .all(|s| s.stage != PolarizationStage::Classify)
+            );
+
+            // Empty outer scores map
+            model.classification = Some(crate::caseload::CaseloadClassification::standalone(
+                0.50,
+                BTreeMap::new(),
+            ));
+            let sections = render_score_sections(&model);
+            assert!(
+                sections
+                    .iter()
+                    .all(|s| s.stage != PolarizationStage::Classify)
+            );
+
+            // Non-empty outer map with empty inner maps
+            model.classification = Some(crate::caseload::CaseloadClassification::standalone(
+                0.50,
+                BTreeMap::from([("src/a.rs".to_string(), BTreeMap::new())]),
+            ));
+            let sections = render_score_sections(&model);
+            assert!(
+                sections
+                    .iter()
+                    .all(|s| s.stage != PolarizationStage::Classify)
+            );
+        }
+
+        #[test]
+        fn test_classify_scores_xml_escaping_and_html_card() {
+            let mut model = sample_polarization_model();
+            model.classification = Some(crate::caseload::CaseloadClassification::standalone(
+                0.50,
+                BTreeMap::from([(
+                    "docs/a&b<1>.md".to_string(),
+                    BTreeMap::from([("custom:<tag>&\"x\"".to_string(), 0.72)]),
+                )]),
+            ));
+
+            let html = crate::report::html::render_html(&model);
+            assert!(html.contains("<h2>2. Classify Scores</h2>"));
+            assert!(html.contains("<h2>3. Docket Scores</h2>"));
+            assert!(html.contains("Not matched"));
+            assert!(html.contains("Matched"));
+            // Escaped row slug and tooltip
+            assert!(html.contains(">custom:&lt;tag&gt;&amp;&quot;x&quot;</text>"));
+            assert!(html.contains(
+                "data-tip=\"docs/a&amp;b&lt;1&gt;.md — custom:&lt;tag&gt;&amp;&quot;x&quot; 0.720\""
+            ));
+            assert!(!html.contains("<tag>"));
+        }
     }
 }

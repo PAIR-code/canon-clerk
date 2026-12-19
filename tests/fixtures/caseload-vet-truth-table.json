@@ -58,7 +58,26 @@
   "classification": {
     "threshold": 0.5,
     "scores": {
+      "AGENTS.md": {
+        "audience:ai": 0.94,
+        "diataxis:explanation": 0.46,
+        "diataxis:tutorial": 0.14,
+        "doc:rfc": 0.08
+      },
+      "docs/guide.md": {
+        "audience:ai": 0.21,
+        "diataxis:explanation": 0.54,
+        "diataxis:tutorial": 0.91,
+        "doc:rfc": 0.12
+      },
+      "docs/rfc-001.md": {
+        "audience:ai": 0.12,
+        "diataxis:explanation": 0.67,
+        "diataxis:tutorial": 0.19,
+        "doc:rfc": 0.87
+      },
       "src/fixture.rs": {
+        "audience:ai": 0.03,
         "diataxis:tutorial": 0.08,
         "doc:rfc": 0.04
       }
