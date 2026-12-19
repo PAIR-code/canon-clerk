@@ -10,7 +10,7 @@
 
 Canon Clerk's evaluation pipeline performs multi-stage filtering and adjudication across `discover`, `docket`, `admit`, `vet`, and `audit`. Because the cumulative `Caseload` envelope preserves every executed stage's substantive decisions—including dismissed canons, excluded exhibits, prima facie vetting outcomes, and structured line annotations—an entire run can be projected offline into diagnostic and persuasive visual reports.
 
-Unlike Canon Clerk's DAG stage verbs (`intake` through `audit`, `classify`, `apprise`, `survey`, and `probe`), **`report` is a read-only projection command outside the Caseload DAG**:
+Unlike Canon Clerk's DAG stage verbs (`intake` through `audit`, `screen`, `apprise`, `survey`, and `probe`), **`report` is a read-only projection command outside the Caseload DAG**:
 
 - **No Upstream Execution:** `report` never triggers DAG stages, never reads workspace canons, never requires provider credentials, and expends 0 tokens.
 - **No Caseload Mutation:** `report` adds no namespace to `Caseload` and never modifies the input envelope.
