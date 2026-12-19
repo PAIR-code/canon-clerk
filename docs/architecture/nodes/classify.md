@@ -27,7 +27,7 @@ flowchart LR
         Validate["validate (Branch A, pipeline mode)<br/><code>.validation</code>"]
         Intake["intake (Branch A, standalone mode)<br/><code>.intake</code>"]
         Config["configure (Branch B)<br/><code>.config.nodes.classify</code>"]
-        Params["Stage Flags<br/><i>(--classify-threshold, --classify-concurrency,<br/>--classify-model, --semantic-class)</i>"]
+        Params["Stage Flags<br/><i>(--classify-threshold, --classify-concurrency,<br/>--classify-model, --classify-semantic-class)</i>"]
     end
 
     Validate --> Classify["classify<br/><b>(Current Node)</b><br/><code>.classification</code>"]
@@ -48,7 +48,7 @@ flowchart LR
     style UsageError stroke-dasharray: 5 5
 ```
 
-- **Standalone Closure (`{intake, configure, classify}`):** Zero dependency on `.canons/`, `discover`, or `validate`, enabling standalone inspection of how Canon Clerk classifies repository files even when no canon references `semantic-class:`. Scores the full built-in `canons/semantic-classes.yaml` vocabulary (optionally narrowed via `--semantic-class <slug>`).
+- **Standalone Closure (`{intake, configure, classify}`):** Zero dependency on `.canons/`, `discover`, or `validate`, enabling standalone inspection of how Canon Clerk classifies repository files even when no canon references `semantic-class:`. Scores the full built-in `canons/semantic-classes.yaml` vocabulary (optionally narrowed via `--classify-semantic-class <slug>`).
 - **Pipeline Closure (Adjudication Track):** Runs lazily between `validate` and `docket` (or when `canon-clerk classify --caseload <PATH>` receives an envelope with `.discovery` populated). Evaluates only the union of `semantic-class:` slugs demanded by unresolved `(canon, exhibit)` pairs from `discover`.
 - **Lazy Skip Invariant:** When executing downstream Adjudication Track stages ([`../overview.md` §2](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track)) and zero candidate canons from `discover` have unresolved `semantic-class:` pairs, `classify` is skipped at zero token and zero model-call cost (omitting `.classification` on the `Caseload` envelope).
 - **Apprisal Track & Diagnostic Isolation:** Pruned from Apprisal Track and diagnostic closures per [`../scheduling.md`](../scheduling.md).
@@ -98,7 +98,7 @@ flowchart LR
 canon-clerk classify README.md AGENTS.md docs/architecture/overview.md
 
 # 2. Standalone classification narrowed to specific semantic classes:
-canon-clerk classify docs/ --semantic-class diataxis:tutorial --semantic-class audience:ai
+canon-clerk classify docs/ --classify-semantic-class diataxis:tutorial --classify-semantic-class audience:ai
 
 # 3. Pipeline classification from an upstream Caseload:
 canon-clerk classify --caseload caseload-3.json --json
@@ -112,7 +112,7 @@ canon-clerk classify docs/guide.md --format compact
 
 ### CLI Flags & Environment
 - `TARGETS` / `-` (Positional): Target file paths, directories, globs, or `-` for newline-delimited stdin paths (alongside shared filing source flags `--diff`, `--all-targets`, `--workspace-state`).
-- `--semantic-class <SLUG>` (repeatable, standalone `classify` only): Narrow standalone classification to one or more canonical slugs (validated against `canons/semantic-classes.yaml`, failing fast with exit code `2` on unknown slugs).
+- `--classify-semantic-class <SLUG>` (repeatable, standalone `classify` only): Narrow standalone classification to one or more canonical slugs (validated against `canons/semantic-classes.yaml`, failing fast with exit code `2` on unknown slugs).
 - `--classify-threshold <FLOAT>` (fallback env: `CANON_CLERK_CLASSIFY_THRESHOLD`; config key: `nodes.classify.threshold`): Classification decision threshold in `[0.0, 1.0]` (symmetric screening midpoint default).
 - `--classify-concurrency <COUNT>` (`CANON_CLERK_CLASSIFY_CONCURRENCY`; config key: `nodes.classify.concurrency`): Positive integer (`>= 1`) bounding concurrent per-exhibit model calls (profile defaults per [`../providers.md` §4](../providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)).
 - **Shared Provider, Model, Credential & Endpoint Controls:** Accepts `--classify-model` (`CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`) and shared provider controls per [`../providers.md` §5](../providers.md#5-shared-provider-credential-endpoint--thinking-controls). Accepted transitively on downstream Adjudication Track commands and rejected with exit code `2` on out-of-closure commands per [`../scheduling.md`](../scheduling.md).
@@ -126,4 +126,4 @@ canon-clerk classify docs/guide.md --format compact
 ### CLI Exit Codes
 - **0:** Exhibits classified and `.classification` attached (including zero-change, lazy-skip, and all-pruned short-circuits).
 - **1:** Candidate canon validation failure (when running over an unvalidated pipeline caseload) or local workspace I/O runtime error.
-- **2:** Usage error, missing filing source, unknown `--semantic-class` slug, invalid `--classify-threshold` / `--classify-concurrency`, invalid `<provider>:<model>` specifier, missing API credentials, or model provider error.
+- **2:** Usage error, missing filing source, unknown `--classify-semantic-class` slug, invalid `--classify-threshold` / `--classify-concurrency`, invalid `<provider>:<model>` specifier, missing API credentials, or model provider error.

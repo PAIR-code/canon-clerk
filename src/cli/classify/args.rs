@@ -39,7 +39,7 @@ Examples:
   canon-clerk classify README.md AGENTS.md docs/architecture/overview.md
 
   # Narrow standalone classification to specific semantic classes:
-  canon-clerk classify docs/ --semantic-class diataxis:tutorial --semantic-class audience:ai
+  canon-clerk classify docs/ --classify-semantic-class diataxis:tutorial --classify-semantic-class audience:ai
 
   # Resolve deferred semantic-class triggers on an upstream Caseload:
   canon-clerk classify --caseload caseload-3.json --json
@@ -160,9 +160,9 @@ pub struct ClassifyArgs {
     #[command(flatten)]
     pub rejected_github_issue: RejectedGithubIssueArgs,
 
-    /// Optional repeatable semantic-class filter for standalone mode (e.g. `--semantic-class diataxis:tutorial`; when omitted/empty, scores all canonical classes defined in `canons/semantic-classes.yaml`, and ignored in pipeline mode).
+    /// Optional repeatable semantic-class filter for standalone mode (e.g. `--classify-semantic-class diataxis:tutorial`; when omitted/empty, scores all canonical classes defined in `canons/semantic-classes.yaml`, and ignored in pipeline mode).
     #[arg(
-        long = "semantic-class",
+        long = "classify-semantic-class",
         value_name = "SLUG",
         help_heading = "Classify Options",
         help = "Restrict standalone classification to specific canonical semantic-class slugs (repeatable)"

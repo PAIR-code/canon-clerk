@@ -44,18 +44,10 @@ use std::io::{Read, Write};
 
 pub(crate) fn map_classify_error(err: ClassifyError) -> CliError {
     match err {
-        ClassifyError::InvalidThreshold { .. } => CliError::usage(format!(
-            "{err}\n  Hint: Pass `--classify-threshold <FLOAT>` in [0.0, 1.0] (e.g. `--classify-threshold 0.50`) or set `CANON_CLERK_CLASSIFY_THRESHOLD`."
-        )),
-        ClassifyError::UnknownSemanticClass { .. } => CliError::usage(format!(
-            "{err}\n  Hint: Pass a canonical `<axis>:<slug>` from `canons/semantic-classes.yaml` via `--semantic-class <SLUG>` (or omit `--semantic-class` to score all built-in classes)."
-        )),
-        ClassifyError::MissingIntake => CliError::usage(format!(
-            "{err}\n  Hint: Pass target file paths (`canon-clerk classify README.md`), pipe a diff (`--diff -`), or supply an upstream `--caseload <PATH|->` produced by `canon-clerk intake`."
-        )),
-        ClassifyError::UnsupportedGenerativeModel { .. } => CliError::usage(format!(
-            "{err}\n  Hint: Override the classify model with `--classify-model <PROVIDER:MODEL>` or `CANON_CLERK_CLASSIFY_MODEL`."
-        )),
+        ClassifyError::InvalidThreshold { .. }
+        | ClassifyError::UnknownSemanticClass { .. }
+        | ClassifyError::MissingIntake
+        | ClassifyError::UnsupportedGenerativeModel { .. } => CliError::usage(err.to_string()),
         ClassifyError::Discovery(d) => CliError::usage(format!(
             "{d}\n  Hint: Verify target file paths or `--diff` / `--workspace-state` inputs and retry `canon-clerk classify`."
         )),

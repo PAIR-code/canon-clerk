@@ -85,7 +85,7 @@ impl Default for ClassifyOptions {
 pub enum ClassifyError {
     /// Configured threshold is non-finite or outside `[0.0, 1.0]`.
     InvalidThreshold { detail: String },
-    /// Requested `--semantic-class` slug is not in `canons/semantic-classes.yaml`.
+    /// Requested `--classify-semantic-class` slug is not in `canons/semantic-classes.yaml`.
     UnknownSemanticClass {
         slug: String,
         suggestion: Option<String>,
@@ -104,24 +104,32 @@ impl fmt::Display for ClassifyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidThreshold { detail } => {
-                write!(f, "invalid classify threshold: {detail}")
+                write!(
+                    f,
+                    "invalid classify threshold: {detail}\n  \
+                     Hint: Pass `--classify-threshold <FLOAT>` in [0.0, 1.0] (e.g. `--classify-threshold 0.50`) or set `{ENV_CLASSIFY_THRESHOLD}`."
+                )
             }
             Self::UnknownSemanticClass { slug, suggestion } => {
                 write!(f, "unknown semantic-class '{slug}'")?;
                 if let Some(s) = suggestion {
                     write!(f, ". Did you mean '{s}'?")?;
                 }
-                Ok(())
+                write!(
+                    f,
+                    "\n  Hint: Pass a canonical `<axis>:<slug>` from `canons/semantic-classes.yaml` via `--classify-semantic-class <SLUG>` (or omit it to score all built-in classes)."
+                )
             }
             Self::MissingIntake => write!(
                 f,
-                "Semantic classification requires an underlying filing (`.intake` populated from target paths, diff, or `--caseload`)."
+                "Semantic classification requires an underlying filing (`.intake` populated from target paths, diff, or `--caseload`).\n  \
+                 Hint: Pass target file paths (`canon-clerk classify README.md`), pipe a diff (`--diff -`), or supply an upstream `--caseload <PATH|->` produced by `canon-clerk intake`."
             ),
             Self::Discovery(err) => write!(f, "{err}"),
             Self::UnsupportedGenerativeModel { specifier } => write!(
                 f,
                 "`classify` strictly requires a `Discriminator` model, but resolved `{specifier}` (Generator).\n  \
-                 Hint: Configure a discriminator model such as `{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}`, \
+                 Hint: Pass `--classify-model <PROVIDER:MODEL>` (or set `CANON_CLERK_CLASSIFY_MODEL`) to a discriminator such as `{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}`, \
                  `{DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL}`, or `{DEFAULT_LOCAL_DISCRIMINATOR_MODEL}`."
             ),
             Self::Provider(err) => write!(f, "{err}"),
