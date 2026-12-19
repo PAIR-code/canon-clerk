@@ -36,9 +36,10 @@ pub use crate::provider::{DEFAULT_GEMINI_BASE_URL, DEFAULT_TYPESAFE_BASE_URL};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::time::Duration;
 
-/// Default per-endpoint timeout in milliseconds for `canon-clerk probe` (`docs/architecture/nodes/probe.md` §5).
-pub const DEFAULT_PROBE_TIMEOUT_MS: u64 = 5000;
+/// Default per-endpoint timeout for `canon-clerk probe` (`docs/architecture/nodes/probe.md` §5).
+pub const DEFAULT_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Environment variable name for overriding the probe timeout in milliseconds.
 pub const ENV_PROBE_TIMEOUT_MS: &str = "CANON_CLERK_PROBE_TIMEOUT_MS";
@@ -52,8 +53,8 @@ pub struct ProbeOptions {
     pub typesafe_api_key: Option<String>,
     /// Resolved provider transport connections (`protocol`, `base_url`, `auth`) keyed by profile `<slug>`.
     pub connections: BTreeMap<String, ProviderConnection>,
-    /// Per-target request timeout in milliseconds (defaults to [`DEFAULT_PROBE_TIMEOUT_MS`]).
-    pub timeout_ms: u64,
+    /// Per-target request timeout (defaults to [`DEFAULT_PROBE_TIMEOUT`]).
+    pub timeout: Duration,
 }
 
 impl Default for ProbeOptions {
@@ -62,22 +63,22 @@ impl Default for ProbeOptions {
             api_key: String::new(),
             typesafe_api_key: None,
             connections: BTreeMap::new(),
-            timeout_ms: DEFAULT_PROBE_TIMEOUT_MS,
+            timeout: DEFAULT_PROBE_TIMEOUT,
         }
     }
 }
 
 impl ProbeOptions {
-    /// Constructs [`ProbeOptions`] directly from resolved [`ProviderConnection`]s and a per-target `timeout_ms`.
+    /// Constructs [`ProbeOptions`] directly from resolved [`ProviderConnection`]s and a per-target `timeout`.
     pub fn from_connections(
         connections: BTreeMap<String, ProviderConnection>,
-        timeout_ms: u64,
+        timeout: Duration,
     ) -> Self {
         Self {
             api_key: String::new(),
             typesafe_api_key: None,
             connections,
-            timeout_ms,
+            timeout,
         }
     }
 }
@@ -110,7 +111,7 @@ pub enum ProbeError {
         model_specifier: String,
     },
     /// Timeout budget in `ProbeOptions` is zero (`0ms`).
-    InvalidTimeout { timeout_ms: u64 },
+    InvalidTimeout { timeout: Duration },
 }
 
 impl ProbeError {
@@ -141,10 +142,12 @@ impl fmt::Display for ProbeError {
                 "Unsupported or unconfigured provider `{provider}` in probe target `{model_specifier}`.\n  \
                  Hint: Declare `providers.{provider}` (`{{ \"protocol\": \"systemone\" | \"gemini\", \"baseUrl\": \"...\" }}`) in `~/.config/canon-clerk/config.json`."
             ),
-            Self::InvalidTimeout { timeout_ms } => write!(
+            Self::InvalidTimeout { timeout } => write!(
                 f,
-                "Invalid probe timeout `{timeout_ms}ms`: timeout must be greater than 0ms.\n  \
-                 Hint: Pass a positive millisecond timeout via `--timeout <MS>` (default: `{DEFAULT_PROBE_TIMEOUT_MS}`)."
+                "Invalid probe timeout `{}ms`: timeout must be greater than 0ms.\n  \
+                 Hint: Pass a positive millisecond timeout via `--timeout <MS>` (default: `{}`).",
+                timeout.as_millis(),
+                DEFAULT_PROBE_TIMEOUT.as_millis(),
             ),
         }
     }
@@ -155,12 +158,12 @@ impl std::error::Error for ProbeError {}
 /// Hexagonal port for executing a live or simulated connectivity health probe against a model endpoint.
 pub trait EndpointProber: Send + Sync {
     /// Probes a single canonical `<provider>:<model>` specifier using the provided API key,
-    /// timeout budget in milliseconds, and optional thinking overrides (`probe.md` §4).
+    /// timeout budget, and optional thinking overrides (`probe.md` §4).
     fn probe_endpoint(
         &self,
         model_specifier: &str,
         api_key: &str,
-        timeout_ms: u64,
+        timeout: Duration,
         thinking_level: Option<ThinkingLevel>,
         reasoning_budget: Option<u32>,
     ) -> ProbeEndpointResult;
@@ -187,9 +190,9 @@ pub fn execute_probe(
         return Ok(caseload);
     }
 
-    if options.timeout_ms == 0 {
+    if options.timeout.is_zero() {
         return Err(ProbeError::InvalidTimeout {
-            timeout_ms: options.timeout_ms,
+            timeout: options.timeout,
         });
     }
 
@@ -222,7 +225,7 @@ pub fn execute_probe(
         }
     }
 
-    let timeout_ms = options.timeout_ms;
+    let timeout = options.timeout;
     let specs_ref = &specs;
     let endpoints: Vec<ProbeEndpointResult> = std::thread::scope(|scope| {
         let handles: Vec<_> = specs_ref
@@ -232,7 +235,7 @@ pub fn execute_probe(
                     prober.probe_endpoint(
                         &spec.model,
                         spec.api_key,
-                        timeout_ms,
+                        timeout,
                         spec.thinking_level,
                         spec.reasoning_budget,
                     )
@@ -338,7 +341,7 @@ mod tests {
             &self,
             model_specifier: &str,
             _api_key: &str,
-            _timeout_ms: u64,
+            _timeout: Duration,
             _thinking_level: Option<ThinkingLevel>,
             _reasoning_budget: Option<u32>,
         ) -> ProbeEndpointResult {
@@ -460,7 +463,7 @@ mod tests {
             let result = execute_probe(
                 &ProbeOptions {
                     typesafe_api_key: Some("ts-key".to_string()),
-                    timeout_ms: 2000,
+                    timeout: Duration::from_secs(2),
                     ..ProbeOptions::default()
                 },
                 &prober,
@@ -585,7 +588,7 @@ mod tests {
             let out = execute_probe(
                 &ProbeOptions {
                     api_key: "synthetic-gemini-key".to_string(),
-                    timeout_ms: 2000,
+                    timeout: Duration::from_secs(2),
                     ..ProbeOptions::default()
                 },
                 &prober,

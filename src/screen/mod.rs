@@ -20,7 +20,7 @@ use crate::caseload::{
 };
 use crate::configure::is_discriminative_model;
 use crate::provider::{
-    DEFAULT_GENERATION_TIMEOUT_MS, DecisionBudgetProfile, DecisionRequest, ProviderError,
+    DEFAULT_GENERATION_TIMEOUT, DecisionBudgetProfile, DecisionRequest, ProviderError,
     StructuredModelProvider,
 };
 use std::collections::BTreeMap;
@@ -85,7 +85,7 @@ pub struct ScreenOptions {
     pub model: String,
     /// Eligibility and kind score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_SCREEN_THRESHOLD`]).
     pub threshold: f64,
-    /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`] milliseconds).
+    /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT`]).
     pub timeout: Duration,
 }
 
@@ -94,7 +94,7 @@ impl Default for ScreenOptions {
         Self {
             model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
             threshold: DEFAULT_SCREEN_THRESHOLD,
-            timeout: Duration::from_millis(DEFAULT_GENERATION_TIMEOUT_MS),
+            timeout: DEFAULT_GENERATION_TIMEOUT,
         }
     }
 }
@@ -300,7 +300,7 @@ pub fn execute_screen(
         model_specifier: model_specifier.clone(),
         state,
         questions,
-        timeout_ms: u64::try_from(options.timeout.as_millis()).unwrap_or(u64::MAX),
+        timeout: options.timeout,
         call_label: None,
     };
 
@@ -397,7 +397,7 @@ mod tests {
             Ok(DecisionResponse {
                 scores: self.probabilities.clone(),
                 resolved_model: request.model_specifier.clone(),
-                latency_ms: 42,
+                latency: std::time::Duration::from_millis(42),
                 usage: TokenUsage {
                     prompt_tokens: 120,
                     completion_tokens: 0,

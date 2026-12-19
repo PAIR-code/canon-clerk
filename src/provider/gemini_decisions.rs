@@ -28,6 +28,7 @@ use crate::provider::{ProviderError, TokenUsage};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::time::Duration;
 
 /// Constructs the Google Gemini Decisions `POST /v1beta/decisions` URL from a base URL.
 fn build_decisions_url(base_url: &str) -> String {
@@ -160,15 +161,15 @@ pub(crate) fn post_gemini_decisions_json<T: Serialize>(
     base_url: &str,
     model_specifier: &str,
     api_key: &str,
-    timeout_ms: u64,
+    timeout: Duration,
     payload: &T,
-) -> Result<RawHttpOutcome, (ProviderError, u64)> {
+) -> Result<RawHttpOutcome, (ProviderError, Duration)> {
     let url = build_decisions_url(base_url);
     let req = JsonPostRequest {
         url: &url,
         model_specifier,
         auth: HttpAuth::GoogApiKey(api_key),
-        timeout_ms,
+        timeout,
     };
     execute_json_post(client, &req, payload)
 }
@@ -304,8 +305,10 @@ impl DecisionModelProvider for GeminiDecisionProvider {
         request: &DecisionRequest,
         on_retry: Option<RetryObserver<'_>>,
     ) -> Result<DecisionResponse, ProviderError> {
-        if request.timeout_ms == 0 {
-            return Err(ProviderError::InvalidTimeout { timeout_ms: 0 });
+        if request.timeout.is_zero() {
+            return Err(ProviderError::InvalidTimeout {
+                timeout: Duration::ZERO,
+            });
         }
 
         let api_key = self.api_key.trim();
@@ -318,7 +321,7 @@ impl DecisionModelProvider for GeminiDecisionProvider {
             return Ok(DecisionResponse {
                 scores: BTreeMap::new(),
                 resolved_model: request.model_specifier.clone(),
-                latency_ms: 0,
+                latency: Duration::ZERO,
                 usage: TokenUsage::default(),
             });
         }
@@ -342,7 +345,7 @@ impl DecisionModelProvider for GeminiDecisionProvider {
                 url: &url,
                 model_specifier: &request.model_specifier,
                 auth: HttpAuth::GoogApiKey(api_key),
-                timeout_ms: request.timeout_ms,
+                timeout: request.timeout,
                 call_label: request.call_label.as_deref(),
                 format_http_error: build_gemini_decisions_http_status_error,
             },
@@ -352,7 +355,7 @@ impl DecisionModelProvider for GeminiDecisionProvider {
 
         decode_gemini_decisions_response(
             &outcome.body,
-            outcome.latency_ms,
+            outcome.latency,
             &request.model_specifier,
             model_id,
             &wire_to_domain,
@@ -408,7 +411,7 @@ fn validate_gemini_decision_specifier<'a>(
 
 fn decode_gemini_decisions_response(
     body: &str,
-    latency_ms: u64,
+    latency: Duration,
     model_specifier: &str,
     fallback_model_id: &str,
     wire_to_domain: &[(String, String)],
@@ -464,7 +467,7 @@ fn decode_gemini_decisions_response(
     Ok(DecisionResponse {
         scores,
         resolved_model,
-        latency_ms,
+        latency,
         usage,
     })
 }
@@ -496,14 +499,14 @@ mod tests {
             ];
             let decoded = decode_gemini_decisions_response(
                 raw,
-                165,
+                Duration::from_millis(165),
                 "google:gemini-decision-1",
                 "gemini-decision-1",
                 &mapping,
             )
             .expect("decode valid /v1beta/decisions response");
             assert_eq!(decoded.resolved_model, "gemini-decision-1");
-            assert_eq!(decoded.latency_ms, 165);
+            assert_eq!(decoded.latency, Duration::from_millis(165));
             assert_eq!(decoded.scores[".canons/cli/rule-a.md"], 0.97);
             assert_eq!(decoded.scores[".canons/cli/rule-b.md"], 0.03);
             assert_eq!(decoded.usage.prompt_tokens, 1240);
@@ -560,7 +563,7 @@ mod tests {
                 model_specifier: "google:gemini-decision-1".to_string(),
                 state: "diff".to_string(),
                 questions: BTreeMap::from([("k".to_string(), "q?".to_string())]),
-                timeout_ms: 5000,
+                timeout: Duration::from_secs(5),
                 call_label: None,
             };
             assert_eq!(
@@ -663,7 +666,7 @@ mod tests {
                     ".canons/cli/rule.md".to_string(),
                     "Is it colorable?".to_string(),
                 )]),
-                timeout_ms: 1000,
+                timeout: Duration::from_secs(1),
                 call_label: None,
             };
 

@@ -275,7 +275,7 @@ fn run_docket_core(
         .resolve_retry_policy(env, stored_config.as_ref())?;
     let _validated_timeout = args
         .transport
-        .resolve_explicit_timeout_ms(env, stored_config.as_ref())?;
+        .resolve_explicit_timeout(env, stored_config.as_ref())?;
 
     let incoming = args.io.read_caseload(stdin)?;
     let intake_opts = args
@@ -520,7 +520,7 @@ mod tests {
                             reasoning_tokens: 0,
                             total_tokens: 240,
                         },
-                        latency_ms: 42,
+                        latency: std::time::Duration::from_millis(42),
                         resolved_model: "gemini-decision-1".to_string(),
                     })
                 }
@@ -1282,7 +1282,7 @@ index 0000000..1111111
                             reasoning_tokens: 0,
                             total_tokens: 150,
                         },
-                        latency_ms: 20,
+                        latency: std::time::Duration::from_millis(20),
                         resolved_model: "gemini-decision-1".to_string(),
                     })
                 }
@@ -1373,7 +1373,7 @@ index 0000000..1111111
                     payload: json!({ "cases": cases }),
                     thoughts: Vec::new(),
                     usage: TokenUsage::default(),
-                    latency_ms: 10,
+                    latency: std::time::Duration::from_millis(10),
                     resolved_model: "gemini-4-hydrogen".to_string(),
                 })
             }
@@ -1394,7 +1394,7 @@ index 0000000..1111111
                 Ok(DecisionResponse {
                     scores,
                     resolved_model: "jev-1.14.0".to_string(),
-                    latency_ms: 10,
+                    latency: std::time::Duration::from_millis(10),
                     usage: TokenUsage::default(),
                 })
             }

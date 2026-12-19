@@ -255,7 +255,7 @@ fn build_subject_consistency(
 mod tests {
     use super::*;
     use crate::apprise::DEFAULT_APPRISE_THRESHOLD;
-    use crate::provider::DEFAULT_GENERATION_TIMEOUT_MS;
+    use crate::provider::DEFAULT_GENERATION_TIMEOUT;
 
     mod statistical_primitives {
         use super::*;
@@ -355,7 +355,7 @@ mod tests {
                 threshold: DEFAULT_APPRISE_THRESHOLD,
                 max_canons_per_call: Some(15),
                 max_concurrent_calls: Some(4),
-                timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+                timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
             };
             let records = two_trial_records();
             let report = analyze_config_trials(
@@ -391,7 +391,7 @@ mod tests {
                 threshold: DEFAULT_APPRISE_THRESHOLD,
                 max_canons_per_call: None,
                 max_concurrent_calls: None,
-                timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+                timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
             };
 
             let key = SubjectKey::exhibit(".canons/cli/flags.md", "src/cli/args.rs");

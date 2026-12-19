@@ -20,6 +20,7 @@ use crate::provider::gemini::{
 };
 use crate::provider::{GenerationRequest, GenerationResponse, ProviderError, TokenUsage};
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 pub(super) const JSON_MIME_TYPE: &str = "application/json";
 
@@ -371,7 +372,7 @@ pub(super) fn decode_generate_response(
     status_code: u16,
     body: &str,
     model_specifier: &str,
-    latency_ms: u64,
+    latency: Duration,
 ) -> Result<GenerationResponse, ProviderError> {
     if !(200..300).contains(&status_code) {
         let detail = extract_gemini_error_detail(body);
@@ -407,7 +408,7 @@ pub(super) fn decode_generate_response(
     Ok(GenerationResponse {
         payload,
         resolved_model,
-        latency_ms,
+        latency,
         usage,
         thoughts,
     })

@@ -44,7 +44,7 @@ pub(crate) struct RawHttpOutcome {
     pub(crate) status_code: u16,
     pub(crate) retry_after: Option<String>,
     pub(crate) body: String,
-    pub(crate) latency_ms: u64,
+    pub(crate) latency: Duration,
 }
 
 /// Outbound authentication header scheme for a provider HTTP request.
@@ -92,7 +92,7 @@ pub(crate) struct JsonPostRequest<'a> {
     pub(crate) url: &'a str,
     pub(crate) model_specifier: &'a str,
     pub(crate) auth: HttpAuth<'a>,
-    pub(crate) timeout_ms: u64,
+    pub(crate) timeout: Duration,
 }
 
 /// Owned JSON `POST` envelope parameters used by retryable async tasks on the HTTP reactor.
@@ -100,7 +100,7 @@ pub(crate) struct OwnedJsonPostRequest {
     pub(crate) url: String,
     pub(crate) model_specifier: String,
     pub(crate) auth: OwnedHttpAuth,
-    pub(crate) timeout_ms: u64,
+    pub(crate) timeout: Duration,
     pub(crate) call_label: Option<String>,
 }
 
@@ -146,7 +146,7 @@ fn spawn_background_http_reactor() -> Result<tokio::runtime::Handle, String> {
 
 pub(crate) fn http_reactor_handle(
     model_specifier: &str,
-) -> Result<&'static tokio::runtime::Handle, (ProviderError, u64)> {
+) -> Result<&'static tokio::runtime::Handle, (ProviderError, Duration)> {
     match HTTP_REACTOR.get_or_init(spawn_background_http_reactor) {
         Ok(handle) => Ok(handle),
         Err(err) => Err((
@@ -155,7 +155,7 @@ pub(crate) fn http_reactor_handle(
                 endpoint_host: None,
                 message: format!("failed to initialize persistent async HTTP runtime ({err})"),
             },
-            0,
+            Duration::ZERO,
         )),
     }
 }
@@ -180,12 +180,12 @@ pub(crate) fn classify_reqwest_error(
     err: &reqwest::Error,
     model_specifier: &str,
     url: &str,
-    timeout_ms: u64,
+    timeout: Duration,
 ) -> ProviderError {
     if err.is_timeout() && !err.is_connect() {
         ProviderError::Timeout {
             model_specifier: model_specifier.to_string(),
-            timeout_ms,
+            timeout,
         }
     } else {
         let (_, host) = extract_origin_key_and_host(url);
@@ -200,31 +200,31 @@ pub(crate) fn classify_reqwest_error(
 pub(crate) fn serialize_json_payload<T: Serialize>(
     payload: &T,
     model_specifier: &str,
-) -> Result<Vec<u8>, (ProviderError, u64)> {
+) -> Result<Vec<u8>, (ProviderError, Duration)> {
     let start = Instant::now();
     serde_json::to_vec(payload).map_err(|err| {
-        let latency_ms = start.elapsed().as_millis() as u64;
+        let latency = start.elapsed();
         (
             ProviderError::Transport {
                 model_specifier: model_specifier.to_string(),
                 endpoint_host: None,
                 message: format!("failed to serialize JSON request payload ({err})"),
             },
-            latency_ms,
+            latency,
         )
     })
 }
 
-/// Dispatches a single wire attempt with a fresh per-attempt socket timeout (`req.timeout_ms`).
+/// Dispatches a single wire attempt with a fresh per-attempt socket timeout (`req.timeout`).
 pub(crate) async fn execute_wire_attempt(
     client: &reqwest::Client,
     req: &OwnedJsonPostRequest,
     body_bytes: Vec<u8>,
-) -> Result<RawHttpOutcome, (ProviderError, u64)> {
+) -> Result<RawHttpOutcome, (ProviderError, Duration)> {
     let wire_start = Instant::now();
     let builder = client
         .post(&req.url)
-        .timeout(Duration::from_millis(req.timeout_ms))
+        .timeout(req.timeout)
         .header("Content-Type", JSON_MIME_TYPE);
     let builder = match &req.auth {
         OwnedHttpAuth::None => builder,
@@ -232,18 +232,18 @@ pub(crate) async fn execute_wire_attempt(
         OwnedHttpAuth::Bearer(token) => builder.bearer_auth(token),
     };
     let http_request = builder.body(body_bytes).build().map_err(|err| {
-        let latency_ms = wire_start.elapsed().as_millis() as u64;
+        let latency = wire_start.elapsed();
         (
-            classify_reqwest_error(&err, &req.model_specifier, &req.url, req.timeout_ms),
-            latency_ms,
+            classify_reqwest_error(&err, &req.model_specifier, &req.url, req.timeout),
+            latency,
         )
     })?;
 
     let response = client.execute(http_request).await.map_err(|err| {
-        let latency_ms = wire_start.elapsed().as_millis() as u64;
+        let latency = wire_start.elapsed();
         (
-            classify_reqwest_error(&err, &req.model_specifier, &req.url, req.timeout_ms),
-            latency_ms,
+            classify_reqwest_error(&err, &req.model_specifier, &req.url, req.timeout),
+            latency,
         )
     })?;
 
@@ -256,19 +256,19 @@ pub(crate) async fn execute_wire_attempt(
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
     let body = response.text().await.map_err(|err| {
-        let latency_ms = wire_start.elapsed().as_millis() as u64;
+        let latency = wire_start.elapsed();
         (
-            classify_reqwest_error(&err, &req.model_specifier, &req.url, req.timeout_ms),
-            latency_ms,
+            classify_reqwest_error(&err, &req.model_specifier, &req.url, req.timeout),
+            latency,
         )
     })?;
-    let latency_ms = wire_start.elapsed().as_millis() as u64;
+    let latency = wire_start.elapsed();
 
     Ok(RawHttpOutcome {
         status_code,
         retry_after,
         body,
-        latency_ms,
+        latency,
     })
 }
 
@@ -278,7 +278,7 @@ pub(crate) fn execute_json_post<T: Serialize>(
     client: &reqwest::Client,
     req: &JsonPostRequest<'_>,
     payload: &T,
-) -> Result<RawHttpOutcome, (ProviderError, u64)> {
+) -> Result<RawHttpOutcome, (ProviderError, Duration)> {
     let start = Instant::now();
     let body_bytes = serialize_json_payload(payload, req.model_specifier)?;
     let handle = http_reactor_handle(req.model_specifier)?;
@@ -287,7 +287,7 @@ pub(crate) fn execute_json_post<T: Serialize>(
         url: req.url.to_string(),
         model_specifier: req.model_specifier.to_string(),
         auth: req.auth.into_owned(),
-        timeout_ms: req.timeout_ms,
+        timeout: req.timeout,
         call_label: None,
     };
     let (done_tx, done_rx) = mpsc::sync_channel(1);
@@ -298,7 +298,7 @@ pub(crate) fn execute_json_post<T: Serialize>(
     });
 
     done_rx.recv().map_err(|_| {
-        let latency_ms = start.elapsed().as_millis() as u64;
+        let latency = start.elapsed();
         let (_, host) = extract_origin_key_and_host(req.url);
         (
             ProviderError::Transport {
@@ -306,7 +306,7 @@ pub(crate) fn execute_json_post<T: Serialize>(
                 endpoint_host: (!host.is_empty()).then_some(host),
                 message: "background HTTP request task terminated unexpectedly".to_string(),
             },
-            latency_ms,
+            latency,
         )
     })?
 }

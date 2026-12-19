@@ -182,7 +182,7 @@ pub(super) fn execute_apprise_decisions(
                 model_specifier: apprise_model.clone(),
                 state: shared_state.clone(),
                 questions,
-                timeout_ms: options.timeout_ms,
+                timeout: options.timeout,
                 call_label,
             },
         ));
@@ -342,7 +342,7 @@ mod tests {
             Ok(DecisionResponse {
                 scores,
                 resolved_model: "jev-1.14.0".to_string(),
-                latency_ms: 88,
+                latency: std::time::Duration::from_millis(88),
                 usage: TokenUsage::default(),
             })
         }

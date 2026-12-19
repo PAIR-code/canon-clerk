@@ -24,8 +24,9 @@ use crate::caseload::{
 };
 use crate::configure::is_discriminative_model;
 use crate::discover::WorkspaceSnapshot;
-use crate::provider::{DEFAULT_GENERATION_TIMEOUT_MS, ProviderError, StructuredModelProvider};
+use crate::provider::{DEFAULT_GENERATION_TIMEOUT, ProviderError, StructuredModelProvider};
 use std::fmt;
+use std::time::Duration;
 
 /// Default subject-matter jurisdiction threshold for `docket` (`docs/architecture/nodes/docket.md` §4.3).
 pub const DEFAULT_DOCKET_THRESHOLD: f64 = 0.5;
@@ -49,8 +50,8 @@ pub struct DocketOptions {
     pub model: String,
     /// Subject-matter jurisdiction score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_DOCKET_THRESHOLD`]).
     pub threshold: f64,
-    /// Per-request timeout ceiling in milliseconds (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`]).
-    pub timeout_ms: u64,
+    /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT`]).
+    pub timeout: Duration,
     /// Optional maximum candidate canons evaluated per `docket` model call (`>= 1`; `None` defers to the model's `DecisionBudgetProfile`).
     pub max_canons_per_call: Option<usize>,
     /// Optional maximum concurrent in-flight `docket` model calls when batched (`>= 1`; defaults to [`DEFAULT_DOCKET_MAX_CONCURRENT_CALLS`]).
@@ -62,7 +63,7 @@ impl Default for DocketOptions {
         Self {
             model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
             threshold: DEFAULT_DOCKET_THRESHOLD,
-            timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+            timeout: DEFAULT_GENERATION_TIMEOUT,
             max_canons_per_call: None,
             max_concurrent_calls: None,
         }
@@ -328,7 +329,7 @@ mod tests {
             Ok(DecisionResponse {
                 scores: out,
                 resolved_model: "gemini-decision-1".to_string(),
-                latency_ms: 48,
+                latency: std::time::Duration::from_millis(48),
                 usage: TokenUsage {
                     prompt_tokens: 310,
                     completion_tokens: 0,
@@ -589,7 +590,7 @@ mod tests {
         let caseload = sample_filing_caseload(vec![keep.to_string(), drop.to_string()]);
         let provider = RecordingDecisionProvider::with_error(ProviderError::Timeout {
             model_specifier: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
-            timeout_ms: 500,
+            timeout: Duration::from_millis(500),
         });
 
         let err = execute_docket(

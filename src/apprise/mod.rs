@@ -22,8 +22,9 @@ use crate::caseload::{
 };
 use crate::configure::is_discriminative_model;
 use crate::discover::WorkspaceSnapshot;
-use crate::provider::{DEFAULT_GENERATION_TIMEOUT_MS, ProviderError, StructuredModelProvider};
+use crate::provider::{DEFAULT_GENERATION_TIMEOUT, ProviderError, StructuredModelProvider};
 use std::fmt;
+use std::time::Duration;
 
 /// Default prospective applicability score threshold for `apprise` (`docs/architecture/nodes/apprise.md` §4.3).
 pub const DEFAULT_APPRISE_THRESHOLD: f64 = 0.5;
@@ -47,8 +48,8 @@ pub struct AppriseOptions {
     pub model: String,
     /// Prospective applicability score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_APPRISE_THRESHOLD`]).
     pub threshold: f64,
-    /// Per-request timeout ceiling in milliseconds (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`]).
-    pub timeout_ms: u64,
+    /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT`]).
+    pub timeout: Duration,
     /// Optional maximum candidate canons evaluated per `apprise` model call (`>= 1`; `None` defers to the model's `DecisionBudgetProfile`).
     pub max_canons_per_call: Option<usize>,
     /// Optional maximum concurrent in-flight `apprise` model calls when batched (`>= 1`; defaults to [`DEFAULT_APPRISE_MAX_CONCURRENT_CALLS`]).
@@ -60,7 +61,7 @@ impl Default for AppriseOptions {
         Self {
             model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
             threshold: DEFAULT_APPRISE_THRESHOLD,
-            timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+            timeout: DEFAULT_GENERATION_TIMEOUT,
             max_canons_per_call: None,
             max_concurrent_calls: None,
         }
@@ -325,7 +326,7 @@ mod tests {
             Ok(DecisionResponse {
                 scores: out,
                 resolved_model: "gemini-decision-1".to_string(),
-                latency_ms: 95,
+                latency: std::time::Duration::from_millis(95),
                 usage: TokenUsage {
                     prompt_tokens: 410,
                     completion_tokens: 0,

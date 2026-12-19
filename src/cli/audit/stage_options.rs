@@ -18,7 +18,7 @@ use super::AuditArgs;
 use super::guards::resolve_audit_concurrency;
 use super::stages::AuditCascadeThresholds;
 use crate::admit::AdmitOptions;
-use crate::audit::{AuditOptions, DEFAULT_AUDIT_TIMEOUT_MS};
+use crate::audit::{AuditOptions, DEFAULT_AUDIT_TIMEOUT};
 use crate::caseload::{
     CaseloadConfig, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
     HeuristicNode,
@@ -29,9 +29,10 @@ use crate::cli::docket::guards::{resolve_docket_batch_size, resolve_docket_concu
 use crate::cli::vet::guards::resolve_vet_concurrency;
 use crate::configure::StoredConfig;
 use crate::docket::DocketOptions;
-use crate::provider::{DEFAULT_GENERATION_TIMEOUT_MS, default_timeout_ms_for_model};
+use crate::provider::{DEFAULT_GENERATION_TIMEOUT, default_timeout_for_model};
 use crate::vet::VetOptions;
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 pub(super) struct ResolvedStageOptions {
     pub(super) explicit_docket_batch_size: Option<usize>,
@@ -46,7 +47,7 @@ impl ResolvedStageOptions {
         &self,
         cfg_snapshot: &CaseloadConfig,
         docket_threshold: f64,
-        explicit_timeout_ms: Option<u64>,
+        explicit_timeout: Option<Duration>,
     ) -> DocketOptions {
         let docket_model = cfg_snapshot
             .model_for(HeuristicNode::Docket)
@@ -54,8 +55,7 @@ impl ResolvedStageOptions {
         DocketOptions {
             model: docket_model.to_string(),
             threshold: docket_threshold,
-            timeout_ms: explicit_timeout_ms
-                .unwrap_or_else(|| default_timeout_ms_for_model(docket_model)),
+            timeout: explicit_timeout.unwrap_or_else(|| default_timeout_for_model(docket_model)),
             max_canons_per_call: self.explicit_docket_batch_size,
             max_concurrent_calls: self.docket_concurrency,
         }
@@ -64,15 +64,14 @@ impl ResolvedStageOptions {
     pub(super) fn admit_opts(
         &self,
         cfg_snapshot: &CaseloadConfig,
-        explicit_timeout_ms: Option<u64>,
+        explicit_timeout: Option<Duration>,
     ) -> AdmitOptions {
         let admit_model = cfg_snapshot
             .model_for(HeuristicNode::Admit)
             .unwrap_or(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
         AdmitOptions {
             model: admit_model.to_string(),
-            timeout_ms: explicit_timeout_ms
-                .unwrap_or_else(|| default_timeout_ms_for_model(admit_model)),
+            timeout: explicit_timeout.unwrap_or_else(|| default_timeout_for_model(admit_model)),
             ..self.admit_opts.clone()
         }
     }
@@ -80,15 +79,14 @@ impl ResolvedStageOptions {
     pub(super) fn vet_opts(
         &self,
         cfg_snapshot: &CaseloadConfig,
-        explicit_timeout_ms: Option<u64>,
+        explicit_timeout: Option<Duration>,
     ) -> VetOptions {
         let vet_model = cfg_snapshot
             .model_for(HeuristicNode::Vet)
             .unwrap_or(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
         VetOptions {
             model: vet_model.to_string(),
-            timeout_ms: explicit_timeout_ms
-                .unwrap_or_else(|| default_timeout_ms_for_model(vet_model)),
+            timeout: explicit_timeout.unwrap_or_else(|| default_timeout_for_model(vet_model)),
             ..self.vet_opts.clone()
         }
     }
@@ -96,7 +94,7 @@ impl ResolvedStageOptions {
     pub(super) fn audit_opts(
         &self,
         cfg_snapshot: &CaseloadConfig,
-        explicit_timeout_ms: Option<u64>,
+        explicit_timeout: Option<Duration>,
     ) -> AuditOptions {
         let audit_node = cfg_snapshot.node(HeuristicNode::Audit);
         let audit_model = audit_node
@@ -106,8 +104,7 @@ impl ResolvedStageOptions {
             model: audit_model.to_string(),
             thinking_level: audit_node.and_then(|n| n.thinking_level),
             reasoning_budget: audit_node.and_then(|n| n.reasoning_budget),
-            timeout_ms: explicit_timeout_ms
-                .unwrap_or_else(|| default_timeout_ms_for_model(audit_model)),
+            timeout: explicit_timeout.unwrap_or_else(|| default_timeout_for_model(audit_model)),
             ..self.audit_opts.clone()
         }
     }
@@ -144,21 +141,21 @@ pub(super) fn build_stage_options(
         docket_concurrency: resolve_docket_concurrency(args.docket_concurrency, env, stored)?,
         admit_opts: AdmitOptions {
             threshold: thresholds.admit_threshold,
-            timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+            timeout: DEFAULT_GENERATION_TIMEOUT,
             max_concurrent_calls: resolve_admit_concurrency(args.admit_concurrency, env, stored)?,
             diff_head_lines,
             ..AdmitOptions::default()
         },
         vet_opts: VetOptions {
             threshold: thresholds.vet_threshold,
-            timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+            timeout: DEFAULT_GENERATION_TIMEOUT,
             max_concurrent_calls: resolve_vet_concurrency(args.vet_concurrency, env, stored)?,
             diff_head_lines,
             ..VetOptions::default()
         },
         audit_opts: AuditOptions {
             threshold: thresholds.audit_threshold,
-            timeout_ms: DEFAULT_AUDIT_TIMEOUT_MS,
+            timeout: DEFAULT_AUDIT_TIMEOUT,
             max_concurrent_calls: resolve_audit_concurrency(args.audit_concurrency, env, stored)?,
             diff_head_lines,
             ..AuditOptions::default()

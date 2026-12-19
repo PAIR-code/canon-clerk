@@ -167,7 +167,7 @@ pub(super) fn execute_jit_configure_docket_admit_and_vet(
     let vet_concurrency = resolve_vet_concurrency(args.vet_concurrency, env, stored)?;
 
     let retry_policy = args.transport.resolve_retry_policy(env, stored)?;
-    let explicit_timeout_ms = args.transport.resolve_explicit_timeout_ms(env, stored)?;
+    let explicit_timeout = args.transport.resolve_explicit_timeout(env, stored)?;
 
     let config_was_present =
         can_fast_forward_existing_config(&configure_options, caseload.config.as_ref());
@@ -183,7 +183,7 @@ pub(super) fn execute_jit_configure_docket_admit_and_vet(
         &cfg_snapshot,
         VetCascadeStageInputs {
             thresholds,
-            explicit_timeout_ms,
+            explicit_timeout,
             explicit_docket_batch_size,
             docket_concurrency,
             admit_concurrency,
@@ -326,7 +326,7 @@ fn execute_configured_vet_spine(
 
 struct VetCascadeStageInputs {
     thresholds: VetCascadeThresholds,
-    explicit_timeout_ms: Option<u64>,
+    explicit_timeout: Option<std::time::Duration>,
     explicit_docket_batch_size: Option<usize>,
     docket_concurrency: Option<usize>,
     admit_concurrency: Option<usize>,
@@ -350,27 +350,27 @@ fn build_vet_cascade_stage_opts(
     let docket_opts = DocketOptions {
         model: docket_model.to_string(),
         threshold: inputs.thresholds.docket_threshold,
-        timeout_ms: inputs
-            .explicit_timeout_ms
-            .unwrap_or_else(|| crate::provider::default_timeout_ms_for_model(docket_model)),
+        timeout: inputs
+            .explicit_timeout
+            .unwrap_or_else(|| crate::provider::default_timeout_for_model(docket_model)),
         max_canons_per_call: inputs.explicit_docket_batch_size,
         max_concurrent_calls: inputs.docket_concurrency,
     };
     let admit_opts = AdmitOptions {
         model: admit_model.to_string(),
         threshold: inputs.thresholds.admit_threshold,
-        timeout_ms: inputs
-            .explicit_timeout_ms
-            .unwrap_or_else(|| crate::provider::default_timeout_ms_for_model(admit_model)),
+        timeout: inputs
+            .explicit_timeout
+            .unwrap_or_else(|| crate::provider::default_timeout_for_model(admit_model)),
         max_concurrent_calls: inputs.admit_concurrency,
         diff_head_lines: inputs.diff_head_lines,
     };
     let vet_opts = VetOptions {
         model: vet_model.to_string(),
         threshold: inputs.thresholds.vet_threshold,
-        timeout_ms: inputs
-            .explicit_timeout_ms
-            .unwrap_or_else(|| crate::provider::default_timeout_ms_for_model(vet_model)),
+        timeout: inputs
+            .explicit_timeout
+            .unwrap_or_else(|| crate::provider::default_timeout_for_model(vet_model)),
         max_concurrent_calls: inputs.vet_concurrency,
         diff_head_lines: inputs.diff_head_lines,
         ..VetOptions::default()

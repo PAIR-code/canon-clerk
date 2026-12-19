@@ -246,7 +246,7 @@ mod tests {
     use crate::bench::extract::{ExtractedAssessment, SubjectKey};
     use crate::bench::stats::{TrialRecord, analyze_config_trials};
     use crate::bench::{BenchmarkStage, ConsistencyConfigSpec};
-    use crate::provider::{DEFAULT_GENERATION_TIMEOUT_MS, TokenUsage};
+    use crate::provider::{DEFAULT_GENERATION_TIMEOUT, TokenUsage};
     use std::collections::BTreeMap;
 
     fn sample_spec(label: &str) -> ConsistencyConfigSpec {
@@ -255,7 +255,7 @@ mod tests {
             threshold: DEFAULT_APPRISE_THRESHOLD,
             max_canons_per_call: Some(15),
             max_concurrent_calls: Some(4),
-            timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+            timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
         }
     }
 

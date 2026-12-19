@@ -17,8 +17,8 @@
 
 use super::retry::{
     HttpErrorSample, HttpRetryDisposition, RetryNotification, RetryPolicy,
-    classify_http_retry_disposition, classify_transport_retry_reason,
-    compute_exponential_backoff_ms, enrich_http_status_error, extract_origin_key_and_host,
+    classify_http_retry_disposition, classify_transport_retry_reason, compute_exponential_backoff,
+    enrich_http_status_error, extract_origin_key_and_host,
 };
 use super::runtime::{
     HttpAuth, OwnedJsonPostRequest, RawHttpOutcome, build_pooled_http_client, execute_wire_attempt,
@@ -40,7 +40,7 @@ pub(crate) struct RetryablePostRequest<'a> {
     pub(crate) url: &'a str,
     pub(crate) model_specifier: &'a str,
     pub(crate) auth: HttpAuth<'a>,
-    pub(crate) timeout_ms: u64,
+    pub(crate) timeout: Duration,
     pub(crate) call_label: Option<&'a str>,
     pub(crate) format_http_error: fn(u16, &str, &str) -> ProviderError,
 }
@@ -197,7 +197,7 @@ impl SharedHttpRequester {
             url: req.url.to_string(),
             model_specifier: req.model_specifier.to_string(),
             auth: req.auth.into_owned(),
-            timeout_ms: req.timeout_ms,
+            timeout: req.timeout,
             call_label: req
                 .call_label
                 .map(str::trim)
@@ -298,7 +298,7 @@ fn acquire_gate_deadline(
     now: Instant,
     first_attempt: bool,
 ) -> Option<Instant> {
-    let slot_spacing = Duration::from_millis(inner.policy.effective_slot_spacing_ms());
+    let slot_spacing = inner.policy.effective_slot_spacing();
     let mut guard = inner.origins.lock().unwrap_or_else(PoisonError::into_inner);
     let state = guard
         .entry(origin_key.to_string())
@@ -314,19 +314,19 @@ fn coalesce_origin_cooldown(
     inner: &RequesterInner,
     origin_key: &str,
     now: Instant,
-    wait_ms: u64,
+    wait: Duration,
 ) -> Instant {
-    let slot_spacing = Duration::from_millis(inner.policy.effective_slot_spacing_ms());
+    let slot_spacing = inner.policy.effective_slot_spacing();
     let mut guard = inner.origins.lock().unwrap_or_else(PoisonError::into_inner);
     let state = guard
         .entry(origin_key.to_string())
         .or_insert_with(|| OriginCooldownState::new_expired(now));
-    state.record_origin_cooldown(now, Duration::from_millis(wait_ms), slot_spacing)
+    state.record_origin_cooldown(now, wait, slot_spacing)
 }
 
 fn emit_retry_notice(tx: Option<&mpsc::Sender<ReactorControlMsg>>, notice: RetryNotification) {
     if let Some(sender) = tx
-        && notice.wait_ms > 0
+        && !notice.wait.is_zero()
     {
         let _ = sender.send(ReactorControlMsg::Retry(notice));
     }
@@ -368,7 +368,7 @@ async fn drive_retryable_post(
         if let Some(gate_deadline) =
             acquire_gate_deadline(inner, &origin_key, now, completed_attempts == 0)
         {
-            let wait_ms = gate_deadline.saturating_duration_since(now).as_millis() as u64;
+            let wait = gate_deadline.saturating_duration_since(now);
             emit_retry_notice(
                 retry_tx,
                 RetryNotification {
@@ -376,7 +376,7 @@ async fn drive_retryable_post(
                     host: display_host.clone(),
                     attempt: completed_attempts,
                     max_retries: inner.policy.max_retries,
-                    wait_ms,
+                    wait,
                     reason: "origin rate-limit cooldown active".to_string(),
                 },
             );
@@ -394,7 +394,7 @@ async fn drive_retryable_post(
 async fn handle_wire_outcome(
     ctx: &AttemptContext<'_>,
     completed_attempts: u32,
-    wire_res: Result<RawHttpOutcome, (ProviderError, u64)>,
+    wire_res: Result<RawHttpOutcome, (ProviderError, Duration)>,
 ) -> Result<Option<RawHttpOutcome>, ProviderError> {
     let policy = ctx.inner.policy;
     match wire_res {
@@ -425,18 +425,17 @@ async fn handle_wire_outcome(
                     ))
                 }
                 HttpRetryDisposition::Retry {
-                    wait_ms,
+                    wait,
                     update_origin_cooldown,
                     reason,
                 } => {
                     let post_now = Instant::now();
                     let deadline = if update_origin_cooldown {
-                        coalesce_origin_cooldown(ctx.inner, ctx.origin_key, post_now, wait_ms)
+                        coalesce_origin_cooldown(ctx.inner, ctx.origin_key, post_now, wait)
                     } else {
-                        post_now + Duration::from_millis(wait_ms)
+                        post_now + wait
                     };
-                    let actual_wait_ms =
-                        deadline.saturating_duration_since(post_now).as_millis() as u64;
+                    let actual_wait = deadline.saturating_duration_since(post_now);
                     emit_retry_notice(
                         ctx.retry_tx,
                         RetryNotification {
@@ -444,7 +443,7 @@ async fn handle_wire_outcome(
                             host: ctx.display_host.to_string(),
                             attempt: completed_attempts,
                             max_retries: policy.max_retries,
-                            wait_ms: actual_wait_ms,
+                            wait: actual_wait,
                             reason,
                         },
                     );
@@ -453,7 +452,7 @@ async fn handle_wire_outcome(
                 }
             }
         }
-        Err((err, _latency_ms)) => {
+        Err((err, _latency)) => {
             let Some(reason) = classify_transport_retry_reason(&err) else {
                 return Err(err);
             };
@@ -461,9 +460,9 @@ async fn handle_wire_outcome(
                 return Err(err);
             }
             let seed = ctx.inner.jitter_counter.fetch_add(1, Ordering::Relaxed);
-            let wait_ms = compute_exponential_backoff_ms(&policy, completed_attempts, seed);
+            let wait = compute_exponential_backoff(&policy, completed_attempts, seed);
             let post_now = Instant::now();
-            let deadline = post_now + Duration::from_millis(wait_ms);
+            let deadline = post_now + wait;
             emit_retry_notice(
                 ctx.retry_tx,
                 RetryNotification {
@@ -471,7 +470,7 @@ async fn handle_wire_outcome(
                     host: ctx.display_host.to_string(),
                     attempt: completed_attempts,
                     max_retries: policy.max_retries,
-                    wait_ms,
+                    wait,
                     reason,
                 },
             );
@@ -613,7 +612,8 @@ mod tests {
             let total_hits = Arc::new(AtomicUsize::new(0));
             let server = spawn_coalescing_429_server(listener, Arc::clone(&total_hits));
 
-            let policy = RetryPolicy::new(2, 5_000).with_base_and_slot_ms(20, 15);
+            let policy = RetryPolicy::new(2, Duration::from_secs(5))
+                .with_base_and_slot(Duration::from_millis(20), Duration::from_millis(15));
             let requester = SharedHttpRequester::new(policy);
             let base_url = format!("http://{addr}/v1beta");
             let multi = MultiModelProvider::with_providers(
@@ -649,7 +649,7 @@ mod tests {
                                 (*canon).to_string(),
                                 "Complies?".to_string(),
                             )]),
-                            timeout_ms: 1_000,
+                            timeout: Duration::from_secs(1),
                             call_label: Some((*canon).to_string()),
                         };
                         let resp = instrumented.evaluate_decisions(&req)?;
@@ -724,7 +724,8 @@ mod tests {
                 }
             });
 
-            let policy = RetryPolicy::new(2, 2_000).with_base_and_slot_ms(20, 5);
+            let policy = RetryPolicy::new(2, Duration::from_secs(2))
+                .with_base_and_slot(Duration::from_millis(20), Duration::from_millis(5));
             let requester = SharedHttpRequester::new(policy);
             let provider = GeminiModelProvider::with_requester_and_base_url(
                 "test-key",
@@ -732,8 +733,8 @@ mod tests {
                 format!("http://{addr}/v1beta"),
             );
 
-            // timeout_ms is 65ms — SMALLER than the 95ms Retry-After cooldown sleep!
-            // If cooldown sleep consumed timeout_ms, Attempt 2 would time out before hitting the wire.
+            // timeout is 65ms — SMALLER than the 95ms Retry-After cooldown sleep!
+            // If cooldown sleep consumed timeout, Attempt 2 would time out before hitting the wire.
             let req = GenerationRequest {
                 model_specifier: "google:gemini-4-carbon".to_string(),
                 system_instruction: "Check".to_string(),
@@ -741,7 +742,7 @@ mod tests {
                 response_schema: json!({"type": "object"}),
                 thinking_level: None,
                 reasoning_budget: None,
-                timeout_ms: 65,
+                timeout: Duration::from_millis(65),
                 call_label: Some("canon.md".to_string()),
             };
 
@@ -786,7 +787,8 @@ mod tests {
                 }
             });
 
-            let policy = RetryPolicy::new(2, 2_000).with_base_and_slot_ms(15, 5);
+            let policy = RetryPolicy::new(2, Duration::from_secs(2))
+                .with_base_and_slot(Duration::from_millis(15), Duration::from_millis(5));
             let provider = GeminiModelProvider::with_requester_and_base_url(
                 "test-key",
                 SharedHttpRequester::new(policy),
@@ -800,7 +802,7 @@ mod tests {
                 response_schema: json!({"type": "object"}),
                 thinking_level: None,
                 reasoning_budget: None,
-                timeout_ms: 45,
+                timeout: Duration::from_millis(45),
                 call_label: Some("slice 1/2".to_string()),
             };
 
@@ -857,14 +859,14 @@ mod tests {
 
                 let provider = GeminiDecisionProvider::with_requester_and_base_url(
                     "test-key",
-                    SharedHttpRequester::new(RetryPolicy::new(2, 90_000)),
+                    SharedHttpRequester::new(RetryPolicy::new(2, Duration::from_secs(90))),
                     format!("http://{addr}/v1beta"),
                 );
                 let req = DecisionRequest {
                     model_specifier: "google:gemini-decision-1".to_string(),
                     state: "diff".to_string(),
                     questions: BTreeMap::from([("c.md".to_string(), "ok?".to_string())]),
-                    timeout_ms: 500,
+                    timeout: Duration::from_millis(500),
                     call_label: None,
                 };
 
@@ -917,7 +919,7 @@ mod tests {
                 );
             });
 
-            let requester = SharedHttpRequester::new(RetryPolicy::new(2, 10_000));
+            let requester = SharedHttpRequester::new(RetryPolicy::new(2, Duration::from_secs(10)));
             let multi = MultiModelProvider::with_providers(
                 None,
                 Some(GeminiDecisionProvider::with_requester_and_base_url(
@@ -935,7 +937,7 @@ mod tests {
                     model_specifier: "google:gemini-decision-1".to_string(),
                     state: (*tag).to_string(),
                     questions: BTreeMap::from([("c.md".to_string(), "ok?".to_string())]),
-                    timeout_ms: 1_000,
+                    timeout: Duration::from_secs(1),
                     call_label: Some((*tag).to_string()),
                 };
                 let resp = StructuredModelProvider::evaluate_decisions(&multi, &req)?;

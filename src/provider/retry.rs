@@ -14,14 +14,15 @@
 
 //! Retry policy, quota guardrails, and failure classification (`docs/architecture/transport.md` §4).
 
-use super::retry_delay::extract_advised_retry_delay_ms;
+use super::retry_delay::extract_advised_retry_delay;
 use crate::provider::ProviderError;
+use std::time::Duration;
 
 /// Default maximum retry attempts per heuristic provider call (`2` retries = up to `3` total attempts).
 pub const DEFAULT_MAX_RETRIES: u32 = 2;
 
-/// Default maximum per-wait backoff duration in milliseconds (`90,000ms` = `90s` for rolling 60s TPM windows).
-pub const DEFAULT_MAX_BACKOFF_MS: u64 = 90_000;
+/// Default maximum per-wait backoff duration (`90s` for rolling 60s TPM windows).
+pub const DEFAULT_MAX_BACKOFF: Duration = Duration::from_secs(90);
 
 /// Environment variable name for overriding `--max-retries`.
 pub const ENV_MAX_RETRIES: &str = "CANON_CLERK_MAX_RETRIES";
@@ -29,63 +30,64 @@ pub const ENV_MAX_RETRIES: &str = "CANON_CLERK_MAX_RETRIES";
 /// Environment variable name for overriding `--max-backoff-ms`.
 pub const ENV_MAX_BACKOFF_MS: &str = "CANON_CLERK_MAX_BACKOFF_MS";
 
-/// Default initial backoff duration in milliseconds when no upstream retry delay is advised.
-pub const DEFAULT_BASE_BACKOFF_MS: u64 = 1_000;
+/// Default initial backoff duration when no upstream retry delay is advised (`1s`).
+pub const DEFAULT_BASE_BACKOFF: Duration = Duration::from_secs(1);
 
-/// Default staggered slot spacing in milliseconds when releasing multiple cooldown-parked workers.
-pub const DEFAULT_COOLDOWN_SLOT_MS: u64 = 150;
+/// Default staggered slot spacing when releasing multiple cooldown-parked workers (`150ms`).
+pub const DEFAULT_COOLDOWN_SLOT: Duration = Duration::from_millis(150);
 
 /// Bounded retry and rate-limit cooldown policy applied by [`super::SharedHttpRequester`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RetryPolicy {
     /// Maximum retry attempts after Attempt 1 (`0` disables retries).
     pub max_retries: u32,
-    /// Maximum permitted wait duration per cooldown or backoff sleep in milliseconds.
-    pub max_backoff_ms: u64,
-    /// Base delay in milliseconds for jittered exponential backoff (`1,000ms` -> `3,000ms`).
-    pub base_backoff_ms: u64,
-    /// Staggered release slot spacing in milliseconds across concurrent cooldown-parked workers.
-    pub slot_spacing_ms: u64,
+    /// Maximum permitted wait duration per cooldown or backoff sleep.
+    pub max_backoff: Duration,
+    /// Base delay for jittered exponential backoff (`1s` -> `3s`).
+    pub base_backoff: Duration,
+    /// Staggered release slot spacing across concurrent cooldown-parked workers.
+    pub slot_spacing: Duration,
 }
 
 impl Default for RetryPolicy {
     fn default() -> Self {
         Self {
             max_retries: DEFAULT_MAX_RETRIES,
-            max_backoff_ms: DEFAULT_MAX_BACKOFF_MS,
-            base_backoff_ms: DEFAULT_BASE_BACKOFF_MS,
-            slot_spacing_ms: DEFAULT_COOLDOWN_SLOT_MS,
+            max_backoff: DEFAULT_MAX_BACKOFF,
+            base_backoff: DEFAULT_BASE_BACKOFF,
+            slot_spacing: DEFAULT_COOLDOWN_SLOT,
         }
     }
 }
 
 impl RetryPolicy {
-    /// Constructs a [`RetryPolicy`] with explicit `max_retries` and `max_backoff_ms` bounds.
-    pub const fn new(max_retries: u32, max_backoff_ms: u64) -> Self {
+    /// Constructs a [`RetryPolicy`] with explicit `max_retries` and `max_backoff` bounds.
+    pub const fn new(max_retries: u32, max_backoff: Duration) -> Self {
         Self {
             max_retries,
-            max_backoff_ms,
-            base_backoff_ms: DEFAULT_BASE_BACKOFF_MS,
-            slot_spacing_ms: DEFAULT_COOLDOWN_SLOT_MS,
+            max_backoff,
+            base_backoff: DEFAULT_BASE_BACKOFF,
+            slot_spacing: DEFAULT_COOLDOWN_SLOT,
         }
     }
 
     /// Overrides base exponential backoff and staggered cooldown slot spacing (useful for sub-second loopback tests).
-    pub const fn with_base_and_slot_ms(
+    pub const fn with_base_and_slot(
         mut self,
-        base_backoff_ms: u64,
-        slot_spacing_ms: u64,
+        base_backoff: Duration,
+        slot_spacing: Duration,
     ) -> Self {
-        self.base_backoff_ms = base_backoff_ms;
-        self.slot_spacing_ms = slot_spacing_ms;
+        self.base_backoff = base_backoff;
+        self.slot_spacing = slot_spacing;
         self
     }
 
-    pub(crate) fn effective_slot_spacing_ms(&self) -> u64 {
-        if self.max_backoff_ms == 0 {
-            0
+    pub(crate) fn effective_slot_spacing(&self) -> Duration {
+        if self.max_backoff.is_zero() {
+            Duration::ZERO
         } else {
-            self.slot_spacing_ms.min((self.max_backoff_ms / 4).max(1))
+            let cap = (self.max_backoff / 4).max(Duration::from_millis(1));
+            self.slot_spacing.min(cap)
         }
     }
 }
@@ -101,8 +103,8 @@ pub struct RetryNotification {
     pub attempt: u32,
     /// Configured maximum retries per call.
     pub max_retries: u32,
-    /// Planned wait duration in milliseconds.
-    pub wait_ms: u64,
+    /// Planned wait duration.
+    pub wait: Duration,
     /// Concise human-readable reason for the wait.
     pub reason: String,
 }
@@ -110,9 +112,9 @@ pub struct RetryNotification {
 /// Disposition computed for a non-2xx HTTP response under an active [`RetryPolicy`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum HttpRetryDisposition {
-    /// Response is transient; sleep `wait_ms` (and optionally coalesce origin cooldown) before retrying.
+    /// Response is transient; sleep `wait` (and optionally coalesce origin cooldown) before retrying.
     Retry {
-        wait_ms: u64,
+        wait: Duration,
         update_origin_cooldown: bool,
         reason: String,
     },
@@ -136,24 +138,25 @@ pub(crate) fn extract_origin_key_and_host(url: &str) -> (String, String) {
     (url.to_string(), url.to_string())
 }
 
-/// Computes bounded jittered exponential backoff (`base * 3^(attempt - 1) + jitter`) capped at `policy.max_backoff_ms`.
-pub(crate) fn compute_exponential_backoff_ms(
+/// Computes bounded jittered exponential backoff (`base * 3^(attempt - 1) + jitter`) capped at `policy.max_backoff`.
+pub(crate) fn compute_exponential_backoff(
     policy: &RetryPolicy,
     retry_attempt: u32,
     jitter_seed: u64,
-) -> u64 {
-    if policy.max_backoff_ms == 0 {
-        return 0;
+) -> Duration {
+    if policy.max_backoff.is_zero() {
+        return Duration::ZERO;
     }
-    let exp = 3_u64.saturating_pow(retry_attempt.saturating_sub(1));
-    let base = policy.base_backoff_ms.saturating_mul(exp);
-    let jitter = if policy.base_backoff_ms == 0 {
-        0
+    let exp = 3_u32.saturating_pow(retry_attempt.saturating_sub(1));
+    let base = policy.base_backoff.saturating_mul(exp);
+    let jitter = if policy.base_backoff.is_zero() {
+        Duration::ZERO
     } else {
-        let span = (policy.base_backoff_ms / 4).max(1);
-        jitter_seed % (span + 1)
+        let span_ms =
+            (u64::try_from(policy.base_backoff.as_millis()).unwrap_or(u64::MAX) / 4).max(1);
+        Duration::from_millis(jitter_seed % (span_ms + 1))
     };
-    base.saturating_add(jitter).min(policy.max_backoff_ms)
+    base.saturating_add(jitter).min(policy.max_backoff)
 }
 
 /// Returns `true` when an upstream `429` payload signals non-recoverable hard/daily/billing quota exhaustion.
@@ -236,34 +239,34 @@ pub(crate) fn classify_http_retry_disposition(
         };
     }
 
-    let advised_ms =
-        extract_advised_retry_delay_ms(sample.retry_after_header, sample.body, sample.now_unix_ms);
-    if let Some(delay_ms) = advised_ms
-        && delay_ms > policy.max_backoff_ms
+    let advised =
+        extract_advised_retry_delay(sample.retry_after_header, sample.body, sample.now_unix_ms);
+    if let Some(delay) = advised
+        && delay > policy.max_backoff
     {
         return HttpRetryDisposition::FailFast {
             diagnostic_suffix: Some(format!(
                 "Upstream advised retry wait ({:.1}s) exceeds `--max-backoff-ms {}` ({:.1}s); failing fast without sleeping. \
                  Hint: Wait for the quota window to reset, pass a higher `--max-backoff-ms <MS>` (env: `{ENV_MAX_BACKOFF_MS}`), or upgrade your quota tier.",
-                delay_ms as f64 / 1000.0,
-                policy.max_backoff_ms,
-                policy.max_backoff_ms as f64 / 1000.0,
+                delay.as_secs_f64(),
+                policy.max_backoff.as_millis(),
+                policy.max_backoff.as_secs_f64(),
             )),
         };
     }
 
     if sample.completed_attempts > policy.max_retries
-        || (status_code == 429 && policy.max_backoff_ms == 0)
+        || (status_code == 429 && policy.max_backoff.is_zero())
     {
         return HttpRetryDisposition::FailFast {
             diagnostic_suffix: None,
         };
     }
 
-    let wait_ms = advised_ms.unwrap_or_else(|| {
-        compute_exponential_backoff_ms(policy, sample.completed_attempts, sample.jitter_seed)
+    let wait = advised.unwrap_or_else(|| {
+        compute_exponential_backoff(policy, sample.completed_attempts, sample.jitter_seed)
     });
-    let update_origin_cooldown = status_code == 429 || (status_code == 503 && advised_ms.is_some());
+    let update_origin_cooldown = status_code == 429 || (status_code == 503 && advised.is_some());
     let reason = if status_code == 429 {
         "HTTP 429 rate limit".to_string()
     } else {
@@ -271,7 +274,7 @@ pub(crate) fn classify_http_retry_disposition(
     };
 
     HttpRetryDisposition::Retry {
-        wait_ms,
+        wait,
         update_origin_cooldown,
         reason,
     }
@@ -280,7 +283,9 @@ pub(crate) fn classify_http_retry_disposition(
 /// Returns `Some(reason)` when a [`ProviderError`] from a failed wire attempt is transient and retryable.
 pub(crate) fn classify_transport_retry_reason(err: &ProviderError) -> Option<String> {
     match err {
-        ProviderError::Timeout { timeout_ms, .. } => Some(format!("wire timeout ({timeout_ms}ms)")),
+        ProviderError::Timeout { timeout, .. } => {
+            Some(format!("wire timeout ({}ms)", timeout.as_millis()))
+        }
         ProviderError::Transport { message, .. } => {
             let lower = message.to_ascii_lowercase();
             let non_retryable = [
@@ -342,21 +347,21 @@ mod tests {
             .to_string();
 
             assert_eq!(
-                extract_advised_retry_delay_ms(Some("42"), &body, base_ms),
-                Some(42_000)
+                extract_advised_retry_delay(Some("42"), &body, base_ms),
+                Some(Duration::from_secs(42))
             );
             assert_eq!(
-                extract_advised_retry_delay_ms(Some("0.08"), &body, base_ms),
-                Some(80)
+                extract_advised_retry_delay(Some("0.08"), &body, base_ms),
+                Some(Duration::from_millis(80))
             );
             assert_eq!(
-                extract_advised_retry_delay_ms(Some(future_hdr), &body, base_ms),
-                Some(56_000)
+                extract_advised_retry_delay(Some(future_hdr), &body, base_ms),
+                Some(Duration::from_secs(56))
             );
             // Past HTTP-date clamps cleanly to 0ms.
             assert_eq!(
-                extract_advised_retry_delay_ms(Some(future_hdr), "", base_ms + 90_000),
-                Some(0)
+                extract_advised_retry_delay(Some(future_hdr), "", base_ms + 90_000),
+                Some(Duration::ZERO)
             );
         }
 
@@ -374,8 +379,8 @@ mod tests {
             })
             .to_string();
             assert_eq!(
-                extract_advised_retry_delay_ms(None, &retry_info_body, 0),
-                Some(56_125)
+                extract_advised_retry_delay(None, &retry_info_body, 0),
+                Some(Duration::from_millis(56_125))
             );
 
             let msg_only_body = json!({
@@ -385,17 +390,17 @@ mod tests {
             })
             .to_string();
             assert_eq!(
-                extract_advised_retry_delay_ms(None, &msg_only_body, 0),
-                Some(56_000)
+                extract_advised_retry_delay(None, &msg_only_body, 0),
+                Some(Duration::from_secs(56))
             );
 
             assert_eq!(
-                extract_advised_retry_delay_ms(None, "Throttled: please retry in 0.08s.", 0),
-                Some(80)
+                extract_advised_retry_delay(None, "Throttled: please retry in 0.08s.", 0),
+                Some(Duration::from_millis(80))
             );
             assert_eq!(
-                extract_advised_retry_delay_ms(None, "Overloaded, retry after 250ms", 0),
-                Some(250)
+                extract_advised_retry_delay(None, "Overloaded, retry after 250ms", 0),
+                Some(Duration::from_millis(250))
             );
         }
     }
@@ -480,7 +485,7 @@ mod tests {
                     &policy,
                 ),
                 HttpRetryDisposition::Retry {
-                    wait_ms: 56_000,
+                    wait: Duration::from_secs(56),
                     update_origin_cooldown: true,
                     reason: "HTTP 429 rate limit".to_string(),
                 }

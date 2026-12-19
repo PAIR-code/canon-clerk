@@ -17,7 +17,7 @@
 use super::{BenchmarkStage, DEFAULT_BENCHMARK_TRIALS};
 use crate::apprise::{DEFAULT_APPRISE_MAX_CONCURRENT_CALLS, DEFAULT_APPRISE_THRESHOLD};
 use crate::caseload::ThinkingLevel;
-use crate::provider::DEFAULT_GENERATION_TIMEOUT_MS;
+use crate::provider::DEFAULT_GENERATION_TIMEOUT;
 use serde::{Deserialize, Serialize};
 
 /// Execution parameters for a single benchmark configuration (e.g. `"default"` vs. `"batch=25,conc=4"`).
@@ -42,7 +42,7 @@ impl Default for ConsistencyConfigSpec {
             threshold: DEFAULT_APPRISE_THRESHOLD,
             max_canons_per_call: None,
             max_concurrent_calls: Some(DEFAULT_APPRISE_MAX_CONCURRENT_CALLS),
-            timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+            timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
         }
     }
 }

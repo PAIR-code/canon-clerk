@@ -49,7 +49,7 @@ pub(crate) use gemini_decisions::{
 pub(crate) use gemini_wire::{GeminiThinkingConfig, build_probe_thinking_config};
 pub use requester::{RetryObserver, SharedHttpRequester};
 pub use retry::{
-    DEFAULT_BASE_BACKOFF_MS, DEFAULT_COOLDOWN_SLOT_MS, DEFAULT_MAX_BACKOFF_MS, DEFAULT_MAX_RETRIES,
+    DEFAULT_BASE_BACKOFF, DEFAULT_COOLDOWN_SLOT, DEFAULT_MAX_BACKOFF, DEFAULT_MAX_RETRIES,
     ENV_MAX_BACKOFF_MS, ENV_MAX_RETRIES, RetryNotification, RetryPolicy,
 };
 pub use typesafe::DEFAULT_TYPESAFE_BASE_URL;
@@ -67,22 +67,23 @@ use crate::caseload::{
 use crate::configure::{MissingCredentialSpec, model_provider};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::time::Duration;
 
-/// Default per-request timeout in milliseconds for cloud heuristic evaluation turns (`transport.md` §6).
-pub const DEFAULT_GENERATION_TIMEOUT_MS: u64 = 60_000;
+/// Default per-request timeout for cloud heuristic evaluation turns (`transport.md` §6).
+pub const DEFAULT_GENERATION_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Default per-request timeout in milliseconds for built-in `local:*` heuristic evaluation turns (`transport.md` §6).
-pub const DEFAULT_LOCAL_GENERATION_TIMEOUT_MS: u64 = 180_000;
+/// Default per-request timeout for built-in `local:*` heuristic evaluation turns (`transport.md` §6).
+pub const DEFAULT_LOCAL_GENERATION_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// Environment variable name for overriding the heuristic evaluation per-attempt wire timeout (`--timeout <MS>`).
 pub const ENV_TIMEOUT_MS: &str = "CANON_CLERK_TIMEOUT_MS";
 
-/// Resolves the profile-calibrated default per-attempt wire timeout (`180,000ms` for built-in `local:*`, else `60,000ms`).
-pub fn default_timeout_ms_for_model(model_specifier: &str) -> u64 {
+/// Resolves the profile-calibrated default per-attempt wire timeout (`180s` for built-in `local:*`, else `60s`).
+pub fn default_timeout_for_model(model_specifier: &str) -> Duration {
     if model_provider(model_specifier) == LOCAL_PROVIDER {
-        DEFAULT_LOCAL_GENERATION_TIMEOUT_MS
+        DEFAULT_LOCAL_GENERATION_TIMEOUT
     } else {
-        DEFAULT_GENERATION_TIMEOUT_MS
+        DEFAULT_GENERATION_TIMEOUT
     }
 }
 
@@ -103,8 +104,8 @@ pub struct GenerationRequest {
     /// Optional maximum reasoning token budget for extended thinking (e.g. during `audit`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_budget: Option<u32>,
-    /// Per-request timeout ceiling in milliseconds.
-    pub timeout_ms: u64,
+    /// Per-request timeout ceiling.
+    pub timeout: Duration,
     /// Optional concise work-unit identifier (e.g. `canon_ref` or slice label) for per-call telemetry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_label: Option<String>,
@@ -142,8 +143,8 @@ pub struct GenerationResponse {
     pub payload: serde_json::Value,
     /// Concrete model version identifier reported by the upstream provider endpoint.
     pub resolved_model: String,
-    /// End-to-end request roundtrip latency in milliseconds.
-    pub latency_ms: u64,
+    /// End-to-end request roundtrip latency.
+    pub latency: Duration,
     /// Token accounting metrics for out-of-band telemetry reporting.
     pub usage: TokenUsage,
     /// Extracted intermediate reasoning summary chunks when extended thinking is active.
@@ -165,12 +166,12 @@ pub enum ProviderError {
         model_specifier: String,
         reason: String,
     },
-    /// Request `timeout_ms` is zero (`0ms`).
-    InvalidTimeout { timeout_ms: u64 },
-    /// Upstream HTTP request exceeded `timeout_ms`.
+    /// Request `timeout` is zero (`0ms`).
+    InvalidTimeout { timeout: Duration },
+    /// Upstream HTTP request exceeded `timeout`.
     Timeout {
         model_specifier: String,
-        timeout_ms: u64,
+        timeout: Duration,
     },
     /// Network, DNS, TLS, or local async runtime failure before receiving an HTTP response.
     Transport {
@@ -235,18 +236,22 @@ impl fmt::Display for ProviderError {
                  Hint: Specify a canonical `<provider>:<model>` identifier such as `{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}`, \
                  `{DEFAULT_GOOGLE_GENERATOR_MODEL}`, `{DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL}`, or `{DEFAULT_LOCAL_DISCRIMINATOR_MODEL}`."
             ),
-            Self::InvalidTimeout { timeout_ms } => write!(
+            Self::InvalidTimeout { timeout } => write!(
                 f,
-                "Invalid generation timeout `{timeout_ms}ms`: timeout must be greater than 0ms.\n  \
-                 Hint: Configure a positive millisecond timeout via `--timeout <MS>` or `{ENV_TIMEOUT_MS}` (default: `{DEFAULT_GENERATION_TIMEOUT_MS}` cloud, `{DEFAULT_LOCAL_GENERATION_TIMEOUT_MS}` local)."
+                "Invalid generation timeout `{}ms`: timeout must be greater than 0ms.\n  \
+                 Hint: Configure a positive millisecond timeout via `--timeout <MS>` or `{ENV_TIMEOUT_MS}` (default: `{}` cloud, `{}` local).",
+                timeout.as_millis(),
+                DEFAULT_GENERATION_TIMEOUT.as_millis(),
+                DEFAULT_LOCAL_GENERATION_TIMEOUT.as_millis(),
             ),
             Self::Timeout {
                 model_specifier,
-                timeout_ms,
+                timeout,
             } => write!(
                 f,
-                "Request to `{model_specifier}` timed out after {timeout_ms}ms.\n  \
-                 Hint: Check network connectivity or increase `--timeout <MS>` (env: `{ENV_TIMEOUT_MS}`)."
+                "Request to `{model_specifier}` timed out after {}ms.\n  \
+                 Hint: Check network connectivity or increase `--timeout <MS>` (env: `{ENV_TIMEOUT_MS}`).",
+                timeout.as_millis(),
             ),
             Self::Transport {
                 model_specifier,
@@ -379,7 +384,7 @@ mod tests {
                         "apprisal_score": 0.91
                     }),
                     resolved_model: "gemini-2.5-flash-lite".to_string(),
-                    latency_ms: 142,
+                    latency: Duration::from_millis(142),
                     usage: TokenUsage {
                         prompt_tokens: 310,
                         completion_tokens: 45,
@@ -397,7 +402,7 @@ mod tests {
                 response_schema: json!({"type": "object"}),
                 thinking_level: None,
                 reasoning_budget: None,
-                timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+                timeout: DEFAULT_GENERATION_TIMEOUT,
                 call_label: None,
             };
 
@@ -428,10 +433,12 @@ mod tests {
                     model_specifier: "google:".to_string(),
                     reason: "missing model id".to_string(),
                 },
-                ProviderError::InvalidTimeout { timeout_ms: 0 },
+                ProviderError::InvalidTimeout {
+                    timeout: Duration::ZERO,
+                },
                 ProviderError::Timeout {
                     model_specifier: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
-                    timeout_ms: 5000,
+                    timeout: Duration::from_secs(5),
                 },
                 ProviderError::Transport {
                     model_specifier: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),

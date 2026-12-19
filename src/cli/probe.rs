@@ -23,7 +23,7 @@ use crate::cli::node_args::AllNodeModelArgs;
 use crate::cli::runners::{resolve_branch_b_options, run_branch_b_configure};
 use crate::configure::resolve_provider_connections;
 use crate::probe::{
-    DEFAULT_PROBE_TIMEOUT_MS, ENV_PROBE_TIMEOUT_MS, EndpointProber, MultiProviderEndpointProber,
+    DEFAULT_PROBE_TIMEOUT, ENV_PROBE_TIMEOUT_MS, EndpointProber, MultiProviderEndpointProber,
     ProbeOptions, execute_probe,
 };
 use crate::telemetry::{PipelineStage, TelemetrySession};
@@ -141,7 +141,7 @@ fn run_probe_impl(
         ));
     }
     let incoming_caseload = args.io.read_caseload(stdin)?;
-    let timeout_ms = resolve_timeout_ms(args.timeout, env)?;
+    let timeout = resolve_timeout(args.timeout, env)?;
     let configure_options =
         resolve_branch_b_options(&args.provider, args.models.to_node_map(), env)?;
 
@@ -158,7 +158,7 @@ fn run_probe_impl(
             .unwrap_or_else(CaseloadConfig::default);
         let connections = resolve_provider_connections(&configure_options, &cfg_ref)
             .map_err(|err| CliError::usage(err.to_string()))?;
-        let probe_options = ProbeOptions::from_connections(connections.clone(), timeout_ms);
+        let probe_options = ProbeOptions::from_connections(connections.clone(), timeout);
         telemetry.run_stage(PipelineStage::Probe, |_scope| match injected_prober {
             Some(prober) => execute_probe(&probe_options, prober, configured)
                 .map_err(|err| CliError::usage(err.to_string())),
@@ -204,31 +204,35 @@ pub fn run_probe(
     run_probe_live_with_telemetry(args, stdin, stdout, &env, &TelemetrySession::noop())
 }
 
-fn resolve_timeout_ms(
+fn resolve_timeout(
     flag_timeout: Option<u64>,
     env: &BTreeMap<String, String>,
-) -> Result<u64, CliError> {
+) -> Result<std::time::Duration, CliError> {
+    let default_ms = DEFAULT_PROBE_TIMEOUT.as_millis();
     let resolved = if let Some(ms) = flag_timeout {
-        ms
+        std::time::Duration::from_millis(ms)
     } else if let Some(raw_env) = env
         .get(ENV_PROBE_TIMEOUT_MS)
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
     {
-        raw_env.parse::<u64>().map_err(|_| {
-            CliError::usage(format!(
-                "Invalid probe timeout `{raw_env}` in `{ENV_PROBE_TIMEOUT_MS}`: expected a positive integer in milliseconds.\n  \
-                 Hint: Pass `--timeout <MS>` or set `{ENV_PROBE_TIMEOUT_MS}=<MS>` (default: `{DEFAULT_PROBE_TIMEOUT_MS}`)."
-            ))
-        })?
+        raw_env
+            .parse::<u64>()
+            .map(std::time::Duration::from_millis)
+            .map_err(|_| {
+                CliError::usage(format!(
+                    "Invalid probe timeout `{raw_env}` in `{ENV_PROBE_TIMEOUT_MS}`: expected a positive integer in milliseconds.\n  \
+                     Hint: Pass `--timeout <MS>` or set `{ENV_PROBE_TIMEOUT_MS}=<MS>` (default: `{default_ms}`)."
+                ))
+            })?
     } else {
-        DEFAULT_PROBE_TIMEOUT_MS
+        DEFAULT_PROBE_TIMEOUT
     };
 
-    if resolved == 0 {
+    if resolved.is_zero() {
         return Err(CliError::usage(format!(
             "Invalid probe timeout `0ms`: timeout must be greater than 0ms.\n  \
-             Hint: Pass a positive millisecond timeout via `--timeout <MS>` (default: `{DEFAULT_PROBE_TIMEOUT_MS}`)."
+             Hint: Pass a positive millisecond timeout via `--timeout <MS>` (default: `{default_ms}`)."
         )));
     }
 
@@ -406,7 +410,7 @@ mod tests {
             &self,
             model_specifier: &str,
             _api_key: &str,
-            _timeout_ms: u64,
+            _timeout: std::time::Duration,
             _thinking_level: Option<ThinkingLevel>,
             _reasoning_budget: Option<u32>,
         ) -> ProbeEndpointResult {

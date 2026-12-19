@@ -25,11 +25,12 @@ use crate::caseload::{
 };
 use crate::configure::is_discriminative_model;
 use crate::discover::WorkspaceSnapshot;
-use crate::provider::{DEFAULT_GENERATION_TIMEOUT_MS, ProviderError, StructuredModelProvider};
+use crate::provider::{DEFAULT_GENERATION_TIMEOUT, ProviderError, StructuredModelProvider};
 use crate::spans::DEFAULT_DIFF_HEAD_LINES;
 use exhibits::resolve_case_candidate_exhibits;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::time::Duration;
 
 /// Default evidentiary admissibility threshold for `admit` (`docs/architecture/nodes/admit.md` §4.5).
 pub const DEFAULT_ADMIT_THRESHOLD: f64 = 0.5;
@@ -50,8 +51,8 @@ pub struct AdmitOptions {
     pub model: String,
     /// Evidentiary admissibility score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_ADMIT_THRESHOLD`]).
     pub threshold: f64,
-    /// Per-request timeout ceiling in milliseconds (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`]).
-    pub timeout_ms: u64,
+    /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT`]).
+    pub timeout: Duration,
     /// Optional maximum concurrent in-flight per-case `admit` calls (`>= 1`; defaults to [`DEFAULT_ADMIT_MAX_CONCURRENT_CALLS`]).
     pub max_concurrent_calls: Option<usize>,
     /// Post-image head-context line budget for modified diff exhibits (`0` disables; defaults to [`DEFAULT_DIFF_HEAD_LINES`]).
@@ -63,7 +64,7 @@ impl Default for AdmitOptions {
         Self {
             model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
             threshold: DEFAULT_ADMIT_THRESHOLD,
-            timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+            timeout: DEFAULT_GENERATION_TIMEOUT,
             max_concurrent_calls: None,
             diff_head_lines: DEFAULT_DIFF_HEAD_LINES,
         }
@@ -317,7 +318,7 @@ mod tests {
             Ok(DecisionResponse {
                 scores: out,
                 resolved_model: "gemini-decision-1".to_string(),
-                latency_ms: 42,
+                latency: std::time::Duration::from_millis(42),
                 usage: TokenUsage {
                     prompt_tokens: 240,
                     completion_tokens: 0,
@@ -561,7 +562,7 @@ mod tests {
         let caseload = sample_docketed_caseload(vec![".canons/cli/cli-flags-kebab-case.md"]);
         let provider = RecordingDecisionProvider::with_error(ProviderError::Timeout {
             model_specifier: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
-            timeout_ms: 500,
+            timeout: Duration::from_millis(500),
         });
 
         let err = execute_admit(&AdmitOptions::default(), caseload, &ws, &provider)

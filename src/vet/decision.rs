@@ -35,6 +35,7 @@ use crate::provider::{
     is_decision_context_limit_error, partition_decision_items,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 const QUESTION_RESERVE_CHARS: usize = 6_144;
 
@@ -68,7 +69,7 @@ pub(super) struct DiscriminativeVetParams<'a> {
     pub(super) construct_present_threshold: f64,
     pub(super) exception_satisfied_threshold: f64,
     pub(super) concurrency_limit: usize,
-    pub(super) timeout_ms: u64,
+    pub(super) timeout: Duration,
 }
 
 pub(super) fn execute_discriminative_vetting(
@@ -280,7 +281,7 @@ fn evaluate_slice(
             model_specifier: params.vet_model.to_string(),
             state: slice.state.clone(),
             questions,
-            timeout_ms: params.timeout_ms,
+            timeout: params.timeout,
             call_label: Some(canon_ref.to_string()),
         };
 

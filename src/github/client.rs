@@ -15,7 +15,7 @@
 //! HTTP client implementation for GitHub Checks REST API publication.
 
 use super::{
-    CheckRunPublisher, CheckRunReport, DEFAULT_GITHUB_API_TIMEOUT_MS,
+    CheckRunPublisher, CheckRunReport, DEFAULT_GITHUB_API_TIMEOUT,
     GITHUB_CHECKS_MAX_ANNOTATIONS_PER_REQUEST, GITHUB_CHECKS_MAX_OUTPUT_CHARS,
     GithubCheckAnnotation, GithubCheckTarget, GithubChecksError, PublishedCheckRun,
     sanitize_annotation_for_github, truncate_github_output,
@@ -72,7 +72,7 @@ struct GithubErrorResponse {
 #[derive(Debug, Clone)]
 pub struct GithubChecksClient {
     client: reqwest::Client,
-    timeout_ms: u64,
+    timeout: Duration,
 }
 
 impl Default for GithubChecksClient {
@@ -84,14 +84,14 @@ impl Default for GithubChecksClient {
 impl GithubChecksClient {
     /// Creates a new [`GithubChecksClient`] with the default 30-second per-request wire timeout.
     pub fn new() -> Self {
-        Self::with_timeout_ms(DEFAULT_GITHUB_API_TIMEOUT_MS)
+        Self::with_timeout(DEFAULT_GITHUB_API_TIMEOUT)
     }
 
-    /// Creates a new [`GithubChecksClient`] with an explicit per-request wire timeout in milliseconds.
-    pub fn with_timeout_ms(timeout_ms: u64) -> Self {
+    /// Creates a new [`GithubChecksClient`] with an explicit per-request wire timeout.
+    pub fn with_timeout(timeout: Duration) -> Self {
         Self {
             client: build_pooled_http_client(),
-            timeout_ms: timeout_ms.max(1),
+            timeout: timeout.max(Duration::from_millis(1)),
         }
     }
 
@@ -117,7 +117,7 @@ impl GithubChecksClient {
         let client = self.client.clone();
         let owned_url = url.to_string();
         let owned_token = token.to_string();
-        let timeout = Duration::from_millis(self.timeout_ms);
+        let timeout = self.timeout;
         let (tx, rx) = mpsc::sync_channel(1);
 
         handle.spawn(async move {
@@ -155,7 +155,7 @@ impl GithubChecksClient {
         let owned_url = url.to_string();
         let owned_token = token.to_string();
         let owned_accept = accept.to_string();
-        let timeout = Duration::from_millis(self.timeout_ms);
+        let timeout = self.timeout;
         let (tx, rx) = mpsc::sync_channel(1);
 
         handle.spawn(async move {
@@ -607,7 +607,7 @@ mod tests {
             annotations: build_sample_annotations(120),
         };
 
-        let client = GithubChecksClient::with_timeout_ms(5_000);
+        let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
         let published = client
             .publish_check_run(&sample_target(addr), &report)
             .expect("publish check run");
@@ -675,7 +675,7 @@ mod tests {
             annotations: Vec::new(),
         };
 
-        let client = GithubChecksClient::with_timeout_ms(5_000);
+        let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
         let err = client
             .publish_check_run(&sample_target(addr), &report)
             .expect_err("403 must fail");
@@ -734,7 +734,7 @@ mod tests {
             token: "ghs_test_pr_token".to_string(),
         };
 
-        let client = GithubChecksClient::with_timeout_ms(5_000);
+        let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
         let meta = client
             .fetch_pull_request_metadata(&target)
             .expect("fetch PR metadata");
@@ -819,7 +819,7 @@ mod tests {
             }
         });
 
-        let client = GithubChecksClient::with_timeout_ms(5_000);
+        let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
         let target = GithubPullRequestTarget {
             api_base_url: format!("http://{addr}"),
             owner: "o".to_string(),
@@ -868,7 +868,7 @@ mod tests {
             annotations: build_sample_annotations(65),
         };
 
-        let client = GithubChecksClient::with_timeout_ms(5_000);
+        let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
         let published = client
             .publish_check_run(&target, &report)
             .expect("patch existing check run");
@@ -910,7 +910,7 @@ mod tests {
             annotations: Vec::new(),
         };
 
-        let client = GithubChecksClient::with_timeout_ms(5_000);
+        let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
         let published = client
             .publish_check_run(&target, &report)
             .expect("patch zero-annotation check run");

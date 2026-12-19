@@ -166,7 +166,7 @@ pub(super) fn execute_jit_configure_and_docket(
     let docket_model = cfg_snapshot
         .model_for(HeuristicNode::Docket)
         .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
-    let timeout_ms = args.transport.resolve_timeout_ms_for_model(
+    let timeout = args.transport.resolve_timeout_for_model(
         env,
         configure_options.stored_config.as_ref(),
         docket_model,
@@ -174,7 +174,7 @@ pub(super) fn execute_jit_configure_and_docket(
     let docket_opts = DocketOptions {
         model: docket_model.to_string(),
         threshold,
-        timeout_ms,
+        timeout,
         max_canons_per_call,
         max_concurrent_calls,
     };

@@ -51,7 +51,7 @@ pub(super) fn validate_apprise_preflight(
         .resolve_retry_policy(env, stored_config.as_ref())?;
     let _validated_timeout = args
         .transport
-        .resolve_explicit_timeout_ms(env, stored_config.as_ref())?;
+        .resolve_explicit_timeout(env, stored_config.as_ref())?;
     Ok((stored_config, AppriseThresholds { screen, apprise }))
 }
 

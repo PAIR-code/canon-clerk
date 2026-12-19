@@ -556,7 +556,7 @@ mod tests {
                     Ok(crate::provider::DecisionResponse {
                         scores,
                         resolved_model: "gemini-decision-1".to_string(),
-                        latency_ms: 82,
+                        latency: std::time::Duration::from_millis(82),
                         usage: TokenUsage {
                             prompt_tokens: 320,
                             completion_tokens: 0,
@@ -1317,7 +1317,7 @@ mod tests {
 
             let net_fail_provider = StubProvider::failing(ProviderError::Timeout {
                 model_specifier: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
-                timeout_ms: 60_000,
+                timeout: std::time::Duration::from_secs(60),
             });
             let provider_err = run_apprise_with_snapshot_and_provider(
                 &active_args,
@@ -1645,7 +1645,7 @@ mod tests {
                     payload: json!({ "assessments": assessments }),
                     thoughts: Vec::new(),
                     usage: TokenUsage::default(),
-                    latency_ms: 10,
+                    latency: std::time::Duration::from_millis(10),
                     resolved_model: "gemini-4-hydrogen".to_string(),
                 })
             }
@@ -1666,7 +1666,7 @@ mod tests {
                 Ok(DecisionResponse {
                     scores,
                     resolved_model: "jev-1.14.0".to_string(),
-                    latency_ms: 10,
+                    latency: std::time::Duration::from_millis(10),
                     usage: TokenUsage::default(),
                 })
             }

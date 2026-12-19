@@ -107,7 +107,7 @@ pub(super) fn execute_docket_decisions(
                 model_specifier: docket_model.clone(),
                 state: shared_state.clone(),
                 questions,
-                timeout_ms: options.timeout_ms,
+                timeout: options.timeout,
                 call_label,
             },
         ));
@@ -242,7 +242,7 @@ mod tests {
             Ok(DecisionResponse {
                 scores,
                 resolved_model: "jev-1.14.0".to_string(),
-                latency_ms: 95,
+                latency: std::time::Duration::from_millis(95),
                 usage: TokenUsage {
                     prompt_tokens: 150,
                     completion_tokens: 0,

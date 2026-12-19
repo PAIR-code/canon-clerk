@@ -29,6 +29,7 @@ use crate::provider::{
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::time::Duration;
 
 /// Strips any canonical `<provider>:` prefix from a normalized model specifier (`<provider>:<model>` -> `<model>`).
 pub(crate) fn strip_provider_prefix(model_specifier: &str) -> &str {
@@ -155,15 +156,15 @@ pub(crate) fn post_gemini_json<T: Serialize>(
     base_url: &str,
     model_specifier: &str,
     api_key: &str,
-    timeout_ms: u64,
+    timeout: Duration,
     payload: &T,
-) -> Result<RawHttpOutcome, (ProviderError, u64)> {
+) -> Result<RawHttpOutcome, (ProviderError, Duration)> {
     let url = build_generate_content_url(base_url, model_specifier);
     let req = JsonPostRequest {
         url: &url,
         model_specifier,
         auth: HttpAuth::GoogApiKey(api_key),
-        timeout_ms,
+        timeout,
     };
     execute_json_post(client, &req, payload)
 }
@@ -303,9 +304,9 @@ impl StructuredModelProvider for GeminiModelProvider {
         if api_key.is_empty() {
             return Err(ProviderError::missing_api_key_for_slug(&self.slug));
         }
-        if request.timeout_ms == 0 {
+        if request.timeout.is_zero() {
             return Err(ProviderError::InvalidTimeout {
-                timeout_ms: request.timeout_ms,
+                timeout: request.timeout,
             });
         }
 
@@ -317,7 +318,7 @@ impl StructuredModelProvider for GeminiModelProvider {
                 url: &url,
                 model_specifier: specifier,
                 auth: HttpAuth::GoogApiKey(api_key),
-                timeout_ms: request.timeout_ms,
+                timeout: request.timeout,
                 call_label: request.call_label.as_deref(),
                 format_http_error: build_gemini_http_status_error,
             },
@@ -329,7 +330,7 @@ impl StructuredModelProvider for GeminiModelProvider {
             outcome.status_code,
             &outcome.body,
             specifier,
-            outcome.latency_ms,
+            outcome.latency,
         )
     }
 
@@ -346,7 +347,7 @@ impl StructuredModelProvider for GeminiModelProvider {
 mod tests {
     use super::*;
     use crate::caseload::{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL};
-    use crate::provider::{DEFAULT_GENERATION_TIMEOUT_MS, TokenUsage};
+    use crate::provider::{DEFAULT_GENERATION_TIMEOUT, TokenUsage};
     use serde_json::json;
 
     fn sample_schema() -> serde_json::Value {
@@ -369,7 +370,7 @@ mod tests {
             response_schema: sample_schema(),
             thinking_level: None,
             reasoning_budget,
-            timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+            timeout: DEFAULT_GENERATION_TIMEOUT,
             call_label: None,
         }
     }
@@ -533,12 +534,16 @@ mod tests {
             })
             .to_string();
 
-            let resp =
-                decode_generate_response(200, &raw_body, DEFAULT_GOOGLE_GENERATOR_MODEL, 840)
-                    .expect("decode valid response");
+            let resp = decode_generate_response(
+                200,
+                &raw_body,
+                DEFAULT_GOOGLE_GENERATOR_MODEL,
+                Duration::from_millis(840),
+            )
+            .expect("decode valid response");
 
             assert_eq!(resp.resolved_model, "gemini-2.5-pro-preview-06-05");
-            assert_eq!(resp.latency_ms, 840);
+            assert_eq!(resp.latency, Duration::from_millis(840));
             assert_eq!(
                 resp.thoughts,
                 vec![
@@ -585,7 +590,7 @@ mod tests {
                 200,
                 &minimal_body,
                 DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-                195,
+                Duration::from_millis(195),
             )
             .expect("decode minimal response");
 
@@ -634,9 +639,13 @@ mod tests {
             ];
 
             for (status, body, expected_status, expected_substr) in cases {
-                let err =
-                    decode_generate_response(status, body, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, 60)
-                        .expect_err("non-2xx status must return error");
+                let err = decode_generate_response(
+                    status,
+                    body,
+                    DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
+                    Duration::from_millis(60),
+                )
+                .expect_err("non-2xx status must return error");
                 match &err {
                     ProviderError::HttpStatus { status_code, .. } => {
                         assert_eq!(*status_code, status);
@@ -656,9 +665,13 @@ mod tests {
                 "promptFeedback": { "blockReason": "SAFETY" }
             })
             .to_string();
-            let err_prompt =
-                decode_generate_response(200, &prompt_blocked, DEFAULT_GOOGLE_GENERATOR_MODEL, 45)
-                    .expect_err("prompt block must fail");
+            let err_prompt = decode_generate_response(
+                200,
+                &prompt_blocked,
+                DEFAULT_GOOGLE_GENERATOR_MODEL,
+                Duration::from_millis(45),
+            )
+            .expect_err("prompt block must fail");
             assert!(matches!(err_prompt, ProviderError::BlockedResponse { .. }));
             assert!(err_prompt.to_string().contains("SAFETY"));
 
@@ -667,7 +680,7 @@ mod tests {
                 200,
                 &empty_candidates,
                 DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-                30,
+                Duration::from_millis(30),
             )
             .expect_err("empty candidates must fail");
             assert!(matches!(err_empty, ProviderError::BlockedResponse { .. }));
@@ -683,7 +696,7 @@ mod tests {
                 200,
                 &safety_candidate,
                 DEFAULT_GOOGLE_GENERATOR_MODEL,
-                50,
+                Duration::from_millis(50),
             )
             .expect_err("RECITATION finishReason must fail");
             assert!(matches!(
@@ -704,7 +717,7 @@ mod tests {
                 200,
                 &exhausted_thinking,
                 DEFAULT_GOOGLE_GENERATOR_MODEL,
-                900,
+                Duration::from_millis(900),
             )
             .expect_err("MAX_TOKENS with zero output parts must fail");
             assert!(matches!(
@@ -720,7 +733,7 @@ mod tests {
                 200,
                 "<html>gateway</html>",
                 DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-                20,
+                Duration::from_millis(20),
             )
             .expect_err("non-JSON 200 envelope must fail");
             assert!(matches!(err_html, ProviderError::MalformedResponse { .. }));
@@ -732,9 +745,13 @@ mod tests {
                 }]
             })
             .to_string();
-            let err_no_parts =
-                decode_generate_response(200, &no_parts, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, 20)
-                    .expect_err("STOP candidate with empty parts must fail");
+            let err_no_parts = decode_generate_response(
+                200,
+                &no_parts,
+                DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
+                Duration::from_millis(20),
+            )
+            .expect_err("STOP candidate with empty parts must fail");
             assert!(matches!(
                 err_no_parts,
                 ProviderError::MalformedResponse { .. }
@@ -747,9 +764,13 @@ mod tests {
                 }]
             })
             .to_string();
-            let err_trunc =
-                decode_generate_response(200, &truncated_json, DEFAULT_GOOGLE_GENERATOR_MODEL, 120)
-                    .expect_err("truncated JSON text must fail SchemaDecode");
+            let err_trunc = decode_generate_response(
+                200,
+                &truncated_json,
+                DEFAULT_GOOGLE_GENERATOR_MODEL,
+                Duration::from_millis(120),
+            )
+            .expect_err("truncated JSON text must fail SchemaDecode");
             assert!(matches!(err_trunc, ProviderError::SchemaDecode { .. }));
 
             let array_payload = json!({
@@ -759,9 +780,13 @@ mod tests {
                 }]
             })
             .to_string();
-            let err_array =
-                decode_generate_response(200, &array_payload, DEFAULT_GOOGLE_GENERATOR_MODEL, 120)
-                    .expect_err("non-object JSON payload must fail SchemaDecode");
+            let err_array = decode_generate_response(
+                200,
+                &array_payload,
+                DEFAULT_GOOGLE_GENERATOR_MODEL,
+                Duration::from_millis(120),
+            )
+            .expect_err("non-object JSON payload must fail SchemaDecode");
             assert!(matches!(err_array, ProviderError::SchemaDecode { .. }));
         }
     }
@@ -782,10 +807,12 @@ mod tests {
             assert_eq!(provider.base_url(), "http://127.0.0.1:9");
 
             let mut zero_timeout = sample_request(None);
-            zero_timeout.timeout_ms = 0;
+            zero_timeout.timeout = Duration::ZERO;
             assert_eq!(
                 provider.generate_structured(&zero_timeout),
-                Err(ProviderError::InvalidTimeout { timeout_ms: 0 })
+                Err(ProviderError::InvalidTimeout {
+                    timeout: Duration::ZERO
+                })
             );
 
             let mut wrong_provider = sample_request(None);
@@ -935,15 +962,17 @@ mod tests {
                 thread::sleep(Duration::from_millis(120));
             });
 
-            let requester =
-                SharedHttpRequester::new(RetryPolicy::new(2, 500).with_base_and_slot_ms(10, 5));
+            let requester = SharedHttpRequester::new(
+                RetryPolicy::new(2, Duration::from_millis(500))
+                    .with_base_and_slot(Duration::from_millis(10), Duration::from_millis(5)),
+            );
             let provider = GeminiModelProvider::with_requester_and_base_url(
                 "synthetic-loopback-key",
                 requester,
                 format!("http://{addr}/v1beta"),
             );
             let mut req = sample_request(None);
-            req.timeout_ms = 50;
+            req.timeout = Duration::from_millis(50);
 
             let err = provider
                 .generate_structured(&req)
@@ -954,7 +983,7 @@ mod tests {
                 err,
                 ProviderError::Timeout {
                     model_specifier: DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
-                    timeout_ms: 50,
+                    timeout: Duration::from_millis(50),
                 }
             );
         }
@@ -1213,7 +1242,7 @@ mod tests {
                 format!("http://{addr}/v1beta"),
             );
             let mut req = sample_request(None);
-            req.timeout_ms = 1_000;
+            req.timeout = Duration::from_secs(1);
 
             // Stage 1 (simulating 1-canon `docket` inline on caller thread): warm 1 pooled socket.
             let warm = provider
@@ -1333,15 +1362,17 @@ mod tests {
                 thread::sleep(Duration::from_millis(120));
             });
 
-            let requester =
-                SharedHttpRequester::new(RetryPolicy::new(2, 500).with_base_and_slot_ms(10, 5));
+            let requester = SharedHttpRequester::new(
+                RetryPolicy::new(2, Duration::from_millis(500))
+                    .with_base_and_slot(Duration::from_millis(10), Duration::from_millis(5)),
+            );
             let provider = GeminiModelProvider::with_requester_and_base_url(
                 "synthetic-loopback-key",
                 requester,
                 format!("http://{addr}/v1beta"),
             );
             let mut req = sample_request(None);
-            req.timeout_ms = 60;
+            req.timeout = Duration::from_millis(60);
 
             let err = provider
                 .generate_structured(&req)
@@ -1352,7 +1383,7 @@ mod tests {
                 err,
                 ProviderError::Timeout {
                     model_specifier: DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
-                    timeout_ms: 60,
+                    timeout: Duration::from_millis(60),
                 }
             );
         }

@@ -31,6 +31,7 @@ use crate::provider::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::time::Duration;
 
 #[derive(Clone)]
 struct PairSubject {
@@ -188,7 +189,7 @@ fn pack_exhibit_grouped_batches(
         return Vec::new();
     }
 
-    let timeout_ms = options.timeout_ms;
+    let timeout = options.timeout;
     let budget = DecisionBudgetProfile::for_model(admit_model);
     let mut filing_overview = String::with_capacity(1024);
     append_filing_overview(&mut filing_overview, intake, discovery);
@@ -225,7 +226,7 @@ fn pack_exhibit_grouped_batches(
                 &filing_overview,
                 rendered_chunks,
                 admit_model,
-                timeout_ms,
+                timeout,
             ));
             cur_pairs = Vec::new();
             cur_chunks = BTreeMap::new();
@@ -248,7 +249,7 @@ fn pack_exhibit_grouped_batches(
             &filing_overview,
             rendered_chunks,
             admit_model,
-            timeout_ms,
+            timeout,
         ));
     }
     prepared
@@ -260,7 +261,7 @@ fn finalize_admit_batch(
     filing_overview: &str,
     rendered_chunks: &BTreeMap<String, String>,
     admit_model: &str,
-    timeout_ms: u64,
+    timeout: Duration,
 ) -> (Vec<PairSubject>, DecisionRequest) {
     let mut state = String::with_capacity(filing_overview.len() + batch_chunks.len() * 512);
     state.push_str(filing_overview);
@@ -280,7 +281,7 @@ fn finalize_admit_batch(
             model_specifier: admit_model.to_string(),
             state,
             questions,
-            timeout_ms,
+            timeout,
             call_label: None,
         },
     )
@@ -516,7 +517,7 @@ mod tests {
                 Ok(DecisionResponse {
                     scores,
                     resolved_model: "jev-1.14.0".to_string(),
-                    latency_ms: 112,
+                    latency: std::time::Duration::from_millis(112),
                     usage: TokenUsage::default(),
                 })
             }
@@ -606,7 +607,7 @@ mod tests {
                     Ok(DecisionResponse {
                         scores,
                         resolved_model: request.model_specifier.clone(),
-                        latency_ms: 50,
+                        latency: std::time::Duration::from_millis(50),
                         usage: TokenUsage::default(),
                     })
                 }
@@ -728,7 +729,7 @@ mod tests {
                     Ok(DecisionResponse {
                         scores,
                         resolved_model: "gemini-decision-2".to_string(),
-                        latency_ms: 42,
+                        latency: std::time::Duration::from_millis(42),
                         usage: TokenUsage::default(),
                     })
                 }
@@ -861,7 +862,7 @@ mod tests {
                     Ok(DecisionResponse {
                         scores,
                         resolved_model: "gemini-decision-2".to_string(),
-                        latency_ms: 35,
+                        latency: std::time::Duration::from_millis(35),
                         usage: TokenUsage::default(),
                     })
                 }
@@ -967,7 +968,7 @@ mod tests {
                     Ok(DecisionResponse {
                         scores,
                         resolved_model: "gemini-decision-2".to_string(),
-                        latency_ms: 15,
+                        latency: std::time::Duration::from_millis(15),
                         usage: TokenUsage::default(),
                     })
                 }

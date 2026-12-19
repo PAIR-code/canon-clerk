@@ -22,6 +22,7 @@ use crate::provider::{
     extract_typesafe_error_detail, post_typesafe_json, strip_provider_prefix,
 };
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 /// Decodes and classifies an HTTP status code and response payload from a System One `/v1/systemone` probe.
 pub(super) fn decode_typesafe_probe_response(
@@ -94,7 +95,7 @@ impl EndpointProber for TypesafeEndpointProber {
         &self,
         model_specifier: &str,
         api_key: &str,
-        timeout_ms: u64,
+        timeout: Duration,
         _thinking_level: Option<ThinkingLevel>,
         _reasoning_budget: Option<u32>,
     ) -> ProbeEndpointResult {
@@ -120,18 +121,18 @@ impl EndpointProber for TypesafeEndpointProber {
             &self.base_url,
             model_specifier,
             auth,
-            timeout_ms,
+            timeout,
             &payload,
         ) {
             Ok(outcome) => decode_typesafe_probe_response(
                 outcome.status_code,
                 &outcome.body,
                 model_specifier,
-                outcome.latency_ms,
+                outcome.latency.as_millis() as u64,
             ),
-            Err((err, latency_ms)) => ProbeEndpointResult {
+            Err((err, latency)) => ProbeEndpointResult {
                 status: ProbeStatus::Error,
-                latency_ms,
+                latency_ms: latency.as_millis() as u64,
                 resolved_model: None,
                 error: Some(err.to_string()),
             },

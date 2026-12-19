@@ -547,7 +547,7 @@ mod tests {
             Ok(DecisionResponse {
                 scores,
                 resolved_model: "jev-1.14.0".to_string(),
-                latency_ms: 80,
+                latency: std::time::Duration::from_millis(80),
                 usage: TokenUsage {
                     prompt_tokens: 150,
                     completion_tokens: 0,

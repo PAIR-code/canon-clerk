@@ -18,12 +18,13 @@
 use crate::cli::CliError;
 use crate::configure::StoredConfig;
 use crate::provider::{
-    DEFAULT_GENERATION_TIMEOUT_MS, DEFAULT_LOCAL_GENERATION_TIMEOUT_MS, DEFAULT_MAX_BACKOFF_MS,
+    DEFAULT_GENERATION_TIMEOUT, DEFAULT_LOCAL_GENERATION_TIMEOUT, DEFAULT_MAX_BACKOFF,
     DEFAULT_MAX_RETRIES, ENV_MAX_BACKOFF_MS, ENV_MAX_RETRIES, ENV_TIMEOUT_MS, RetryPolicy,
-    default_timeout_ms_for_model,
+    default_timeout_for_model,
 };
 use clap::Args;
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 /// Composable CLI argument group for pooled HTTP transport timeout, retry, and per-origin rate-limit cooldown
 /// bounds across heuristic evaluation subcommands (`apprise`, `docket`, `admit`, `vet`, `audit`).
@@ -36,7 +37,9 @@ pub struct ProviderTransportArgs {
         allow_hyphen_values = true,
         help_heading = "Provider Transport & Retry",
         help = format!(
-            "Per-attempt wire timeout in milliseconds (default: {DEFAULT_GENERATION_TIMEOUT_MS} cloud, {DEFAULT_LOCAL_GENERATION_TIMEOUT_MS} local; fallback env: {ENV_TIMEOUT_MS})"
+            "Per-attempt wire timeout in milliseconds (default: {} cloud, {} local; fallback env: {ENV_TIMEOUT_MS})",
+            DEFAULT_GENERATION_TIMEOUT.as_millis(),
+            DEFAULT_LOCAL_GENERATION_TIMEOUT.as_millis(),
         )
     )]
     pub timeout: Option<String>,
@@ -60,7 +63,8 @@ pub struct ProviderTransportArgs {
         allow_hyphen_values = true,
         help_heading = "Provider Transport & Retry",
         help = format!(
-            "Maximum per-wait rate-limit cooldown or retry backoff in milliseconds; 0 fails fast on 429 waits (default: {DEFAULT_MAX_BACKOFF_MS}; fallback env: {ENV_MAX_BACKOFF_MS})"
+            "Maximum per-wait rate-limit cooldown or retry backoff in milliseconds; 0 fails fast on 429 waits (default: {}; fallback env: {ENV_MAX_BACKOFF_MS})",
+            DEFAULT_MAX_BACKOFF.as_millis(),
         )
     )]
     pub max_backoff_ms: Option<String>,
@@ -69,26 +73,33 @@ pub struct ProviderTransportArgs {
 impl ProviderTransportArgs {
     /// Resolves an explicit per-attempt wire timeout override following standard specificity precedence
     /// (`CLI --timeout -> CANON_CLERK_TIMEOUT_MS -> config.json defaults.timeoutMs`), returning `None` when
-    /// unset so each stage applies its profile-calibrated default (`60,000ms` cloud / `180,000ms` `local:*`).
-    pub fn resolve_explicit_timeout_ms(
+    /// unset so each stage applies its profile-calibrated default (`60s` cloud / `180s` `local:*`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CliError`] if `--timeout`, `CANON_CLERK_TIMEOUT_MS`, or `defaults.timeoutMs` is not a
+    /// valid positive integer in milliseconds (`>= 1`).
+    pub fn resolve_explicit_timeout(
         &self,
         env: &BTreeMap<String, String>,
         stored: Option<&StoredConfig>,
-    ) -> Result<Option<u64>, CliError> {
+    ) -> Result<Option<Duration>, CliError> {
+        let default_cloud_ms = DEFAULT_GENERATION_TIMEOUT.as_millis();
+        let default_local_ms = DEFAULT_LOCAL_GENERATION_TIMEOUT.as_millis();
         if let Some(raw_flag) = self.timeout.as_deref() {
             let parsed = raw_flag.trim().parse::<u64>().map_err(|_| {
                 CliError::usage(format!(
                     "Invalid `--timeout` value `{raw_flag}`: expected a positive integer in milliseconds (`>= 1`).\n  \
-                     Hint: Pass `--timeout <MS>` (default: `{DEFAULT_GENERATION_TIMEOUT_MS}` cloud, `{DEFAULT_LOCAL_GENERATION_TIMEOUT_MS}` local) or set `{ENV_TIMEOUT_MS}=<MS>`."
+                     Hint: Pass `--timeout <MS>` (default: `{default_cloud_ms}` cloud, `{default_local_ms}` local) or set `{ENV_TIMEOUT_MS}=<MS>`."
                 ))
             })?;
             if parsed == 0 {
                 return Err(CliError::usage(format!(
                     "Invalid `--timeout` value `0`: timeout must be greater than 0ms.\n  \
-                     Hint: Pass a positive millisecond timeout via `--timeout <MS>` (default: `{DEFAULT_GENERATION_TIMEOUT_MS}` cloud, `{DEFAULT_LOCAL_GENERATION_TIMEOUT_MS}` local) or `{ENV_TIMEOUT_MS}`."
+                     Hint: Pass a positive millisecond timeout via `--timeout <MS>` (default: `{default_cloud_ms}` cloud, `{default_local_ms}` local) or `{ENV_TIMEOUT_MS}`."
                 )));
             }
-            return Ok(Some(parsed));
+            return Ok(Some(Duration::from_millis(parsed)));
         }
 
         if let Some(raw_env) = env
@@ -99,7 +110,7 @@ impl ProviderTransportArgs {
             let parsed = raw_env.parse::<u64>().map_err(|_| {
                 CliError::usage(format!(
                     "Invalid timeout `{raw_env}` in `{ENV_TIMEOUT_MS}`: expected a positive integer in milliseconds (`>= 1`).\n  \
-                     Hint: Set `{ENV_TIMEOUT_MS}={DEFAULT_GENERATION_TIMEOUT_MS}` (or `{DEFAULT_LOCAL_GENERATION_TIMEOUT_MS}` for local) or override via `--timeout <MS>`."
+                     Hint: Set `{ENV_TIMEOUT_MS}={default_cloud_ms}` (or `{default_local_ms}` for local) or override via `--timeout <MS>`."
                 ))
             })?;
             if parsed == 0 {
@@ -108,7 +119,7 @@ impl ProviderTransportArgs {
                      Hint: Set a positive millisecond timeout in `{ENV_TIMEOUT_MS}` or override via `--timeout <MS>`."
                 )));
             }
-            return Ok(Some(parsed));
+            return Ok(Some(Duration::from_millis(parsed)));
         }
 
         if let Some(stored_val) = stored.and_then(|s| s.defaults.timeout_ms) {
@@ -118,34 +129,44 @@ impl ProviderTransportArgs {
                      Hint: Configure a positive millisecond timeout for `defaults.timeoutMs` or override via `--timeout <MS>` / `{ENV_TIMEOUT_MS}`."
                 )));
             }
-            return Ok(Some(stored_val));
+            return Ok(Some(Duration::from_millis(stored_val)));
         }
 
         Ok(None)
     }
 
     /// Resolves the effective per-attempt wire timeout for `model_specifier`, honoring explicit overrides or
-    /// falling back to `180,000ms` for built-in `local:*` and `60,000ms` for cloud profiles.
-    pub fn resolve_timeout_ms_for_model(
+    /// falling back to `180s` for built-in `local:*` and `60s` for cloud profiles.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CliError`] if an explicit timeout override from CLI flags, environment, or config is
+    /// not a valid positive integer in milliseconds (`>= 1`).
+    pub fn resolve_timeout_for_model(
         &self,
         env: &BTreeMap<String, String>,
         stored: Option<&StoredConfig>,
         model_specifier: &str,
-    ) -> Result<u64, CliError> {
+    ) -> Result<Duration, CliError> {
         Ok(self
-            .resolve_explicit_timeout_ms(env, stored)?
-            .unwrap_or_else(|| default_timeout_ms_for_model(model_specifier)))
+            .resolve_explicit_timeout(env, stored)?
+            .unwrap_or_else(|| default_timeout_for_model(model_specifier)))
     }
 
     /// Resolves [`RetryPolicy`] following standard specificity precedence (`CLI flag -> env -> config.json -> default`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CliError`] if `--max-retries`, `CANON_CLERK_MAX_RETRIES`, `--max-backoff-ms`, or
+    /// `CANON_CLERK_MAX_BACKOFF_MS` cannot be parsed as a non-negative integer.
     pub fn resolve_retry_policy(
         &self,
         env: &BTreeMap<String, String>,
         stored: Option<&StoredConfig>,
     ) -> Result<RetryPolicy, CliError> {
         let max_retries = self.resolve_max_retries(env, stored)?;
-        let max_backoff_ms = self.resolve_max_backoff_ms(env, stored)?;
-        Ok(RetryPolicy::new(max_retries, max_backoff_ms))
+        let max_backoff = self.resolve_max_backoff(env, stored)?;
+        Ok(RetryPolicy::new(max_retries, max_backoff))
     }
 
     fn resolve_max_retries(
@@ -180,18 +201,23 @@ impl ProviderTransportArgs {
             .unwrap_or(DEFAULT_MAX_RETRIES))
     }
 
-    fn resolve_max_backoff_ms(
+    fn resolve_max_backoff(
         &self,
         env: &BTreeMap<String, String>,
         stored: Option<&StoredConfig>,
-    ) -> Result<u64, CliError> {
+    ) -> Result<Duration, CliError> {
+        let default_backoff_ms = DEFAULT_MAX_BACKOFF.as_millis();
         if let Some(raw_flag) = self.max_backoff_ms.as_deref() {
-            return raw_flag.trim().parse::<u64>().map_err(|_| {
-                CliError::usage(format!(
-                    "Invalid `--max-backoff-ms` value `{raw_flag}`: expected a non-negative integer in milliseconds (`>= 0`).\n  \
-                     Hint: Pass `--max-backoff-ms <MS>` (default: `{DEFAULT_MAX_BACKOFF_MS}`; pass `0` to fail fast on rate limits) or set `{ENV_MAX_BACKOFF_MS}=<MS>`."
-                ))
-            });
+            return raw_flag
+                .trim()
+                .parse::<u64>()
+                .map(Duration::from_millis)
+                .map_err(|_| {
+                    CliError::usage(format!(
+                        "Invalid `--max-backoff-ms` value `{raw_flag}`: expected a non-negative integer in milliseconds (`>= 0`).\n  \
+                         Hint: Pass `--max-backoff-ms <MS>` (default: `{default_backoff_ms}`; pass `0` to fail fast on rate limits) or set `{ENV_MAX_BACKOFF_MS}=<MS>`."
+                    ))
+                });
         }
 
         if let Some(raw_env) = env
@@ -199,17 +225,21 @@ impl ProviderTransportArgs {
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
         {
-            return raw_env.parse::<u64>().map_err(|_| {
-                CliError::usage(format!(
-                    "Invalid backoff cap `{raw_env}` in `{ENV_MAX_BACKOFF_MS}`: expected a non-negative integer in milliseconds (`>= 0`).\n  \
-                     Hint: Set `{ENV_MAX_BACKOFF_MS}={DEFAULT_MAX_BACKOFF_MS}` (or `0` to fail fast on rate limits) or override via `--max-backoff-ms <MS>`."
-                ))
-            });
+            return raw_env
+                .parse::<u64>()
+                .map(Duration::from_millis)
+                .map_err(|_| {
+                    CliError::usage(format!(
+                        "Invalid backoff cap `{raw_env}` in `{ENV_MAX_BACKOFF_MS}`: expected a non-negative integer in milliseconds (`>= 0`).\n  \
+                         Hint: Set `{ENV_MAX_BACKOFF_MS}={default_backoff_ms}` (or `0` to fail fast on rate limits) or override via `--max-backoff-ms <MS>`."
+                    ))
+                });
         }
 
         Ok(stored
             .and_then(|s| s.defaults.max_backoff_ms)
-            .unwrap_or(DEFAULT_MAX_BACKOFF_MS))
+            .map(Duration::from_millis)
+            .unwrap_or(DEFAULT_MAX_BACKOFF))
     }
 }
 
@@ -224,7 +254,7 @@ mod tests {
             .resolve_retry_policy(&empty_env, None)
             .expect("default retry policy");
         assert_eq!(default_policy.max_retries, 2);
-        assert_eq!(default_policy.max_backoff_ms, 90_000);
+        assert_eq!(default_policy.max_backoff, Duration::from_secs(90));
 
         let mut stored = StoredConfig::default();
         stored.defaults.max_retries = Some(4);
@@ -232,7 +262,7 @@ mod tests {
         let from_store = ProviderTransportArgs::default()
             .resolve_retry_policy(&empty_env, Some(&stored))
             .expect("stored retry policy");
-        assert_eq!(from_store, RetryPolicy::new(4, 45_000));
+        assert_eq!(from_store, RetryPolicy::new(4, Duration::from_secs(45)));
 
         let mut env = BTreeMap::new();
         env.insert(ENV_MAX_RETRIES.to_string(), "1".to_string());
@@ -240,7 +270,7 @@ mod tests {
         let from_env = ProviderTransportArgs::default()
             .resolve_retry_policy(&env, Some(&stored))
             .expect("env overrides stored");
-        assert_eq!(from_env, RetryPolicy::new(1, 15_000));
+        assert_eq!(from_env, RetryPolicy::new(1, Duration::from_secs(15)));
 
         let explicit_zero = ProviderTransportArgs {
             timeout: None,
@@ -249,7 +279,7 @@ mod tests {
         }
         .resolve_retry_policy(&env, Some(&stored))
         .expect("CLI overrides env and accepts 0");
-        assert_eq!(explicit_zero, RetryPolicy::new(0, 0));
+        assert_eq!(explicit_zero, RetryPolicy::new(0, Duration::ZERO));
 
         let bad_flag = ProviderTransportArgs {
             timeout: None,
@@ -276,33 +306,33 @@ mod tests {
         let default_args = ProviderTransportArgs::default();
         assert_eq!(
             default_args
-                .resolve_timeout_ms_for_model(&empty_env, None, "google:gemini-decision-1")
+                .resolve_timeout_for_model(&empty_env, None, "google:gemini-decision-1")
                 .expect("cloud default timeout"),
-            DEFAULT_GENERATION_TIMEOUT_MS
+            DEFAULT_GENERATION_TIMEOUT
         );
         assert_eq!(
             default_args
-                .resolve_timeout_ms_for_model(&empty_env, None, "local:kev-4b")
+                .resolve_timeout_for_model(&empty_env, None, "local:kev-4b")
                 .expect("local default timeout"),
-            DEFAULT_LOCAL_GENERATION_TIMEOUT_MS
+            DEFAULT_LOCAL_GENERATION_TIMEOUT
         );
 
         let mut stored = StoredConfig::default();
         stored.defaults.timeout_ms = Some(120_000);
         assert_eq!(
             default_args
-                .resolve_timeout_ms_for_model(&empty_env, Some(&stored), "local:kev-4b")
+                .resolve_timeout_for_model(&empty_env, Some(&stored), "local:kev-4b")
                 .expect("stored defaults.timeoutMs"),
-            120_000
+            Duration::from_secs(120)
         );
 
         let mut env = BTreeMap::new();
         env.insert(ENV_TIMEOUT_MS.to_string(), "95000".to_string());
         assert_eq!(
             default_args
-                .resolve_timeout_ms_for_model(&env, Some(&stored), "google:gemini-4-carbon")
+                .resolve_timeout_for_model(&env, Some(&stored), "google:gemini-4-carbon")
                 .expect("env overrides stored"),
-            95_000
+            Duration::from_secs(95)
         );
 
         let cli_override = ProviderTransportArgs {
@@ -311,16 +341,16 @@ mod tests {
         };
         assert_eq!(
             cli_override
-                .resolve_timeout_ms_for_model(&env, Some(&stored), "local:kev-4b")
+                .resolve_timeout_for_model(&env, Some(&stored), "local:kev-4b")
                 .expect("cli overrides env"),
-            240_000
+            Duration::from_secs(240)
         );
 
         let zero_err = ProviderTransportArgs {
             timeout: Some("0".to_string()),
             ..ProviderTransportArgs::default()
         }
-        .resolve_explicit_timeout_ms(&empty_env, None)
+        .resolve_explicit_timeout(&empty_env, None)
         .expect_err("zero --timeout must fail");
         assert_eq!(zero_err.exit_code(), 2);
         assert!(zero_err.to_string().contains("Hint:"));
