@@ -85,9 +85,6 @@ pub struct CaseloadClassification {
     /// Pipeline mode only: resolved trigger intersection map (`canon_ref -> matched exhibits`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub triggers_join: Option<BTreeMap<String, Vec<String>>>,
-    /// Optional non-fatal diagnostic anomalies encountered during classification.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub anomalies: Vec<String>,
 }
 
 impl CaseloadClassification {
@@ -104,7 +101,6 @@ impl CaseloadClassification {
             candidate_canons: None,
             active_exhibits: None,
             triggers_join: None,
-            anomalies: Vec::new(),
         }
     }
 
@@ -126,7 +122,6 @@ impl PartialEq for CaseloadClassification {
             || self.candidate_canons != other.candidate_canons
             || self.active_exhibits != other.active_exhibits
             || self.triggers_join != other.triggers_join
-            || self.anomalies != other.anomalies
             || self.scores.len() != other.scores.len()
         {
             return false;

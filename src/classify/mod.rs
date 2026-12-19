@@ -400,7 +400,6 @@ pub fn execute_classify(
             candidate_canons: Some(projection.candidate_canons),
             active_exhibits: Some(projection.active_exhibits),
             triggers_join: Some(projection.triggers_join),
-            anomalies: Vec::new(),
         };
         return Ok(caseload.with_classification(classification));
     }
