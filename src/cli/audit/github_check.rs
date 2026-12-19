@@ -119,7 +119,7 @@ pub(super) fn append_github_step_summary(
     )
 }
 
-pub(super) fn write_github_markdown_summary(
+fn write_github_markdown_summary(
     caseload: &Caseload,
     telemetry_events: Option<&[TelemetryEvent]>,
     report_url: Option<&str>,

@@ -543,6 +543,13 @@ mod sort_tests {
         assert!(lines[0].contains("b-severe.canon.md"));
         assert!(lines[1].contains("a-mild.canon.md"));
 
+        let summary_dir = tempfile::tempdir().expect("tempdir");
+        let summary_path = summary_dir.path().join("step-summary.md");
+        let mut gh_env = env.clone();
+        gh_env.insert(
+            "GITHUB_STEP_SUMMARY".to_string(),
+            summary_path.display().to_string(),
+        );
         let mut gh_buf = Vec::new();
         let gh_args = AuditArgs {
             format: Some(AuditFormat::Github),
@@ -555,7 +562,7 @@ mod sort_tests {
             &wm,
             None,
             AuditSummaryLinks::default(),
-            &env,
+            &gh_env,
             &mut gh_buf,
         )
         .expect("render github");
@@ -566,12 +573,7 @@ mod sort_tests {
         assert!(gh_lines[0].contains("a-mild.canon.md"));
         assert!(gh_lines[1].contains("b-severe.canon.md"));
 
-        let mut md_buf = Vec::new();
-        use super::super::github_check::write_github_markdown_summary;
-        write_github_markdown_summary(&caseload, None, None, None, &mut md_buf).expect("render md");
-        assert_in_order(
-            std::str::from_utf8(&md_buf).expect("utf8"),
-            &["a-mild.canon.md", "b-severe.canon.md"],
-        );
+        let md_summary = std::fs::read_to_string(&summary_path).expect("read step summary");
+        assert_in_order(&md_summary, &["a-mild.canon.md", "b-severe.canon.md"]);
     }
 }
