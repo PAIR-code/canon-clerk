@@ -14,7 +14,9 @@
 
 //! Terminal 8-stage Funnel Provenance receipt and `stylish`/`compact`/`json`/`github` output formatters for `canon-clerk audit`.
 
-use super::github_check::collect_validation_findings;
+use super::github_check::{
+    OwnedMarkdownRepoContext, append_github_step_summary, resolve_markdown_repo_context,
+};
 use super::stages::AuditCascadeThresholds;
 use super::{AuditArgs, AuditFormat};
 use crate::caseload::{
@@ -28,11 +30,9 @@ use crate::cli::provenance::{
     write_filing_intake_provenance, write_validate_provenance, write_vet_provenance,
 };
 use crate::cli::telemetry::resolve_verbose_flag;
-use crate::github::GITHUB_CHECKS_MAX_OUTPUT_CHARS;
-use crate::report::{MarkdownRenderOptions, build_report_model, render_markdown_with_options};
+use crate::github::GithubCheckTarget;
 use crate::telemetry::TelemetryEvent;
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::Path;
 
@@ -146,12 +146,18 @@ pub(super) fn resolve_effective_format(
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct AuditSummaryLinks<'a> {
+    pub github_target: Option<&'a GithubCheckTarget>,
+    pub report_url: Option<&'a str>,
+}
+
 pub(super) fn render_audit_output(
     args: &AuditArgs,
     caseload: &Caseload,
     watermarks: &AuditWatermarks,
     telemetry_events: Option<&[TelemetryEvent]>,
-    report_url: Option<&str>,
+    summary_links: AuditSummaryLinks<'_>,
     env: &BTreeMap<String, String>,
     stdout: &mut dyn Write,
 ) -> Result<(), CliError> {
@@ -193,11 +199,13 @@ pub(super) fn render_audit_output(
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
     {
+        let repo_ctx = resolve_markdown_repo_context(args, summary_links.github_target, env);
         let _ = append_github_step_summary(
             Path::new(summary_path),
             caseload,
             telemetry_events,
-            report_url,
+            summary_links.report_url,
+            repo_ctx.as_ref().map(OwnedMarkdownRepoContext::as_ref),
         );
     }
 
@@ -304,55 +312,6 @@ fn escape_workflow_property(text: &str) -> String {
     escape_workflow_data(text)
         .replace(':', "%3A")
         .replace(',', "%2C")
-}
-
-fn append_github_step_summary(
-    summary_path: &Path,
-    caseload: &Caseload,
-    telemetry_events: Option<&[TelemetryEvent]>,
-    report_url: Option<&str>,
-) -> std::io::Result<()> {
-    if let Some(parent) = summary_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(summary_path)?;
-
-    write_github_markdown_summary(caseload, telemetry_events, report_url, &mut file)
-}
-
-pub(super) fn write_github_markdown_summary(
-    caseload: &Caseload,
-    telemetry_events: Option<&[TelemetryEvent]>,
-    report_url: Option<&str>,
-    out: &mut dyn Write,
-) -> std::io::Result<()> {
-    let model = build_report_model(caseload, telemetry_events);
-    let mut rendered = render_markdown_with_options(
-        &model,
-        &MarkdownRenderOptions {
-            report_url,
-            max_chars: Some(GITHUB_CHECKS_MAX_OUTPUT_CHARS),
-        },
-    );
-    if caseload.verdict.is_none()
-        && let (_, Some(validation_md)) = collect_validation_findings(caseload)
-    {
-        let remaining = GITHUB_CHECKS_MAX_OUTPUT_CHARS.saturating_sub(rendered.chars().count());
-        if remaining > 0 {
-            if validation_md.chars().count() <= remaining {
-                rendered.push_str(&validation_md);
-            } else {
-                let prefix: String = validation_md.chars().take(remaining).collect();
-                rendered.push_str(&prefix);
-            }
-        }
-    }
-    out.write_all(rendered.as_bytes())
 }
 
 fn write_seven_stage_provenance(
@@ -547,7 +506,7 @@ mod sort_tests {
             &caseload,
             &wm,
             None,
-            None,
+            AuditSummaryLinks::default(),
             &env,
             &mut stylish,
         )
@@ -568,7 +527,7 @@ mod sort_tests {
             &caseload,
             &wm,
             None,
-            None,
+            AuditSummaryLinks::default(),
             &env,
             &mut compact,
         )
@@ -586,8 +545,16 @@ mod sort_tests {
             sort: SortOrder::ScoreAsc,
             ..Default::default()
         };
-        render_audit_output(&gh_args, &caseload, &wm, None, None, &env, &mut gh_buf)
-            .expect("render github");
+        render_audit_output(
+            &gh_args,
+            &caseload,
+            &wm,
+            None,
+            AuditSummaryLinks::default(),
+            &env,
+            &mut gh_buf,
+        )
+        .expect("render github");
         let gh_lines: Vec<&str> = std::str::from_utf8(&gh_buf)
             .expect("utf8")
             .lines()
@@ -596,7 +563,8 @@ mod sort_tests {
         assert!(gh_lines[1].contains("b-severe.canon.md"));
 
         let mut md_buf = Vec::new();
-        write_github_markdown_summary(&caseload, None, None, &mut md_buf).expect("render md");
+        use super::super::github_check::write_github_markdown_summary;
+        write_github_markdown_summary(&caseload, None, None, None, &mut md_buf).expect("render md");
         assert_in_order(
             std::str::from_utf8(&md_buf).expect("utf8"),
             &["a-mild.canon.md", "b-severe.canon.md"],

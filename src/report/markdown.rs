@@ -15,13 +15,29 @@
 //! GitHub Flavored Markdown + Mermaid renderer for `canon-clerk report --format markdown`,
 //! GitHub Check Runs (`--publish-github-check`), and `$GITHUB_STEP_SUMMARY`.
 
+use super::markdown_links::canon_source_url;
 use super::markdown_sections::{
-    write_burst_tpm_mermaid, write_docket_table, write_header, write_kpi_table,
+    write_burst_tpm_mermaid, write_docket_table, write_failing_canons_callout, write_header,
     write_latency_mermaid, write_sieve_mermaid, write_single_trial_record,
     write_token_volume_mermaid,
 };
 use super::model::{CanonFate, CanonLifecycle, ReportModel};
 use std::fmt::Write as _;
+
+/// Optional repository link context for outlinking workspace-local canons and
+/// deep-linking `CodeAnnotation` findings to PR head commit lines in Markdown reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MarkdownRepoContext<'a> {
+    /// GitHub web host origin without trailing slash (e.g., `https://github.com`).
+    pub server_url: &'a str,
+    /// Repository slug in `<owner>/<repo>` form (e.g., `PAIR-code/canon-clerk`).
+    pub repository: &'a str,
+    /// Target base branch or ref for workspace-local canon links (e.g., `main`).
+    pub base_ref: &'a str,
+    /// Optional PR head commit SHA for `CodeAnnotation` file/line deep links.
+    /// Empty or whitespace-only values are treated as absent.
+    pub head_sha: Option<&'a str>,
+}
 
 /// Options controlling GitHub Flavored Markdown + Mermaid rendering.
 #[derive(Debug, Clone, Default)]
@@ -29,6 +45,10 @@ pub struct MarkdownRenderOptions<'a> {
     /// Optional 1-click link to an externally hosted interactive HTML report (`--report-url`).
     /// When `None`, no external interactive report link is rendered in the Markdown header.
     pub report_url: Option<&'a str>,
+    /// Optional repository link context for workspace-local canon outlinks and PR head line deep links.
+    /// Built-in `standard:` / `extended:` canons always outlink to `PAIR-code/canon-clerk` on `main`
+    /// even when `repo_context` is `None`.
+    pub repo_context: Option<MarkdownRepoContext<'a>>,
     /// Optional maximum Unicode character budget (e.g., GitHub's 65,535-char Checks API limit).
     /// When `Some(limit)`, structure-aware progressive truncation guarantees output stays within
     /// `limit` characters without breaking Mermaid fenced code blocks or `<details>` tags.
@@ -39,10 +59,12 @@ pub struct MarkdownRenderOptions<'a> {
 /// Partitioned Markdown output for GitHub Check Runs (`output.summary` and `output.text`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckRunMarkdown {
-    /// Executive summary: headline, optional report link, KPI table, Mermaid sieve, and optional Mermaid telemetry charts.
+    /// Executive summary: headline, optional interactive report link, filing/telemetry summary,
+    /// and (on `FAIL`) a compact `> [!CAUTION]` failing-canons callout.
     pub summary: String,
-    /// Detailed forensic body: collapsible `<details>` Trial Records and collapsible Active Docket Summary table.
-    /// `None` when there are neither trial records nor docketed canons.
+    /// Detailed forensic body: Forensic Trial Records (failing first), Active Docket Summary table,
+    /// and Mermaid pipeline/telemetry visualizations at the bottom.
+    /// `None` when there are no trials, docketed canons, or visualizations.
     pub text: Option<String>,
 }
 
@@ -52,17 +74,31 @@ pub fn render_markdown(model: &ReportModel) -> String {
 }
 
 /// Renders a combined [`ReportModel`] Markdown document (suitable for `$GITHUB_STEP_SUMMARY`)
-/// with optional interactive report link and structure-aware character-budget truncation.
+/// in action-first order (Header → Forensic Trials → Active Docket → Mermaid Visualizations)
+/// with optional interactive report link, repository links, and structure-aware character-budget truncation.
 pub fn render_markdown_with_options(
     model: &ReportModel,
     opts: &MarkdownRenderOptions<'_>,
 ) -> String {
-    let mut out = render_summary_section(model, opts.report_url, opts.max_chars);
-    let remaining = opts
-        .max_chars
-        .map(|limit| limit.saturating_sub(char_len(&out)));
-    if let Some(details) = render_details_section(model, remaining) {
-        out.push_str(&details);
+    let mut header = String::with_capacity(512);
+    write_header(&mut header, model, opts.report_url);
+
+    let Some(limit) = opts.max_chars else {
+        let mut out = header;
+        if let Some(body) = render_body_section(model, opts.repo_context.as_ref(), None) {
+            out.push_str(&body);
+        }
+        return out;
+    };
+
+    if char_len(&header) > limit {
+        return truncate_plain_text(&header, limit, "\n\n...(truncated)");
+    }
+
+    let remaining = limit.saturating_sub(char_len(&header));
+    let mut out = header;
+    if let Some(body) = render_body_section(model, opts.repo_context.as_ref(), Some(remaining)) {
+        out.push_str(&body);
     }
     out
 }
@@ -73,8 +109,8 @@ pub fn render_check_run_markdown(
     model: &ReportModel,
     opts: &MarkdownRenderOptions<'_>,
 ) -> CheckRunMarkdown {
-    let summary = render_summary_section(model, opts.report_url, opts.max_chars);
-    let text = render_details_section(model, opts.max_chars);
+    let summary = render_check_run_summary_section(model, opts);
+    let text = render_body_section(model, opts.repo_context.as_ref(), opts.max_chars);
     CheckRunMarkdown { summary, text }
 }
 
@@ -94,17 +130,49 @@ fn truncate_plain_text(text: &str, max_chars: usize, notice: &str) -> String {
     format!("{prefix}{notice}")
 }
 
-fn render_summary_section(
+fn render_check_run_summary_section(
     model: &ReportModel,
-    report_url: Option<&str>,
-    max_chars: Option<usize>,
+    opts: &MarkdownRenderOptions<'_>,
 ) -> String {
     let mut header = String::with_capacity(512);
-    write_header(&mut header, model, report_url);
+    write_header(&mut header, model, opts.report_url);
 
-    let mut kpi = String::with_capacity(512);
-    write_kpi_table(&mut kpi, model);
+    let failing_trials: Vec<&CanonLifecycle> = model
+        .canons
+        .iter()
+        .filter(|c| c.audit_summary.is_some() && c.fate == CanonFate::Fail)
+        .collect();
+    let mut callout = String::new();
+    write_failing_canons_callout(&mut callout, &failing_trials, opts.repo_context.as_ref());
 
+    let Some(limit) = opts.max_chars else {
+        let mut out = String::with_capacity(header.len() + callout.len());
+        out.push_str(&header);
+        out.push_str(&callout);
+        return out;
+    };
+
+    if char_len(&header) > limit {
+        return truncate_plain_text(&header, limit, "\n\n...(truncated)");
+    }
+
+    let mut out = header;
+    if !callout.is_empty() {
+        let remaining = limit.saturating_sub(char_len(&out));
+        if char_len(&callout) <= remaining {
+            out.push_str(&callout);
+        } else if remaining > 32 {
+            out.push_str(&truncate_plain_text(
+                &callout,
+                remaining,
+                "\n> … *(truncated)*\n",
+            ));
+        }
+    }
+    out
+}
+
+fn render_mermaid_sections(model: &ReportModel) -> Vec<String> {
     let mut sieve = String::new();
     write_sieve_mermaid(&mut sieve, model);
 
@@ -117,38 +185,100 @@ fn render_summary_section(
         write_burst_tpm_mermaid(&mut burst_tpm, tel);
     }
 
-    let Some(limit) = max_chars else {
-        let mut out = String::with_capacity(
-            header.len()
-                + kpi.len()
-                + sieve.len()
-                + latency.len()
-                + token_volume.len()
-                + burst_tpm.len(),
-        );
-        out.push_str(&header);
-        out.push_str(&kpi);
-        out.push_str(&sieve);
-        out.push_str(&latency);
-        out.push_str(&token_volume);
-        out.push_str(&burst_tpm);
-        return out;
-    };
-
-    let mut out = format!("{header}{kpi}");
-    if char_len(&out) > limit {
-        return truncate_plain_text(&out, limit, "\n\n...(truncated)");
-    }
-
-    for section in [&sieve, &latency, &token_volume, &burst_tpm] {
-        if !section.is_empty() && char_len(&out) + char_len(section) <= limit {
-            out.push_str(section);
-        }
-    }
-    out
+    [sieve, latency, token_volume, burst_tpm]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
-fn render_details_section(model: &ReportModel, max_chars: Option<usize>) -> Option<String> {
+struct BoundedTrialsOutcome {
+    omitted_failing: usize,
+    omitted_passing: usize,
+}
+
+fn append_bounded_trials(
+    out: &mut String,
+    model: &ReportModel,
+    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    failing_trials: &[&CanonLifecycle],
+    passing_trials: &[&CanonLifecycle],
+    has_docket: bool,
+    limit: usize,
+) -> BoundedTrialsOutcome {
+    let total_trials = failing_trials.len() + passing_trials.len();
+    if total_trials == 0 {
+        return BoundedTrialsOutcome {
+            omitted_failing: 0,
+            omitted_passing: 0,
+        };
+    }
+
+    let heading = format!("## Forensic Trial Records ({total_trials})\n\n");
+    let all_omitted =
+        format_omission_notice(failing_trials.len(), passing_trials.len(), has_docket);
+    if char_len(&heading) + char_len(&all_omitted) > limit {
+        return BoundedTrialsOutcome {
+            omitted_failing: failing_trials.len(),
+            omitted_passing: passing_trials.len(),
+        };
+    }
+    out.push_str(&heading);
+
+    let mut omitted_failing = 0usize;
+    for (idx, c) in failing_trials.iter().enumerate() {
+        let mut block = String::new();
+        write_single_trial_record(&mut block, c, model, repo_ctx);
+        let rem_fail = failing_trials.len() - idx - 1;
+        let reserve = char_len(&format_omission_notice(
+            rem_fail,
+            passing_trials.len(),
+            has_docket,
+        ));
+        if char_len(out) + char_len(&block) + reserve <= limit {
+            out.push_str(&block);
+        } else {
+            let avail = limit.saturating_sub(char_len(out) + reserve);
+            if let Some(compact) = render_compact_failing_trial(c, repo_ctx, avail) {
+                out.push_str(&compact);
+            } else {
+                omitted_failing = failing_trials.len() - idx;
+                break;
+            }
+        }
+    }
+
+    if omitted_failing > 0 {
+        return BoundedTrialsOutcome {
+            omitted_failing,
+            omitted_passing: passing_trials.len(),
+        };
+    }
+
+    let mut omitted_passing = 0usize;
+    for (idx, c) in passing_trials.iter().enumerate() {
+        let mut block = String::new();
+        write_single_trial_record(&mut block, c, model, repo_ctx);
+        let rem_pass = passing_trials.len() - idx - 1;
+        let reserve = char_len(&format_omission_notice(0, rem_pass, has_docket));
+        if char_len(out) + char_len(&block) + reserve <= limit {
+            out.push_str(&block);
+        } else {
+            omitted_passing = passing_trials.len() - idx;
+            break;
+        }
+    }
+
+    BoundedTrialsOutcome {
+        omitted_failing,
+        omitted_passing,
+    }
+}
+
+fn render_body_section(
+    model: &ReportModel,
+    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    max_chars: Option<usize>,
+) -> Option<String> {
     let (failing_trials, passing_trials): (Vec<&CanonLifecycle>, Vec<&CanonLifecycle>) = model
         .canons
         .iter()
@@ -156,86 +286,49 @@ fn render_details_section(model: &ReportModel, max_chars: Option<usize>) -> Opti
         .partition(|c| c.fate == CanonFate::Fail);
 
     let mut docket_table = String::new();
-    write_docket_table(&mut docket_table, model);
+    write_docket_table(&mut docket_table, model, repo_ctx);
+    let charts = render_mermaid_sections(model);
 
-    if failing_trials.is_empty() && passing_trials.is_empty() && docket_table.is_empty() {
+    if failing_trials.is_empty()
+        && passing_trials.is_empty()
+        && docket_table.is_empty()
+        && charts.is_empty()
+    {
         return None;
     }
 
     let total_trials = failing_trials.len() + passing_trials.len();
-
     let Some(limit) = max_chars else {
         let mut out = String::with_capacity(2048);
         if total_trials > 0 {
             let _ = writeln!(out, "## Forensic Trial Records ({total_trials})\n");
             for c in failing_trials.iter().chain(passing_trials.iter()) {
-                write_single_trial_record(&mut out, c, model);
+                write_single_trial_record(&mut out, c, model, repo_ctx);
             }
         }
         out.push_str(&docket_table);
+        for chart in &charts {
+            out.push_str(chart);
+        }
         return Some(out);
     };
 
     let mut out = String::with_capacity(2048.min(limit));
-    let mut omitted_failing = 0usize;
-    let mut omitted_passing = 0usize;
-    let mut docket_omitted = false;
     let has_docket = !docket_table.is_empty();
+    let trials = append_bounded_trials(
+        &mut out,
+        model,
+        repo_ctx,
+        &failing_trials,
+        &passing_trials,
+        has_docket,
+        limit,
+    );
 
-    if total_trials > 0 {
-        let heading = format!("## Forensic Trial Records ({total_trials})\n\n");
-        let all_omitted_notice =
-            format_omission_notice(failing_trials.len(), passing_trials.len(), has_docket);
-        if char_len(&heading) + char_len(&all_omitted_notice) <= limit {
-            out.push_str(&heading);
-
-            for (idx, c) in failing_trials.iter().enumerate() {
-                let mut block = String::new();
-                write_single_trial_record(&mut block, c, model);
-                let rem_fail = failing_trials.len() - idx - 1;
-                let reserve = char_len(&format_omission_notice(
-                    rem_fail,
-                    passing_trials.len(),
-                    has_docket,
-                ));
-                if char_len(&out) + char_len(&block) + reserve <= limit {
-                    out.push_str(&block);
-                } else {
-                    let avail = limit.saturating_sub(char_len(&out) + reserve);
-                    if let Some(compact) = render_compact_failing_trial(c, avail) {
-                        out.push_str(&compact);
-                    } else {
-                        omitted_failing = failing_trials.len() - idx;
-                        break;
-                    }
-                }
-            }
-
-            if omitted_failing == 0 {
-                for (idx, c) in passing_trials.iter().enumerate() {
-                    let mut block = String::new();
-                    write_single_trial_record(&mut block, c, model);
-                    let rem_pass = passing_trials.len() - idx - 1;
-                    let reserve = char_len(&format_omission_notice(0, rem_pass, has_docket));
-                    if char_len(&out) + char_len(&block) + reserve <= limit {
-                        out.push_str(&block);
-                    } else {
-                        omitted_passing = passing_trials.len() - idx;
-                        break;
-                    }
-                }
-            } else {
-                omitted_passing = passing_trials.len();
-            }
-        } else {
-            omitted_failing = failing_trials.len();
-            omitted_passing = passing_trials.len();
-        }
-    }
-
+    let mut docket_omitted = false;
     if has_docket {
-        if omitted_failing == 0
-            && omitted_passing == 0
+        if trials.omitted_failing == 0
+            && trials.omitted_passing == 0
             && char_len(&out) + char_len(&docket_table) <= limit
         {
             out.push_str(&docket_table);
@@ -244,7 +337,19 @@ fn render_details_section(model: &ReportModel, max_chars: Option<usize>) -> Opti
         }
     }
 
-    let notice = format_omission_notice(omitted_failing, omitted_passing, docket_omitted);
+    if trials.omitted_failing == 0 && trials.omitted_passing == 0 && !docket_omitted {
+        for chart in &charts {
+            if char_len(&out) + char_len(chart) <= limit {
+                out.push_str(chart);
+            }
+        }
+    }
+
+    let notice = format_omission_notice(
+        trials.omitted_failing,
+        trials.omitted_passing,
+        docket_omitted,
+    );
     if !notice.is_empty() && char_len(&out) + char_len(&notice) <= limit {
         out.push_str(&notice);
     }
@@ -279,10 +384,17 @@ fn format_omission_notice(
     format!("> *Note: {joined} omitted to fit GitHub's 65,535-character limit.*\n")
 }
 
-fn render_compact_failing_trial(c: &CanonLifecycle, max_chars: usize) -> Option<String> {
+fn render_compact_failing_trial(
+    c: &CanonLifecycle,
+    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    max_chars: usize,
+) -> Option<String> {
     let score = c.audit_score.map(|s| format!("{s:.2}")).unwrap_or_default();
+    let canon_line = canon_source_url(&c.canon_path, repo_ctx)
+        .map(|url| format!("**Canon:** [`{}`]({url})\n\n", c.canon_path))
+        .unwrap_or_default();
     let prefix = format!(
-        "<details open>\n<summary><strong>FAIL ({score})</strong> — <code>{}</code></summary>\n\n",
+        "<details open>\n<summary><strong>FAIL ({score})</strong> — <code>{}</code></summary>\n\n{canon_line}",
         c.canon_path
     );
     let suffix = "\n\n</details>\n\n";
