@@ -15,12 +15,41 @@
 //! Section-level GitHub Flavored Markdown and Mermaid emitters shared by
 //! `canon-clerk report --format markdown`, GitHub Check Runs, and `$GITHUB_STEP_SUMMARY`.
 
+use super::markdown::MarkdownRepoContext;
+use super::markdown_links::{annotation_source_url, canon_source_url, format_canon_markdown_link};
 use super::model::{CanonFate, CanonLifecycle, ReportModel};
 use super::svg_charts::{format_ms, short_path};
 use super::svg_telemetry_charts::stage_burst_tpm;
 use super::telemetry_join::{TelemetrySummary, extract_diff_context};
 use crate::caseload::{CodeAnnotation, VerdictStatus};
 use std::fmt::Write as _;
+
+pub(super) fn write_failing_canons_callout(
+    out: &mut String,
+    failing_trials: &[&CanonLifecycle],
+    repo_ctx: Option<&MarkdownRepoContext>,
+) {
+    if failing_trials.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "> [!CAUTION]");
+    let _ = writeln!(out, "> **Failing Canons ({}):**", failing_trials.len());
+    for c in failing_trials {
+        let canon_link = format_canon_markdown_link(&c.canon_path, repo_ctx);
+        let score = c.audit_score.map(|s| format!("{s:.2}")).unwrap_or_default();
+        let ann_count = c.annotations.len();
+        let meta = match (score.is_empty(), ann_count) {
+            (false, 0) => format!(" (`{score}`)"),
+            (false, 1) => format!(" (`{score}`, 1 annotation)"),
+            (false, n) => format!(" (`{score}`, {n} annotations)"),
+            (true, 0) => String::new(),
+            (true, 1) => " (1 annotation)".to_string(),
+            (true, n) => format!(" ({n} annotations)"),
+        };
+        let _ = writeln!(out, "> - {canon_link}{meta}");
+    }
+    out.push('\n');
+}
 
 pub(super) fn write_header(out: &mut String, model: &ReportModel, report_url: Option<&str>) {
     let headline = match model.verdict_status {
@@ -48,50 +77,6 @@ pub(super) fn write_header(out: &mut String, model: &ReportModel, report_url: Op
         );
     } else {
         out.push('\n');
-    }
-}
-
-pub(super) fn write_kpi_table(out: &mut String, model: &ReportModel) {
-    let f = &model.funnel;
-    let discover_cell = match f.untriggered {
-        Some(ut) if ut > 0 => format!("**{}** candidates (*{ut}* un-triggered)", f.candidates),
-        _ => format!("**{}** candidates", f.candidates),
-    };
-    if let (Some(fwd), Some(pruned)) = (f.classify_forwarded, f.classify_pruned) {
-        let classify_cell = if pruned > 0 {
-            format!("**{fwd}** forwarded (*{pruned}* pruned)")
-        } else {
-            format!("**{fwd}** forwarded")
-        };
-        let _ = writeln!(
-            out,
-            "| `discover` | `classify` | `docket` | `admit` | `vet` | `audit` |\n\
-             | :---: | :---: | :---: | :---: | :---: | :---: |\n\
-             | {discover_cell} | {classify_cell} | **{}** active (*{}* dismissed) | **{}** cases · **{}** exhibits | **{}** vetted · **{}** contested | **{}** pass · **{}** fail |\n",
-            f.docketed,
-            f.dismissed,
-            f.admitted_cases,
-            f.admitted_exhibits,
-            f.vetted,
-            f.contested,
-            f.audit_passed,
-            f.audit_failed
-        );
-    } else {
-        let _ = writeln!(
-            out,
-            "| `discover` | `docket` | `admit` | `vet` | `audit` |\n\
-             | :---: | :---: | :---: | :---: | :---: |\n\
-             | {discover_cell} | **{}** active (*{}* dismissed) | **{}** cases · **{}** exhibits | **{}** vetted · **{}** contested | **{}** pass · **{}** fail |\n",
-            f.docketed,
-            f.dismissed,
-            f.admitted_cases,
-            f.admitted_exhibits,
-            f.vetted,
-            f.contested,
-            f.audit_passed,
-            f.audit_failed
-        );
     }
 }
 
@@ -140,7 +125,7 @@ pub(super) fn write_sieve_mermaid(out: &mut String, model: &ReportModel) {
     if f.candidates == 0 && !has_corpus {
         return;
     }
-    let _ = writeln!(out, "## 1. The Caseload Sieve\n\n```mermaid\nflowchart LR");
+    let _ = writeln!(out, "## The Caseload Sieve\n\n```mermaid\nflowchart LR");
     let docket_src = write_sieve_mermaid_leading(out, model);
     if f.docketed > 0 {
         let _ = writeln!(
@@ -225,7 +210,7 @@ pub(super) fn write_latency_mermaid(out: &mut String, telemetry: &TelemetrySumma
 
     let _ = writeln!(
         out,
-        "## 2. Stage Latency\n\n```mermaid\nxychart-beta horizontal"
+        "## Stage Latency\n\n```mermaid\nxychart-beta horizontal"
     );
     let _ = writeln!(out, "    title \"Wall-Clock Latency by Stage (ms)\"");
     let _ = writeln!(out, "    x-axis [{}]", labels.join(", "));
@@ -257,7 +242,7 @@ pub(super) fn write_token_volume_mermaid(out: &mut String, telemetry: &Telemetry
 
     let _ = writeln!(
         out,
-        "## 3. Token Volume by Stage\n\n```mermaid\nxychart-beta horizontal"
+        "## Token Volume by Stage\n\n```mermaid\nxychart-beta horizontal"
     );
     let _ = writeln!(out, "    title \"Total Tokens by Stage\"");
     let _ = writeln!(out, "    x-axis [{}]", labels.join(", "));
@@ -285,7 +270,7 @@ pub(super) fn write_burst_tpm_mermaid(out: &mut String, telemetry: &TelemetrySum
 
     let _ = writeln!(
         out,
-        "## 4. Effective Burst Rate (TPM)\n\n```mermaid\nxychart-beta horizontal"
+        "## Effective Burst Rate (TPM)\n\n```mermaid\nxychart-beta horizontal"
     );
     let _ = writeln!(out, "    title \"Effective Burst Rate by Stage (TPM)\"");
     let _ = writeln!(out, "    x-axis [{}]", labels.join(", "));
@@ -294,7 +279,12 @@ pub(super) fn write_burst_tpm_mermaid(out: &mut String, telemetry: &TelemetrySum
     let _ = writeln!(out, "```\n");
 }
 
-pub(super) fn write_single_trial_record(out: &mut String, c: &CanonLifecycle, model: &ReportModel) {
+pub(super) fn write_single_trial_record(
+    out: &mut String,
+    c: &CanonLifecycle,
+    model: &ReportModel,
+    repo_ctx: Option<&MarkdownRepoContext>,
+) {
     let open = if c.fate == CanonFate::Fail {
         " open"
     } else {
@@ -311,6 +301,9 @@ pub(super) fn write_single_trial_record(out: &mut String, c: &CanonLifecycle, mo
         "<details{open}>\n<summary><strong>{status_lbl} ({score})</strong> — <code>{}</code></summary>\n",
         c.canon_path
     );
+    if let Some(url) = canon_source_url(&c.canon_path, repo_ctx) {
+        let _ = writeln!(out, "**Canon:** [`{}`]({url})\n", c.canon_path);
+    }
     let admitted: Vec<&str> = c
         .exhibits
         .iter()
@@ -335,23 +328,38 @@ pub(super) fn write_single_trial_record(out: &mut String, c: &CanonLifecycle, mo
             out,
             ann,
             model.diff_patches.get(&ann.path).map(String::as_str),
+            repo_ctx,
         );
     }
     let _ = writeln!(out, "</details>\n");
 }
 
-fn write_markdown_annotation(out: &mut String, ann: &CodeAnnotation, patch: Option<&str>) {
+fn write_markdown_annotation(
+    out: &mut String,
+    ann: &CodeAnnotation,
+    patch: Option<&str>,
+    repo_ctx: Option<&MarkdownRepoContext>,
+) {
     let span = if ann.start_line == ann.end_line {
         format!("L{}", ann.start_line)
     } else {
         format!("L{}-L{}", ann.start_line, ann.end_line)
     };
-    let _ = writeln!(
-        out,
-        "**`{}:{span}`** (`{}`)\n",
-        ann.path,
-        ann.annotation_level.as_str()
-    );
+    if let Some(url) = annotation_source_url(ann, repo_ctx) {
+        let _ = writeln!(
+            out,
+            "**[`{}:{span}`]({url})** (`{}`)\n",
+            ann.path,
+            ann.annotation_level.as_str()
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "**`{}:{span}`** (`{}`)\n",
+            ann.path,
+            ann.annotation_level.as_str()
+        );
+    }
     if let Some(raw_patch) = patch {
         let lines = extract_diff_context(raw_patch, ann.start_line..=ann.end_line, 2);
         if !lines.is_empty() {
@@ -365,7 +373,11 @@ fn write_markdown_annotation(out: &mut String, ann: &CodeAnnotation, patch: Opti
     let _ = writeln!(out, "> {}\n", ann.message);
 }
 
-pub(super) fn write_docket_table(out: &mut String, model: &ReportModel) {
+pub(super) fn write_docket_table(
+    out: &mut String,
+    model: &ReportModel,
+    repo_ctx: Option<&MarkdownRepoContext>,
+) {
     let docketed: Vec<&CanonLifecycle> = model.canons.iter().filter(|c| c.docketed).collect();
     if docketed.is_empty() {
         return;
@@ -416,11 +428,11 @@ pub(super) fn write_docket_table(out: &mut String, model: &ReportModel) {
             CanonFate::ClassifyPruned => "classify pruned".to_string(),
             CanonFate::Pending => "pending".to_string(),
         };
+        let canon_cell = format_canon_markdown_link(&c.canon_path, repo_ctx);
         let _ = writeln!(
             out,
-            "| `{}` | {dk} | {ex_cell} | {vt} | {outcome} |",
-            c.canon_path
+            "| {canon_cell} | {dk} | {ex_cell} | {vt} | {outcome} |"
         );
     }
-    let _ = writeln!(out, "\n</details>");
+    let _ = writeln!(out, "\n</details>\n");
 }

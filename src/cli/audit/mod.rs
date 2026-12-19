@@ -1128,11 +1128,13 @@ mod tests {
             // 2. Step Summary Markdown report written to $GITHUB_STEP_SUMMARY
             let summary_md = fs::read_to_string(&step_summary).expect("read GITHUB_STEP_SUMMARY");
             assert!(summary_md.contains("# Canon Clerk Report — FAIL"));
-            assert!(summary_md.contains("| **0** pass · **1** fail |"));
-            assert!(summary_md.contains("```mermaid\nflowchart LR"));
-            assert!(summary_md.contains(
-                "<details open>\n<summary><strong>FAIL (0.08)</strong> — <code>.canons/cli/cli-flags-kebab-case.md</code></summary>"
-            ));
+            let fail_idx = summary_md
+                .find("<details open>\n<summary><strong>FAIL (0.08)</strong> — <code>.canons/cli/cli-flags-kebab-case.md</code></summary>")
+                .expect("failing trial present");
+            let sieve_idx = summary_md
+                .find("```mermaid\nflowchart LR")
+                .expect("sieve present");
+            assert!(fail_idx < sieve_idx);
 
             // 3. Full Caseload JSON archived to --output-caseload despite exit code 1
             let archived_raw =
@@ -2323,9 +2325,10 @@ diff --git a/.github/settings.yml b/.github/settings.yml
             assert_eq!(reqs.len(), 1);
             let check_summary = reqs[0].1["output"]["summary"].as_str().expect("summary");
             assert!(check_summary.contains(&expected_link));
-            assert!(check_summary.contains("```mermaid\nflowchart LR"));
+            assert!(!check_summary.contains("```mermaid\nflowchart LR"));
             let check_text = reqs[0].1["output"]["text"].as_str().expect("text");
             assert!(check_text.contains("## Forensic Trial Records (1)"));
+            assert!(check_text.contains("```mermaid\nflowchart LR"));
         }
 
         #[test]
@@ -3070,6 +3073,7 @@ diff --git a/.github/settings.yml b/.github/settings.yml
             let posts = captured_posts.lock().unwrap();
             assert_eq!(posts.len(), 1);
             let check_summary = posts[0]["output"]["summary"].as_str().unwrap_or("");
+            let check_text = posts[0]["output"]["text"].as_str().unwrap_or("");
             let step_summary = fs::read_to_string(&summary_path).expect("step summary written");
 
             for (label, md) in [
@@ -3080,16 +3084,22 @@ diff --git a/.github/settings.yml b/.github/settings.yml
                     md.contains("**Telemetry:**"),
                     "{label} missing telemetry header:\n{md}"
                 );
+            }
+
+            for (label, md) in [
+                ("check_run_text", check_text),
+                ("step_summary", step_summary.as_str()),
+            ] {
                 assert!(
-                    md.contains("## 2. Stage Latency"),
+                    md.contains("## Stage Latency"),
                     "{label} missing Stage Latency chart:\n{md}"
                 );
                 assert!(
-                    md.contains("## 3. Token Volume by Stage"),
+                    md.contains("## Token Volume by Stage"),
                     "{label} missing Token Volume chart:\n{md}"
                 );
                 assert!(
-                    md.contains("## 4. Effective Burst Rate (TPM)"),
+                    md.contains("## Effective Burst Rate (TPM)"),
                     "{label} missing Burst TPM chart:\n{md}"
                 );
                 assert_eq!(

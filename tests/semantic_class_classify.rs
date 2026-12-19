@@ -386,12 +386,12 @@ mod discovery_and_classification {
         assert!(!html.contains("Semantic Exhibit Classification"));
         let md = render_markdown(&report_model);
         for needle in [
-            "| `discover` | `classify` | `docket` |",
             "CL[\"classify<br/>1 forwarded\"]",
             "CP[\"Pruned<br/>semantic-class\"]",
         ] {
             assert!(md.contains(needle), "Markdown missing {needle}");
         }
+        assert!(!md.contains("| `discover` | `classify` |"));
         assert!(!md.contains("Semantic Exhibit Classification"));
     }
 

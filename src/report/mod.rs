@@ -19,6 +19,7 @@ mod html;
 mod html_sections;
 mod html_trials;
 mod markdown;
+mod markdown_links;
 mod markdown_sections;
 mod model;
 mod project;
@@ -32,9 +33,10 @@ mod telemetry_join;
 
 pub use html::render_html;
 pub use markdown::{
-    CheckRunMarkdown, MarkdownRenderOptions, render_check_run_markdown, render_markdown,
-    render_markdown_with_options,
+    CheckRunMarkdown, MarkdownRenderOptions, MarkdownRepoContext, render_check_run_markdown,
+    render_markdown, render_markdown_with_options,
 };
+pub use markdown_links::{DEFAULT_GITHUB_BASE_REF, DEFAULT_GITHUB_SERVER_URL};
 pub use model::{
     CanonFate, CanonLifecycle, ExhibitEntry, FunnelCounts, ReportFormat, ReportModel,
     StageThresholds,
@@ -359,7 +361,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn test_markdown_report_contains_mermaid_and_diff_annotation() {
+        fn test_markdown_report_orders_failing_trials_above_mermaid_and_omits_kpi_table() {
             let caseload = sample_caseload();
             let model = build_report_model(&caseload, None);
             let md = render_markdown(&model);
@@ -368,16 +370,32 @@ mod tests {
             assert!(md.contains("**Remediation:** Replace `line 3` with a compliant call"));
             assert!(md.contains("```diff"));
             assert!(md.contains("src/app.rs:L3"));
+            assert!(!md.contains("| `discover` | `docket` |"));
+
+            let header_pos = md
+                .find("# Canon Clerk Report — FAIL")
+                .expect("header present");
+            let trials_pos = md
+                .find("## Forensic Trial Records (1)")
+                .expect("trials present");
+            let docket_pos = md
+                .find("## Active Docket Summary (1)")
+                .expect("docket present");
+            let sieve_pos = md.find("## The Caseload Sieve").expect("sieve present");
+            assert!(header_pos < trials_pos);
+            assert!(trials_pos < docket_pos);
+            assert!(docket_pos < sieve_pos);
         }
 
         #[test]
-        fn test_check_run_markdown_splits_summary_and_text_with_report_url() {
+        fn test_check_run_markdown_splits_summary_callout_and_action_first_text() {
             let caseload = sample_caseload();
             let model = build_report_model(&caseload, None);
             let md = render_check_run_markdown(
                 &model,
                 &MarkdownRenderOptions {
                     report_url: Some("https://example.github.io/canon-clerk/pr-502/report.html"),
+                    repo_context: None,
                     max_chars: Some(65_535),
                 },
             );
@@ -386,18 +404,164 @@ mod tests {
                     "[View interactive HTML report →](<https://example.github.io/canon-clerk/pr-502/report.html>)"
                 )
             );
-            assert!(md.summary.contains("```mermaid\nflowchart LR"));
+            assert!(md.summary.contains("> [!CAUTION]"));
+            assert!(md.summary.contains(
+                "[`standard:test/rule-a`](https://github.com/PAIR-code/canon-clerk/blob/main/canons/standard/test/rule-a.canon.md) (`0.10`, 1 annotation)"
+            ));
+            assert!(!md.summary.contains("```mermaid\nflowchart LR"));
             assert!(!md.summary.contains("## Forensic Trial Records"));
 
             let text = md.text.expect("detail text present");
-            assert!(text.contains("## Forensic Trial Records (1)"));
+            let trials_pos = text
+                .find("## Forensic Trial Records (1)")
+                .expect("trials present");
+            let docket_pos = text
+                .find("## Active Docket Summary (1)")
+                .expect("docket present");
+            let sieve_pos = text.find("## The Caseload Sieve").expect("sieve present");
+            assert!(trials_pos < docket_pos);
+            assert!(docket_pos < sieve_pos);
             assert!(text.contains("<details open>"));
             assert!(text.contains("**Remediation:** Replace `line 3` with a compliant call"));
-            assert!(text.contains("## Active Docket Summary (1)"));
             assert_eq!(
                 text.matches("<details").count(),
                 text.matches("</details>").count()
             );
+
+            // PASS runs omit the CAUTION callout from output.summary.
+            let mut pass_caseload = sample_caseload();
+            pass_caseload.verdict = Some(CaseloadVerdict::from_adjudications(vec![
+                CanonAdjudication {
+                    canon_path: "standard:test/rule-a".to_string(),
+                    compliance_summary: "Compliant.".to_string(),
+                    compliance_score: 0.95,
+                    status: VerdictStatus::Pass,
+                    remediation: None,
+                    annotations: Vec::new(),
+                },
+            ]));
+            let pass_md = render_check_run_markdown(
+                &build_report_model(&pass_caseload, None),
+                &MarkdownRenderOptions::default(),
+            );
+            assert!(!pass_md.summary.contains("> [!CAUTION]"));
+        }
+
+        fn outlink_sample_model() -> ReportModel {
+            let mut caseload = sample_caseload();
+            caseload.vetting = None;
+            caseload.discovery = Some(CaseloadDiscovery {
+                candidate_canons: vec![
+                    "standard:testing/no-flaky-sleeps".to_string(),
+                    "extended:agent-scripts/require-help.canon.md".to_string(),
+                    ".canons/repo/custom-rule.canon.md".to_string(),
+                    "../escape/unsafe.canon.md".to_string(),
+                ],
+                ..CaseloadDiscovery::default()
+            });
+            let ann = |path: &str, start_line, end_line, msg: &str| CodeAnnotation {
+                path: path.to_string(),
+                start_line,
+                end_line,
+                start_column: None,
+                end_column: None,
+                annotation_level: AnnotationLevel::Failure,
+                message: msg.to_string(),
+                title: None,
+            };
+            let fail = |canon: &str, score, anns| CanonAdjudication {
+                canon_path: canon.to_string(),
+                compliance_summary: format!("Violation in {canon}."),
+                compliance_score: score,
+                status: VerdictStatus::Fail,
+                remediation: None,
+                annotations: anns,
+            };
+            caseload.verdict = Some(CaseloadVerdict::from_adjudications(vec![
+                fail(
+                    "standard:testing/no-flaky-sleeps",
+                    0.10,
+                    vec![ann("src/app.rs", 3, 3, "Single-line finding")],
+                ),
+                fail(
+                    "extended:agent-scripts/require-help.canon.md",
+                    0.15,
+                    vec![ann("scripts/my tool.sh", 10, 15, "Multi-line finding")],
+                ),
+                fail(".canons/repo/custom-rule.canon.md", 0.20, Vec::new()),
+                fail("../escape/unsafe.canon.md", 0.25, Vec::new()),
+            ]));
+            build_report_model(&caseload, None)
+        }
+
+        #[test]
+        fn test_markdown_outlinks_builtin_and_local_canons_and_deep_links_annotations() {
+            let model = outlink_sample_model();
+
+            // With repo context + head_sha: built-in, local, and line deep links all resolve.
+            let ghes_ctx = MarkdownRepoContext {
+                server_url: reqwest::Url::parse("https://github.enterprise.local/")
+                    .expect("valid url"),
+                repository: "acme/widget".to_string(),
+                base_ref: "develop".to_string(),
+                head_sha: Some("abc123def".to_string()),
+            };
+            let linked = render_markdown_with_options(
+                &model,
+                &MarkdownRenderOptions {
+                    report_url: None,
+                    repo_context: Some(&ghes_ctx),
+                    max_chars: None,
+                },
+            );
+            assert!(linked.contains(
+                "<summary><strong>FAIL (0.10)</strong> — <code>standard:testing/no-flaky-sleeps</code></summary>"
+            ));
+            assert!(linked.contains(
+                "**Canon:** [`standard:testing/no-flaky-sleeps`](https://github.com/PAIR-code/canon-clerk/blob/main/canons/standard/testing/no-flaky-sleeps.canon.md)"
+            ));
+            assert!(linked.contains(
+                "**Canon:** [`extended:agent-scripts/require-help.canon.md`](https://github.com/PAIR-code/canon-clerk/blob/main/canons/extended/agent-scripts/require-help.canon.md)"
+            ));
+            assert!(linked.contains(
+                "**Canon:** [`.canons/repo/custom-rule.canon.md`](https://github.enterprise.local/acme/widget/blob/develop/.canons/repo/custom-rule.canon.md)"
+            ));
+            assert!(!linked.contains("](../escape/unsafe.canon.md"));
+            assert!(linked.contains(
+                "**[`src/app.rs:L3`](https://github.enterprise.local/acme/widget/blob/abc123def/src/app.rs#L3)**"
+            ));
+            assert!(linked.contains(
+                "**[`scripts/my tool.sh:L10-L15`](https://github.enterprise.local/acme/widget/blob/abc123def/scripts/my%20tool.sh#L10-L15)**"
+            ));
+
+            // Offline (no repo_context): built-in canons still link; local canons and annotations fall back cleanly.
+            let offline = render_markdown(&model);
+            assert!(offline.contains(
+                "**Canon:** [`standard:testing/no-flaky-sleeps`](https://github.com/PAIR-code/canon-clerk/blob/main/canons/standard/testing/no-flaky-sleeps.canon.md)"
+            ));
+            assert!(!offline.contains("**Canon:** [`.canons/repo/custom-rule.canon.md`]"));
+            assert!(offline.contains("**`src/app.rs:L3`** (`failure`)"));
+            assert!(offline.contains("**`scripts/my tool.sh:L10-L15`** (`failure`)"));
+
+            // Empty head_sha: local canon still links, but annotations fall back to plain code spans.
+            let empty_sha_ctx = MarkdownRepoContext {
+                server_url: reqwest::Url::parse(DEFAULT_GITHUB_SERVER_URL).expect("valid url"),
+                repository: "acme/widget".to_string(),
+                base_ref: String::new(),
+                head_sha: Some("   ".to_string()),
+            };
+            let empty_sha = render_markdown_with_options(
+                &model,
+                &MarkdownRenderOptions {
+                    report_url: None,
+                    repo_context: Some(&empty_sha_ctx),
+                    max_chars: None,
+                },
+            );
+            assert!(empty_sha.contains(
+                "**Canon:** [`.canons/repo/custom-rule.canon.md`](https://github.com/acme/widget/blob/main/.canons/repo/custom-rule.canon.md)"
+            ));
+            assert!(empty_sha.contains("**`src/app.rs:L3`** (`failure`)"));
         }
 
         #[test]
@@ -425,12 +589,13 @@ mod tests {
             caseload.verdict = Some(CaseloadVerdict::from_adjudications(adjudications));
             let model = build_report_model(&caseload, None);
 
-            // Tight budget: enough for summary + failing trial, not enough for all 20 passing trials + docket.
+            // Tight budget: enough for header + failing trial, not enough for all 20 passing trials + docket + charts.
             let budget = 1_600;
             let combined = render_markdown_with_options(
                 &model,
                 &MarkdownRenderOptions {
                     report_url: Some("https://example.com/report.html"),
+                    repo_context: None,
                     max_chars: Some(budget),
                 },
             );
@@ -440,9 +605,10 @@ mod tests {
                     "[View interactive HTML report →](<https://example.com/report.html>)"
                 )
             );
-            assert!(combined.contains("```mermaid\nflowchart LR"));
             assert!(combined.contains("standard:test/rule-fail"));
             assert!(combined.contains("omitted to fit GitHub's 65,535-character limit"));
+            // Charts drop first when trials/docket are omitted under budget pressure.
+            assert!(!combined.contains("```mermaid\nflowchart LR"));
             // Mermaid fences and <details> tags remain strictly balanced.
             assert_eq!(combined.matches("```").count() % 2, 0);
             assert_eq!(
@@ -471,6 +637,7 @@ mod tests {
                 &model,
                 &MarkdownRenderOptions {
                     report_url: None,
+                    repo_context: None,
                     max_chars: Some(600),
                 },
             );
@@ -525,20 +692,18 @@ mod tests {
             assert!(md.contains(
                 "**Telemetry:** `3.72s` wall-clock · `3700` total tokens (`400` output tokens)"
             ));
-            assert!(md.contains("## 2. Stage Latency\n\n```mermaid\nxychart-beta horizontal"));
+            assert!(md.contains("## Stage Latency\n\n```mermaid\nxychart-beta horizontal"));
             assert!(md.contains("x-axis [discover, docket, audit]"));
             assert!(md.contains("bar [120, 600, 3000]"));
 
-            assert!(
-                md.contains("## 3. Token Volume by Stage\n\n```mermaid\nxychart-beta horizontal")
-            );
+            assert!(md.contains("## Token Volume by Stage\n\n```mermaid\nxychart-beta horizontal"));
             assert!(md.contains("title \"Total Tokens by Stage\""));
             assert!(md.contains("x-axis [docket, audit]"));
             assert!(md.contains("bar [1200, 2500]"));
 
-            assert!(md.contains(
-                "## 4. Effective Burst Rate (TPM)\n\n```mermaid\nxychart-beta horizontal"
-            ));
+            assert!(
+                md.contains("## Effective Burst Rate (TPM)\n\n```mermaid\nxychart-beta horizontal")
+            );
             assert!(md.contains("title \"Effective Burst Rate by Stage (TPM)\""));
             assert!(md.contains("bar [120000, 50000]"));
             assert_eq!(md.matches("```").count() % 2, 0);
@@ -561,9 +726,9 @@ mod tests {
             }];
             let md_zero_dur =
                 render_markdown(&build_report_model(&caseload, Some(&zero_dur_events)));
-            assert!(md_zero_dur.contains("## 3. Token Volume by Stage"));
-            assert!(!md_zero_dur.contains("## 2. Stage Latency"));
-            assert!(!md_zero_dur.contains("## 4. Effective Burst Rate (TPM)"));
+            assert!(md_zero_dur.contains("## Token Volume by Stage"));
+            assert!(!md_zero_dur.contains("## Stage Latency"));
+            assert!(!md_zero_dur.contains("## Effective Burst Rate (TPM)"));
             assert_eq!(md_zero_dur.matches("```").count() % 2, 0);
 
             // Zero-token stages only: Latency renders, Token Volume & Burst TPM omit cleanly.
@@ -574,9 +739,9 @@ mod tests {
             }];
             let md_zero_tok =
                 render_markdown(&build_report_model(&caseload, Some(&zero_tok_events)));
-            assert!(md_zero_tok.contains("## 2. Stage Latency"));
-            assert!(!md_zero_tok.contains("## 3. Token Volume by Stage"));
-            assert!(!md_zero_tok.contains("## 4. Effective Burst Rate (TPM)"));
+            assert!(md_zero_tok.contains("## Stage Latency"));
+            assert!(!md_zero_tok.contains("## Token Volume by Stage"));
+            assert!(!md_zero_tok.contains("## Effective Burst Rate (TPM)"));
             assert_eq!(md_zero_tok.matches("```").count() % 2, 0);
         }
 
@@ -608,18 +773,26 @@ mod tests {
             ];
             let model = build_report_model(&caseload, Some(&events));
 
-            // Budget large enough for header + KPI + sieve + latency, but not all three telemetry charts.
-            let limit = 1_100;
+            // Budget large enough for failing trial + docket + sieve, but not all telemetry charts.
+            let limit = 1_350;
             let md = render_check_run_markdown(
                 &model,
                 &MarkdownRenderOptions {
                     report_url: None,
+                    repo_context: None,
                     max_chars: Some(limit),
                 },
             );
-            assert!(md.summary.chars().count() <= limit);
-            assert!(md.summary.contains("```mermaid\nflowchart LR"));
-            assert_eq!(md.summary.matches("```").count() % 2, 0);
+            let text = md.text.expect("detail text present");
+            assert!(text.chars().count() <= limit);
+            assert!(text.contains("## Forensic Trial Records (1)"));
+            assert!(text.contains("```mermaid\nflowchart LR"));
+            assert!(!text.contains("## Effective Burst Rate (TPM)"));
+            assert_eq!(text.matches("```").count() % 2, 0);
+            assert_eq!(
+                text.matches("<details").count(),
+                text.matches("</details>").count()
+            );
         }
     }
 
@@ -800,7 +973,6 @@ mod tests {
             assert!(md.contains("C[\"corpus<br/>172 canons\"]"));
             assert!(md.contains("C -->|2| D[\"discover<br/>2 candidates\"]"));
             assert!(md.contains("C -.->|170| UT[\"Un-triggered<br/>0 tokens\"]"));
-            assert!(md.contains("*170* un-triggered"));
             let html = render_html(&model);
             assert!(html.contains("viewBox=\"0 0 926 "));
             assert!(html.contains("Canon corpus flowing through"));
@@ -1343,13 +1515,12 @@ mod tests {
 
             let md = render_markdown(&model);
             for needle in [
-                "| `discover` | `classify` | `docket` |",
-                "**2** forwarded (*1* pruned)",
                 "CL[\"classify<br/>2 forwarded\"]",
                 "CP[\"Pruned<br/>semantic-class\"]",
             ] {
                 assert!(md.contains(needle), "Markdown missing {needle}");
             }
+            assert!(!md.contains("| `discover` | `classify` |"));
             assert!(!md.contains("### Semantic Exhibit Classification"));
         }
 

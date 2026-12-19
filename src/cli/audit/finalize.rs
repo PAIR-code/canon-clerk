@@ -20,7 +20,9 @@ use super::github_check::{
     publish_skipped_github_check_if_enabled,
 };
 use super::guards::can_fast_forward_completed_audit;
-use super::render::{AuditWatermarks, render_audit_output, resolve_effective_format};
+use super::render::{
+    AuditSummaryLinks, AuditWatermarks, render_audit_output, resolve_effective_format,
+};
 use super::stages::{AuditCascadeOutcome, AuditCascadeResult, AuditCascadeThresholds};
 use super::{AuditArgs, AuditFormat};
 use crate::caseload::{
@@ -72,13 +74,7 @@ pub(super) fn try_preflight_short_circuits(
         && let Some(completed) = incoming.take()
     {
         telemetry.finish_pipeline();
-        let wm = AuditWatermarks::pre_populated(
-            thresholds.docket_threshold,
-            thresholds.admit_threshold,
-            thresholds.vet_threshold,
-            thresholds.audit_threshold,
-            completed.vetting.is_some(),
-        );
+        let wm = AuditWatermarks::pre_populated(thresholds, completed.vetting.is_some());
         return Some(finalize_verdict_and_exit_code(
             args, completed, &wm, output_ctx,
         ));
@@ -114,7 +110,10 @@ pub(super) fn finalize_verdict_and_exit_code(
         &caseload,
         wm,
         output_ctx.telemetry_events.as_deref(),
-        output_ctx.report_url,
+        AuditSummaryLinks {
+            github_target: output_ctx.github_target,
+            report_url: output_ctx.report_url,
+        },
         output_ctx.env,
         output_ctx.stdout,
     )?;
@@ -124,6 +123,7 @@ pub(super) fn finalize_verdict_and_exit_code(
         output_ctx.telemetry_events.as_deref(),
         output_ctx.github_target,
         output_ctx.report_url,
+        output_ctx.env,
     )?;
     if caseload
         .verdict
@@ -154,7 +154,10 @@ pub(super) fn finish_zero_candidate_audit(
         &short_circuited,
         &wm,
         output_ctx.telemetry_events.as_deref(),
-        output_ctx.report_url,
+        AuditSummaryLinks {
+            github_target: output_ctx.github_target,
+            report_url: output_ctx.report_url,
+        },
         output_ctx.env,
         output_ctx.stdout,
     )?;
@@ -164,6 +167,7 @@ pub(super) fn finish_zero_candidate_audit(
         output_ctx.telemetry_events.as_deref(),
         output_ctx.github_target,
         output_ctx.report_url,
+        output_ctx.env,
     )?;
     Ok(short_circuited)
 }
@@ -190,7 +194,10 @@ pub(super) fn handle_validation_failure(
             caseload,
             &wm,
             output_ctx.telemetry_events.as_deref(),
-            output_ctx.report_url,
+            AuditSummaryLinks {
+                github_target: output_ctx.github_target,
+                report_url: output_ctx.report_url,
+            },
             output_ctx.env,
             output_ctx.stdout,
         )?;
@@ -201,6 +208,7 @@ pub(super) fn handle_validation_failure(
         output_ctx.telemetry_events.as_deref(),
         output_ctx.github_target,
         output_ctx.report_url,
+        output_ctx.env,
     )?;
 
     let total_errors: usize = caseload.validation.as_ref().map_or(1, |v| v.total_errors());
