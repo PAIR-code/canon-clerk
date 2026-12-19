@@ -132,6 +132,7 @@ Canon Clerk embeds two first-party canon realms directly into the binary under [
 | 🔍 **Parser Design** | [`canons/standard/parser-design/`](canons/standard/parser-design/) | Lexical/semantic phase separation, AST repeated-node cardinality, blank-payload normalization, and fault-tolerant diagnostics. |
 | 🛡️ **Repository Governance** | [`canons/standard/repo-governance/`](canons/standard/repo-governance/) | GitHub Actions workflow script and CLI delegation hygiene. |
 | 🔒 **Security** | [`canons/standard/security/`](canons/standard/security/) | Workspace-external secret storage and POSIX `0600` owner-only credential file enforcement. |
+| 🏷️ **Semantic Classes** | [`canons/standard/semantic-class/`](canons/standard/semantic-class/) | Authoring invariants for `semantic-classes.yaml` catalogs: semantic scope, atomicity, positive polarity, slug specificity, and high-salience domain lexicon. |
 | 🐚 **Shell Scripts** | [`canons/standard/shell-scripts/`](canons/standard/shell-scripts/) | General shell script hygiene: fail-fast exit handling, pure-shell execution, `EXIT`/`INT`/`TERM` temp-file cleanup, stream separation, and non-interactive safety. |
 | 🧪 **Testing** | [`canons/standard/testing/`](canons/standard/testing/) | Single-purpose test inputs, behavioral contract assertions, topical sub-suite structure, live-service test segregation, and change-detector prohibition. |
 | 🔖 **Versioning** | [`canons/standard/versioning/`](canons/standard/versioning/) | Omission of speculative backwards-compatibility shims during pre-`1.0` (`0.y.z`) refactors. |

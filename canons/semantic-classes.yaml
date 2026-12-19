@@ -15,47 +15,29 @@
 # Authoritative built-in `semantic-class:` catalog (`SPEC.md` §4.2.3).
 #
 # Multi-label, non-mutually-exclusive functional document genres evaluated
-# lazily by the `classify` stage using a `Discriminator` model.
+# lazily by the `classify` stage using a `Discriminator` model. Each slug maps
+# to a concise, high-salience description from which `classify` synthesizes its
+# discriminative `Noul` prompt.
 
 semantic-classes:
   # Audience axis
-  audience:human:
-    description: "Documentation or prose written for human readers (developers, operators, or end users)."
-    hypothesis: "Is this file written to be read by human readers (such as developers, operators, or end users)?"
-
-  audience:ai:
-    description: "Instructions, skills, prompts, or orientation rules authored specifically for AI coding assistants or autonomous agents."
-    hypothesis: "Is this file authored specifically as instructions, skills, prompts, or operational guidelines for AI coding assistants or autonomous agents?"
+  audience:human: "Documentation or prose written primarily for human readers, not source code, machine configuration, or AI agent instructions."
+  audience:ai: "Instructions, skills, prompts, or declarative rules authored primarily for AI models, coding assistants, or autonomous agents."
 
   # Diátaxis documentation quadrants
-  diataxis:tutorial:
-    description: "Learning-oriented, step-by-step hands-on lesson guiding a newcomer through a complete practical exercise."
-    hypothesis: "Is this document a learning-oriented, step-by-step hands-on tutorial that guides a newcomer through completing a practical exercise?"
+  diataxis:tutorial: "Learning-oriented, hands-on Diátaxis tutorial guiding a newcomer step by step through a practical exercise."
+  diataxis:how-to: "Task-oriented Diátaxis how-to guide with concrete steps to accomplish a specific goal or solve a problem."
+  diataxis:reference: "Information-oriented Diátaxis technical reference documenting APIs, CLI flags, schemas, configuration, or system mechanics (not a directory index, raw data file, or narrative guide)."
+  diataxis:explanation: "Understanding-oriented Diátaxis conceptual explanation of background, design rationale, trade-offs, or mental models (not a formal specification, RFC, or directory index)."
 
-  diataxis:how-to:
-    description: "Task-oriented procedural guide showing how to accomplish a specific real-world goal or solve a concrete problem."
-    hypothesis: "Is this document a task-oriented how-to guide providing concrete steps to accomplish a specific goal or solve a particular problem?"
-
-  diataxis:reference:
-    description: "Information-oriented technical reference describing APIs, CLI flags, schemas, configuration options, or system mechanics."
-    hypothesis: "Is this document an information-oriented technical reference describing APIs, CLI flags, schemas, configuration options, or exact system behavior?"
-
-  diataxis:explanation:
-    description: "Understanding-oriented conceptual discussion explaining design background, architecture rationale, trade-offs, or how concepts fit together."
-    hypothesis: "Is this document an understanding-oriented conceptual explanation discussing background, design rationale, trade-offs, or mental models?"
-
-  # Engineering document genres
-  doc:spec:
-    description: "Normative technical or formal specification defining contracts, protocols, file formats, or invariants."
-    hypothesis: "Is this document a normative technical specification defining formal contracts, protocols, schemas, or MUST/SHOULD requirements?"
-
-  doc:rfc:
-    description: "Request for Comments or design proposal pitching a planned technical change, alternatives, and trade-offs for review."
-    hypothesis: "Is this document an RFC or technical design proposal pitching a proposed change, alternatives, and trade-offs for review?"
-
-  doc:adr:
-    description: "Architecture Decision Record capturing a specific architectural decision, its context, and its consequences."
-    hypothesis: "Is this document an Architecture Decision Record (ADR) documenting a specific architectural decision, its context, and its consequences?"
+  # Engineering & repository document kinds
+  doc:spec: "Normative technical specification defining system contracts, protocols, schemas, formats, or behavioral invariants (not a contributor policy, repository rule file, or conceptual overview)."
+  doc:rfc: "Request for Comments (RFC) or technical design proposal detailing a proposed change, alternatives, and trade-offs for review."
+  doc:adr: "Architecture Decision Record (ADR) capturing an architectural decision, its context, and its consequences."
+  doc:policy: "Governance, compliance, contribution, security, code-of-conduct, or repository rule policy specifying standards or enforcement (not a directory index or technical reference)."
+  doc:index: "Top-level landing page, README, or directory index introducing a repository or directory and linking to sub-documents."
+  doc:plan: "Tactical implementation, migration, or rollout plan with concrete phases, task checklists, or short-term execution steps."
+  doc:roadmap: "Strategic multi-quarter product or engineering roadmap outlining directional themes and high-level future milestones."
 
 aliases:
   human: audience:human
@@ -70,3 +52,8 @@ aliases:
   spec: doc:spec
   rfc: doc:rfc
   adr: doc:adr
+  policy: doc:policy
+  overview: doc:index
+  index: doc:index
+  plan: doc:plan
+  roadmap: doc:roadmap

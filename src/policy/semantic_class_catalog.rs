@@ -38,10 +38,9 @@ static EMBEDDED_CATALOG: LazyLock<SemanticClassCatalog> = LazyLock::new(|| {
 pub struct SemanticClassDefinition {
     /// Canonical `<axis>:<slug>` identifier (e.g., `"audience:ai"`, `"diataxis:tutorial"`).
     pub slug: String,
-    /// Human-readable description for documentation, diagnostics, and reports.
+    /// Concise, high-salience description used for documentation, diagnostics, and synthesizing
+    /// the discriminative yes/no `Noul` prompt evaluated by `classify`.
     pub description: String,
-    /// Discriminative yes/no `Noul` hypothesis evaluated by the `classify` stage.
-    pub hypothesis: String,
 }
 
 /// Error returned while parsing a `semantic-classes.yaml` catalog.
@@ -78,7 +77,7 @@ impl SemanticClassCatalog {
     /// # Errors
     ///
     /// Returns [`SemanticClassCatalogError`] if the YAML is malformed, contains unrecognized
-    /// top-level or entry keys, declares invalid slug syntax, omits `description`/`hypothesis`,
+    /// top-level keys, declares invalid slug syntax, provides empty/non-string descriptions,
     /// or declares aliases targeting unknown slugs.
     pub fn parse(yaml: &str) -> Result<Self, SemanticClassCatalogError> {
         let raw: Value = serde_yaml::from_str(yaml).map_err(|err| SemanticClassCatalogError {
@@ -131,13 +130,20 @@ impl SemanticClassCatalog {
                     ),
                 });
             }
-            let Some(entry_map) = v.as_mapping() else {
+            let Some(description) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
                 return Err(SemanticClassCatalogError {
-                    message: format!("semantic-class '{slug}' entry must be a YAML mapping"),
+                    message: format!(
+                        "semantic-class '{slug}' must map to a non-empty description string"
+                    ),
                 });
             };
-            let def = parse_entry_mapping(slug, entry_map)?;
-            classes.insert(slug.to_string(), def);
+            classes.insert(
+                slug.to_string(),
+                SemanticClassDefinition {
+                    slug: slug.to_string(),
+                    description: description.to_string(),
+                },
+            );
         }
 
         let mut aliases = BTreeMap::new();
@@ -243,47 +249,6 @@ impl SemanticClassCatalog {
     }
 }
 
-fn parse_entry_mapping(
-    slug: &str,
-    entry_map: &Mapping,
-) -> Result<SemanticClassDefinition, SemanticClassCatalogError> {
-    for key in entry_map.keys() {
-        let Some(key_str) = key.as_str() else {
-            return Err(SemanticClassCatalogError {
-                message: format!("semantic-class '{slug}' keys must be strings"),
-            });
-        };
-        if !matches!(key_str, "description" | "hypothesis") {
-            return Err(SemanticClassCatalogError {
-                message: format!(
-                    "unrecognized key '{key_str}' in semantic-class '{slug}' (allowed: 'description', 'hypothesis')"
-                ),
-            });
-        }
-    }
-    let description = entry_map
-        .get(Value::String("description".to_string()))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| SemanticClassCatalogError {
-            message: format!("semantic-class '{slug}' must declare non-empty 'description'"),
-        })?;
-    let hypothesis = entry_map
-        .get(Value::String("hypothesis".to_string()))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| SemanticClassCatalogError {
-            message: format!("semantic-class '{slug}' must declare non-empty 'hypothesis'"),
-        })?;
-    Ok(SemanticClassDefinition {
-        slug: slug.to_string(),
-        description: description.to_string(),
-        hypothesis: hypothesis.to_string(),
-    })
-}
-
 fn is_valid_semantic_class_slug(slug: &str) -> bool {
     let Some((axis, name)) = slug.split_once(':') else {
         return false;
@@ -354,7 +319,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn embedded_catalog_loads_all_nine_initial_slugs() {
+        fn embedded_catalog_loads_all_canonical_slugs() {
             let cat = SemanticClassCatalog::embedded();
             let expected = [
                 "audience:ai",
@@ -364,7 +329,11 @@ mod tests {
                 "diataxis:reference",
                 "diataxis:tutorial",
                 "doc:adr",
+                "doc:index",
+                "doc:plan",
+                "doc:policy",
                 "doc:rfc",
+                "doc:roadmap",
                 "doc:spec",
             ];
             let actual: Vec<&str> = cat.slugs().collect();
@@ -372,7 +341,6 @@ mod tests {
             for slug in expected {
                 let def = cat.get(slug).expect("slug must exist");
                 assert!(!def.description.is_empty());
-                assert!(!def.hypothesis.is_empty());
             }
         }
     }
@@ -386,6 +354,11 @@ mod tests {
             assert_eq!(cat.suggest_slug("tutorial"), Some("diataxis:tutorial"));
             assert_eq!(cat.suggest_slug("adr"), Some("doc:adr"));
             assert_eq!(cat.suggest_slug("readership:ai"), Some("audience:ai"));
+            assert_eq!(cat.suggest_slug("overview"), Some("doc:index"));
+            assert_eq!(cat.suggest_slug("index"), Some("doc:index"));
+            assert_eq!(cat.suggest_slug("policy"), Some("doc:policy"));
+            assert_eq!(cat.suggest_slug("plan"), Some("doc:plan"));
+            assert_eq!(cat.suggest_slug("roadmap"), Some("doc:roadmap"));
             assert_eq!(cat.suggest_slug("DIATAXIS:HOW-TO"), Some("diataxis:how-to"));
             assert_eq!(
                 cat.suggest_slug("diataxis:tutorail"),

@@ -14,6 +14,8 @@
 
 //! Multi-run consistency and flipper analysis benchmark harness (`docs/architecture/benchmarking.md`).
 
+pub mod calibration;
+pub mod calibration_cli;
 mod cli;
 mod error;
 mod extract;

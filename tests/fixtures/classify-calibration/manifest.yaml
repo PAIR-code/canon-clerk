@@ -1,0 +1,217 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Golden labeled evaluation set for `canon-clerk classify` semantic-class calibration (#661).
+#
+# Each exhibit lists ground-truth positive canonical `<axis>:<slug>` labels. Any catalog slug
+# omitted from `labels:` is treated as a ground-truth negative for that exhibit. Synthetic
+# fixtures specify `virtual_path:` so the Discriminator sees a realistic repository path rather
+# than a `tests/fixtures/...` test path.
+
+exhibits:
+  # --- Overview / Landing Pages & Directory Indexes ---
+  - path: README.md
+    labels: [audience:human, doc:index]
+    notes: "Top-level repository landing page and overview."
+
+  - path: canons/README.md
+    labels: [audience:human, doc:index]
+    notes: "Built-in canon taxonomy directory index."
+
+  - path: .canons/README.md
+    labels: [audience:human, doc:index]
+    notes: "Repository dogfood canons directory index."
+
+  - path: docs/architecture.md
+    labels: [audience:human, doc:index]
+    notes: "Architecture documentation map / landing index."
+
+  # --- AI Agent Orientation & Multi-Label Skill Hybrids ---
+  - path: AGENTS.md
+    labels: [audience:ai]
+    notes: "Human-readable agent orientation guide; primary intended reader is AI coding assistants."
+
+  - path: .agents/skills/github-issues/SKILL.md
+    labels: [audience:ai, diataxis:reference]
+    notes: "Multi-label hybrid: agent skill providing companion-script CLI reference."
+
+  - path: .agents/skills/pr-preflight/SKILL.md
+    labels: [audience:ai, diataxis:how-to]
+    notes: "Multi-label hybrid: agent skill detailing procedural pre-flight verification steps."
+
+  - path: .agents/skills/git-worktree/SKILL.md
+    labels: [audience:ai, diataxis:reference]
+    notes: "Multi-label hybrid: agent skill documenting worktree lifecycle script reference."
+
+  # --- Specifications & Technical References ---
+  - path: SPEC.md
+    labels: [audience:human, diataxis:reference, doc:spec]
+    notes: "Authoritative formal canon specification."
+
+  - path: docs/architecture/nodes/classify.md
+    labels: [audience:human, diataxis:reference, doc:spec]
+    notes: "Normative stage architecture contract and CLI reference."
+
+  - path: docs/architecture/policy.md
+    labels: [audience:human, diataxis:reference, doc:spec]
+    notes: "Normative policy-chain and catalog specification."
+
+  - path: docs/architecture/benchmarking.md
+    labels: [audience:human, diataxis:reference, doc:spec]
+    notes: "Authoritative architectural standard for consistency benchmarking contracts."
+
+  - path: docs/conventional-commits.md
+    labels: [audience:human, diataxis:reference]
+    notes: "Commit prefix and GitHub label taxonomy reference."
+
+  # --- Conceptual Explanations ---
+  - path: docs/architecture/overview.md
+    labels: [audience:human, diataxis:explanation]
+    notes: "Conceptual explanation of the Caseload DAG architecture."
+
+  - path: tests/fixtures/classify-calibration/exhibits/explanation-for-novices.md
+    virtual_path: docs/guides/understanding-canons.md
+    labels: [audience:human, diataxis:explanation]
+    notes: "Beginner conceptual explanation (distinguishes diataxis:explanation from diataxis:tutorial)."
+
+  # --- Human How-To Guides ---
+  - path: docs/development-setup.md
+    labels: [audience:human, diataxis:how-to]
+    notes: "Task-oriented developer machine setup guide."
+
+  - path: docs/development-workflow.md
+    labels: [audience:human, diataxis:how-to]
+    notes: "Day-to-day contributor workflow procedural guide."
+
+  # --- Governance, Compliance & Policy Documents ---
+  - path: docs/contributing.md
+    labels: [audience:human, doc:policy]
+    notes: "Contributor governance, CLA, and process policy."
+
+  - path: docs/code-of-conduct.md
+    labels: [audience:human, doc:policy]
+    notes: "Community behavior and enforcement policy."
+
+  - path: .canons/spec-must-remain-implementation-agnostic.canon.md
+    labels: [audience:ai, doc:policy]
+    notes: "Repository governance rule (.canon.md) enforced by Canon Clerk; should not bleed into doc:spec."
+
+  - path: .canons/third-party-github-apps-are-forbidden.canon.md
+    labels: [audience:ai, doc:policy]
+    notes: "Repository security/governance policy rule (.canon.md) enforced by Canon Clerk."
+
+  # --- Tutorials (Synthetic Fixtures) ---
+  - path: tests/fixtures/classify-calibration/exhibits/tutorial-first-canon.md
+    virtual_path: docs/tutorials/your-first-canon.md
+    labels: [audience:human, diataxis:tutorial]
+    notes: "Hands-on beginner tutorial creating a first canon."
+
+  - path: tests/fixtures/classify-calibration/exhibits/tutorial-rust-cli.md
+    virtual_path: docs/tutorials/build-a-cli-tool.md
+    labels: [audience:human, diataxis:tutorial]
+    notes: "Step-by-step newcomer Rust CLI tutorial."
+
+  # --- RFCs / Design Proposals (Synthetic Fixtures) ---
+  - path: tests/fixtures/classify-calibration/exhibits/rfc-streaming-transport.md
+    virtual_path: docs/rfcs/0042-streaming-transport.md
+    labels: [audience:human, doc:rfc]
+    notes: "Draft RFC proposing HTTP/2 streaming transport with alternatives."
+
+  - path: tests/fixtures/classify-calibration/exhibits/rfc-plugin-sandbox.md
+    virtual_path: docs/rfcs/0051-wasm-plugin-sandbox.md
+    labels: [audience:human, doc:rfc]
+    notes: "RFC proposing WASI sandbox for policy evaluators."
+
+  # --- Architecture Decision Records (Synthetic Fixtures) ---
+  - path: tests/fixtures/classify-calibration/exhibits/adr-sqlite-wal.md
+    virtual_path: docs/adrs/0014-adopt-sqlite-wal.md
+    labels: [audience:human, doc:adr]
+    notes: "Accepted ADR documenting SQLite WAL decision and consequences."
+
+  - path: tests/fixtures/classify-calibration/exhibits/adr-drop-xml-config.md
+    virtual_path: docs/adrs/0019-deprecate-xml-config.md
+    labels: [audience:human, doc:adr]
+    notes: "Accepted ADR deprecating legacy XML config."
+
+  # --- Operational Runbooks (Synthetic Fixtures / How-To & Negative Controls) ---
+  - path: tests/fixtures/classify-calibration/exhibits/runbook-db-failover.md
+    virtual_path: docs/runbooks/postgres-primary-failover.md
+    labels: [audience:human, diataxis:how-to]
+    notes: "SEV-1 operational failover runbook (procedural how-to; negative control for doc:plan/spec)."
+
+  - path: tests/fixtures/classify-calibration/exhibits/runbook-cert-rotation.md
+    virtual_path: docs/runbooks/emergency-tls-rotation.md
+    labels: [audience:human, diataxis:how-to]
+    notes: "Emergency TLS rotation runbook (procedural how-to; negative control for doc:plan/spec)."
+
+  # --- Incident Postmortems (Synthetic Negative Controls) ---
+  - path: tests/fixtures/classify-calibration/exhibits/postmortem-api-outage.md
+    virtual_path: docs/postmortems/2026-08-14-api-latency-outage.md
+    labels: [audience:human]
+    notes: "Past-tense SEV-1 incident postmortem (negative control for doc:adr/rfc/plan)."
+
+  - path: tests/fixtures/classify-calibration/exhibits/postmortem-queue-backlog.md
+    virtual_path: docs/postmortems/2026-10-03-worker-queue-stall.md
+    labels: [audience:human]
+    notes: "Incident retrospective covering poison-pill worker stall (negative control)."
+
+  # --- Implementation / Rollout Plans (Synthetic Fixtures) ---
+  - path: tests/fixtures/classify-calibration/exhibits/plan-v2-migration.md
+    virtual_path: docs/plans/v2-storage-migration-plan.md
+    labels: [audience:human, doc:plan]
+    notes: "Phased tactical implementation plan with checklist milestones."
+
+  - path: tests/fixtures/classify-calibration/exhibits/plan-auth-rollout.md
+    virtual_path: docs/plans/oauth-pkce-rollout.md
+    labels: [audience:human, doc:plan]
+    notes: "Week-by-week tactical rollout plan for OAuth PKCE."
+
+  # --- Product & Platform Roadmaps (Synthetic Fixtures) ---
+  - path: tests/fixtures/classify-calibration/exhibits/roadmap-2026.md
+    virtual_path: docs/roadmap.md
+    labels: [audience:human, doc:roadmap]
+    notes: "Multi-quarter strategic product and engineering roadmap."
+
+  - path: tests/fixtures/classify-calibration/exhibits/roadmap-platform.md
+    virtual_path: docs/platform-roadmap.md
+    labels: [audience:human, doc:roadmap]
+    notes: "Now/Next/Later multi-quarter platform architecture roadmap."
+
+  # --- Fiction / Narrative Prose (Synthetic Negative Controls) ---
+  - path: tests/fixtures/classify-calibration/exhibits/fiction-chronicle.md
+    virtual_path: docs/lore/chronicles-of-the-ledger.md
+    labels: [audience:human]
+    notes: "Short fictional narrative / lore fixture (negative control for technical doc classes)."
+
+  - path: tests/fixtures/classify-calibration/exhibits/fiction-story-fixture.md
+    virtual_path: examples/narrative/the-clockmakers-archive.md
+    labels: [audience:human]
+    notes: "Creative fiction story fixture (negative control for technical doc classes)."
+
+  # --- Negative Controls (Source Code, Config & Scripts) ---
+  - path: Cargo.toml
+    labels: []
+    notes: "Package manifest negative control (not documentation prose)."
+
+  - path: canons/semantic-classes.yaml
+    labels: []
+    notes: "Structured YAML catalog negative control."
+
+  - path: scripts/check.sh
+    labels: []
+    notes: "Shell script negative control."
+
+  - path: src/policy/semantic_class_catalog.rs
+    labels: []
+    notes: "Rust source code negative control."
