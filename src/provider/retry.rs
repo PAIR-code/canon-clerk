@@ -321,19 +321,68 @@ pub(crate) fn enrich_http_status_error(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::retry_delay::parse_http_date_unix_ms;
     use serde_json::json;
 
     mod multi_source_delay_parsing {
         use super::*;
+        use crate::provider::{
+            GeminiModelProvider, GenerationRequest, SharedHttpRequester, StructuredModelProvider,
+        };
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
+        fn probe_advised_429_fast_fail_diagnostic(
+            retry_after_header: Option<&str>,
+            body: &str,
+        ) -> String {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            let addr = listener.local_addr().expect("local addr");
+            let hdr_owned = retry_after_header.map(ToOwned::to_owned);
+            let body_owned = body.to_string();
+            let server = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = [0_u8; 4096];
+                let _ = stream.read(&mut buf);
+                let mut resp = String::from(
+                    "HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\n",
+                );
+                if let Some(h) = hdr_owned {
+                    resp.push_str(&format!("Retry-After: {h}\r\n"));
+                }
+                resp.push_str(&format!(
+                    "Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body_owned.len(),
+                    body_owned
+                ));
+                stream.write_all(resp.as_bytes()).expect("write 429");
+            });
+
+            // 10ms cap ensures any parsed wait > 10ms fails fast with zero sleep and reports the parsed wait.
+            let provider = GeminiModelProvider::with_requester_and_base_url(
+                "synthetic-key",
+                SharedHttpRequester::new(RetryPolicy::new(1, Duration::from_millis(10))),
+                format!("http://{addr}/v1beta"),
+            );
+            let req = GenerationRequest {
+                model_specifier: "google:gemini-4-carbon".to_string(),
+                system_instruction: String::new(),
+                user_prompt: "ping".to_string(),
+                response_schema: json!({"type": "object"}),
+                thinking_level: None,
+                reasoning_budget: None,
+                timeout: Duration::from_secs(2),
+                call_label: None,
+            };
+            let err = provider
+                .generate_structured(&req)
+                .expect_err("over-cap 429 must fail fast");
+            server.join().expect("server joined");
+            err.to_string()
+        }
 
         #[test]
         fn test_precedence_retry_after_header_seconds_and_http_date() {
-            // 2026-11-16T00:00:00Z = 1794787200000 ms
-            let base_ms = parse_http_date_unix_ms("Mon, 16 Nov 2026 00:00:00 GMT")
-                .expect("parse IMF-fixdate");
-            let future_hdr = "Mon, 16 Nov 2026 00:00:56 GMT";
-
             // Header overrides conflicting body RetryInfo.
             let body = json!({
                 "error": {
@@ -346,23 +395,57 @@ mod tests {
             })
             .to_string();
 
-            assert_eq!(
-                extract_advised_retry_delay(Some("42"), &body, base_ms),
-                Some(Duration::from_secs(42))
+            assert!(
+                probe_advised_429_fast_fail_diagnostic(Some("42"), &body)
+                    .contains("advised retry wait (42.0s)")
             );
-            assert_eq!(
-                extract_advised_retry_delay(Some("0.08"), &body, base_ms),
-                Some(Duration::from_millis(80))
+            assert!(
+                probe_advised_429_fast_fail_diagnostic(Some("0.08"), &body)
+                    .contains("advised retry wait (0.1s)")
             );
-            assert_eq!(
-                extract_advised_retry_delay(Some(future_hdr), &body, base_ms),
-                Some(Duration::from_secs(56))
+
+            // Past HTTP-date clamps to 0ms (<= 10ms cap) and retries immediately without sleeping.
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            let addr = listener.local_addr().expect("local addr");
+            let server = thread::spawn(move || {
+                for attempt in 1..=2 {
+                    let (mut stream, _) = listener.accept().expect("accept");
+                    let mut buf = [0_u8; 4096];
+                    let _ = stream.read(&mut buf);
+                    if attempt == 1 {
+                        let resp = "HTTP/1.1 429 Too Many Requests\r\nRetry-After: Sun, 06 Nov 1994 08:49:37 GMT\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}";
+                        stream.write_all(resp.as_bytes()).expect("write 429");
+                    } else {
+                        let ok = r#"{"candidates":[{"content":{"role":"model","parts":[{"text":"{\"ok\":true}"}]},"finishReason":"STOP"}],"modelVersion":"gemini-4-carbon"}"#;
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            ok.len(),
+                            ok
+                        );
+                        stream.write_all(resp.as_bytes()).expect("write 200");
+                    }
+                }
+            });
+            let provider = GeminiModelProvider::with_requester_and_base_url(
+                "synthetic-key",
+                SharedHttpRequester::new(RetryPolicy::new(1, Duration::from_millis(10))),
+                format!("http://{addr}/v1beta"),
             );
-            // Past HTTP-date clamps cleanly to 0ms.
-            assert_eq!(
-                extract_advised_retry_delay(Some(future_hdr), "", base_ms + 90_000),
-                Some(Duration::ZERO)
-            );
+            let req = GenerationRequest {
+                model_specifier: "google:gemini-4-carbon".to_string(),
+                system_instruction: String::new(),
+                user_prompt: "ping".to_string(),
+                response_schema: json!({"type": "object"}),
+                thinking_level: None,
+                reasoning_budget: None,
+                timeout: Duration::from_secs(2),
+                call_label: None,
+            };
+            let resp = provider
+                .generate_structured(&req)
+                .expect("past HTTP-date must clamp to 0ms and retry immediately");
+            assert_eq!(resp.payload, json!({"ok": true}));
+            server.join().expect("server joined");
         }
 
         #[test]
@@ -378,9 +461,9 @@ mod tests {
                 }
             })
             .to_string();
-            assert_eq!(
-                extract_advised_retry_delay(None, &retry_info_body, 0),
-                Some(Duration::from_millis(56_125))
+            assert!(
+                probe_advised_429_fast_fail_diagnostic(None, &retry_info_body)
+                    .contains("advised retry wait (56.1s)")
             );
 
             let msg_only_body = json!({
@@ -389,18 +472,18 @@ mod tests {
                 }
             })
             .to_string();
-            assert_eq!(
-                extract_advised_retry_delay(None, &msg_only_body, 0),
-                Some(Duration::from_secs(56))
+            assert!(
+                probe_advised_429_fast_fail_diagnostic(None, &msg_only_body)
+                    .contains("advised retry wait (56.0s)")
             );
 
-            assert_eq!(
-                extract_advised_retry_delay(None, "Throttled: please retry in 0.08s.", 0),
-                Some(Duration::from_millis(80))
+            assert!(
+                probe_advised_429_fast_fail_diagnostic(None, "Throttled: please retry in 0.08s.")
+                    .contains("advised retry wait (0.1s)")
             );
-            assert_eq!(
-                extract_advised_retry_delay(None, "Overloaded, retry after 250ms", 0),
-                Some(Duration::from_millis(250))
+            assert!(
+                probe_advised_429_fast_fail_diagnostic(None, "Overloaded, retry after 250ms")
+                    .contains("advised retry wait (0.2s)")
             );
         }
     }

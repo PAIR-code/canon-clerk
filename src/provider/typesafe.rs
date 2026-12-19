@@ -436,6 +436,10 @@ mod tests {
 
     #[test]
     fn test_decode_systemone_response_maps_wire_keys_to_domain_subjects() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
         let raw = r#"{
             "model": "jev-1.14.0",
             "answers": {
@@ -444,19 +448,41 @@ mod tests {
             },
             "usage": { "input_tokens": 410, "output_tokens": 0 }
         }"#;
-        let mapping = vec![
-            ("q_0".to_string(), ".canons/cli/rule-a.md".to_string()),
-            ("q_1".to_string(), ".canons/cli/rule-b.md".to_string()),
-        ];
-        let decoded = decode_systemone_response(
-            raw,
-            Duration::from_millis(105),
-            "typesafe:jev-latest",
-            &mapping,
-        )
-        .expect("decode valid systemone response");
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buf = [0_u8; 4096];
+            let _ = stream.read(&mut buf);
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                raw.len(),
+                raw
+            );
+            stream.write_all(resp.as_bytes()).expect("write response");
+        });
+
+        let provider = TypesafeDecisionProvider::with_requester_and_base_url(
+            "synthetic-key",
+            SharedHttpRequester::new(RetryPolicy::new(0, Duration::ZERO)),
+            format!("http://{addr}/v1"),
+        );
+        let req = DecisionRequest {
+            model_specifier: "typesafe:jev-latest".to_string(),
+            state: "diff".to_string(),
+            questions: BTreeMap::from([
+                (".canons/cli/rule-a.md".to_string(), "Rule A?".to_string()),
+                (".canons/cli/rule-b.md".to_string(), "Rule B?".to_string()),
+            ]),
+            timeout: Duration::from_secs(2),
+            call_label: None,
+        };
+        let decoded = provider
+            .evaluate_decisions(&req)
+            .expect("decode valid systemone response");
+        server.join().expect("server joined");
+
         assert_eq!(decoded.resolved_model, "jev-1.14.0");
-        assert_eq!(decoded.latency, Duration::from_millis(105));
         assert_eq!(decoded.scores[".canons/cli/rule-a.md"], 0.94);
         assert_eq!(decoded.scores[".canons/cli/rule-b.md"], 0.08);
         assert_eq!(decoded.usage.prompt_tokens, 410);

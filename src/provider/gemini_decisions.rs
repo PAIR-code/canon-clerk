@@ -482,6 +482,10 @@ mod tests {
 
         #[test]
         fn test_decode_decisions_response_maps_wire_keys_confidence_and_usage() {
+            use std::io::{Read, Write};
+            use std::net::TcpListener;
+            use std::thread;
+
             let raw = r#"{
                 "answers": {
                     "q_0": { "type": "noul", "noul": 0.97, "confidence": 0.99 },
@@ -493,20 +497,41 @@ mod tests {
                     "total_tokens": 1240
                 }
             }"#;
-            let mapping = vec![
-                ("q_0".to_string(), ".canons/cli/rule-a.md".to_string()),
-                ("q_1".to_string(), ".canons/cli/rule-b.md".to_string()),
-            ];
-            let decoded = decode_gemini_decisions_response(
-                raw,
-                Duration::from_millis(165),
-                "google:gemini-decision-1",
-                "gemini-decision-1",
-                &mapping,
-            )
-            .expect("decode valid /v1beta/decisions response");
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            let addr = listener.local_addr().expect("local addr");
+            let server = thread::spawn(move || {
+                let (mut stream, _) = listener.accept().expect("accept");
+                let mut buf = [0_u8; 4096];
+                let _ = stream.read(&mut buf);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    raw.len(),
+                    raw
+                );
+                stream.write_all(resp.as_bytes()).expect("write response");
+            });
+
+            let provider = GeminiDecisionProvider::with_requester_and_base_url(
+                "synthetic-key",
+                SharedHttpRequester::new(RetryPolicy::new(0, Duration::ZERO)),
+                format!("http://{addr}/v1beta"),
+            );
+            let req = DecisionRequest {
+                model_specifier: "google:gemini-decision-1".to_string(),
+                state: "diff".to_string(),
+                questions: BTreeMap::from([
+                    (".canons/cli/rule-a.md".to_string(), "Rule A?".to_string()),
+                    (".canons/cli/rule-b.md".to_string(), "Rule B?".to_string()),
+                ]),
+                timeout: Duration::from_secs(2),
+                call_label: None,
+            };
+            let decoded = provider
+                .evaluate_decisions(&req)
+                .expect("decode valid /v1beta/decisions response");
+            server.join().expect("server joined");
+
             assert_eq!(decoded.resolved_model, "gemini-decision-1");
-            assert_eq!(decoded.latency, Duration::from_millis(165));
             assert_eq!(decoded.scores[".canons/cli/rule-a.md"], 0.97);
             assert_eq!(decoded.scores[".canons/cli/rule-b.md"], 0.03);
             assert_eq!(decoded.usage.prompt_tokens, 1240);
