@@ -242,9 +242,6 @@ pub struct CaseloadEvidence {
     /// Stably sorted lexicographical list of canon identifiers retaining at least one `"admitted"` exhibit.
     #[serde(default, deserialize_with = "deserialize_sorted_active_cases")]
     pub active_cases: Vec<String>,
-    /// Optional diagnostic manifest recording non-fatal screening anomalies encountered during micro triage.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub anomalies: Vec<String>,
     /// Optional effective decision threshold in `[0.0, 1.0]` applied during `admit`.
     #[serde(
         default,
@@ -259,7 +256,6 @@ impl PartialEq for CaseloadEvidence {
     fn eq(&self, other: &Self) -> bool {
         self.exhibits == other.exhibits
             && self.active_cases == other.active_cases
-            && self.anomalies == other.anomalies
             && self.threshold.map(canonical_score_bits) == other.threshold.map(canonical_score_bits)
     }
 }
@@ -284,7 +280,6 @@ impl CaseloadEvidence {
         Self {
             exhibits,
             active_cases,
-            anomalies: Vec::new(),
             threshold: None,
         }
     }
@@ -402,10 +397,6 @@ mod tests {
 
             let caseload = Caseload::new().with_evidence(evidence);
             let encoded = serde_json::to_string(&caseload).expect("serialize evidence caseload");
-            assert!(
-                !encoded.contains("\"anomalies\""),
-                "empty anomalies vec must be omitted on wire"
-            );
 
             let decoded: Caseload =
                 serde_json::from_str(&encoded).expect("deserialize evidence caseload");
@@ -416,7 +407,7 @@ mod tests {
         }
 
         #[test]
-        fn test_unsorted_wire_payload_normalizes_and_preserves_anomalies() {
+        fn test_unsorted_wire_payload_normalizes() {
             let raw_json = r#"{
                 "exhibits": {
                     ".canons/rule.md": [
@@ -434,20 +425,15 @@ mod tests {
                         }
                     ]
                 },
-                "active_cases": [".canons/z.md", ".canons/a.md", ".canons/z.md"],
-                "anomalies": ["Truncated oversized file snapshot"]
+                "active_cases": [".canons/z.md", ".canons/a.md", ".canons/z.md"]
             }"#;
             let decoded: CaseloadEvidence =
-                serde_json::from_str(raw_json).expect("deserialize evidence with anomalies");
+                serde_json::from_str(raw_json).expect("deserialize unsorted evidence");
             assert_eq!(decoded.exhibits[".canons/rule.md"][0].file_path, "pr_title");
             assert_eq!(decoded.exhibits[".canons/rule.md"][1].file_path, "src/z.rs");
             assert_eq!(
                 decoded.active_cases,
                 vec![".canons/a.md".to_string(), ".canons/z.md".to_string()]
-            );
-            assert_eq!(
-                decoded.anomalies,
-                vec!["Truncated oversized file snapshot".to_string()]
             );
         }
     }

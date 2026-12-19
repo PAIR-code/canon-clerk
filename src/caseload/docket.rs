@@ -155,9 +155,6 @@ pub struct CaseloadDocket {
     /// Stably sorted lexicographical list of canon identifiers whose `colorability_status` is `"docketed"`.
     #[serde(default, deserialize_with = "deserialize_sorted_active_docket")]
     pub active_docket: Vec<String>,
-    /// Optional diagnostic manifest recording non-fatal screening anomalies encountered during macro triage.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub anomalies: Vec<String>,
     /// Optional effective decision threshold in `[0.0, 1.0]` applied during `docket`.
     #[serde(
         default,
@@ -172,7 +169,6 @@ impl PartialEq for CaseloadDocket {
     fn eq(&self, other: &Self) -> bool {
         self.cases == other.cases
             && self.active_docket == other.active_docket
-            && self.anomalies == other.anomalies
             && self.threshold.map(canonical_score_bits) == other.threshold.map(canonical_score_bits)
     }
 }
@@ -192,7 +188,6 @@ impl CaseloadDocket {
         Self {
             cases,
             active_docket,
-            anomalies: Vec::new(),
             threshold: None,
         }
     }
@@ -231,7 +226,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn test_caseload_docket_round_trip_sorted_active_docket_and_anomaly_omission() {
+        fn test_caseload_docket_round_trip_sorted_active_docket() {
             let mut cases = BTreeMap::new();
             cases.insert(
                 ".canons/z-rule.md".to_string(),
@@ -273,10 +268,6 @@ mod tests {
 
             let caseload = Caseload::new().with_docket(docket);
             let encoded = serde_json::to_string(&caseload).expect("serialize docket caseload");
-            assert!(
-                !encoded.contains("\"anomalies\""),
-                "empty anomalies vec must be omitted on wire"
-            );
 
             let a_pos = encoded.find(".canons/a-rule.md").expect("a-rule present");
             let m_pos = encoded.find(".canons/m-rule.md").expect("m-rule present");
@@ -309,25 +300,17 @@ mod tests {
         }
 
         #[test]
-        fn test_anomalies_round_trip_and_unsorted_active_docket_normalization() {
+        fn test_unsorted_active_docket_normalization() {
             let raw_json = r#"{
                 "cases": {},
-                "active_docket": [".canons/z.md", ".canons/a.md", ".canons/z.md"],
-                "anomalies": ["Non-fatal metadata truncation notice"]
+                "active_docket": [".canons/z.md", ".canons/a.md", ".canons/z.md"]
             }"#;
             let decoded: CaseloadDocket =
-                serde_json::from_str(raw_json).expect("deserialize docket with anomalies");
+                serde_json::from_str(raw_json).expect("deserialize unsorted active_docket");
             assert_eq!(
                 decoded.active_docket,
                 vec![".canons/a.md".to_string(), ".canons/z.md".to_string()]
             );
-            assert_eq!(
-                decoded.anomalies,
-                vec!["Non-fatal metadata truncation notice".to_string()]
-            );
-
-            let encoded = serde_json::to_string(&decoded).expect("serialize non-empty anomalies");
-            assert!(encoded.contains("\"anomalies\":[\"Non-fatal metadata truncation notice\"]"));
         }
 
         #[test]

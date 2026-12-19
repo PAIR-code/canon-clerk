@@ -224,7 +224,6 @@ mod sort_tests {
         Caseload::default().with_docket(CaseloadDocket {
             cases,
             active_docket,
-            anomalies: vec![],
             threshold: Some(0.50),
         })
     }

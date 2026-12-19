@@ -150,13 +150,11 @@ mod tests {
             docket: Some(CaseloadDocket {
                 cases: docket_cases,
                 active_docket: vec!["standard:test/rule-a".to_string()],
-                anomalies: Vec::new(),
                 threshold: None,
             }),
             evidence: Some(CaseloadEvidence {
                 exhibits,
                 active_cases: vec!["standard:test/rule-a".to_string()],
-                anomalies: Vec::new(),
                 threshold: None,
             }),
             vetting: Some(CaseloadVetting {
@@ -1489,7 +1487,6 @@ mod tests {
                 ]),
                 active_exhibits: None,
                 triggers_join: None,
-                anomalies: Vec::new(),
             });
 
             let model = build_report_model(&caseload, None);

@@ -289,7 +289,6 @@ mod sort_tests {
         Caseload::default().with_evidence(CaseloadEvidence {
             exhibits,
             active_cases: vec!["a-case.canon.md".to_string(), "b-case.canon.md".to_string()],
-            anomalies: vec![],
             threshold: Some(0.50),
         })
     }

@@ -66,7 +66,6 @@ flowchart LR
   - `candidate_canons`: Stably sorted list of surviving candidate canons after resolving all pending `semantic-class:` trigger-policy-chain entries and applying `discover`'s bipartite `inspect:` plane retention rules.
   - `active_exhibits`: Pruned active exhibits retained by at least one surviving candidate canon.
   - `triggers_join`: Deterministic mapping from each surviving candidate canon to its resolved matched file paths and inspected metadata planes.
-- **Diagnostic Anomalies (`anomalies`):** Optional manifest recording non-fatal anomalies (omitted when empty).
 
 ### Data Plane & Domain Short-Circuit Invariants
 1. **Envelope Immutability:** Executing `classify` enriches `.classification` without mutating `.intake`, `.discovery`, or `.validation`. Downstream `docket` and `admit` read candidate canons, active exhibits, and `triggers_join` from `.classification` when populated, falling back directly to `.discovery` when `classify` was skipped or absent on legacy caseloads.
