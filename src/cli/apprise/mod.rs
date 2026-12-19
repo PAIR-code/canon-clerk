@@ -18,16 +18,16 @@ mod guards;
 mod render;
 mod stages;
 
-use crate::caseload::{Caseload, ClassificationOutcome};
+use crate::caseload::{Caseload, ScreeningOutcome};
 use crate::cli::CliError;
 use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, GithubIssueArgs, ProviderConfigArgs,
     ProviderTransportArgs, SortOrder,
 };
-use crate::cli::classify::classify_disposition_for_outcome;
 use crate::cli::closure::{ClosureBackend, materialize_closure_snapshot, resolve_closure_validate};
 use crate::cli::node_args::{AppriseNodeModelArgs, RejectedUnqualifiedTuningArgs};
 use crate::cli::provenance::StageDisposition;
+use crate::cli::screen::screen_disposition_for_outcome;
 use crate::cli::survey::SurveyPolicyArgs;
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
@@ -41,7 +41,7 @@ use render::{
     handle_validation_failure, pre_populated_watermarks, render_apprise_output,
 };
 use stages::{
-    AppriseJitOutcome, execute_jit_survey_configure_classify_and_apprise, resolve_apprise_discover,
+    AppriseJitOutcome, execute_jit_survey_configure_screen_and_apprise, resolve_apprise_discover,
     resolve_apprise_intake,
 };
 use std::collections::BTreeMap;
@@ -101,15 +101,15 @@ pub struct AppriseArgs {
     #[command(flatten)]
     pub survey: SurveyPolicyArgs,
 
-    /// Upstream `classify` eligibility and kind threshold in `[0.0, 1.0]` (default: `0.5`; env: `CANON_CLERK_CLASSIFY_THRESHOLD`).
+    /// Upstream `screen` eligibility and kind threshold in `[0.0, 1.0]` (default: `0.5`; env: `CANON_CLERK_SCREEN_THRESHOLD`).
     #[arg(
-        long = "classify-threshold",
+        long = "screen-threshold",
         value_name = "FLOAT",
         allow_hyphen_values = true,
         help_heading = "Apprisal Options",
-        help = "Upstream classify threshold in [0.0, 1.0] (default: 0.5; fallback env: CANON_CLERK_CLASSIFY_THRESHOLD)"
+        help = "Upstream screen threshold in [0.0, 1.0] (default: 0.5; fallback env: CANON_CLERK_SCREEN_THRESHOLD)"
     )]
-    pub classify_threshold: Option<f64>,
+    pub screen_threshold: Option<f64>,
 
     /// Prospective applicability score threshold in `[0.0, 1.0]` (default: `0.5`; env: `CANON_CLERK_APPRISE_THRESHOLD`).
     #[arg(
@@ -352,7 +352,7 @@ fn run_apprise_core(
         );
     }
 
-    let jit = execute_jit_survey_configure_classify_and_apprise(
+    let jit = execute_jit_survey_configure_screen_and_apprise(
         args,
         env,
         stored_config,
@@ -395,7 +395,7 @@ fn finalize_apprise_jit_outcome(
             caseload,
             survey_disp,
             configure_disp,
-            classify_disp,
+            screen_disp,
         } => {
             args.io.write_output_caseload(&caseload)?;
             let wm = AppriseWatermarks {
@@ -404,7 +404,7 @@ fn finalize_apprise_jit_outcome(
                 validate: validate_disp,
                 survey: survey_disp,
                 configure: configure_disp,
-                classify: classify_disp,
+                screen: screen_disp,
                 apprise: StageDisposition::Executed,
                 total_workspace_canons,
                 thresholds,
@@ -416,7 +416,7 @@ fn finalize_apprise_jit_outcome(
             caseload,
             survey_disp,
             configure_disp,
-            classify_disp,
+            screen_disp,
         } => {
             args.io.write_output_caseload(&caseload)?;
             let wm = AppriseWatermarks {
@@ -425,8 +425,8 @@ fn finalize_apprise_jit_outcome(
                 validate: validate_disp,
                 survey: survey_disp,
                 configure: configure_disp,
-                classify: classify_disp,
-                apprise: StageDisposition::SkippedClassifyNonEligible,
+                screen: screen_disp,
+                apprise: StageDisposition::SkippedScreenNonEligible,
                 total_workspace_canons,
                 thresholds,
             };
@@ -437,7 +437,7 @@ fn finalize_apprise_jit_outcome(
             caseload,
             survey_disp,
             configure_disp,
-            classify_disp,
+            screen_disp,
         } => {
             args.io.write_output_caseload(&caseload)?;
             let wm = AppriseWatermarks {
@@ -446,8 +446,8 @@ fn finalize_apprise_jit_outcome(
                 validate: validate_disp,
                 survey: survey_disp,
                 configure: configure_disp,
-                classify: classify_disp,
-                apprise: StageDisposition::HaltedClassifyAdversarial,
+                screen: screen_disp,
+                apprise: StageDisposition::HaltedScreenAdversarial,
                 total_workspace_canons,
                 thresholds,
             };
@@ -455,20 +455,20 @@ fn finalize_apprise_jit_outcome(
                 render_apprise_output(args, &caseload, &wm, stdout)?;
             }
             let good_faith = caseload
-                .classification
+                .screening
                 .as_ref()
-                .map_or(0.0, |c| c.scores.good_faith);
+                .map_or(0.0, |s| s.scores.good_faith);
             let outcome_str = caseload
-                .classification
+                .screening
                 .as_ref()
-                .map_or(ClassificationOutcome::Adversarial.as_str(), |c| {
-                    c.outcome.as_str()
+                .map_or(ScreeningOutcome::Adversarial.as_str(), |s| {
+                    s.outcome.as_str()
                 });
-            let _ = classify_disposition_for_outcome;
+            let _ = screen_disposition_for_outcome;
             Err(CliError::runtime(format!(
-                "Prospective inquiry classified as `{outcome_str}` (good_faith {good_faith:.2} < {:.2}); halting `apprise` before downstream evaluation.\n  \
-                 Hint: Run `canon-clerk classify --json` to inspect `.classification` scores, revise the inquiry if it was flagged in error, or adjust `--classify-threshold <FLOAT>` (`CANON_CLERK_CLASSIFY_THRESHOLD`).",
-                thresholds.classify
+                "Prospective inquiry screened as `{outcome_str}` (good_faith {good_faith:.2} < {:.2}); halting `apprise` before downstream evaluation.\n  \
+                 Hint: Run `canon-clerk screen --json` to inspect `.screening` scores, revise the inquiry if it was flagged in error, or adjust `--screen-threshold <FLOAT>` (`CANON_CLERK_SCREEN_THRESHOLD`).",
+                thresholds.screen
             )))
         }
     }
@@ -1451,9 +1451,9 @@ mod tests {
                     "finish:survey:0",
                     "start:configure",
                     "finish:configure:0",
-                    "start:classify",
-                    "call:classify:320",
-                    "finish:classify:320",
+                    "start:screen",
+                    "call:screen:320",
+                    "finish:screen:320",
                     "start:apprise",
                     "call:apprise:320",
                     "progress:apprise:1/1",
@@ -1520,8 +1520,8 @@ mod tests {
                 .with_validation(CaseloadValidation::default())
                 .with_survey(crate::caseload::CaseloadSurvey::default())
                 .with_config(CaseloadConfig::default())
-                .with_classification(crate::caseload::CaseloadClassification::from_scores(
-                    crate::caseload::ClassificationScores {
+                .with_screening(crate::caseload::CaseloadScreening::from_scores(
+                    crate::caseload::ScreeningScores {
                         good_faith: 0.96,
                         in_scope: None,
                         actionable: 0.90,
@@ -1726,7 +1726,7 @@ mod tests {
             assert_eq!(
                 *probe.dec_batch_sizes.lock().expect("lock"),
                 vec![5, 60],
-                "default google:gemini-decision-1 must run 5-noul classify then pack 60 canons into a single 256-noul apprise pass"
+                "default google:gemini-decision-1 must run 5-noul screen then pack 60 canons into a single 256-noul apprise pass"
             );
 
             // 3. Explicit typesafe:jev-latest preserves its 48-noul batch profile (48 + 12)
@@ -1755,7 +1755,7 @@ mod tests {
             assert_eq!(
                 *probe.dec_batch_sizes.lock().expect("lock"),
                 vec![5, 12, 48],
-                "discriminative Jev must preserve its 48-noul batch ceiling across 60 canons (after 5-noul classify)"
+                "discriminative Jev must preserve its 48-noul batch ceiling across 60 canons (after 5-noul screen)"
             );
         }
     }
@@ -1875,14 +1875,14 @@ mod tests {
         }
     }
 
-    mod classify_gating {
+    mod screen_gating {
         use super::*;
         use crate::caseload::{
-            CaseloadClassification, CaseloadSurvey, CaseloadValidation, ClassificationOutcome,
-            ClassificationScores,
+            CaseloadScreening, CaseloadSurvey, CaseloadValidation, ScreeningOutcome,
+            ScreeningScores,
         };
 
-        fn upstream_with_classification(cls: CaseloadClassification) -> Vec<u8> {
+        fn upstream_with_screening(scr: CaseloadScreening) -> Vec<u8> {
             let caseload = Caseload::new()
                 .with_intake(CaseloadIntake {
                     intent: Some("Incoming issue text".to_string()),
@@ -1898,14 +1898,14 @@ mod tests {
                 .with_validation(CaseloadValidation::default())
                 .with_survey(CaseloadSurvey::default())
                 .with_config(CaseloadConfig::default())
-                .with_classification(cls);
+                .with_screening(scr);
             serde_json::to_vec(&caseload).expect("serialize upstream caseload")
         }
 
         #[test]
         fn test_apprise_halts_exit_1_on_adversarial_and_omits_apprisal() {
-            let cls = CaseloadClassification::from_scores(
-                ClassificationScores {
+            let scr = CaseloadScreening::from_scores(
+                ScreeningScores {
                     good_faith: 0.05,
                     in_scope: Some(0.85),
                     actionable: 0.90,
@@ -1916,7 +1916,7 @@ mod tests {
                 true,
                 0.5,
             );
-            assert_eq!(cls.outcome, ClassificationOutcome::Adversarial);
+            assert_eq!(scr.outcome, ScreeningOutcome::Adversarial);
 
             let provider = StubProvider::succeeding(json!({ "assessments": [] }));
             let args = AppriseArgs {
@@ -1930,7 +1930,7 @@ mod tests {
             let mut stdout = Vec::new();
             let err = run_apprise_with_snapshot_and_provider(
                 &args,
-                &mut Cursor::new(upstream_with_classification(cls)),
+                &mut Cursor::new(upstream_with_screening(scr)),
                 &mut stdout,
                 &valid_snapshot(),
                 &test_env_with_key(),
@@ -1941,7 +1941,7 @@ mod tests {
             assert_eq!(provider.call_count(), 0);
             let decoded: Caseload =
                 serde_json::from_slice(&stdout).expect("valid caseload json on adversarial halt");
-            assert!(decoded.classification.is_some());
+            assert!(decoded.screening.is_some());
             assert!(decoded.apprisal.is_none());
         }
 
@@ -1951,8 +1951,8 @@ mod tests {
             let env = test_env_with_key();
             for (outcome, scores) in [
                 (
-                    ClassificationOutcome::NonActionable,
-                    ClassificationScores {
+                    ScreeningOutcome::NonActionable,
+                    ScreeningScores {
                         good_faith: 0.95,
                         in_scope: Some(0.92),
                         actionable: 0.12,
@@ -1962,8 +1962,8 @@ mod tests {
                     },
                 ),
                 (
-                    ClassificationOutcome::OutOfScope,
-                    ClassificationScores {
+                    ScreeningOutcome::OutOfScope,
+                    ScreeningScores {
                         good_faith: 0.96,
                         in_scope: Some(0.09),
                         actionable: 0.85,
@@ -1973,8 +1973,8 @@ mod tests {
                     },
                 ),
             ] {
-                let cls = CaseloadClassification::from_scores(scores, true, 0.5);
-                assert_eq!(cls.outcome, outcome);
+                let scr = CaseloadScreening::from_scores(scores, true, 0.5);
+                assert_eq!(scr.outcome, outcome);
                 let provider = StubProvider::succeeding(json!({ "assessments": [] }));
                 let args = AppriseArgs {
                     io: CaseloadIoArgs {
@@ -1986,7 +1986,7 @@ mod tests {
                 let mut stdout = Vec::new();
                 let caseload = run_apprise_with_snapshot_and_provider(
                     &args,
-                    &mut Cursor::new(upstream_with_classification(cls)),
+                    &mut Cursor::new(upstream_with_screening(scr)),
                     &mut stdout,
                     &snapshot,
                     &env,

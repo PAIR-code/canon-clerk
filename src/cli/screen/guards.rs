@@ -12,114 +12,113 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Stage-prefixed flag validation, threshold resolution, and issue intent resolution for `canon-clerk classify`.
+//! Stage-prefixed flag validation, threshold resolution, and issue intent resolution for `canon-clerk screen`.
 
-use super::ClassifyArgs;
+use super::ScreenArgs;
 use crate::caseload::{
-    ClassificationOutcome, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, HeuristicNode,
-    normalize_classification_score,
+    DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, HeuristicNode, ScreeningOutcome, normalize_screening_score,
 };
-use crate::classify::{ClassifyError, DEFAULT_CLASSIFY_THRESHOLD, ENV_CLASSIFY_THRESHOLD};
 use crate::cli::CliError;
 use crate::cli::node_args::UnqualifiedTuningHints;
 use crate::cli::provenance::StageDisposition;
 use crate::configure::StoredConfig;
 use crate::github::{GithubChecksClient, resolve_github_issue_inquiry};
+use crate::screen::{DEFAULT_SCREEN_THRESHOLD, ENV_SCREEN_THRESHOLD, ScreenError};
 use std::collections::BTreeMap;
 
-/// Resolves `--classify-threshold` / `CANON_CLERK_CLASSIFY_THRESHOLD` / `nodes.classify.threshold` / `0.5`.
-pub(crate) fn resolve_classify_threshold(
+/// Resolves `--screen-threshold` / `CANON_CLERK_SCREEN_THRESHOLD` / `nodes.screen.threshold` / `0.5`.
+pub(crate) fn resolve_screen_threshold(
     flag_threshold: Option<f64>,
     env: &BTreeMap<String, String>,
     stored: Option<&StoredConfig>,
 ) -> Result<f64, CliError> {
     if let Some(val) = flag_threshold {
-        return normalize_classification_score(val).map_err(|detail| {
+        return normalize_screening_score(val).map_err(|detail| {
             CliError::usage(format!(
-                "Invalid `--classify-threshold` value `{val}`: {detail}.\n  \
-                 Hint: Pass a finite float in `[0.0, 1.0]` via `--classify-threshold <FLOAT>` (default: `{DEFAULT_CLASSIFY_THRESHOLD}`)."
+                "Invalid `--screen-threshold` value `{val}`: {detail}.\n  \
+                 Hint: Pass a finite float in `[0.0, 1.0]` via `--screen-threshold <FLOAT>` (default: `{DEFAULT_SCREEN_THRESHOLD}`)."
             ))
         });
     }
 
     if let Some(raw_env) = env
-        .get(ENV_CLASSIFY_THRESHOLD)
+        .get(ENV_SCREEN_THRESHOLD)
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
     {
         let parsed = raw_env.parse::<f64>().map_err(|_| {
             CliError::usage(format!(
-                "Invalid threshold `{raw_env}` in `{ENV_CLASSIFY_THRESHOLD}`: expected a float in `[0.0, 1.0]`.\n  \
-                 Hint: Pass `--classify-threshold <FLOAT>` or set `{ENV_CLASSIFY_THRESHOLD}={DEFAULT_CLASSIFY_THRESHOLD}`."
+                "Invalid threshold `{raw_env}` in `{ENV_SCREEN_THRESHOLD}`: expected a float in `[0.0, 1.0]`.\n  \
+                 Hint: Pass `--screen-threshold <FLOAT>` or set `{ENV_SCREEN_THRESHOLD}={DEFAULT_SCREEN_THRESHOLD}`."
             ))
         })?;
-        return normalize_classification_score(parsed).map_err(|detail| {
+        return normalize_screening_score(parsed).map_err(|detail| {
             CliError::usage(format!(
-                "Invalid threshold `{raw_env}` in `{ENV_CLASSIFY_THRESHOLD}`: {detail}.\n  \
-                 Hint: Set `{ENV_CLASSIFY_THRESHOLD}` to a finite value in `[0.0, 1.0]` (default: `{DEFAULT_CLASSIFY_THRESHOLD}`)."
+                "Invalid threshold `{raw_env}` in `{ENV_SCREEN_THRESHOLD}`: {detail}.\n  \
+                 Hint: Set `{ENV_SCREEN_THRESHOLD}` to a finite value in `[0.0, 1.0]` (default: `{DEFAULT_SCREEN_THRESHOLD}`)."
             ))
         });
     }
 
-    if let Some(stored_val) = stored.and_then(|s| s.node_threshold(HeuristicNode::Classify)) {
-        return normalize_classification_score(stored_val).map_err(|detail| {
+    if let Some(stored_val) = stored.and_then(|s| s.node_threshold(HeuristicNode::Screen)) {
+        return normalize_screening_score(stored_val).map_err(|detail| {
             CliError::usage(format!(
-                "Invalid `nodes.classify.threshold` value `{stored_val}` in user configuration: {detail}.\n  \
-                 Hint: Configure a finite float in `[0.0, 1.0]` for `nodes.classify.threshold` or override with `--classify-threshold <FLOAT>`."
+                "Invalid `nodes.screen.threshold` value `{stored_val}` in user configuration: {detail}.\n  \
+                 Hint: Configure a finite float in `[0.0, 1.0]` for `nodes.screen.threshold` or override with `--screen-threshold <FLOAT>`."
             ))
         });
     }
 
-    Ok(DEFAULT_CLASSIFY_THRESHOLD)
+    Ok(DEFAULT_SCREEN_THRESHOLD)
 }
 
-/// Maps a domain [`ClassifyError`] to an exit-code-2 [`CliError`] with actionable CLI remediation hints.
-pub(crate) fn map_classify_error(err: ClassifyError) -> CliError {
+/// Maps a domain [`ScreenError`] to an exit-code-2 [`CliError`] with actionable CLI remediation hints.
+pub(crate) fn map_screen_error(err: ScreenError) -> CliError {
     match err {
-        ClassifyError::InvalidThreshold { detail } => CliError::usage(format!(
-            "Invalid classify threshold: {detail}.\n  \
-             Hint: Pass a finite float in `[0.0, 1.0]` via `--classify-threshold <FLOAT>` or `{ENV_CLASSIFY_THRESHOLD}` (default: `{DEFAULT_CLASSIFY_THRESHOLD}`)."
+        ScreenError::InvalidThreshold { detail } => CliError::usage(format!(
+            "Invalid screen threshold: {detail}.\n  \
+             Hint: Pass a finite float in `[0.0, 1.0]` via `--screen-threshold <FLOAT>` or `{ENV_SCREEN_THRESHOLD}` (default: `{DEFAULT_SCREEN_THRESHOLD}`)."
         )),
-        ClassifyError::MissingIntent => CliError::usage(
-            "Prospective classification requires a non-empty design intent.\n  \
-             Hint: Pass inquiry text (`canon-clerk classify \"...\"` or `--intent <TEXT>` on `apprise`), `--github-issue [<NUMBER>]`, or `--caseload <PATH|->` with `.intake.intent` populated.",
+        ScreenError::MissingIntent => CliError::usage(
+            "Prospective screening requires a non-empty design intent.\n  \
+             Hint: Pass inquiry text (`canon-clerk screen \"...\"` or `--intent <TEXT>` on `apprise`), `--github-issue [<NUMBER>]`, or `--caseload <PATH|->` with `.intake.intent` populated.",
         ),
-        ClassifyError::MissingSurvey => CliError::usage(
-            "Missing upstream `.survey` namespace required by `classify`.\n  \
-             Hint: Run `canon-clerk survey` first or let `classify`/`apprise` execute the `[intake, survey, configure, classify]` closure without a partial `--caseload`.",
+        ScreenError::MissingSurvey => CliError::usage(
+            "Missing upstream `.survey` namespace required by `screen`.\n  \
+             Hint: Run `canon-clerk survey` first or let `screen`/`apprise` execute the `[intake, survey, configure, screen]` closure without a partial `--caseload`.",
         ),
-        ClassifyError::MissingConfig => CliError::usage(
-            "Missing upstream `.config.nodes.classify` binding required by `classify`.\n  \
-             Hint: Run `canon-clerk configure` or pass `--provider <slug>` / `--classify-model <PROVIDER:MODEL>`.",
+        ScreenError::MissingConfig => CliError::usage(
+            "Missing upstream `.config.nodes.screen` binding required by `screen`.\n  \
+             Hint: Run `canon-clerk configure` or pass `--provider <slug>` / `--screen-model <PROVIDER:MODEL>`.",
         ),
-        ClassifyError::UnsupportedGenerativeModel { specifier } => CliError::usage(format!(
-            "Model `{specifier}` is a generative model, but `classify` requires a discriminative `Noul` model.\n  \
-             Hint: Configure a discriminative model via `--classify-model <PROVIDER:MODEL>` or `CANON_CLERK_CLASSIFY_MODEL` (for example, `{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}`)."
+        ScreenError::UnsupportedGenerativeModel { specifier } => CliError::usage(format!(
+            "Model `{specifier}` is a generative model, but `screen` requires a discriminative `Noul` model.\n  \
+             Hint: Configure a discriminative model via `--screen-model <PROVIDER:MODEL>` or `CANON_CLERK_SCREEN_MODEL` (for example, `{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}`)."
         )),
-        ClassifyError::Provider(provider_err) => CliError::usage(format!(
-            "Classify provider error: {provider_err}.\n  \
-             Hint: Verify your provider credentials/endpoint (`canon-clerk probe`) or adjust `--timeout` / `--max-retries` / `--classify-model`."
+        ScreenError::Provider(provider_err) => CliError::usage(format!(
+            "Screen provider error: {provider_err}.\n  \
+             Hint: Verify your provider credentials/endpoint (`canon-clerk probe`) or adjust `--timeout` / `--max-retries` / `--screen-model`."
         )),
     }
 }
 
-/// Maps a [`ClassificationOutcome`] to its Pipeline Funnel Provenance [`StageDisposition`].
-pub(crate) fn classify_disposition_for_outcome(outcome: ClassificationOutcome) -> StageDisposition {
+/// Maps a [`ScreeningOutcome`] to its Pipeline Funnel Provenance [`StageDisposition`].
+pub(crate) fn screen_disposition_for_outcome(outcome: ScreeningOutcome) -> StageDisposition {
     match outcome {
-        ClassificationOutcome::Eligible => StageDisposition::Executed,
-        ClassificationOutcome::OutOfScope | ClassificationOutcome::NonActionable => {
-            StageDisposition::ClassifyNonEligible
+        ScreeningOutcome::Eligible => StageDisposition::Executed,
+        ScreeningOutcome::OutOfScope | ScreeningOutcome::NonActionable => {
+            StageDisposition::ScreenNonEligible
         }
-        ClassificationOutcome::Adversarial => StageDisposition::ClassifyAdversarial,
+        ScreeningOutcome::Adversarial => StageDisposition::ScreenAdversarial,
     }
 }
 
-pub(super) fn validate_classify_flags(args: &ClassifyArgs) -> Result<(), CliError> {
+pub(super) fn validate_screen_flags(args: &ScreenArgs) -> Result<(), CliError> {
     args.rejected_unqualified
         .validate(&UnqualifiedTuningHints {
-            subcommand: "classify",
-            threshold_hint: "`--classify-threshold <FLOAT>` (or set `CANON_CLERK_CLASSIFY_THRESHOLD`)",
-            model_hint: "`--classify-model <PROVIDER:MODEL>`",
+            subcommand: "screen",
+            threshold_hint: "`--screen-threshold <FLOAT>` (or set `CANON_CLERK_SCREEN_THRESHOLD`)",
+            model_hint: "`--screen-model <PROVIDER:MODEL>`",
             batch_hint: None,
             concurrency_hint: "a stage-prefixed `--<stage>-concurrency <COUNT>` on multi-batch stages",
         })?;
@@ -133,16 +132,16 @@ pub(super) fn validate_classify_flags(args: &ClassifyArgs) -> Result<(), CliErro
     ] {
         if val.is_some() {
             return Err(CliError::usage(format!(
-                "Out-of-closure flag `{flag}` is not valid for `canon-clerk classify`.\n  \
-                 Hint: Pass `--classify-threshold <FLOAT>` for prospective inquiry classification."
+                "Out-of-closure flag `{flag}` is not valid for `canon-clerk screen`.\n  \
+                 Hint: Pass `--screen-threshold <FLOAT>` for prospective inquiry screening."
             )));
         }
     }
     Ok(())
 }
 
-pub(super) fn resolve_classify_intent(
-    args: &ClassifyArgs,
+pub(super) fn resolve_screen_intent(
+    args: &ScreenArgs,
     env: &BTreeMap<String, String>,
 ) -> Result<Option<String>, CliError> {
     let issue_intent = if let Some(issue_arg) = args.github_issue {

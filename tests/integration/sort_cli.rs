@@ -32,7 +32,7 @@ fn test_cli_sort_flag_routing_and_usage_exit_codes() {
     // 2. Unscored / single-rubric subcommands reject --sort with exit 2
     for argv in [
         &["survey", "--sort", "score-desc"][..],
-        &["classify", "--sort", "score-desc", "test intent"][..],
+        &["screen", "--sort", "score-desc", "test intent"][..],
     ] {
         let out = hermetic_command().args(argv).output().expect("run cli");
         assert_eq!(out.status.code(), Some(2), "expected exit 2 for {argv:?}");

@@ -21,7 +21,6 @@ pub mod apprise;
 pub mod args;
 pub mod audit;
 pub mod canon_args;
-pub mod classify;
 pub(crate) mod closure;
 mod commit_messages;
 pub mod configure;
@@ -38,6 +37,7 @@ pub mod probe;
 mod provenance;
 pub mod report;
 pub mod runners;
+pub mod screen;
 pub mod survey;
 pub mod telemetry;
 mod transport_args;
@@ -61,10 +61,6 @@ pub use audit::{
     AuditArgs, AuditFormat, OnMissingCredentials, run_audit, run_audit_live_with_telemetry,
     run_audit_with_snapshot_and_provider, run_audit_with_telemetry,
 };
-pub use classify::{
-    ClassifyArgs, ClassifyFormat, run_classify, run_classify_live_with_telemetry,
-    run_classify_with_provider,
-};
 pub use configure::{
     ConfigureArgs, ConfigureFormat, run_configure, run_configure_with_env,
     run_configure_with_telemetry,
@@ -84,7 +80,7 @@ pub use io::{
 };
 pub use node_args::{
     AdmitNodeModelArgs, AllNodeModelArgs, AppriseNodeModelArgs, AuditNodeModelArgs,
-    ClassifyNodeModelArgs, DocketNodeModelArgs, RejectedUnqualifiedTuningArgs,
+    DocketNodeModelArgs, RejectedUnqualifiedTuningArgs, ScreenNodeModelArgs,
     UnqualifiedTuningHints, VetNodeModelArgs,
 };
 pub use probe::{
@@ -97,6 +93,9 @@ pub(crate) use runners::build_live_model_provider;
 pub use runners::{
     map_discover_error, resolve_branch_b_options, resolve_gemini_api_key, run_branch_a_discover,
     run_branch_a_intake, run_branch_a_validate, run_branch_b_configure,
+};
+pub use screen::{
+    ScreenArgs, ScreenFormat, run_screen, run_screen_live_with_telemetry, run_screen_with_provider,
 };
 pub use survey::{
     SurveyArgs, SurveyFormat, SurveyPolicyArgs, map_survey_error, run_survey,
@@ -196,8 +195,8 @@ pub enum Commands {
     Survey(SurveyArgs),
     /// Diagnostic network health check: verify live connectivity and latency of configured endpoints.
     Probe(ProbeArgs),
-    /// Prospective inquiry firewall & categorical classifier: gate good-faith, scope, actionability, and kind.
-    Classify(ClassifyArgs),
+    /// Prospective inquiry firewall & eligibility screener: gate good-faith, scope, actionability, and kind.
+    Screen(ScreenArgs),
     /// Prospective statutory notice: determine governing canons for planned design intent and target scope.
     Apprise(AppriseArgs),
     /// Macro jurisdiction triage: screen candidate canons to open active cases on the docket.
@@ -221,7 +220,7 @@ impl Commands {
             | Self::Configure(_)
             | Self::Survey(_)
             | Self::Probe(_)
-            | Self::Classify(_)
+            | Self::Screen(_)
             | Self::Apprise(_)
             | Self::Docket(_)
             | Self::Admit(_)
@@ -241,7 +240,7 @@ impl Commands {
             | Self::Configure(_)
             | Self::Survey(_)
             | Self::Probe(_)
-            | Self::Classify(_)
+            | Self::Screen(_)
             | Self::Apprise(_)
             | Self::Docket(_)
             | Self::Admit(_)
@@ -416,8 +415,8 @@ fn dispatch_subcommand(
         Commands::Probe(args) => {
             run_probe_live_with_telemetry(args, stdin, stdout, env_map, session)?;
         }
-        Commands::Classify(args) => {
-            run_classify_live_with_telemetry(args, stdin, stdout, session)?;
+        Commands::Screen(args) => {
+            run_screen_live_with_telemetry(args, stdin, stdout, session)?;
         }
         Commands::Apprise(args) => {
             run_apprise_live_with_telemetry(args, stdin, stdout, session)?;
@@ -518,7 +517,7 @@ mod tests {
                     | Commands::Configure(_)
                     | Commands::Survey(_)
                     | Commands::Probe(_)
-                    | Commands::Classify(_)
+                    | Commands::Screen(_)
                     | Commands::Apprise(_)
                     | Commands::Docket(_)
                     | Commands::Admit(_)

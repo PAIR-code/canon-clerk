@@ -22,14 +22,14 @@ use std::collections::BTreeMap;
 /// Full 6-node `--<node>-model` argument group for `configure`, `probe`, and `consistency_bench`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct AllNodeModelArgs {
-    /// Canonical `<provider>:<model>` override for `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
+    /// Canonical `<provider>:<model>` override for `screen` (when omitted, falls back to `CANON_CLERK_SCREEN_MODEL`, `nodes.screen.model`, then the active provider's default discriminator).
     #[arg(
-        long = "classify-model",
+        long = "screen-model",
         value_name = "PROVIDER:MODEL",
         help_heading = "Model & Reasoning Options",
-        help = "Canonical <provider>:<model> override for classify (fallback env: CANON_CLERK_CLASSIFY_MODEL)"
+        help = "Canonical <provider>:<model> override for screen (fallback env: CANON_CLERK_SCREEN_MODEL)"
     )]
-    pub classify_model: Option<String>,
+    pub screen_model: Option<String>,
 
     /// Canonical `<provider>:<model>` override for `apprise` (env: `CANON_CLERK_APPRISE_MODEL`).
     #[arg(
@@ -81,7 +81,7 @@ impl AllNodeModelArgs {
     /// Collects all explicitly provided `--<node>-model` CLI flags into a canonical [`BTreeMap`].
     pub fn to_node_map(&self) -> BTreeMap<HeuristicNode, String> {
         let mut map = BTreeMap::new();
-        insert_opt(&mut map, HeuristicNode::Classify, &self.classify_model);
+        insert_opt(&mut map, HeuristicNode::Screen, &self.screen_model);
         insert_opt(&mut map, HeuristicNode::Apprise, &self.apprise_model);
         insert_opt(&mut map, HeuristicNode::Docket, &self.docket_model);
         insert_opt(&mut map, HeuristicNode::Admit, &self.admit_model);
@@ -92,7 +92,7 @@ impl AllNodeModelArgs {
 
     /// Returns `true` when at least one `--<node>-model` flag was supplied.
     pub fn has_overrides(&self) -> bool {
-        self.classify_model.is_some()
+        self.screen_model.is_some()
             || self.apprise_model.is_some()
             || self.docket_model.is_some()
             || self.admit_model.is_some()
@@ -101,7 +101,7 @@ impl AllNodeModelArgs {
     }
 }
 
-pub use crate::cli::apprisal_node_args::{AppriseNodeModelArgs, ClassifyNodeModelArgs};
+pub use crate::cli::apprisal_node_args::{AppriseNodeModelArgs, ScreenNodeModelArgs};
 
 /// Closure-scoped `--docket-model` argument group for `canon-clerk docket`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
@@ -115,9 +115,9 @@ pub struct DocketNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
-    /// Hidden out-of-closure capture for `--classify-model` (no-op when omitted; fails with exit `2` when supplied).
-    #[arg(long = "classify-model", hide = true, allow_hyphen_values = true)]
-    pub(crate) rejected_classify_model: Option<String>,
+    /// Hidden out-of-closure capture for `--screen-model` (no-op when omitted; fails with exit `2` when supplied).
+    #[arg(long = "screen-model", hide = true, allow_hyphen_values = true)]
+    pub(crate) rejected_screen_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
     #[arg(long = "admit-model", hide = true, allow_hyphen_values = true)]
@@ -136,7 +136,7 @@ impl DocketNodeModelArgs {
     /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
-            ("--classify-model", &self.rejected_classify_model),
+            ("--screen-model", &self.rejected_screen_model),
             ("--apprise-model", &self.rejected_apprise_model),
             ("--admit-model", &self.rejected_admit_model),
             ("--vet-model", &self.rejected_vet_model),
@@ -181,9 +181,9 @@ pub struct AdmitNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
-    /// Hidden out-of-closure capture for `--classify-model` (no-op when omitted; fails with exit `2` when supplied).
-    #[arg(long = "classify-model", hide = true, allow_hyphen_values = true)]
-    pub(crate) rejected_classify_model: Option<String>,
+    /// Hidden out-of-closure capture for `--screen-model` (no-op when omitted; fails with exit `2` when supplied).
+    #[arg(long = "screen-model", hide = true, allow_hyphen_values = true)]
+    pub(crate) rejected_screen_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
     #[arg(long = "vet-model", hide = true, allow_hyphen_values = true)]
@@ -200,7 +200,7 @@ impl AdmitNodeModelArgs {
     /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
-            ("--classify-model", &self.rejected_classify_model),
+            ("--screen-model", &self.rejected_screen_model),
             ("--apprise-model", &self.rejected_apprise_model),
             ("--vet-model", &self.rejected_vet_model),
             ("--audit-model", &self.rejected_audit_model),
@@ -254,9 +254,9 @@ pub struct VetNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
-    /// Hidden out-of-closure capture for `--classify-model` (no-op when omitted; fails with exit `2` when supplied).
-    #[arg(long = "classify-model", hide = true, allow_hyphen_values = true)]
-    pub(crate) rejected_classify_model: Option<String>,
+    /// Hidden out-of-closure capture for `--screen-model` (no-op when omitted; fails with exit `2` when supplied).
+    #[arg(long = "screen-model", hide = true, allow_hyphen_values = true)]
+    pub(crate) rejected_screen_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
     #[arg(long = "audit-model", hide = true, allow_hyphen_values = true)]
@@ -271,7 +271,7 @@ impl VetNodeModelArgs {
     /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
-            ("--classify-model", &self.rejected_classify_model),
+            ("--screen-model", &self.rejected_screen_model),
             ("--apprise-model", &self.rejected_apprise_model),
             ("--audit-model", &self.rejected_audit_model),
         ] {
@@ -334,9 +334,9 @@ pub struct AuditNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
-    /// Hidden out-of-closure capture for `--classify-model` (no-op when omitted; fails with exit `2` when supplied).
-    #[arg(long = "classify-model", hide = true, allow_hyphen_values = true)]
-    pub(crate) rejected_classify_model: Option<String>,
+    /// Hidden out-of-closure capture for `--screen-model` (no-op when omitted; fails with exit `2` when supplied).
+    #[arg(long = "screen-model", hide = true, allow_hyphen_values = true)]
+    pub(crate) rejected_screen_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
 }
@@ -349,7 +349,7 @@ impl AuditNodeModelArgs {
     /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
-            ("--classify-model", &self.rejected_classify_model),
+            ("--screen-model", &self.rejected_screen_model),
             ("--apprise-model", &self.rejected_apprise_model),
         ] {
             reject_out_of_closure_model_flag(

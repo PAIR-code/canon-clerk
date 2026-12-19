@@ -21,20 +21,20 @@ use crate::caseload::{
 use crate::cli::CliError;
 use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
-    StageDisposition, fast_forward_suffix, glyph_for, write_classify_provenance,
-    write_closure_configure_provenance, write_discover_provenance, write_intent_intake_provenance,
+    StageDisposition, fast_forward_suffix, glyph_for, write_closure_configure_provenance,
+    write_discover_provenance, write_intent_intake_provenance, write_screen_provenance,
     write_survey_provenance, write_validate_provenance,
 };
 use std::io::Write;
 
-/// Named-field stage thresholds across the Apprisal Track (`classify` and `apprise`).
+/// Named-field stage thresholds across the Apprisal Track (`screen` and `apprise`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct AppriseThresholds {
-    pub classify: f64,
+    pub screen: f64,
     pub apprise: f64,
 }
 
-/// Complete provenance watermarks across the `[intake, discover, validate, survey, configure, classify, apprise]` closure.
+/// Complete provenance watermarks across the `[intake, discover, validate, survey, configure, screen, apprise]` closure.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct AppriseWatermarks {
     pub intake: StageDisposition,
@@ -42,7 +42,7 @@ pub(super) struct AppriseWatermarks {
     pub validate: StageDisposition,
     pub survey: StageDisposition,
     pub configure: StageDisposition,
-    pub classify: StageDisposition,
+    pub screen: StageDisposition,
     pub apprise: StageDisposition,
     pub total_workspace_canons: Option<usize>,
     pub thresholds: AppriseThresholds,
@@ -135,19 +135,19 @@ fn render_stylish_output(
     write_survey_provenance(caseload.survey.as_ref(), wm.survey, stdout)?;
     write_closure_configure_provenance(
         caseload,
-        &[HeuristicNode::Classify, HeuristicNode::Apprise],
+        &[HeuristicNode::Screen, HeuristicNode::Apprise],
         wm.configure,
         stdout,
     )?;
-    write_classify_provenance(
-        caseload.classification.as_ref(),
-        wm.classify,
-        wm.thresholds.classify,
+    write_screen_provenance(
+        caseload.screening.as_ref(),
+        wm.screen,
+        wm.thresholds.screen,
         stdout,
     )?;
     write_apprise_provenance(
         caseload.apprisal.as_ref(),
-        caseload.classification.as_ref(),
+        caseload.screening.as_ref(),
         wm.apprise,
         wm.thresholds.apprise,
         stdout,
@@ -169,7 +169,7 @@ fn render_stylish_output(
 
 fn write_apprise_provenance(
     apprisal: Option<&CaseloadApprisal>,
-    classification: Option<&crate::caseload::CaseloadClassification>,
+    screening: Option<&crate::caseload::CaseloadScreening>,
     disp: StageDisposition,
     threshold: f64,
     stdout: &mut dyn Write,
@@ -187,11 +187,11 @@ fn write_apprise_provenance(
                 "  ⊘ apprise   : (fast-forward: canon validation failed)"
             )
         }
-        StageDisposition::SkippedClassifyNonEligible => {
-            let reason = classification.map_or("non_eligible", |c| c.outcome.as_str());
+        StageDisposition::SkippedScreenNonEligible => {
+            let reason = screening.map_or("non_eligible", |s| s.outcome.as_str());
             writeln!(stdout, "  ⊘ apprise   : (fast-forward: {reason})")
         }
-        StageDisposition::HaltedClassifyAdversarial => {
+        StageDisposition::HaltedScreenAdversarial => {
             writeln!(stdout, "  ⊘ apprise   : (halted: adversarial inquiry)")
         }
         _ => {
@@ -278,7 +278,7 @@ pub(super) fn finish_zero_candidate_apprisal(
         validate: StageDisposition::SkippedZeroCandidates,
         survey: StageDisposition::SkippedZeroCandidates,
         configure: StageDisposition::SkippedZeroCandidates,
-        classify: StageDisposition::SkippedZeroCandidates,
+        screen: StageDisposition::SkippedZeroCandidates,
         apprise: StageDisposition::SkippedZeroCandidates,
         total_workspace_canons,
         thresholds,
@@ -294,7 +294,7 @@ pub(super) fn pre_populated_watermarks(thresholds: AppriseThresholds) -> Apprise
         validate: StageDisposition::PrePopulated,
         survey: StageDisposition::PrePopulated,
         configure: StageDisposition::PrePopulated,
-        classify: StageDisposition::PrePopulated,
+        screen: StageDisposition::PrePopulated,
         apprise: StageDisposition::PrePopulated,
         total_workspace_canons: None,
         thresholds,
@@ -321,7 +321,7 @@ pub(super) fn handle_validation_failure(
         validate: StageDisposition::ValidationFailed,
         survey: StageDisposition::SkippedValidationFailed,
         configure: StageDisposition::SkippedValidationFailed,
-        classify: StageDisposition::SkippedValidationFailed,
+        screen: StageDisposition::SkippedValidationFailed,
         apprise: StageDisposition::SkippedValidationFailed,
         total_workspace_canons,
         thresholds,
@@ -378,7 +378,7 @@ mod sort_tests {
             threshold: Some(0.50),
         });
         let wm = pre_populated_watermarks(AppriseThresholds {
-            classify: 0.50,
+            screen: 0.50,
             apprise: 0.50,
         });
 

@@ -53,8 +53,8 @@ use thinking::{resolve_global_thinking_layers, resolve_node_thinking_options};
 /// Environment variable name for overriding the active default provider (`google`, `typesafe`, or custom slug).
 pub const ENV_PROVIDER: &str = "CANON_CLERK_PROVIDER";
 
-/// Environment variable name for overriding `classify`'s `<provider>:<model>` specifier.
-pub const ENV_CLASSIFY_MODEL: &str = "CANON_CLERK_CLASSIFY_MODEL";
+/// Environment variable name for overriding `screen`'s `<provider>:<model>` specifier.
+pub const ENV_SCREEN_MODEL: &str = "CANON_CLERK_SCREEN_MODEL";
 
 /// Environment variable name for overriding `apprise`'s `<provider>:<model>` specifier.
 pub const ENV_APPRISE_MODEL: &str = "CANON_CLERK_APPRISE_MODEL";

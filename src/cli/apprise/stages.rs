@@ -18,46 +18,44 @@ use super::AppriseArgs;
 use super::guards::{resolve_apprise_batch_size, resolve_apprise_concurrency};
 use super::render::AppriseThresholds;
 use crate::apprise::{AppriseOptions, execute_apprise};
-use crate::caseload::{
-    Caseload, CaseloadSurvey, ClassificationOutcome, HeuristicNode, IntakeScope,
-};
-use crate::classify::{ClassifyOptions, execute_classify};
+use crate::caseload::{Caseload, CaseloadSurvey, HeuristicNode, IntakeScope, ScreeningOutcome};
 use crate::cli::CliError;
 use crate::cli::args::CanonSelectionArgs;
-use crate::cli::classify::{classify_disposition_for_outcome, map_classify_error};
 use crate::cli::closure::{ClosureBackend, has_provider_overrides, merge_metadata_onto_intake};
 use crate::cli::provenance::StageDisposition;
 use crate::cli::runners::{
     build_live_model_provider, map_discover_error, resolve_closure_branch_b_options,
     run_branch_b_configure,
 };
+use crate::cli::screen::{map_screen_error, screen_disposition_for_outcome};
 use crate::cli::survey::map_survey_error;
 use crate::configure::{ConfigureScope, StoredConfig, can_fast_forward_existing_config};
 use crate::discover::{DiscoverOptions, WorkspaceSnapshot, execute_discover};
 use crate::intake::{IntakeError, IntakeOptions, execute_intake};
+use crate::screen::{ScreenOptions, execute_screen};
 use crate::survey::execute_survey_on_disk;
 use crate::telemetry::{PipelineStage, TelemetrySession};
 use std::collections::BTreeMap;
 
-/// Terminal outcome of the JIT `[survey, configure, classify, apprise]` tail of `canon-clerk apprise`.
+/// Terminal outcome of the JIT `[survey, configure, screen, apprise]` tail of `canon-clerk apprise`.
 pub(super) enum AppriseJitOutcome {
     Completed {
         caseload: Caseload,
         survey_disp: StageDisposition,
         configure_disp: StageDisposition,
-        classify_disp: StageDisposition,
+        screen_disp: StageDisposition,
     },
     ShortCircuitedNonEligible {
         caseload: Caseload,
         survey_disp: StageDisposition,
         configure_disp: StageDisposition,
-        classify_disp: StageDisposition,
+        screen_disp: StageDisposition,
     },
     HaltedAdversarial {
         caseload: Caseload,
         survey_disp: StageDisposition,
         configure_disp: StageDisposition,
-        classify_disp: StageDisposition,
+        screen_disp: StageDisposition,
     },
 }
 
@@ -96,7 +94,7 @@ fn execute_apprise_intake_body(
             .is_some_and(|s| !s.trim().is_empty());
         let merged = merge_metadata_onto_intake(prev_intake, intake_opts);
         if intent_overridden {
-            existing.classification = None;
+            existing.screening = None;
         }
         existing.apprisal = None;
         existing.intake = Some(merged);
@@ -168,7 +166,7 @@ fn resolve_apprise_survey(
     if caseload.survey.is_some() && !args.survey.has_explicit_overrides() {
         return Ok((caseload, StageDisposition::PrePopulated));
     }
-    caseload.classification = None;
+    caseload.screening = None;
     let surveyed = telemetry.run_stage(PipelineStage::Survey, |_scope| match backend {
         ClosureBackend::LiveDisk { workspace_root } => {
             execute_survey_on_disk(&survey_opts, Some(caseload), workspace_root)
@@ -183,50 +181,50 @@ fn resolve_apprise_survey(
     clippy::too_many_arguments,
     reason = "Internal stage helper threading CLI args, env, stored config, threshold, caseload, provider, backend, and telemetry"
 )]
-fn resolve_apprise_classify(
+fn resolve_apprise_screen(
     args: &AppriseArgs,
     env: &BTreeMap<String, String>,
     stored: Option<&StoredConfig>,
-    classify_threshold: f64,
+    screen_threshold: f64,
     configured: Caseload,
     live_provider: Option<&crate::provider::MultiModelProvider>,
     backend: &ClosureBackend<'_>,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<(Caseload, StageDisposition), CliError> {
-    if configured.classification.is_some() {
+    if configured.screening.is_some() {
         return Ok((configured, StageDisposition::PrePopulated));
     }
-    let classify_model = configured
+    let screen_model = configured
         .config
         .as_ref()
-        .and_then(|c| c.model_for(HeuristicNode::Classify))
+        .and_then(|c| c.model_for(HeuristicNode::Screen))
         .unwrap_or_default()
         .to_string();
-    let classify_timeout_ms =
+    let screen_timeout_ms =
         args.transport
-            .resolve_timeout_ms_for_model(env, stored, &classify_model)?;
-    let classify_opts = ClassifyOptions {
-        threshold: classify_threshold,
-        timeout: std::time::Duration::from_millis(classify_timeout_ms),
+            .resolve_timeout_ms_for_model(env, stored, &screen_model)?;
+    let screen_opts = ScreenOptions {
+        threshold: screen_threshold,
+        timeout: std::time::Duration::from_millis(screen_timeout_ms),
     };
     let out = telemetry
-        .run_stage(PipelineStage::Classify, |scope| match backend {
+        .run_stage(PipelineStage::Screen, |scope| match backend {
             ClosureBackend::Hermetic { provider, .. } => {
                 let instrumented = scope.instrument_provider(*provider);
-                execute_classify(&classify_opts, configured, &instrumented)
+                execute_screen(&screen_opts, configured, &instrumented)
             }
             ClosureBackend::LiveDisk { .. } => {
-                let active = live_provider.ok_or(crate::classify::ClassifyError::MissingConfig)?;
+                let active = live_provider.ok_or(crate::screen::ScreenError::MissingConfig)?;
                 let instrumented = scope.instrument_provider(active);
-                execute_classify(&classify_opts, configured, &instrumented)
+                execute_screen(&screen_opts, configured, &instrumented)
             }
         })
-        .map_err(map_classify_error)?;
+        .map_err(map_screen_error)?;
     let disp = out
-        .classification
+        .screening
         .as_ref()
-        .map_or(StageDisposition::Executed, |c| {
-            classify_disposition_for_outcome(c.outcome)
+        .map_or(StageDisposition::Executed, |s| {
+            screen_disposition_for_outcome(s.outcome)
         });
     Ok((out, disp))
 }
@@ -242,7 +240,7 @@ struct AppriseExecutionTuning {
     clippy::too_many_arguments,
     reason = "Internal stage helper threading CLI args, env, stored config, thresholds, caseload, workspace, backend, and telemetry"
 )]
-pub(super) fn execute_jit_survey_configure_classify_and_apprise(
+pub(super) fn execute_jit_survey_configure_screen_and_apprise(
     args: &AppriseArgs,
     env: &BTreeMap<String, String>,
     stored_config: Option<StoredConfig>,
@@ -258,7 +256,7 @@ pub(super) fn execute_jit_survey_configure_classify_and_apprise(
     let configure_options = resolve_closure_branch_b_options(
         &args.provider,
         args.models.resolve_node_models()?,
-        ConfigureScope::closure([HeuristicNode::Classify, HeuristicNode::Apprise]),
+        ConfigureScope::closure([HeuristicNode::Screen, HeuristicNode::Apprise]),
         stored_config,
         env,
     )?;
@@ -280,11 +278,11 @@ pub(super) fn execute_jit_survey_configure_classify_and_apprise(
     let config_was_present =
         can_fast_forward_existing_config(&configure_options, caseload.config.as_ref());
     caseload.apprisal = None;
-    if args.classify_threshold.is_some()
-        || args.models.classify_model.is_some()
+    if args.screen_threshold.is_some()
+        || args.models.screen_model.is_some()
         || has_provider_overrides(&args.provider)
     {
-        caseload.classification = None;
+        caseload.screening = None;
     }
 
     let configured = run_branch_b_configure(&configure_options, Some(caseload), telemetry)?;
@@ -303,36 +301,36 @@ pub(super) fn execute_jit_survey_configure_classify_and_apprise(
         )?),
     };
 
-    let (classified, classify_disp) = resolve_apprise_classify(
+    let (screened, screen_disp) = resolve_apprise_screen(
         args,
         env,
         configure_options.stored_config.as_ref(),
-        thresholds.classify,
+        thresholds.screen,
         configured,
         live_provider.as_ref(),
         backend,
         telemetry,
     )?;
 
-    if let Some(cls) = classified.classification.as_ref() {
-        match cls.outcome {
-            ClassificationOutcome::Adversarial => {
+    if let Some(scr) = screened.screening.as_ref() {
+        match scr.outcome {
+            ScreeningOutcome::Adversarial => {
                 return Ok(AppriseJitOutcome::HaltedAdversarial {
-                    caseload: classified,
+                    caseload: screened,
                     survey_disp,
                     configure_disp,
-                    classify_disp,
+                    screen_disp,
                 });
             }
-            ClassificationOutcome::OutOfScope | ClassificationOutcome::NonActionable => {
+            ScreeningOutcome::OutOfScope | ScreeningOutcome::NonActionable => {
                 return Ok(AppriseJitOutcome::ShortCircuitedNonEligible {
-                    caseload: classified,
+                    caseload: screened,
                     survey_disp,
                     configure_disp,
-                    classify_disp,
+                    screen_disp,
                 });
             }
-            ClassificationOutcome::Eligible => {}
+            ScreeningOutcome::Eligible => {}
         }
     }
 
@@ -343,7 +341,7 @@ pub(super) fn execute_jit_survey_configure_classify_and_apprise(
         &cfg_snapshot,
         thresholds.apprise,
         tuning,
-        classified,
+        screened,
         snapshot,
         live_provider.as_ref(),
         backend,
@@ -354,7 +352,7 @@ pub(super) fn execute_jit_survey_configure_classify_and_apprise(
         caseload: enriched,
         survey_disp,
         configure_disp,
-        classify_disp,
+        screen_disp,
     })
 }
 
@@ -369,7 +367,7 @@ fn run_apprise_stage(
     cfg_snapshot: &crate::caseload::CaseloadConfig,
     threshold: f64,
     tuning: AppriseExecutionTuning,
-    classified: Caseload,
+    screened: Caseload,
     snapshot: &WorkspaceSnapshot,
     live_provider: Option<&crate::provider::MultiModelProvider>,
     backend: &ClosureBackend<'_>,
@@ -392,12 +390,12 @@ fn run_apprise_stage(
         .run_stage(PipelineStage::Apprise, |scope| match backend {
             ClosureBackend::Hermetic { provider, .. } => {
                 let instrumented = scope.instrument_provider(*provider);
-                execute_apprise(&apprise_opts, classified, snapshot, &instrumented)
+                execute_apprise(&apprise_opts, screened, snapshot, &instrumented)
             }
             ClosureBackend::LiveDisk { .. } => {
                 let active = live_provider.ok_or(crate::apprise::AppriseError::MissingConfig)?;
                 let instrumented = scope.instrument_provider(active);
-                execute_apprise(&apprise_opts, classified, snapshot, &instrumented)
+                execute_apprise(&apprise_opts, screened, snapshot, &instrumented)
             }
         })
         .map_err(|err| CliError::usage(err.to_string()))

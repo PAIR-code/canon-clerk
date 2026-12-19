@@ -142,7 +142,7 @@ mod tests {
             config: None,
             survey: None,
             probe: None,
-            classification: None,
+            screening: None,
             apprisal: None,
             docket: Some(CaseloadDocket {
                 cases: docket_cases,

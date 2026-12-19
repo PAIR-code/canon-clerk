@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Pipeline Funnel Provenance receipt helpers for `survey` and `classify` stages.
+//! Pipeline Funnel Provenance receipt helpers for `survey` and `screen` stages.
 
-use crate::caseload::{CaseloadClassification, CaseloadSurvey, ClassificationOutcome};
+use crate::caseload::{CaseloadScreening, CaseloadSurvey, ScreeningOutcome};
 use crate::cli::provenance::{StageDisposition, fast_forward_suffix, format_thousands, glyph_for};
 use std::io::Write;
 
@@ -53,9 +53,9 @@ pub(crate) fn write_survey_provenance(
     )
 }
 
-/// Writes the `classify` provenance line for `classify` and `apprise` closures (`docs/architecture/nodes/classify.md` §5).
-pub(crate) fn write_classify_provenance(
-    classification: Option<&CaseloadClassification>,
+/// Writes the `screen` provenance line for `screen` and `apprise` closures (`docs/architecture/nodes/screen.md` §5).
+pub(crate) fn write_screen_provenance(
+    screening: Option<&CaseloadScreening>,
     disp: StageDisposition,
     threshold: f64,
     stdout: &mut dyn Write,
@@ -64,48 +64,48 @@ pub(crate) fn write_classify_provenance(
         StageDisposition::SkippedZeroCandidates => {
             return writeln!(
                 stdout,
-                "  ⊘ classify  : (fast-forward: zero candidate canons)"
+                "  ⊘ screen    : (fast-forward: zero candidate canons)"
             );
         }
         StageDisposition::SkippedValidationFailed => {
             return writeln!(
                 stdout,
-                "  ⊘ classify  : (fast-forward: canon validation failed)"
+                "  ⊘ screen    : (fast-forward: canon validation failed)"
             );
         }
         _ => {}
     }
     let glyph = glyph_for(disp);
     let suffix = fast_forward_suffix(disp);
-    let Some(cls) = classification else {
-        return writeln!(stdout, "  {glyph} classify  : (not populated){suffix}");
+    let Some(scr) = screening else {
+        return writeln!(stdout, "  {glyph} screen    : (not populated){suffix}");
     };
     if disp == StageDisposition::PrePopulated {
         return writeln!(
             stdout,
-            "  {glyph} classify  : {} ({}){suffix}",
-            cls.outcome.as_str(),
-            cls.kind.as_str()
+            "  {glyph} screen    : {} ({}){suffix}",
+            scr.outcome.as_str(),
+            scr.kind.as_str()
         );
     }
-    if cls.outcome == ClassificationOutcome::Adversarial {
+    if scr.outcome == ScreeningOutcome::Adversarial {
         return writeln!(
             stdout,
-            "  {glyph} classify  : adversarial ({}; good_faith {:.2} < {threshold:.2})",
-            cls.kind.as_str(),
-            cls.scores.good_faith
+            "  {glyph} screen    : adversarial ({}; good_faith {:.2} < {threshold:.2})",
+            scr.kind.as_str(),
+            scr.scores.good_faith
         );
     }
-    let scope_part = match cls.scores.in_scope {
+    let scope_part = match scr.scores.in_scope {
         Some(v) => format!(", in_scope {v:.2}"),
         None => String::new(),
     };
     writeln!(
         stdout,
-        "  {glyph} classify  : {} ({}; good_faith {:.2}{scope_part}, actionable {:.2}; threshold {threshold:.2})",
-        cls.outcome.as_str(),
-        cls.kind.as_str(),
-        cls.scores.good_faith,
-        cls.scores.actionable
+        "  {glyph} screen    : {} ({}; good_faith {:.2}{scope_part}, actionable {:.2}; threshold {threshold:.2})",
+        scr.outcome.as_str(),
+        scr.kind.as_str(),
+        scr.scores.good_faith,
+        scr.scores.actionable
     )
 }
