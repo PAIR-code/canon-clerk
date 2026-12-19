@@ -129,10 +129,15 @@ fn parse_survey_context_rule(
         | PathPolicyEntryError::BothMatchStrAndMatchRegex
         | PathPolicyEntryError::InvalidContentMatcherType { .. }
         | PathPolicyEntryError::EmptyContentMatcher { .. }
-        | PathPolicyEntryError::InvalidRegex { .. } => invalid_policy(
+        | PathPolicyEntryError::InvalidRegex { .. }
+        | PathPolicyEntryError::InvalidSemanticClassValue
+        | PathPolicyEntryError::EmptySemanticClass
+        | PathPolicyEntryError::UnknownSemanticClass { .. }
+        | PathPolicyEntryError::UnsatisfiableBinarySemanticClass
+        | PathPolicyEntryError::SemanticClassForbiddenInFileTypes => invalid_policy(
             path,
             format!(
-                "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` does not support `file-type`, `match-shebang`, `content-class`, or content-matching riders (`match-str` / `match-regex`)."
+                "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` does not support `file-type`, `match-shebang`, `content-class`, `semantic-class`, or content-matching riders (`match-str` / `match-regex`)."
             ),
         ),
     })

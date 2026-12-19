@@ -15,26 +15,21 @@
 //! Per-canon precondition verification, trigger intersection, workspace policy filtering,
 //! and bipartite `inspect:` plane evaluation for `discover`.
 
+#[cfg(test)]
+use super::content::MAX_TRIGGER_SCAN_BYTES;
+use super::content::{resolve_raw_file_head, resolve_scannable_file_content, truncate_head};
 use super::glob_matcher::{GlobPattern, scope_relative_path};
 use super::workspace::WorkspaceSnapshot;
-use crate::audit::apply_best_effort_unified_patch;
 use crate::canon::{Canon, CanonScope, InspectToken};
-use crate::caseload::{
-    CaseloadIntake, FileArtifact, FileChangeStatus, PatchOmissionReason, WorkspaceState,
-};
+use crate::caseload::CaseloadIntake;
 use crate::policy::{
-    CompiledPathPolicyRule, FileExhibitContentProvider, MAX_BINARY_SNIFF_BYTES, PathPolicyTarget,
-    PolicyAction, WorkspaceFileTypeRegistry, WorkspacePolicySet,
-    compile_path_policy_entry_with_catalog, detect_nested_file_types_files,
-    detect_nested_policy_files, evaluate_path_policy_chain_with_catalog,
+    CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyTarget, TriggerEvalOutcome,
+    WorkspaceFileTypeRegistry, WorkspacePolicySet, compile_path_policy_entry_with_catalog,
+    detect_nested_file_types_files, detect_nested_policy_files,
+    evaluate_trigger_policy_chain_deferred,
 };
-use std::collections::{BTreeSet, HashMap};
-use std::fs;
-use std::io::Read as _;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
-
-/// Maximum UTF-8 byte length scanned by `trigger-policy-chain` content riders (`SPEC.md` §4.2.3).
-pub(crate) const MAX_TRIGGER_SCAN_BYTES: usize = 1_048_576;
 
 pub(super) fn warn_nested_workspace_configs(existing_files: &BTreeSet<String>) {
     for nested_path in detect_nested_policy_files(existing_files) {
@@ -103,6 +98,7 @@ impl<'a> DiscoverEvalContext<'a> {
 
 pub(super) struct EvaluatedCanonMatch {
     pub(super) matched_files: Vec<String>,
+    pub(super) pending_semantic: BTreeMap<String, Vec<String>>,
     pub(super) inspected_metadata: Vec<String>,
     pub(super) active_pr_title: bool,
     pub(super) active_pr_body: bool,
@@ -132,14 +128,21 @@ pub(super) fn evaluate_candidate_canon(
         return None;
     }
 
-    let matched_files: Vec<String> =
-        match_canon_triggers(canon, canon_scope.as_ref(), &in_scope_targets, ctx)
-            .into_iter()
-            .filter(|file| {
-                ctx.policy
-                    .is_none_or(|p| p.allows_file_exhibit(canon_ref, canon, file))
-            })
-            .collect();
+    let (raw_matched, raw_pending) =
+        match_canon_triggers(canon, canon_scope.as_ref(), &in_scope_targets, ctx);
+
+    let matched_files: Vec<String> = raw_matched
+        .into_iter()
+        .filter(|file| {
+            ctx.policy
+                .is_none_or(|p| p.allows_file_exhibit(canon_ref, canon, file))
+        })
+        .collect();
+    let matched_set: BTreeSet<&str> = matched_files.iter().map(String::as_str).collect();
+    let pending_semantic: BTreeMap<String, Vec<String>> = raw_pending
+        .into_iter()
+        .filter(|(file, _)| matched_set.contains(file.as_str()))
+        .collect();
 
     let allow_unconditional = ctx
         .policy
@@ -148,7 +151,10 @@ pub(super) fn evaluate_candidate_canon(
         return None;
     }
 
-    evaluate_bipartite_inspect(canon, ctx.intake, ctx.target_files, matched_files)
+    let mut result =
+        evaluate_bipartite_inspect(canon, ctx.intake, ctx.target_files, matched_files)?;
+    result.pending_semantic = pending_semantic;
+    Some(result)
 }
 
 fn verify_exists_preconditions(
@@ -197,7 +203,7 @@ fn match_canon_triggers(
     canon_scope: Option<&CanonScope>,
     in_scope_targets: &[String],
     ctx: &mut DiscoverEvalContext<'_>,
-) -> Vec<String> {
+) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
     let catalog = ctx.file_type_registry.catalog_for_canon(canon);
     let compiled_rules: Vec<CompiledPathPolicyRule> = canon
         .trigger_policy_chain
@@ -206,16 +212,17 @@ fn match_canon_triggers(
         .collect();
 
     if compiled_rules.is_empty() {
-        return Vec::new();
+        return (Vec::new(), BTreeMap::new());
     }
 
     let mut matched = Vec::new();
+    let mut pending = BTreeMap::new();
     for file in in_scope_targets {
         let Some(rel_in_scope) = scope_relative_path(file, canon_scope) else {
             continue;
         };
         let mut provider = DiscoverFileContentProvider { ctx, file };
-        let decision = evaluate_path_policy_chain_with_catalog(
+        match evaluate_trigger_policy_chain_deferred(
             &compiled_rules,
             PathPolicyTarget {
                 scope_rel_path: Path::new(&rel_in_scope),
@@ -223,200 +230,18 @@ fn match_canon_triggers(
             },
             catalog,
             &mut provider,
-        );
-        if decision == Some(PolicyAction::Allow) {
-            matched.push(file.clone());
+        ) {
+            TriggerEvalOutcome::Allow => {
+                matched.push(file.clone());
+            }
+            TriggerEvalOutcome::PendingSemantic(slugs) => {
+                matched.push(file.clone());
+                pending.insert(file.clone(), slugs.into_iter().collect());
+            }
+            TriggerEvalOutcome::Deny => {}
         }
     }
-    matched
-}
-
-fn truncate_head(bytes: &[u8]) -> Vec<u8> {
-    let end = bytes.len().min(MAX_BINARY_SNIFF_BYTES);
-    bytes[..end].to_vec()
-}
-
-fn read_disk_raw_head(root: &Path, rel_path: &str) -> Option<Vec<u8>> {
-    let full_path = root.join(rel_path);
-    let meta = fs::metadata(&full_path).ok()?;
-    if !meta.is_file() {
-        return None;
-    }
-    let file = fs::File::open(&full_path).ok()?;
-    let mut buf = Vec::with_capacity(MAX_BINARY_SNIFF_BYTES.min(meta.len() as usize));
-    file.take(MAX_BINARY_SNIFF_BYTES as u64)
-        .read_to_end(&mut buf)
-        .ok()?;
-    Some(buf)
-}
-
-fn read_snapshot_or_disk_head(
-    rel_path: &str,
-    workspace: &WorkspaceSnapshot,
-    workspace_root: Option<&Path>,
-) -> Option<Vec<u8>> {
-    if let Some(in_mem) = workspace.file_contents.get(rel_path) {
-        return Some(truncate_head(in_mem.as_bytes()));
-    }
-    workspace_root.and_then(|root| read_disk_raw_head(root, rel_path))
-}
-
-fn resolve_raw_file_head(
-    file: &str,
-    intake: &CaseloadIntake,
-    workspace: &WorkspaceSnapshot,
-    workspace_root: Option<&Path>,
-) -> Option<Vec<u8>> {
-    let Some(artifact) = intake.diffs.get(file) else {
-        return read_snapshot_or_disk_head(file, workspace, workspace_root);
-    };
-    if artifact.status == FileChangeStatus::Deleted {
-        return None;
-    }
-    if let Some(content) = artifact.content.as_deref() {
-        return Some(truncate_head(content.as_bytes()));
-    }
-    match intake.workspace_state {
-        WorkspaceState::Head => {
-            if let Some(head) = read_snapshot_or_disk_head(file, workspace, workspace_root) {
-                return Some(head);
-            }
-            resolve_head_artifact(file, artifact, workspace, workspace_root)
-                .map(|s| truncate_head(s.as_bytes()))
-        }
-        WorkspaceState::Base => resolve_base_artifact(file, artifact, workspace, workspace_root)
-            .map(|s| truncate_head(s.as_bytes()))
-            .or_else(|| {
-                if artifact.status == FileChangeStatus::Unchanged {
-                    read_snapshot_or_disk_head(file, workspace, workspace_root)
-                } else {
-                    None
-                }
-            }),
-    }
-}
-
-fn accept_scannable(content: &str) -> Option<String> {
-    if content.len() > MAX_TRIGGER_SCAN_BYTES || content.contains('\0') {
-        None
-    } else {
-        Some(content.to_string())
-    }
-}
-
-fn read_disk_scannable(root: &Path, rel_path: &str) -> Option<String> {
-    let full_path = root.join(rel_path);
-    let meta = fs::metadata(&full_path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_TRIGGER_SCAN_BYTES as u64 {
-        return None;
-    }
-    let content = fs::read_to_string(&full_path).ok()?;
-    accept_scannable(&content)
-}
-
-fn read_snapshot_or_disk(
-    rel_path: &str,
-    workspace: &WorkspaceSnapshot,
-    workspace_root: Option<&Path>,
-) -> Option<String> {
-    if let Some(in_mem) = workspace.file_contents.get(rel_path) {
-        return accept_scannable(in_mem);
-    }
-    workspace_root.and_then(|root| read_disk_scannable(root, rel_path))
-}
-
-fn resolve_scannable_file_content(
-    file: &str,
-    intake: &CaseloadIntake,
-    workspace: &WorkspaceSnapshot,
-    workspace_root: Option<&Path>,
-) -> Option<String> {
-    let Some(artifact) = intake.diffs.get(file) else {
-        return read_snapshot_or_disk(file, workspace, workspace_root);
-    };
-
-    if artifact.status == FileChangeStatus::Deleted {
-        return None;
-    }
-
-    if let Some(content) = artifact.content.as_deref() {
-        return accept_scannable(content);
-    }
-
-    match intake.workspace_state {
-        WorkspaceState::Head => resolve_head_artifact(file, artifact, workspace, workspace_root),
-        WorkspaceState::Base => resolve_base_artifact(file, artifact, workspace, workspace_root),
-    }
-}
-
-fn resolve_head_artifact(
-    file: &str,
-    artifact: &FileArtifact,
-    workspace: &WorkspaceSnapshot,
-    workspace_root: Option<&Path>,
-) -> Option<String> {
-    if let Some(content) = read_snapshot_or_disk(file, workspace, workspace_root) {
-        return Some(content);
-    }
-    if artifact.status == FileChangeStatus::Added
-        && let Some(patch) = artifact.patch.as_deref()
-    {
-        return apply_best_effort_unified_patch("", None, file, patch)
-            .and_then(|s| accept_scannable(&s));
-    }
-    None
-}
-
-fn resolve_base_artifact(
-    file: &str,
-    artifact: &FileArtifact,
-    workspace: &WorkspaceSnapshot,
-    workspace_root: Option<&Path>,
-) -> Option<String> {
-    if workspace.applied_base_diffs.contains(file) {
-        return workspace
-            .file_contents
-            .get(file)
-            .and_then(|s| accept_scannable(s));
-    }
-
-    match artifact.status {
-        FileChangeStatus::Added => {
-            if let Some(patch) = artifact.patch.as_deref() {
-                return apply_best_effort_unified_patch("", None, file, patch)
-                    .and_then(|s| accept_scannable(&s));
-            }
-            if artifact.patch_omission_reason == Some(PatchOmissionReason::Unchanged) {
-                return Some(String::new());
-            }
-            None
-        }
-        FileChangeStatus::Modified | FileChangeStatus::Renamed | FileChangeStatus::Copied => {
-            let base_path = match artifact.status {
-                FileChangeStatus::Renamed | FileChangeStatus::Copied => {
-                    artifact.previous_path.as_deref().unwrap_or(file)
-                }
-                _ => file,
-            };
-            let base_content = if !workspace.applied_base_diffs.contains(base_path)
-                && let Some(in_mem) = workspace.file_contents.get(base_path)
-            {
-                accept_scannable(in_mem)
-            } else {
-                workspace_root.and_then(|root| read_disk_scannable(root, base_path))
-            }?;
-            if let Some(patch) = artifact.patch.as_deref() {
-                apply_best_effort_unified_patch(&base_content, Some(base_path), file, patch)
-                    .and_then(|s| accept_scannable(&s))
-            } else if artifact.patch_omission_reason == Some(PatchOmissionReason::Unchanged) {
-                Some(base_content)
-            } else {
-                None
-            }
-        }
-        FileChangeStatus::Unchanged => read_snapshot_or_disk(file, workspace, workspace_root),
-        FileChangeStatus::Deleted => None,
-    }
+    (matched, pending)
 }
 
 fn evaluate_bipartite_inspect(
@@ -487,6 +312,7 @@ fn evaluate_bipartite_inspect(
 
     Some(EvaluatedCanonMatch {
         matched_files: retained_files,
+        pending_semantic: BTreeMap::new(),
         inspected_metadata,
         active_pr_title,
         active_pr_body,

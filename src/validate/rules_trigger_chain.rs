@@ -186,6 +186,7 @@ type HygieneRunKey<'a> = (
     Option<&'a [String]>,
     Option<ContentClass>,
     Option<&'a ContentMatcher>,
+    Option<&'a [String]>,
 );
 
 fn check_adjacent_same_polarity_hygiene(
@@ -212,6 +213,7 @@ fn check_adjacent_same_polarity_hygiene(
             pe.match_shebang.as_deref(),
             pe.content_class,
             pe.content_matcher.as_ref(),
+            pe.semantic_classes.as_deref(),
         );
         if run_key == Some(current_key) {
             run_patterns.push((idx, pe.pattern.as_str()));
@@ -243,7 +245,7 @@ fn map_entry_error(scope: Option<&str>, err: PathPolicyEntryError) -> (&'static 
         PathPolicyEntryError::UnknownKey(k) => (
             "valid-trigger-policy-chain",
             format!(
-                "Unrecognized key '{k}' in 'trigger-policy-chain' entry; only 'allow', 'deny', 'file-type', 'match-shebang', 'content-class', 'match-str', and 'match-regex' are permitted."
+                "Unrecognized key '{k}' in 'trigger-policy-chain' entry; only 'allow', 'deny', 'file-type', 'match-shebang', 'content-class', 'match-str', 'match-regex', and 'semantic-class' are permitted."
             ),
         ),
         PathPolicyEntryError::BothAllowAndDeny => (
@@ -293,6 +295,42 @@ fn map_entry_error(scope: Option<&str>, err: PathPolicyEntryError) -> (&'static 
             format!("Invalid glob pattern '{pattern}' in 'trigger-policy-chain': {message}."),
         ),
         other => map_rider_error(other),
+    }
+}
+
+fn map_semantic_class_error(err: PathPolicyEntryError) -> (&'static str, String) {
+    match err {
+        PathPolicyEntryError::InvalidSemanticClassValue => (
+            "valid-trigger-policy-chain",
+            "Modifier 'semantic-class' in 'trigger-policy-chain' must be a canonical '<axis>:<slug>' string or non-empty list of slug strings."
+                .to_string(),
+        ),
+        PathPolicyEntryError::EmptySemanticClass => (
+            "valid-trigger-policy-chain",
+            "Modifier 'semantic-class' in 'trigger-policy-chain' must not be empty or contain empty slugs."
+                .to_string(),
+        ),
+        PathPolicyEntryError::UnknownSemanticClass { slug, suggestion } => {
+            let hint = match suggestion {
+                Some(s) => format!(" Did you mean '{s}'?"),
+                None => " See SPEC.md §4.2.3 and canons/semantic-classes.yaml for canonical semantic-class slugs.".to_string(),
+            };
+            (
+                "valid-trigger-policy-chain",
+                format!("Unknown semantic-class '{slug}' in 'trigger-policy-chain'.{hint}"),
+            )
+        }
+        PathPolicyEntryError::UnsatisfiableBinarySemanticClass => (
+            "valid-trigger-policy-chain",
+            "Combining 'content-class: binary' with 'semantic-class' in 'trigger-policy-chain' is statically unsatisfiable because semantic classification only evaluates text exhibits."
+                .to_string(),
+        ),
+        PathPolicyEntryError::SemanticClassForbiddenInFileTypes => (
+            "valid-trigger-policy-chain",
+            "Modifier 'semantic-class' is prohibited inside 'file-types.yaml' catalogs; 'file-type:' rules must remain offline and deterministic."
+                .to_string(),
+        ),
+        _ => ("valid-trigger-policy-chain", "Invalid 'semantic-class' modifier.".to_string()),
     }
 }
 
@@ -355,6 +393,11 @@ fn map_rider_error(err: PathPolicyEntryError) -> (&'static str, String) {
                 format!("Invalid 'content-class' value '{value}' in 'trigger-policy-chain'.{hint}"),
             )
         }
+        PathPolicyEntryError::InvalidSemanticClassValue
+        | PathPolicyEntryError::EmptySemanticClass
+        | PathPolicyEntryError::UnknownSemanticClass { .. }
+        | PathPolicyEntryError::UnsatisfiableBinarySemanticClass
+        | PathPolicyEntryError::SemanticClassForbiddenInFileTypes => map_semantic_class_error(err),
         PathPolicyEntryError::BothMatchStrAndMatchRegex => (
             "valid-trigger-policy-chain",
             "'trigger-policy-chain' entry cannot specify both 'match-str' and 'match-regex'; choose one content rider."

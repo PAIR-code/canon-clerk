@@ -20,9 +20,10 @@
 use super::content_matcher::{CompiledContentMatcher, ContentMatcher};
 use super::leaf_modifiers::ContentClass;
 pub use super::path_chain_eval::{
-    FileExhibitContentProvider, PathPolicyTarget, evaluate_path_policy_chain,
+    FileExhibitContentProvider, PathPolicyTarget, TriggerEvalOutcome, evaluate_path_policy_chain,
     evaluate_path_policy_chain_with_catalog, evaluate_path_policy_chain_with_content,
-    evaluate_path_policy_chain_with_exhibits,
+    evaluate_path_policy_chain_with_exhibits, evaluate_trigger_policy_chain_deferred,
+    evaluate_trigger_policy_chain_with_semantic_scores,
 };
 pub(super) use super::path_chain_parse::parse_and_compile_catalog_entry;
 pub use super::path_chain_parse::{
@@ -77,6 +78,10 @@ pub struct PathPolicyEntry {
     /// `trigger-policy-chain` entries only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_matcher: Option<ContentMatcher>,
+    /// Optional canonical `semantic-class:` slugs (disjunctive / logical OR), permitted on
+    /// `trigger-policy-chain` entries only and evaluated lazily in `classify`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semantic_classes: Option<Vec<String>>,
 }
 
 impl PathPolicyEntry {
@@ -89,6 +94,7 @@ impl PathPolicyEntry {
             match_shebang: None,
             content_class: None,
             content_matcher: None,
+            semantic_classes: None,
         }
     }
 
@@ -101,6 +107,7 @@ impl PathPolicyEntry {
             match_shebang: None,
             content_class: None,
             content_matcher: None,
+            semantic_classes: None,
         }
     }
 
@@ -139,6 +146,13 @@ impl PathPolicyEntry {
         self
     }
 
+    /// Attaches a `semantic-class:` lazy semantic qualifier to this entry.
+    #[must_use]
+    pub fn with_semantic_classes(mut self, classes: Vec<String>) -> Self {
+        self.semantic_classes = Some(classes);
+        self
+    }
+
     /// Returns `true` when this entry uses the `"all"` sentinel.
     pub fn is_all(&self) -> bool {
         self.pattern == "all"
@@ -146,12 +160,13 @@ impl PathPolicyEntry {
 
     /// Returns `true` when this entry unconditionally matches every file in scope
     /// (`"all"`, `"**"`, or `"**/*"` with no `file-type:`, `match-shebang:`, `content-class:`,
-    /// or content-matching rider).
+    /// content-matching rider, or `semantic-class:` modifier).
     pub fn is_catch_all(&self) -> bool {
         if self.file_types.is_some()
             || self.match_shebang.is_some()
             || self.content_class.is_some()
             || self.content_matcher.is_some()
+            || self.semantic_classes.is_some()
         {
             return false;
         }
@@ -174,6 +189,9 @@ impl fmt::Display for PathPolicyEntry {
         }
         if let Some(matcher) = &self.content_matcher {
             write!(f, " [{matcher}]")?;
+        }
+        if let Some(classes) = &self.semantic_classes {
+            write!(f, " [semantic-class: {}]", classes.join(", "))?;
         }
         Ok(())
     }
@@ -222,6 +240,8 @@ pub struct CompiledPathPolicyRule {
     pub content_class: Option<ContentClass>,
     /// Optional compiled content-matching rider evaluated after all raw-head modifiers match.
     pub content_matcher: Option<CompiledContentMatcher>,
+    /// Optional canonical `semantic-class:` slugs evaluated lazily after all deterministic modifiers match.
+    pub semantic_classes: Option<Vec<String>>,
 }
 
 /// Structured validation error for a single path policy chain entry.
@@ -298,6 +318,21 @@ pub enum PathPolicyEntryError {
         /// Underlying regex syntax error message.
         message: String,
     },
+    /// `semantic-class` modifier is not a string or list of strings.
+    InvalidSemanticClassValue,
+    /// `semantic-class` modifier is empty, null, or contains an empty/whitespace-only slug.
+    EmptySemanticClass,
+    /// `semantic-class` modifier contains a slug not in `canons/semantic-classes.yaml`.
+    UnknownSemanticClass {
+        /// The unrecognized slug authored in frontmatter.
+        slug: String,
+        /// Optional canonical suggestion (from alias hints or edit distance).
+        suggestion: Option<String>,
+    },
+    /// `content-class: binary` combined with `semantic-class:` is statically unsatisfiable.
+    UnsatisfiableBinarySemanticClass,
+    /// `semantic-class:` is prohibited inside `file-types.yaml` catalogs.
+    SemanticClassForbiddenInFileTypes,
 }
 
 #[cfg(test)]

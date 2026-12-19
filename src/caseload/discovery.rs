@@ -96,6 +96,11 @@ pub struct CaseloadDiscovery {
     /// Deterministic mapping from each candidate canon identifier to the matched target file paths and inspected exhibit planes.
     #[serde(default)]
     pub triggers_join: BTreeMap<String, Vec<String>>,
+    /// Optional deferred `semantic-class:` resolution map (`canon_ref -> exhibit_path -> required_slugs`)
+    /// populated when `discover` provisionally admits `(canon, exhibit)` pairs whose trigger outcome
+    /// depends on lazy `classify` scoring (`SPEC.md` §4.2.3). Omitted when empty.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pending_semantic: BTreeMap<String, BTreeMap<String, Vec<String>>>,
 }
 
 #[cfg(test)]
@@ -135,6 +140,7 @@ mod tests {
                 linked_issues: None,
             },
             triggers_join,
+            pending_semantic: BTreeMap::new(),
         };
 
         let caseload = Caseload::new().with_discovery(discovery);

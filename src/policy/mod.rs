@@ -29,6 +29,7 @@ mod path_chain_eval;
 mod path_chain_parse;
 mod scope_helpers;
 mod selector_diagnostics;
+mod semantic_class_catalog;
 mod survey;
 
 pub use content_matcher::{CompiledContentMatcher, ContentMatcher};
@@ -50,16 +51,21 @@ pub use leaf_modifiers::{
 };
 pub use path_chain::{
     CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyEntry, PathPolicyEntryError,
-    PathPolicySelector, PathPolicyTarget, PolicyAction, compile_path_policy_entry,
-    compile_path_policy_entry_with_catalog, evaluate_path_policy_chain,
+    PathPolicySelector, PathPolicyTarget, PolicyAction, TriggerEvalOutcome,
+    compile_path_policy_entry, compile_path_policy_entry_with_catalog, evaluate_path_policy_chain,
     evaluate_path_policy_chain_with_catalog, evaluate_path_policy_chain_with_content,
-    evaluate_path_policy_chain_with_exhibits, format_path_policy_chain,
+    evaluate_path_policy_chain_with_exhibits, evaluate_trigger_policy_chain_deferred,
+    evaluate_trigger_policy_chain_with_semantic_scores, format_path_policy_chain,
     parse_and_compile_path_policy_entry, parse_path_policy_entry, parse_trigger_policy_entry,
     parse_trigger_policy_entry_syntax, parse_trigger_policy_entry_with_catalog,
 };
 pub use selector_diagnostics::UnmatchedEmbeddedSelectorDiagnostic;
 pub(crate) use selector_diagnostics::{
     diagnose_unmatched_extended_glob, diagnose_unmatched_standard_glob,
+};
+pub use semantic_class_catalog::{
+    EMBEDDED_SEMANTIC_CLASSES_YAML, SemanticClassCatalog, SemanticClassCatalogError,
+    SemanticClassDefinition,
 };
 pub use survey::DEFAULT_SURVEY_CONTEXT_PATHS;
 
