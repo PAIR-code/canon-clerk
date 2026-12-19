@@ -15,6 +15,7 @@
 //! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.probe`, `.screening`, `.apprisal`, `.docket`, `.evidence`, `.vetting`, `.verdict`).
 
 mod apprisal;
+mod classification;
 mod config;
 mod discovery;
 mod docket;
@@ -31,6 +32,7 @@ mod vetting_types;
 pub use apprisal::{
     ApprisalStatus, CanonApprisalAssessment, CaseloadApprisal, normalize_unit_score,
 };
+pub use classification::{CaseloadClassification, normalize_classification_score};
 pub use config::{
     CaseloadConfig, DEFAULT_AUDIT_THINKING_LEVEL, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
     DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_LOCAL_DISCRIMINATOR_MODEL,
@@ -109,6 +111,9 @@ pub struct Caseload {
     /// Apprisal: Prospective statutory applicability assessments against design intent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apprisal: Option<CaseloadApprisal>,
+    /// Classification: Amortized semantic exhibit classification scores and resolved pipeline projection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub classification: Option<CaseloadClassification>,
     /// Docket: Macro triage colorability assessments and active docket cases.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub docket: Option<CaseloadDocket>,
@@ -142,6 +147,7 @@ impl Caseload {
             probe: None,
             screening: None,
             apprisal: None,
+            classification: None,
             docket: None,
             evidence: None,
             vetting: None,
@@ -195,6 +201,58 @@ impl Caseload {
     pub fn with_apprisal(mut self, apprisal: CaseloadApprisal) -> Self {
         self.apprisal = Some(apprisal);
         self
+    }
+
+    /// Returns a new `Caseload` with the `.classification` namespace populated, preserving all other stage fields.
+    pub fn with_classification(mut self, classification: CaseloadClassification) -> Self {
+        self.classification = Some(classification);
+        self
+    }
+
+    /// Returns the effective candidate canons slice, preferring `.classification.candidate_canons`
+    /// when `classify` ran in pipeline mode and falling back to `.discovery.candidate_canons`.
+    #[must_use]
+    pub fn effective_candidate_canons(&self) -> Option<&[String]> {
+        if let Some(canons) = self
+            .classification
+            .as_ref()
+            .and_then(|c| c.candidate_canons.as_deref())
+        {
+            return Some(canons);
+        }
+        self.discovery
+            .as_ref()
+            .map(|d| d.candidate_canons.as_slice())
+    }
+
+    /// Returns the effective active exhibits, preferring `.classification.active_exhibits`
+    /// when `classify` ran in pipeline mode and falling back to `.discovery.active_exhibits`.
+    #[must_use]
+    pub fn effective_active_exhibits(&self) -> Option<&ActiveExhibits> {
+        if let Some(exhibits) = self
+            .classification
+            .as_ref()
+            .and_then(|c| c.active_exhibits.as_ref())
+        {
+            return Some(exhibits);
+        }
+        self.discovery.as_ref().map(|d| &d.active_exhibits)
+    }
+
+    /// Returns the effective trigger intersection map, preferring `.classification.triggers_join`
+    /// when `classify` ran in pipeline mode and falling back to `.discovery.triggers_join`.
+    #[must_use]
+    pub fn effective_triggers_join(
+        &self,
+    ) -> Option<&std::collections::BTreeMap<String, Vec<String>>> {
+        if let Some(join) = self
+            .classification
+            .as_ref()
+            .and_then(|c| c.triggers_join.as_ref())
+        {
+            return Some(join);
+        }
+        self.discovery.as_ref().map(|d| &d.triggers_join)
     }
 
     /// Returns a new `Caseload` with the `.docket` namespace populated, preserving all other stage fields.

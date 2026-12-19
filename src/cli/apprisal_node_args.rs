@@ -35,6 +35,9 @@ pub struct ScreenNodeModelArgs {
     /// Hidden out-of-closure capture for `--apprise-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_apprise_model: Option<String>,
+    /// Hidden out-of-closure capture for `--classify-model` (no-op when omitted; fails with exit `2` when supplied).
+    #[arg(long = "classify-model", hide = true, allow_hyphen_values = true)]
+    pub(crate) rejected_classify_model: Option<String>,
     /// Hidden out-of-closure capture for `--docket-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "docket-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_docket_model: Option<String>,
@@ -60,6 +63,7 @@ impl ScreenNodeModelArgs {
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
             ("--apprise-model", &self.rejected_apprise_model),
+            ("--classify-model", &self.rejected_classify_model),
             ("--docket-model", &self.rejected_docket_model),
             ("--admit-model", &self.rejected_admit_model),
             ("--vet-model", &self.rejected_vet_model),
@@ -104,6 +108,9 @@ pub struct AppriseNodeModelArgs {
     )]
     pub apprise_model: Option<String>,
 
+    /// Hidden out-of-closure capture for `--classify-model` (no-op when omitted; fails with exit `2` when supplied).
+    #[arg(long = "classify-model", hide = true, allow_hyphen_values = true)]
+    pub(crate) rejected_classify_model: Option<String>,
     /// Hidden out-of-closure capture for `--docket-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "docket-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_docket_model: Option<String>,
@@ -127,6 +134,7 @@ impl AppriseNodeModelArgs {
     /// (`--docket-model`, `--admit-model`, `--vet-model`, or `--audit-model`) is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
+            ("--classify-model", &self.rejected_classify_model),
             ("--docket-model", &self.rejected_docket_model),
             ("--admit-model", &self.rejected_admit_model),
             ("--vet-model", &self.rejected_vet_model),

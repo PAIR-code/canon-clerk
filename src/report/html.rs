@@ -52,6 +52,7 @@ pub fn render_html(model: &ReportModel) -> String {
     write_sankey_card(&mut out, model);
     let next_section = write_score_cards(&mut out, model, 2);
     write_telemetry_charts(&mut out, model, next_section);
+    write_classification_card(&mut out, model);
     write_matrix_card(&mut out, model);
     write_trials_card(&mut out, model);
 
@@ -60,6 +61,46 @@ pub fn render_html(model: &ReportModel) -> String {
         "</div>\n<div id=\"svg-tip\" class=\"svg-tip\"></div>\n<script>{REPORT_JS}</script>\n</body>\n</html>\n"
     );
     out
+}
+
+fn write_classification_card(out: &mut String, model: &ReportModel) {
+    let Some(classification) = model
+        .classification
+        .as_ref()
+        .filter(|c| !c.scores.is_empty())
+    else {
+        return;
+    };
+    let _ = write!(
+        out,
+        "<section class=\"card\"><div class=\"card-hdr\"><h2>Semantic Exhibit Classification</h2>\
+         <span class=\"badge mono\">threshold {:.2}</span></div>\
+         <table class=\"matrix\"><thead><tr><th>Exhibit</th><th>Matched Classes</th><th>Scores</th></tr></thead><tbody>",
+        classification.threshold
+    );
+    for (exhibit, scores) in &classification.scores {
+        let mut matched = Vec::new();
+        let mut all_scores = Vec::new();
+        for (slug, score) in scores {
+            all_scores.push(format!("{slug}={score:.2}"));
+            if *score >= classification.threshold {
+                matched.push(format!("{slug} ({score:.2})"));
+            }
+        }
+        let matched_text = if matched.is_empty() {
+            "—".to_string()
+        } else {
+            matched.join(", ")
+        };
+        let _ = write!(
+            out,
+            "<tr><td class=\"mono\">{}</td><td class=\"mono\">{}</td><td class=\"mono\">{}</td></tr>",
+            escape_xml(exhibit),
+            escape_xml(&matched_text),
+            escape_xml(&all_scores.join(", "))
+        );
+    }
+    out.push_str("</tbody></table></section>\n");
 }
 
 fn write_header(out: &mut String, model: &ReportModel) {

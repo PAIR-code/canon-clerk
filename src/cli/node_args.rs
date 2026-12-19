@@ -40,6 +40,15 @@ pub struct AllNodeModelArgs {
     )]
     pub apprise_model: Option<String>,
 
+    /// Canonical `<provider>:<model>` override for `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    #[arg(
+        long = "classify-model",
+        value_name = "PROVIDER:MODEL",
+        help_heading = "Model & Reasoning Options",
+        help = "Canonical <provider>:<model> override for classify (fallback env: CANON_CLERK_CLASSIFY_MODEL)"
+    )]
+    pub classify_model: Option<String>,
+
     /// Canonical `<provider>:<model>` override for `docket` (env: `CANON_CLERK_DOCKET_MODEL`).
     #[arg(
         long = "docket-model",
@@ -83,6 +92,7 @@ impl AllNodeModelArgs {
         let mut map = BTreeMap::new();
         insert_opt(&mut map, HeuristicNode::Screen, &self.screen_model);
         insert_opt(&mut map, HeuristicNode::Apprise, &self.apprise_model);
+        insert_opt(&mut map, HeuristicNode::Classify, &self.classify_model);
         insert_opt(&mut map, HeuristicNode::Docket, &self.docket_model);
         insert_opt(&mut map, HeuristicNode::Admit, &self.admit_model);
         insert_opt(&mut map, HeuristicNode::Vet, &self.vet_model);
@@ -94,6 +104,7 @@ impl AllNodeModelArgs {
     pub fn has_overrides(&self) -> bool {
         self.screen_model.is_some()
             || self.apprise_model.is_some()
+            || self.classify_model.is_some()
             || self.docket_model.is_some()
             || self.admit_model.is_some()
             || self.vet_model.is_some()
@@ -114,6 +125,15 @@ pub struct DocketNodeModelArgs {
         help = "Canonical <provider>:<model> override for docket (fallback env: CANON_CLERK_DOCKET_MODEL)"
     )]
     pub docket_model: Option<String>,
+
+    /// Canonical `<provider>:<model>` override for upstream `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    #[arg(
+        long = "classify-model",
+        value_name = "PROVIDER:MODEL",
+        help_heading = "Model & Reasoning Options",
+        help = "Canonical <provider>:<model> override for upstream classify (fallback env: CANON_CLERK_CLASSIFY_MODEL)"
+    )]
+    pub classify_model: Option<String>,
 
     /// Hidden out-of-closure capture for `--screen-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "screen-model", hide = true, allow_hyphen_values = true)]
@@ -150,13 +170,14 @@ impl DocketNodeModelArgs {
             )?;
         }
         let mut map = BTreeMap::new();
+        insert_opt(&mut map, HeuristicNode::Classify, &self.classify_model);
         insert_opt(&mut map, HeuristicNode::Docket, &self.docket_model);
         Ok(map)
     }
 
-    /// Returns `true` when `--docket-model` was explicitly supplied.
+    /// Returns `true` when `--classify-model` or `--docket-model` was explicitly supplied.
     pub fn has_overrides(&self) -> bool {
-        self.docket_model.is_some()
+        self.classify_model.is_some() || self.docket_model.is_some()
     }
 }
 
@@ -180,6 +201,15 @@ pub struct AdmitNodeModelArgs {
         help = "Canonical <provider>:<model> override for upstream docket (fallback env: CANON_CLERK_DOCKET_MODEL)"
     )]
     pub docket_model: Option<String>,
+
+    /// Canonical `<provider>:<model>` override for upstream `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    #[arg(
+        long = "classify-model",
+        value_name = "PROVIDER:MODEL",
+        help_heading = "Model & Reasoning Options",
+        help = "Canonical <provider>:<model> override for upstream classify (fallback env: CANON_CLERK_CLASSIFY_MODEL)"
+    )]
+    pub classify_model: Option<String>,
 
     /// Hidden out-of-closure capture for `--screen-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "screen-model", hide = true, allow_hyphen_values = true)]
@@ -213,14 +243,15 @@ impl AdmitNodeModelArgs {
             )?;
         }
         let mut map = BTreeMap::new();
+        insert_opt(&mut map, HeuristicNode::Classify, &self.classify_model);
         insert_opt(&mut map, HeuristicNode::Docket, &self.docket_model);
         insert_opt(&mut map, HeuristicNode::Admit, &self.admit_model);
         Ok(map)
     }
 
-    /// Returns `true` when `--docket-model` or `--admit-model` was explicitly supplied.
+    /// Returns `true` when `--classify-model`, `--docket-model`, or `--admit-model` was explicitly supplied.
     pub fn has_overrides(&self) -> bool {
-        self.docket_model.is_some() || self.admit_model.is_some()
+        self.classify_model.is_some() || self.docket_model.is_some() || self.admit_model.is_some()
     }
 }
 
@@ -254,6 +285,15 @@ pub struct VetNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
+    /// Canonical `<provider>:<model>` override for upstream `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    #[arg(
+        long = "classify-model",
+        value_name = "PROVIDER:MODEL",
+        help_heading = "Model & Reasoning Options",
+        help = "Canonical <provider>:<model> override for upstream classify (fallback env: CANON_CLERK_CLASSIFY_MODEL)"
+    )]
+    pub classify_model: Option<String>,
+
     /// Hidden out-of-closure capture for `--screen-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "screen-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_screen_model: Option<String>,
@@ -283,6 +323,7 @@ impl VetNodeModelArgs {
             )?;
         }
         let mut map = BTreeMap::new();
+        insert_opt(&mut map, HeuristicNode::Classify, &self.classify_model);
         insert_opt(&mut map, HeuristicNode::Docket, &self.docket_model);
         insert_opt(&mut map, HeuristicNode::Admit, &self.admit_model);
         insert_opt(&mut map, HeuristicNode::Vet, &self.vet_model);
@@ -291,7 +332,10 @@ impl VetNodeModelArgs {
 
     /// Returns `true` when any closure `--<node>-model` flag was explicitly supplied.
     pub fn has_overrides(&self) -> bool {
-        self.docket_model.is_some() || self.admit_model.is_some() || self.vet_model.is_some()
+        self.classify_model.is_some()
+            || self.docket_model.is_some()
+            || self.admit_model.is_some()
+            || self.vet_model.is_some()
     }
 }
 
@@ -334,6 +378,15 @@ pub struct AuditNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
+    /// Canonical `<provider>:<model>` override for upstream `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    #[arg(
+        long = "classify-model",
+        value_name = "PROVIDER:MODEL",
+        help_heading = "Model & Reasoning Options",
+        help = "Canonical <provider>:<model> override for upstream classify (fallback env: CANON_CLERK_CLASSIFY_MODEL)"
+    )]
+    pub classify_model: Option<String>,
+
     /// Hidden out-of-closure capture for `--screen-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "screen-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_screen_model: Option<String>,
@@ -360,6 +413,7 @@ impl AuditNodeModelArgs {
             )?;
         }
         let mut map = BTreeMap::new();
+        insert_opt(&mut map, HeuristicNode::Classify, &self.classify_model);
         insert_opt(&mut map, HeuristicNode::Docket, &self.docket_model);
         insert_opt(&mut map, HeuristicNode::Admit, &self.admit_model);
         insert_opt(&mut map, HeuristicNode::Vet, &self.vet_model);
@@ -369,7 +423,8 @@ impl AuditNodeModelArgs {
 
     /// Returns `true` when any closure `--<node>-model` flag was explicitly supplied.
     pub fn has_overrides(&self) -> bool {
-        self.docket_model.is_some()
+        self.classify_model.is_some()
+            || self.docket_model.is_some()
             || self.admit_model.is_some()
             || self.vet_model.is_some()
             || self.audit_model.is_some()

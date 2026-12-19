@@ -129,10 +129,14 @@ pub(super) fn execute_jit_configure_and_docket(
     backend: &ClosureBackend<'_>,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<(Caseload, StageDisposition), CliError> {
+    let mut required_nodes = vec![HeuristicNode::Docket];
+    if crate::classify::needs_pipeline_classification(&caseload) {
+        required_nodes.insert(0, HeuristicNode::Classify);
+    }
     let configure_options = resolve_closure_branch_b_options(
         &args.provider,
         args.models.resolve_node_models()?,
-        ConfigureScope::closure([HeuristicNode::Docket]),
+        ConfigureScope::closure(required_nodes),
         stored_config,
         env,
     )?;
@@ -187,6 +191,18 @@ pub(super) fn execute_jit_configure_and_docket(
             )
         })?,
     };
+
+    let configured = crate::cli::classify::run_lazy_pipeline_classify(
+        configured,
+        &args.classify,
+        env,
+        configure_options.stored_config.as_ref(),
+        timeout,
+        snapshot,
+        backend,
+        active_provider,
+        telemetry,
+    )?;
 
     let enriched = telemetry
         .run_stage(PipelineStage::Docket, |scope| {

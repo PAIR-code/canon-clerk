@@ -71,6 +71,77 @@ struct PrePopulatedFlags {
     vetting: bool,
 }
 
+impl PrePopulatedFlags {
+    fn compute(args: &AuditArgs, caseload: &Caseload) -> Self {
+        let provider_changed = crate::cli::closure::is_provider_changed(
+            args.provider.provider.as_deref(),
+            caseload.config.as_ref(),
+        );
+        let docket =
+            caseload.docket.is_some() && !has_docket_cli_overrides(args) && !provider_changed;
+        let evidence = caseload.evidence.is_some()
+            && !has_admit_cli_overrides(args)
+            && !has_docket_cli_overrides(args)
+            && !provider_changed;
+        let vetting = caseload.vetting.is_some() && evidence && !has_vet_cli_overrides(args);
+        Self {
+            docket,
+            evidence,
+            vetting,
+        }
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Internal helper running lazy classify before docket in audit cascade"
+)]
+fn maybe_classify_before_docket(
+    skip: bool,
+    configured: Caseload,
+    args: &AuditArgs,
+    env: &BTreeMap<String, String>,
+    stored: Option<&StoredConfig>,
+    timeout: std::time::Duration,
+    snapshot: &WorkspaceSnapshot,
+    backend: &ClosureBackend<'_>,
+    provider: &dyn StructuredModelProvider,
+    telemetry: &TelemetrySession<'_>,
+) -> Result<Caseload, CliError> {
+    if skip {
+        Ok(configured)
+    } else {
+        crate::cli::classify::run_lazy_pipeline_classify(
+            configured,
+            &args.classify,
+            env,
+            stored,
+            timeout,
+            snapshot,
+            backend,
+            provider,
+            telemetry,
+        )
+    }
+}
+
+fn required_nodes_with_classify(
+    caseload: &Caseload,
+    docket_pre: bool,
+    evidence_pre: bool,
+    vetting_pre: bool,
+) -> Vec<crate::caseload::HeuristicNode> {
+    let mut nodes = compute_required_nodes(docket_pre, evidence_pre, vetting_pre);
+    if !docket_pre
+        && !evidence_pre
+        && !vetting_pre
+        && crate::classify::needs_pipeline_classification(caseload)
+    {
+        nodes.insert(0, crate::caseload::HeuristicNode::Classify);
+    }
+    nodes
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "Internal stage helper threading CLI args, env, stored config, thresholds, caseload, workspace, backend, and telemetry"
@@ -85,24 +156,12 @@ pub(super) fn execute_jit_configure_docket_admit_and_audit(
     backend: &ClosureBackend<'_>,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<AuditCascadeResult, CliError> {
-    let provider_changed = crate::cli::closure::is_provider_changed(
-        args.provider.provider.as_deref(),
-        caseload.config.as_ref(),
-    );
-    let docket_pre_populated =
-        caseload.docket.is_some() && !has_docket_cli_overrides(args) && !provider_changed;
-    let evidence_pre_populated = caseload.evidence.is_some()
-        && !has_admit_cli_overrides(args)
-        && !has_docket_cli_overrides(args)
-        && !provider_changed;
-    let vetting_pre_populated =
-        caseload.vetting.is_some() && evidence_pre_populated && !has_vet_cli_overrides(args);
-
+    let pre = PrePopulatedFlags::compute(args, &caseload);
     if let Some(short_circuit) = try_pre_populated_short_circuit(
         &caseload,
-        docket_pre_populated,
-        evidence_pre_populated,
-        vetting_pre_populated,
+        pre.docket,
+        pre.evidence,
+        pre.vetting,
         thresholds.audit_threshold,
     ) {
         return Ok(AuditCascadeResult::Completed(short_circuit));
@@ -110,11 +169,8 @@ pub(super) fn execute_jit_configure_docket_admit_and_audit(
 
     materialize_base_workspace_references(&caseload, snapshot, backend)?;
 
-    let required_nodes = compute_required_nodes(
-        docket_pre_populated,
-        evidence_pre_populated,
-        vetting_pre_populated,
-    );
+    let required_nodes =
+        required_nodes_with_classify(&caseload, pre.docket, pre.evidence, pre.vetting);
 
     let configure_options = resolve_closure_branch_b_options(
         &args.provider,
@@ -174,14 +230,23 @@ pub(super) fn execute_jit_configure_docket_admit_and_audit(
         StageDisposition::Executed
     };
 
+    let configured = maybe_classify_before_docket(
+        pre.docket || pre.evidence || pre.vetting,
+        configured,
+        args,
+        env,
+        configure_options.stored_config.as_ref(),
+        docket_opts.timeout,
+        snapshot,
+        backend,
+        active_provider,
+        telemetry,
+    )?;
+
     execute_configured_spine(
         configured,
         configure_disp,
-        PrePopulatedFlags {
-            docket: docket_pre_populated,
-            evidence: evidence_pre_populated,
-            vetting: vetting_pre_populated,
-        },
+        pre,
         (&docket_opts, &admit_opts, &vet_opts, &audit_opts),
         snapshot,
         backend,

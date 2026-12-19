@@ -21,6 +21,7 @@ pub mod apprise;
 pub mod args;
 pub mod audit;
 pub mod canon_args;
+pub mod classify;
 pub(crate) mod closure;
 mod commit_messages;
 pub mod configure;
@@ -60,6 +61,10 @@ pub use args::{
 pub use audit::{
     AuditArgs, AuditFormat, OnMissingCredentials, run_audit, run_audit_live_with_telemetry,
     run_audit_with_snapshot_and_provider, run_audit_with_telemetry,
+};
+pub use classify::{
+    ClassifyArgs, ClassifyFormat, ClassifyNodeModelArgs, ClassifyStageArgs,
+    run_classify_live_with_telemetry, run_classify_with_snapshot_and_provider,
 };
 pub use configure::{
     ConfigureArgs, ConfigureFormat, run_configure, run_configure_with_env,
@@ -199,6 +204,8 @@ pub enum Commands {
     Screen(ScreenArgs),
     /// Prospective statutory notice: determine governing canons for planned design intent and target scope.
     Apprise(AppriseArgs),
+    /// Semantic exhibit classification: score documents against built-in semantic-class genres.
+    Classify(ClassifyArgs),
     /// Macro jurisdiction triage: screen candidate canons to open active cases on the docket.
     Docket(DocketArgs),
     /// Micro evidentiary triage: screen candidate file and metadata exhibits per active case.
@@ -222,6 +229,7 @@ impl Commands {
             | Self::Probe(_)
             | Self::Screen(_)
             | Self::Apprise(_)
+            | Self::Classify(_)
             | Self::Docket(_)
             | Self::Admit(_)
             | Self::Vet(_)
@@ -242,6 +250,7 @@ impl Commands {
             | Self::Probe(_)
             | Self::Screen(_)
             | Self::Apprise(_)
+            | Self::Classify(_)
             | Self::Docket(_)
             | Self::Admit(_)
             | Self::Report(_) => {}
@@ -421,6 +430,9 @@ fn dispatch_subcommand(
         Commands::Apprise(args) => {
             run_apprise_live_with_telemetry(args, stdin, stdout, session)?;
         }
+        Commands::Classify(args) => {
+            run_classify_live_with_telemetry(args, stdin, stdout, session)?;
+        }
         Commands::Docket(args) => {
             run_docket_live_with_telemetry(args, stdin, stdout, session)?;
         }
@@ -519,6 +531,7 @@ mod tests {
                     | Commands::Probe(_)
                     | Commands::Screen(_)
                     | Commands::Apprise(_)
+                    | Commands::Classify(_)
                     | Commands::Docket(_)
                     | Commands::Admit(_)
                     | Commands::Vet(_)

@@ -179,10 +179,31 @@ pub fn execute_admit(
     }
 
     let intake = caseload.intake.as_ref().ok_or(AdmitError::MissingIntake)?;
-    let discovery = caseload
+    let raw_discovery = caseload
         .discovery
         .as_ref()
         .ok_or(AdmitError::MissingDiscovery)?;
+    let effective_discovery = match caseload.classification.as_ref() {
+        Some(classification)
+            if classification.candidate_canons.is_some()
+                || classification.active_exhibits.is_some()
+                || classification.triggers_join.is_some() =>
+        {
+            let mut merged = raw_discovery.clone();
+            if let Some(canons) = &classification.candidate_canons {
+                merged.candidate_canons = canons.clone();
+            }
+            if let Some(exhibits) = &classification.active_exhibits {
+                merged.active_exhibits = exhibits.clone();
+            }
+            if let Some(join) = &classification.triggers_join {
+                merged.triggers_join = join.clone();
+            }
+            std::borrow::Cow::Owned(merged)
+        }
+        _ => std::borrow::Cow::Borrowed(raw_discovery),
+    };
+    let discovery = effective_discovery.as_ref();
 
     if caseload
         .validation

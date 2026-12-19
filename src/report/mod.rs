@@ -144,6 +144,7 @@ mod tests {
             probe: None,
             screening: None,
             apprisal: None,
+            classification: None,
             docket: Some(CaseloadDocket {
                 cases: docket_cases,
                 active_docket: vec!["standard:test/rule-a".to_string()],

@@ -432,6 +432,7 @@ mod tests {
                 vec![
                     HeuristicNode::Screen,
                     HeuristicNode::Apprise,
+                    HeuristicNode::Classify,
                     HeuristicNode::Docket,
                     HeuristicNode::Admit,
                     HeuristicNode::Vet,

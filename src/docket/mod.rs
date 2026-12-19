@@ -222,12 +222,11 @@ pub fn execute_docket(
     }
 
     let _intake = caseload.intake.as_ref().ok_or(DocketError::MissingIntake)?;
-    let discovery = caseload
-        .discovery
-        .as_ref()
+    let effective_candidates = caseload
+        .effective_candidate_canons()
         .ok_or(DocketError::MissingDiscovery)?;
 
-    if discovery.candidate_canons.is_empty() {
+    if effective_candidates.is_empty() {
         return Ok(caseload.with_docket(CaseloadDocket::default().with_threshold(threshold)));
     }
 

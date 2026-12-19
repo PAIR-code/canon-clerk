@@ -56,6 +56,8 @@ pub enum HeuristicNode {
     Screen,
     /// Prospective statutory notice (`apprise`).
     Apprise,
+    /// Lazy amortized semantic exhibit classification (`classify`).
+    Classify,
     /// Macro subject-matter jurisdiction triage (`docket`).
     Docket,
     /// Micro evidentiary relevance triage (`admit`).
@@ -67,10 +69,11 @@ pub enum HeuristicNode {
 }
 
 impl HeuristicNode {
-    /// All six heuristic DAG nodes in canonical stage progression order.
-    pub const ALL: [Self; 6] = [
+    /// All seven heuristic DAG nodes in canonical stage progression order.
+    pub const ALL: [Self; 7] = [
         Self::Screen,
         Self::Apprise,
+        Self::Classify,
         Self::Docket,
         Self::Admit,
         Self::Vet,
@@ -82,6 +85,7 @@ impl HeuristicNode {
         match self {
             Self::Screen => "screen",
             Self::Apprise => "apprise",
+            Self::Classify => "classify",
             Self::Docket => "docket",
             Self::Admit => "admit",
             Self::Vet => "vet",
@@ -94,6 +98,7 @@ impl HeuristicNode {
         match self {
             Self::Screen => "--screen-model",
             Self::Apprise => "--apprise-model",
+            Self::Classify => "--classify-model",
             Self::Docket => "--docket-model",
             Self::Admit => "--admit-model",
             Self::Vet => "--vet-model",
@@ -106,6 +111,7 @@ impl HeuristicNode {
         match self {
             Self::Screen => "CANON_CLERK_SCREEN_MODEL",
             Self::Apprise => "CANON_CLERK_APPRISE_MODEL",
+            Self::Classify => "CANON_CLERK_CLASSIFY_MODEL",
             Self::Docket => "CANON_CLERK_DOCKET_MODEL",
             Self::Admit => "CANON_CLERK_ADMIT_MODEL",
             Self::Vet => "CANON_CLERK_VET_MODEL",
@@ -132,6 +138,7 @@ impl FromStr for HeuristicNode {
         match s.trim().to_ascii_lowercase().as_str() {
             "screen" => Ok(Self::Screen),
             "apprise" => Ok(Self::Apprise),
+            "classify" => Ok(Self::Classify),
             "docket" => Ok(Self::Docket),
             "admit" => Ok(Self::Admit),
             "vet" => Ok(Self::Vet),
@@ -303,6 +310,7 @@ impl Default for CaseloadConfig {
         for node in [
             HeuristicNode::Screen,
             HeuristicNode::Apprise,
+            HeuristicNode::Classify,
             HeuristicNode::Docket,
             HeuristicNode::Admit,
             HeuristicNode::Vet,
@@ -336,7 +344,7 @@ mod tests {
             let default_cfg = CaseloadConfig::default();
             let json = serde_json::to_string(&default_cfg).expect("serialize default config");
             let expected = format!(
-                r#"{{"provider":"{DEFAULT_PROVIDER}","nodes":{{"screen":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"apprise":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"docket":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"admit":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"vet":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"audit":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}}}}}}"#
+                r#"{{"provider":"{DEFAULT_PROVIDER}","nodes":{{"screen":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"apprise":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"classify":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"docket":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"admit":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"vet":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"audit":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}}}}}}"#
             );
             assert_eq!(json, expected);
             assert!(!json.contains("reasoning_budget"));
