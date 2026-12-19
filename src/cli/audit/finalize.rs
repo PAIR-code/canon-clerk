@@ -74,13 +74,7 @@ pub(super) fn try_preflight_short_circuits(
         && let Some(completed) = incoming.take()
     {
         telemetry.finish_pipeline();
-        let wm = AuditWatermarks::pre_populated(
-            thresholds.docket_threshold,
-            thresholds.admit_threshold,
-            thresholds.vet_threshold,
-            thresholds.audit_threshold,
-            completed.vetting.is_some(),
-        );
+        let wm = AuditWatermarks::pre_populated(thresholds, completed.vetting.is_some());
         return Some(finalize_verdict_and_exit_code(
             args, completed, &wm, output_ctx,
         ));

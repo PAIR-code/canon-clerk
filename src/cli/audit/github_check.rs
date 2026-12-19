@@ -368,6 +368,7 @@ pub(super) fn collect_validation_findings(
 mod tests {
     use super::super::AuditFormat;
     use super::super::render::{AuditSummaryLinks, AuditWatermarks, render_audit_output};
+    use super::super::stages::AuditCascadeThresholds;
     use super::*;
     use crate::caseload::{AnnotationLevel, CanonAdjudication};
 
@@ -398,7 +399,15 @@ mod tests {
         #[test]
         fn test_step_summary_guards_pull_request_target_sha_and_resolves_event_head_sha() {
             let caseload = sample_failing_caseload();
-            let wm = AuditWatermarks::pre_populated(0.50, 0.50, 0.80, 0.50, true);
+            let wm = AuditWatermarks::pre_populated(
+                AuditCascadeThresholds {
+                    docket_threshold: 0.50,
+                    admit_threshold: 0.50,
+                    vet_threshold: 0.80,
+                    audit_threshold: 0.50,
+                },
+                true,
+            );
             let args = AuditArgs {
                 format: Some(AuditFormat::Github),
                 ..Default::default()

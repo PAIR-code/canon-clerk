@@ -54,10 +54,7 @@ pub(super) struct AuditWatermarks {
 
 impl AuditWatermarks {
     pub(super) const fn pre_populated(
-        docket_threshold: f64,
-        admit_threshold: f64,
-        vet_threshold: f64,
-        audit_threshold: f64,
+        thresholds: AuditCascadeThresholds,
         vet_was_present: bool,
     ) -> Self {
         Self {
@@ -74,10 +71,10 @@ impl AuditWatermarks {
             },
             audit: StageDisposition::PrePopulated,
             total_workspace_canons: None,
-            docket_threshold,
-            admit_threshold,
-            vet_threshold,
-            audit_threshold,
+            docket_threshold: thresholds.docket_threshold,
+            admit_threshold: thresholds.admit_threshold,
+            vet_threshold: thresholds.vet_threshold,
+            audit_threshold: thresholds.audit_threshold,
         }
     }
 
@@ -466,6 +463,15 @@ mod sort_tests {
         }
     }
 
+    fn sample_thresholds() -> AuditCascadeThresholds {
+        AuditCascadeThresholds {
+            docket_threshold: 0.50,
+            admit_threshold: 0.50,
+            vet_threshold: 0.80,
+            audit_threshold: 0.50,
+        }
+    }
+
     #[test]
     fn test_audit_render_sort_orders_stylish_compact_and_keeps_github_canonical() {
         let fail = |canon: &str, score: f64, file: &str, line: usize| CanonAdjudication {
@@ -490,7 +496,7 @@ mod sort_tests {
             fail("b-severe.canon.md", 0.10, "src/b.rs", 5),
         ]);
         let caseload = Caseload::default().with_verdict(verdict);
-        let wm = AuditWatermarks::pre_populated(0.50, 0.50, 0.80, 0.50, true);
+        let wm = AuditWatermarks::pre_populated(sample_thresholds(), true);
         let env = BTreeMap::new();
 
         let mut stylish = Vec::new();
