@@ -1221,7 +1221,6 @@ mod tests {
                 ">diataxis:explanation</text>",
                 ">diataxis:tutorial</text>",
                 ">doc:rfc</text>",
-                "<ul class=\"score-rider\"><li><code>anomaly</code> &mdash; Synthetic diagnostic notice:",
                 ">insufficient evidence<",
                 ">unverified exception<",
                 ">prima facie compliant<",

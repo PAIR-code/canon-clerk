@@ -69,7 +69,6 @@ pub(super) struct PolarizationSection {
     pub(super) title: &'static str,
     pub(super) description: String,
     pub(super) rows: Vec<PolarizationRow>,
-    pub(super) anomalies: Vec<String>,
 }
 
 pub(super) struct RowSpec {
@@ -106,7 +105,6 @@ pub(super) fn push_section(
             title,
             description,
             rows,
-            anomalies: Vec::new(),
         });
     }
 }
@@ -188,7 +186,6 @@ fn push_classify_section(model: &ReportModel, sections: &mut Vec<PolarizationSec
             "Per-assessed-class semantic exhibit classification (\u{2265} {th:.2} matched; < {th:.2} not matched). Shaded band marks \u{00b1}0.08 borderline scores."
         ),
         rows,
-        anomalies: classification.anomalies.clone(),
     });
 }
 

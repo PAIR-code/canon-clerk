@@ -252,8 +252,7 @@ code,
 .wf-bar:hover {
   opacity: 1;
 }
-.sankey-rider,
-.score-rider {
+.sankey-rider {
   margin: 0;
   padding-left: 18px;
   font-size: 12px;
@@ -262,8 +261,7 @@ code,
   flex-direction: column;
   gap: 2px;
 }
-.sankey-rider code,
-.score-rider code {
+.sankey-rider code {
   color: var(--code-fg);
 }
 .controls {

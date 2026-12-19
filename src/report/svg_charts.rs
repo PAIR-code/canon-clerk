@@ -67,7 +67,6 @@ pub(crate) struct RenderedScoreSection {
     pub(crate) title: &'static str,
     pub(crate) description: String,
     pub(crate) svg: String,
-    pub(crate) anomalies: Vec<String>,
 }
 
 /// Emits one full-width inline `<svg>` strip plot per populated pipeline stage, guaranteed to be
@@ -82,7 +81,6 @@ pub(crate) fn render_score_sections(model: &ReportModel) -> Vec<RenderedScoreSec
                 title: section.title,
                 description: section.description,
                 svg,
-                anomalies: section.anomalies,
             }
         })
         .collect()
@@ -706,7 +704,6 @@ mod tests {
 
             let classify = &sections[0];
             assert!(classify.description.contains("0.65"));
-            assert!(classify.anomalies.is_empty());
 
             // Rows appear in deterministic alphabetical order by semantic-class slug.
             let ordered_labels = [
@@ -799,19 +796,15 @@ mod tests {
         }
 
         #[test]
-        fn test_classify_scores_xml_escaping_and_html_anomalies_rider() {
+        fn test_classify_scores_xml_escaping_and_html_card() {
             let mut model = sample_polarization_model();
-            let mut classification = crate::caseload::CaseloadClassification::standalone(
+            model.classification = Some(crate::caseload::CaseloadClassification::standalone(
                 0.50,
                 BTreeMap::from([(
                     "docs/a&b<1>.md".to_string(),
                     BTreeMap::from([("custom:<tag>&\"x\"".to_string(), 0.72)]),
                 )]),
-            );
-            classification
-                .anomalies
-                .push("truncated <exhibit> & skipped".to_string());
-            model.classification = Some(classification);
+            ));
 
             let html = crate::report::html::render_html(&model);
             assert!(html.contains("<h2>2. Classify Scores</h2>"));
@@ -823,12 +816,7 @@ mod tests {
             assert!(html.contains(
                 "data-tip=\"docs/a&amp;b&lt;1&gt;.md — custom:&lt;tag&gt;&amp;&quot;x&quot; 0.720\""
             ));
-            // Escaped diagnostic anomaly rider
-            assert!(html.contains(
-                "<ul class=\"score-rider\"><li><code>anomaly</code> &mdash; truncated &lt;exhibit&gt; &amp; skipped</li></ul>"
-            ));
             assert!(!html.contains("<tag>"));
-            assert!(!html.contains("<exhibit>"));
         }
     }
 }
