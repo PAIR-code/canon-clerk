@@ -44,6 +44,7 @@ git-workflow
 parser-design
 repo-governance
 security
+semantic-class
 shell-scripts
 testing
 versioning

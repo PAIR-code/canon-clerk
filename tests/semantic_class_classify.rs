@@ -19,7 +19,7 @@ use canon_clerk::caseload::{
 use canon_clerk::classify::{ClassifyOptions, execute_classify};
 use canon_clerk::discover::{DiscoverOptions, WorkspaceSnapshot, execute_discover};
 use canon_clerk::docket::{DocketOptions, execute_docket};
-use canon_clerk::policy::{FileTypeCatalog, PathPolicyEntryError};
+use canon_clerk::policy::{FileTypeCatalog, PathPolicyEntryError, SemanticClassCatalog};
 use canon_clerk::provider::{
     DecisionRequest, DecisionResponse, GenerationRequest, GenerationResponse, ProviderError,
     StructuredModelProvider, TokenUsage,
@@ -434,7 +434,10 @@ mod discovery_and_classification {
         let cls = classified.classification.as_ref().expect("classification");
         assert!(cls.candidate_canons.is_none());
         let file_scores = cls.scores.get("docs/adr-001.md").expect("file scored");
-        assert_eq!(file_scores.len(), 9);
+        assert_eq!(
+            file_scores.len(),
+            SemanticClassCatalog::embedded().slugs().count()
+        );
         assert_eq!(file_scores.get("doc:adr"), Some(&0.95));
     }
 }
