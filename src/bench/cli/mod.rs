@@ -301,11 +301,7 @@ pub fn run_consistency_bench_cli(
     })
     .map_err(map_bench_error)?;
 
-    let bench_opts = ConsistencyBenchOptions {
-        stage: resolved.stage,
-        trials: resolved.trials,
-        configs: specs,
-    };
+    let bench_opts = build_bench_options(&resolved, specs, caseload.config.as_ref());
 
     let has_candidates = caseload
         .discovery
@@ -386,11 +382,7 @@ pub fn run_consistency_bench_hermetic(
     })
     .map_err(map_bench_error)?;
 
-    let bench_opts = ConsistencyBenchOptions {
-        stage: resolved.stage,
-        trials: resolved.trials,
-        configs: specs,
-    };
+    let bench_opts = build_bench_options(&resolved, specs, caseload.config.as_ref());
 
     run_prepared_bench_and_emit(
         cli,
@@ -402,6 +394,29 @@ pub fn run_consistency_bench_hermetic(
         deps.clock,
         streams,
     )
+}
+
+fn build_bench_options(
+    resolved: &ResolvedCliParams,
+    configs: Vec<crate::bench::ConsistencyConfigSpec>,
+    config: Option<&crate::caseload::CaseloadConfig>,
+) -> ConsistencyBenchOptions {
+    let stage_node = config.and_then(|c| c.node(resolved.stage.heuristic_node()));
+    let audit_node = config.and_then(|c| c.node(crate::caseload::HeuristicNode::Audit));
+    ConsistencyBenchOptions {
+        stage: resolved.stage,
+        trials: resolved.trials,
+        configs,
+        stage_model: stage_node.map(|n| n.model.clone()),
+        audit_thinking_level: audit_node.and_then(|n| n.thinking_level),
+        audit_reasoning_budget: audit_node.and_then(|n| n.reasoning_budget),
+        docket_model: config
+            .and_then(|c| c.model_for(crate::caseload::HeuristicNode::Docket))
+            .map(ToString::to_string),
+        admit_model: config
+            .and_then(|c| c.model_for(crate::caseload::HeuristicNode::Admit))
+            .map(ToString::to_string),
+    }
 }
 
 #[allow(
