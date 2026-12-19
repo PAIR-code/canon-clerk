@@ -165,32 +165,33 @@ pub(super) fn execute_jit_configure_and_docket(
     };
     let docket_model = cfg_snapshot
         .model_for(HeuristicNode::Docket)
-        .unwrap_or_default();
+        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
     let timeout_ms = args.transport.resolve_timeout_ms_for_model(
         env,
         configure_options.stored_config.as_ref(),
         docket_model,
     )?;
     let docket_opts = DocketOptions {
+        model: docket_model.to_string(),
         threshold,
         timeout_ms,
         max_canons_per_call,
         max_concurrent_calls,
     };
+    let active_provider: &dyn crate::provider::StructuredModelProvider = match backend {
+        ClosureBackend::Hermetic { provider, .. } => *provider,
+        ClosureBackend::LiveDisk { .. } => live_provider.as_ref().ok_or_else(|| {
+            CliError::usage(
+                "Cannot execute `docket` screening without a resolved live provider.\n  \
+                 Hint: Run `canon-clerk configure` first or invoke `canon-clerk docket` directly to resolve configuration JIT.",
+            )
+        })?,
+    };
 
     let enriched = telemetry
-        .run_stage(PipelineStage::Docket, |scope| match backend {
-            ClosureBackend::Hermetic { provider, .. } => {
-                let instrumented = scope.instrument_provider(*provider);
-                execute_docket(&docket_opts, configured, snapshot, &instrumented)
-            }
-            ClosureBackend::LiveDisk { .. } => {
-                let active = live_provider
-                    .as_ref()
-                    .ok_or(crate::docket::DocketError::MissingConfig)?;
-                let instrumented = scope.instrument_provider(active);
-                execute_docket(&docket_opts, configured, snapshot, &instrumented)
-            }
+        .run_stage(PipelineStage::Docket, |scope| {
+            let instrumented = scope.instrument_provider(active_provider);
+            execute_docket(&docket_opts, configured, snapshot, &instrumented)
         })
         .map_err(|err| CliError::usage(err.to_string()))?;
 

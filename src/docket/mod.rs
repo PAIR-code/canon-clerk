@@ -19,7 +19,7 @@ mod prompt;
 
 use crate::caseload::{
     Caseload, CaseloadDocket, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, HeuristicNode,
+    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL,
     normalize_colorability_score,
 };
 use crate::configure::is_discriminative_model;
@@ -45,6 +45,8 @@ pub const ENV_DOCKET_CONCURRENCY: &str = "CANON_CLERK_DOCKET_CONCURRENCY";
 /// Domain input parameters for executing the `docket` pipeline stage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DocketOptions {
+    /// Resolved discriminative `<provider>:<model>` specifier for `docket` (defaults to [`DEFAULT_GOOGLE_DISCRIMINATOR_MODEL`]).
+    pub model: String,
     /// Subject-matter jurisdiction score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_DOCKET_THRESHOLD`]).
     pub threshold: f64,
     /// Per-request timeout ceiling in milliseconds (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`]).
@@ -58,6 +60,7 @@ pub struct DocketOptions {
 impl Default for DocketOptions {
     fn default() -> Self {
         Self {
+            model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
             threshold: DEFAULT_DOCKET_THRESHOLD,
             timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
             max_canons_per_call: None,
@@ -81,8 +84,6 @@ pub enum DocketError {
     MissingDiscovery,
     /// Upstream `.validation` recorded one or more candidate canon lint errors.
     ValidationFailed,
-    /// Prerequisite `.config` namespace is missing when non-empty candidate canons require model screening.
-    MissingConfig,
     /// A generative model was configured on `docket` instead of a discriminative `Noul` model.
     UnsupportedGenerativeModel { specifier: String },
     /// A candidate canon listed in `.discovery.candidate_canons` is absent from the workspace snapshot.
@@ -154,11 +155,6 @@ impl fmt::Display for DocketError {
                 f,
                 "Cannot execute `docket` because one or more candidate canons failed static validation.\n  \
                  Hint: Run `canon-clerk validate` to inspect and repair malformed candidate canons."
-            ),
-            Self::MissingConfig => write!(
-                f,
-                "Cannot execute `docket` screening without a resolved `.config` namespace on the Caseload.\n  \
-                 Hint: Run `canon-clerk configure` first or invoke `canon-clerk docket` directly to resolve configuration JIT."
             ),
             Self::UnsupportedGenerativeModel { specifier } => write!(
                 f,
@@ -242,14 +238,9 @@ pub fn execute_docket(
         return Err(DocketError::ValidationFailed);
     }
 
-    let node_cfg = caseload
-        .config
-        .as_ref()
-        .and_then(|c| c.node(HeuristicNode::Docket))
-        .ok_or(DocketError::MissingConfig)?;
-    if !is_discriminative_model(&node_cfg.model) {
+    if !is_discriminative_model(&options.model) {
         return Err(DocketError::UnsupportedGenerativeModel {
-            specifier: node_cfg.model.clone(),
+            specifier: options.model.clone(),
         });
     }
 
@@ -273,9 +264,9 @@ mod tests {
     use super::*;
     use crate::canon::ParseCanonOptions;
     use crate::caseload::{
-        ActiveExhibits, CaseloadConfig, CaseloadDiscovery, CaseloadIntake, CaseloadValidation,
-        ColorabilityStatus, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
-        FileArtifact, FileChangeStatus, LinkedIssueContext,
+        ActiveExhibits, CaseloadDiscovery, CaseloadIntake, CaseloadValidation, ColorabilityStatus,
+        DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL, FileArtifact,
+        FileChangeStatus, LinkedIssueContext,
     };
     use crate::provider::{
         DecisionRequest, DecisionResponse, GenerationRequest, GenerationResponse, TokenUsage,
@@ -414,10 +405,6 @@ mod tests {
                 has_errors: false,
                 results: BTreeMap::new(),
             })
-            .with_config(
-                CaseloadConfig::default()
-                    .with_node_model(HeuristicNode::Docket, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-            )
     }
 
     #[test]
@@ -490,22 +477,18 @@ mod tests {
             DocketError::ValidationFailed
         );
 
-        let mut no_cfg =
+        let gen_cfg =
             sample_filing_caseload(vec![".canons/cli/cli-flags-kebab-case.md".to_string()]);
-        no_cfg.config = None;
-        assert_eq!(
-            execute_docket(&DocketOptions::default(), no_cfg, &ws, &provider).unwrap_err(),
-            DocketError::MissingConfig
-        );
-
-        let mut gen_cfg =
-            sample_filing_caseload(vec![".canons/cli/cli-flags-kebab-case.md".to_string()]);
-        gen_cfg.config = Some(
-            CaseloadConfig::default()
-                .with_node_model(HeuristicNode::Docket, DEFAULT_GOOGLE_GENERATOR_MODEL),
-        );
-        let gen_err = execute_docket(&DocketOptions::default(), gen_cfg, &ws, &provider)
-            .expect_err("generator model on docket must be rejected");
+        let gen_err = execute_docket(
+            &DocketOptions {
+                model: DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
+                ..DocketOptions::default()
+            },
+            gen_cfg,
+            &ws,
+            &provider,
+        )
+        .expect_err("generator model on docket must be rejected");
         assert!(matches!(
             gen_err,
             DocketError::UnsupportedGenerativeModel { .. }

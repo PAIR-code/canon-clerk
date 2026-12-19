@@ -19,7 +19,7 @@ use super::{
     DEFAULT_DOCKET_MAX_CONCURRENT_CALLS, DocketError, DocketOptions, format_canon_batch_label,
 };
 use crate::caseload::{
-    CanonDocketAssessment, Caseload, CaseloadDocket, ColorabilityStatus, HeuristicNode,
+    CanonDocketAssessment, Caseload, CaseloadDocket, ColorabilityStatus,
     normalize_colorability_score,
 };
 use crate::concurrency::execute_bounded_stage_work;
@@ -53,12 +53,7 @@ pub(super) fn execute_docket_decisions(
         .discovery
         .as_ref()
         .ok_or(DocketError::MissingDiscovery)?;
-    let docket_model = caseload
-        .config
-        .as_ref()
-        .and_then(|c| c.model_for(HeuristicNode::Docket))
-        .ok_or(DocketError::MissingConfig)?
-        .to_string();
+    let docket_model = options.model.clone();
 
     let budget = DecisionBudgetProfile::for_model(&docket_model);
     let shared_state =
@@ -212,8 +207,8 @@ mod tests {
     use super::*;
     use crate::canon::ParseCanonOptions;
     use crate::caseload::{
-        CaseloadConfig, CaseloadDiscovery, CaseloadIntake, CaseloadValidation,
-        DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode,
+        CaseloadDiscovery, CaseloadIntake, CaseloadValidation, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
+        DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode,
     };
     use crate::docket::execute_docket;
     use crate::provider::{GenerationRequest, GenerationResponse, TokenUsage};
@@ -281,17 +276,21 @@ mod tests {
                 candidate_canons: vec![drop_ref.to_string(), keep_ref.to_string()],
                 ..CaseloadDiscovery::default()
             })
-            .with_validation(CaseloadValidation::default())
-            .with_config(
-                CaseloadConfig::default()
-                    .with_node_model(HeuristicNode::Docket, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL),
-            );
+            .with_validation(CaseloadValidation::default());
         let provider = StubDecisionProvider {
             scores: BTreeMap::from([(keep_ref.to_string(), 0.92), (drop_ref.to_string(), 0.04)]),
         };
 
-        let out = execute_docket(&DocketOptions::default(), caseload, &ws, &provider)
-            .expect("docket decision screening");
+        let out = execute_docket(
+            &DocketOptions {
+                model: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
+                ..DocketOptions::default()
+            },
+            caseload,
+            &ws,
+            &provider,
+        )
+        .expect("docket decision screening");
         let docket = out.docket.expect("docket populated");
         assert_eq!(docket.active_docket, vec![keep_ref.to_string()]);
         assert_eq!(

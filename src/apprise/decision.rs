@@ -18,7 +18,7 @@ use super::{AppriseError, AppriseOptions, DEFAULT_APPRISE_MAX_CONCURRENT_CALLS};
 use crate::canon::Canon;
 use crate::caseload::{
     ApprisalStatus, CanonApprisalAssessment, Caseload, CaseloadApprisal, CaseloadDiscovery,
-    CaseloadIntake, HeuristicNode, normalize_unit_score,
+    CaseloadIntake, normalize_unit_score,
 };
 use crate::concurrency::execute_bounded_stage_work;
 use crate::discover::WorkspaceSnapshot;
@@ -129,12 +129,7 @@ pub(super) fn execute_apprise_decisions(
         .discovery
         .as_ref()
         .ok_or(AppriseError::MissingDiscovery)?;
-    let apprise_model = caseload
-        .config
-        .as_ref()
-        .and_then(|c| c.model_for(HeuristicNode::Apprise))
-        .ok_or(AppriseError::MissingConfig)?
-        .to_string();
+    let apprise_model = options.model.clone();
 
     let shared_state = build_apprise_intent_prefix(intake, discovery);
     let mut rendered_items = Vec::with_capacity(discovery.candidate_canons.len());
@@ -313,7 +308,7 @@ mod tests {
     use crate::apprise::execute_apprise;
     use crate::canon::ParseCanonOptions;
     use crate::caseload::{
-        CaseloadConfig, CaseloadDiscovery, CaseloadIntake, CaseloadValidation,
+        CaseloadDiscovery, CaseloadIntake, CaseloadValidation,
         DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode,
     };
     use crate::provider::{GenerationRequest, GenerationResponse, TokenUsage};
@@ -377,14 +372,13 @@ mod tests {
                 candidate_canons: vec![app_ref.to_string(), dis_ref.to_string()],
                 ..CaseloadDiscovery::default()
             })
-            .with_validation(CaseloadValidation::default())
-            .with_config(
-                CaseloadConfig::default()
-                    .with_node_model(HeuristicNode::Apprise, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL),
-            );
+            .with_validation(CaseloadValidation::default());
 
         let out = execute_apprise(
-            &AppriseOptions::default(),
+            &AppriseOptions {
+                model: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
+                ..AppriseOptions::default()
+            },
             caseload,
             &ws,
             &StubAppriseDecisions,
@@ -417,8 +411,7 @@ mod tests {
                 candidate_canons: vec![app_ref.to_string(), dis_ref.to_string()],
                 ..CaseloadDiscovery::default()
             })
-            .with_validation(CaseloadValidation::default())
-            .with_config(CaseloadConfig::default());
+            .with_validation(CaseloadValidation::default());
         let gemini_out = execute_apprise(
             &AppriseOptions {
                 max_canons_per_call: None,

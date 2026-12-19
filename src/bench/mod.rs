@@ -102,12 +102,19 @@ pub fn execute_consistency_bench_observed(
     ) && base_caseload.docket.is_none()
         && !(needs_upstream_evidence && base_caseload.evidence.is_some())
     {
-        let docket_opts = DocketOptions::default();
+        let docket_opts = DocketOptions {
+            model: resolved_model_for_stage(BenchmarkStage::Docket, &base_caseload),
+            ..DocketOptions::default()
+        };
         base_caseload = execute_docket(&docket_opts, base_caseload, workspace, provider)
             .map_err(ConsistencyBenchError::Docket)?;
     }
     if needs_upstream_evidence && base_caseload.evidence.is_none() {
-        base_caseload = execute_admit(&AdmitOptions::default(), base_caseload, workspace, provider)
+        let admit_opts = AdmitOptions {
+            model: resolved_model_for_stage(BenchmarkStage::Admit, &base_caseload),
+            ..AdmitOptions::default()
+        };
+        base_caseload = execute_admit(&admit_opts, base_caseload, workspace, provider)
             .map_err(ConsistencyBenchError::Admit)?;
     }
 
@@ -212,9 +219,11 @@ fn execute_single_trial(
     let sink = RecordingTelemetrySink::new();
     let session = TelemetrySession::new(&sink, clock);
 
+    let stage_model = resolved_model_for_stage(stage, base_caseload);
     let enriched = match stage {
         BenchmarkStage::Apprise => {
             let opts = AppriseOptions {
+                model: stage_model,
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_canons_per_call: spec.max_canons_per_call,
@@ -229,6 +238,7 @@ fn execute_single_trial(
         }
         BenchmarkStage::Docket => {
             let opts = DocketOptions {
+                model: stage_model,
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_canons_per_call: spec.max_canons_per_call,
@@ -243,6 +253,7 @@ fn execute_single_trial(
         }
         BenchmarkStage::Admit => {
             let opts = AdmitOptions {
+                model: stage_model,
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_concurrent_calls: spec.max_concurrent_calls,
@@ -257,6 +268,7 @@ fn execute_single_trial(
         }
         BenchmarkStage::Vet => {
             let opts = VetOptions {
+                model: stage_model,
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_concurrent_calls: spec.max_concurrent_calls,
@@ -270,7 +282,14 @@ fn execute_single_trial(
                 .map_err(ConsistencyBenchError::Vet)?
         }
         BenchmarkStage::Audit => {
+            let audit_node = base_caseload
+                .config
+                .as_ref()
+                .and_then(|c| c.node(HeuristicNode::Audit));
             let opts = AuditOptions {
+                model: stage_model,
+                thinking_level: audit_node.and_then(|n| n.thinking_level),
+                reasoning_budget: audit_node.and_then(|n| n.reasoning_budget),
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_concurrent_calls: spec.max_concurrent_calls,

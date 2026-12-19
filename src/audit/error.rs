@@ -37,8 +37,6 @@ pub enum AuditError {
     ValidationFailed,
     /// Direct prerequisite `.evidence` namespace is missing from the incoming `Caseload`.
     MissingEvidence,
-    /// Prerequisite `.config` namespace is missing when active cases require trial adjudication.
-    MissingConfig,
     /// Configured `audit` node model is a discriminative classifier incapable of structured decrees or line annotations.
     DiscriminativeAuditUnsupported { specifier: String },
     /// An active canon listed in `.evidence.active_cases` is absent from the workspace snapshot.
@@ -109,11 +107,6 @@ impl fmt::Display for AuditError {
                 f,
                 "Substantive adjudication (`audit`) requires a resolved `.evidence` namespace from `admit`.\n  \
                  Hint: Run `canon-clerk admit` first or invoke `canon-clerk audit` directly to execute screening upstream."
-            ),
-            Self::MissingConfig => write!(
-                f,
-                "Cannot execute `audit` trials without a resolved `.config` namespace on the Caseload.\n  \
-                 Hint: Run `canon-clerk configure` first or invoke `canon-clerk audit` directly to resolve configuration JIT."
             ),
             Self::DiscriminativeAuditUnsupported { specifier } => write!(
                 f,

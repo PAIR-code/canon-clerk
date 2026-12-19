@@ -236,12 +236,13 @@ pub(super) fn execute_jit_configure_docket_and_admit(
     };
     let docket_model = cfg_snapshot
         .model_for(HeuristicNode::Docket)
-        .unwrap_or_default();
+        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
     let admit_model = cfg_snapshot
         .model_for(HeuristicNode::Admit)
-        .unwrap_or_default();
+        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
     let stored_ref = configure_options.stored_config.as_ref();
     let docket_opts = DocketOptions {
+        model: docket_model.to_string(),
         threshold: thresholds.docket_threshold,
         timeout_ms: args
             .transport
@@ -250,6 +251,7 @@ pub(super) fn execute_jit_configure_docket_and_admit(
         max_concurrent_calls: docket_concurrency,
     };
     let admit_opts = AdmitOptions {
+        model: admit_model.to_string(),
         threshold: thresholds.admit_threshold,
         timeout_ms: args
             .transport

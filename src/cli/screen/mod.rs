@@ -348,38 +348,31 @@ fn run_screen_configure_and_stage(
     let cfg_snapshot = configured.config.clone().unwrap_or_default();
     let screen_model = cfg_snapshot
         .model_for(HeuristicNode::Screen)
-        .unwrap_or_default();
+        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
     let timeout_ms = args.transport.resolve_timeout_ms_for_model(
         env,
         configure_options.stored_config.as_ref(),
         screen_model,
     )?;
     let screen_opts = ScreenOptions {
+        model: screen_model.to_string(),
         threshold,
         timeout: std::time::Duration::from_millis(timeout_ms),
     };
-    let live_provider = match backend {
-        ScreenBackend::Hermetic { .. } => None,
-        ScreenBackend::LiveDisk { .. } => Some(build_live_model_provider(
-            &configure_options,
-            &cfg_snapshot,
-            retry_policy,
-        )?),
+    let live_instance;
+    let active_provider: &dyn StructuredModelProvider = match backend {
+        ScreenBackend::Hermetic { provider, .. } => *provider,
+        ScreenBackend::LiveDisk { .. } => {
+            live_instance =
+                build_live_model_provider(&configure_options, &cfg_snapshot, retry_policy)?;
+            &live_instance
+        }
     };
 
     let final_caseload = telemetry
-        .run_stage(PipelineStage::Screen, |scope| match backend {
-            ScreenBackend::Hermetic { provider, .. } => {
-                let instrumented = scope.instrument_provider(*provider);
-                execute_screen(&screen_opts, configured, &instrumented)
-            }
-            ScreenBackend::LiveDisk { .. } => {
-                let active = live_provider
-                    .as_ref()
-                    .ok_or(crate::screen::ScreenError::MissingConfig)?;
-                let instrumented = scope.instrument_provider(active);
-                execute_screen(&screen_opts, configured, &instrumented)
-            }
+        .run_stage(PipelineStage::Screen, |scope| {
+            let instrumented = scope.instrument_provider(active_provider);
+            execute_screen(&screen_opts, configured, &instrumented)
         })
         .map_err(map_screen_error)?;
 

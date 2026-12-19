@@ -19,7 +19,10 @@ use super::guards::resolve_audit_concurrency;
 use super::stages::AuditCascadeThresholds;
 use crate::admit::AdmitOptions;
 use crate::audit::{AuditOptions, DEFAULT_AUDIT_TIMEOUT_MS};
-use crate::caseload::{CaseloadConfig, HeuristicNode};
+use crate::caseload::{
+    CaseloadConfig, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
+    HeuristicNode,
+};
 use crate::cli::CliError;
 use crate::cli::admit::guards::resolve_admit_concurrency;
 use crate::cli::docket::guards::{resolve_docket_batch_size, resolve_docket_concurrency};
@@ -47,8 +50,9 @@ impl ResolvedStageOptions {
     ) -> DocketOptions {
         let docket_model = cfg_snapshot
             .model_for(HeuristicNode::Docket)
-            .unwrap_or_default();
+            .unwrap_or(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
         DocketOptions {
+            model: docket_model.to_string(),
             threshold: docket_threshold,
             timeout_ms: explicit_timeout_ms
                 .unwrap_or_else(|| default_timeout_ms_for_model(docket_model)),
@@ -64,8 +68,9 @@ impl ResolvedStageOptions {
     ) -> AdmitOptions {
         let admit_model = cfg_snapshot
             .model_for(HeuristicNode::Admit)
-            .unwrap_or_default();
+            .unwrap_or(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
         AdmitOptions {
+            model: admit_model.to_string(),
             timeout_ms: explicit_timeout_ms
                 .unwrap_or_else(|| default_timeout_ms_for_model(admit_model)),
             ..self.admit_opts.clone()
@@ -79,8 +84,9 @@ impl ResolvedStageOptions {
     ) -> VetOptions {
         let vet_model = cfg_snapshot
             .model_for(HeuristicNode::Vet)
-            .unwrap_or_default();
+            .unwrap_or(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
         VetOptions {
+            model: vet_model.to_string(),
             timeout_ms: explicit_timeout_ms
                 .unwrap_or_else(|| default_timeout_ms_for_model(vet_model)),
             ..self.vet_opts.clone()
@@ -92,10 +98,14 @@ impl ResolvedStageOptions {
         cfg_snapshot: &CaseloadConfig,
         explicit_timeout_ms: Option<u64>,
     ) -> AuditOptions {
-        let audit_model = cfg_snapshot
-            .model_for(HeuristicNode::Audit)
-            .unwrap_or_default();
+        let audit_node = cfg_snapshot.node(HeuristicNode::Audit);
+        let audit_model = audit_node
+            .map(|n| n.model.as_str())
+            .unwrap_or(DEFAULT_GOOGLE_GENERATOR_MODEL);
         AuditOptions {
+            model: audit_model.to_string(),
+            thinking_level: audit_node.and_then(|n| n.thinking_level),
+            reasoning_budget: audit_node.and_then(|n| n.reasoning_budget),
             timeout_ms: explicit_timeout_ms
                 .unwrap_or_else(|| default_timeout_ms_for_model(audit_model)),
             ..self.audit_opts.clone()
@@ -137,6 +147,7 @@ pub(super) fn build_stage_options(
             timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
             max_concurrent_calls: resolve_admit_concurrency(args.admit_concurrency, env, stored)?,
             diff_head_lines,
+            ..AdmitOptions::default()
         },
         vet_opts: VetOptions {
             threshold: thresholds.vet_threshold,
@@ -150,6 +161,7 @@ pub(super) fn build_stage_options(
             timeout_ms: DEFAULT_AUDIT_TIMEOUT_MS,
             max_concurrent_calls: resolve_audit_concurrency(args.audit_concurrency, env, stored)?,
             diff_head_lines,
+            ..AuditOptions::default()
         },
     })
 }

@@ -21,7 +21,7 @@ mod exhibits;
 use crate::caseload::{
     Caseload, CaseloadEvidence, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
     DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, ExhibitAssessment,
-    HeuristicNode, normalize_admissibility_score,
+    normalize_admissibility_score,
 };
 use crate::configure::is_discriminative_model;
 use crate::discover::WorkspaceSnapshot;
@@ -46,6 +46,8 @@ pub const ENV_ADMIT_CONCURRENCY: &str = "CANON_CLERK_ADMIT_CONCURRENCY";
 /// Domain input parameters for executing the `admit` pipeline stage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AdmitOptions {
+    /// Resolved discriminative `<provider>:<model>` specifier for `admit` (defaults to [`DEFAULT_GOOGLE_DISCRIMINATOR_MODEL`]).
+    pub model: String,
     /// Evidentiary admissibility score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_ADMIT_THRESHOLD`]).
     pub threshold: f64,
     /// Per-request timeout ceiling in milliseconds (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`]).
@@ -59,6 +61,7 @@ pub struct AdmitOptions {
 impl Default for AdmitOptions {
     fn default() -> Self {
         Self {
+            model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
             threshold: DEFAULT_ADMIT_THRESHOLD,
             timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
             max_concurrent_calls: None,
@@ -82,8 +85,6 @@ pub enum AdmitError {
     ValidationFailed,
     /// Direct prerequisite `.docket` namespace is missing from the incoming `Caseload`.
     MissingDocket,
-    /// Prerequisite `.config` namespace is missing when active cases require model screening.
-    MissingConfig,
     /// A generative model was configured on `admit` instead of a discriminative `Noul` model.
     UnsupportedGenerativeModel { specifier: String },
     /// An active canon listed in `.docket.active_docket` is absent from the workspace snapshot.
@@ -127,11 +128,6 @@ impl fmt::Display for AdmitError {
                 f,
                 "Micro evidentiary triage (`admit`) requires a resolved `.docket` namespace.\n  \
                  Hint: Run `canon-clerk docket` first or invoke `canon-clerk admit` directly to execute macro triage upstream."
-            ),
-            Self::MissingConfig => write!(
-                f,
-                "Cannot execute `admit` screening without a resolved `.config` namespace on the Caseload.\n  \
-                 Hint: Run `canon-clerk configure` first or invoke `canon-clerk admit` directly to resolve configuration JIT."
             ),
             Self::UnsupportedGenerativeModel { specifier } => write!(
                 f,
@@ -225,14 +221,9 @@ pub fn execute_admit(
         ));
     }
 
-    let node_cfg = caseload
-        .config
-        .as_ref()
-        .and_then(|c| c.node(HeuristicNode::Admit))
-        .ok_or(AdmitError::MissingConfig)?;
-    if !is_discriminative_model(&node_cfg.model) {
+    if !is_discriminative_model(&options.model) {
         return Err(AdmitError::UnsupportedGenerativeModel {
-            specifier: node_cfg.model.clone(),
+            specifier: options.model.clone(),
         });
     }
 
@@ -252,8 +243,8 @@ mod tests {
     use super::*;
     use crate::canon::ParseCanonOptions;
     use crate::caseload::{
-        ActiveExhibits, AdmissibilityStatus, CanonDocketAssessment, CaseloadConfig,
-        CaseloadDiscovery, CaseloadDocket, CaseloadIntake, CaseloadValidation, ColorabilityStatus,
+        ActiveExhibits, AdmissibilityStatus, CanonDocketAssessment, CaseloadDiscovery,
+        CaseloadDocket, CaseloadIntake, CaseloadValidation, ColorabilityStatus,
         DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL, DiscoveryMode,
         FileArtifact, FileChangeStatus, LinkedIssueContext,
     };
@@ -439,10 +430,6 @@ mod tests {
                 ..CaseloadDiscovery::default()
             })
             .with_validation(CaseloadValidation::default())
-            .with_config(
-                CaseloadConfig::default()
-                    .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
-            )
             .with_docket(CaseloadDocket::from_cases(cases))
     }
 
@@ -509,13 +496,17 @@ mod tests {
             AdmitError::MissingDocket
         );
 
-        let mut gen_cfg = sample_docketed_caseload(vec![".canons/cli/cli-flags-kebab-case.md"]);
-        gen_cfg.config = Some(
-            CaseloadConfig::default()
-                .with_node_model(HeuristicNode::Admit, DEFAULT_GOOGLE_GENERATOR_MODEL),
-        );
-        let gen_err = execute_admit(&AdmitOptions::default(), gen_cfg, &ws, &provider)
-            .expect_err("generator model on admit must be rejected");
+        let gen_cfg = sample_docketed_caseload(vec![".canons/cli/cli-flags-kebab-case.md"]);
+        let gen_err = execute_admit(
+            &AdmitOptions {
+                model: DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
+                ..AdmitOptions::default()
+            },
+            gen_cfg,
+            &ws,
+            &provider,
+        )
+        .expect_err("generator model on admit must be rejected");
         assert!(matches!(
             gen_err,
             AdmitError::UnsupportedGenerativeModel { .. }

@@ -39,8 +39,8 @@ pub(crate) use slice_pack::{
 pub(crate) use slices::{build_shared_case_header, partition_and_render_file_exhibits};
 
 use crate::caseload::{
-    CanonAdjudication, Caseload, CaseloadVerdict, HeuristicNode, ResolvedNodeConfig, VerdictStatus,
-    normalize_compliance_score,
+    CanonAdjudication, Caseload, CaseloadVerdict, DEFAULT_AUDIT_THINKING_LEVEL,
+    DEFAULT_GOOGLE_GENERATOR_MODEL, ThinkingLevel, VerdictStatus, normalize_compliance_score,
 };
 use crate::concurrency::execute_bounded_stage_work;
 use crate::configure::is_discriminative_model;
@@ -71,6 +71,12 @@ pub const ENV_AUDIT_CONCURRENCY: &str = "CANON_CLERK_AUDIT_CONCURRENCY";
 /// Domain input parameters for executing the `audit` pipeline stage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AuditOptions {
+    /// Resolved generative `<provider>:<model>` specifier for `audit` trials (defaults to [`DEFAULT_GOOGLE_GENERATOR_MODEL`]).
+    pub model: String,
+    /// Optional qualitative reasoning effort tier for `audit` trials (`None` falls back to [`DEFAULT_AUDIT_THINKING_LEVEL`] unless `reasoning_budget` is set).
+    pub thinking_level: Option<ThinkingLevel>,
+    /// Optional reasoning token ceiling for `audit` trials.
+    pub reasoning_budget: Option<u32>,
     /// Substantive compliance score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_AUDIT_THRESHOLD`]).
     pub threshold: f64,
     /// Per-request timeout ceiling in milliseconds (defaults to [`DEFAULT_AUDIT_TIMEOUT_MS`]).
@@ -81,9 +87,24 @@ pub struct AuditOptions {
     pub diff_head_lines: usize,
 }
 
+impl AuditOptions {
+    /// Returns effective `(thinking_level, reasoning_budget)` for generative `audit` trials,
+    /// defaulting to [`DEFAULT_AUDIT_THINKING_LEVEL`] (`"low"`) when unset.
+    pub const fn effective_thinking(&self) -> (Option<ThinkingLevel>, Option<u32>) {
+        match (self.thinking_level, self.reasoning_budget) {
+            (Some(level), _) => (Some(level), None),
+            (None, Some(budget)) => (None, Some(budget)),
+            (None, None) => (Some(DEFAULT_AUDIT_THINKING_LEVEL), None),
+        }
+    }
+}
+
 impl Default for AuditOptions {
     fn default() -> Self {
         Self {
+            model: DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
+            thinking_level: None,
+            reasoning_budget: None,
             threshold: DEFAULT_AUDIT_THRESHOLD,
             timeout_ms: DEFAULT_AUDIT_TIMEOUT_MS,
             max_concurrent_calls: None,
@@ -243,27 +264,14 @@ pub fn execute_audit(
         ));
     }
 
-    let node_cfg = caseload
-        .config
-        .as_ref()
-        .and_then(|c| c.node(HeuristicNode::Audit))
-        .ok_or(AuditError::MissingConfig)?;
-    if is_discriminative_model(&node_cfg.model) {
+    if is_discriminative_model(&options.model) {
         return Err(AuditError::DiscriminativeAuditUnsupported {
-            specifier: node_cfg.model.clone(),
+            specifier: options.model.clone(),
         });
     }
 
-    let audit_model = node_cfg.model.clone();
-    let (prepared_calls, case_slice_counts) = prepare_all_trial_calls(
-        active_trials,
-        node_cfg,
-        options.timeout_ms,
-        options.diff_head_lines,
-        intake,
-        discovery,
-        workspace,
-    );
+    let (prepared_calls, case_slice_counts) =
+        prepare_all_trial_calls(active_trials, options, intake, discovery, workspace);
 
     let concurrency_limit = options
         .max_concurrent_calls
@@ -272,7 +280,7 @@ pub fn execute_audit(
         &prepared_calls,
         concurrency_limit,
         threshold,
-        &audit_model,
+        &options.model,
         provider,
     )?;
 
@@ -300,16 +308,13 @@ type ActiveTrialEntry<'a> = (
 
 fn prepare_all_trial_calls(
     active_trials: Vec<ActiveTrialEntry<'_>>,
-    node_cfg: &ResolvedNodeConfig,
-    timeout_ms: u64,
-    diff_head_lines: usize,
+    options: &AuditOptions,
     intake: &crate::caseload::CaseloadIntake,
     discovery: &crate::caseload::CaseloadDiscovery,
     workspace: &WorkspaceSnapshot,
 ) -> (Vec<PreparedTrialCall>, Vec<(String, usize)>) {
     let response_schema = build_audit_schema();
-    let (effective_thinking_level, effective_reasoning_budget) =
-        node_cfg.effective_audit_thinking();
+    let (effective_thinking_level, effective_reasoning_budget) = options.effective_thinking();
     let mut prepared_calls = Vec::with_capacity(active_trials.len());
     let mut case_slice_counts = Vec::with_capacity(active_trials.len());
 
@@ -324,7 +329,7 @@ fn prepare_all_trial_calls(
             discovery,
             workspace,
             MAX_AUDIT_TRIAL_CHARS,
-            DiffHeadBudget(diff_head_lines),
+            DiffHeadBudget(options.diff_head_lines),
         );
         let slice_count = slices.len();
         for (idx, slice) in slices.into_iter().enumerate() {
@@ -335,13 +340,13 @@ fn prepare_all_trial_calls(
                 canon_ref.clone()
             };
             let request = GenerationRequest {
-                model_specifier: node_cfg.model.clone(),
+                model_specifier: options.model.clone(),
                 system_instruction: AUDIT_SYSTEM_INSTRUCTION.to_string(),
                 user_prompt: slice.user_prompt,
                 response_schema: response_schema.clone(),
                 thinking_level: effective_thinking_level,
                 reasoning_budget: effective_reasoning_budget,
-                timeout_ms,
+                timeout_ms: options.timeout_ms,
                 call_label: Some(call_label),
             };
             prepared_calls.push(PreparedTrialCall {
@@ -403,11 +408,10 @@ mod tests {
     use super::*;
     use crate::canon::ParseCanonOptions;
     use crate::caseload::{
-        AdmissibilityStatus, AnnotationLevel, CanonDocketAssessment, CaseloadConfig,
-        CaseloadDiscovery, CaseloadDocket, CaseloadEvidence, CaseloadIntake, CaseloadValidation,
-        ColorabilityStatus, DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL,
-        DiscoveryMode, ExhibitAssessment, FileArtifact, FileChangeStatus, ThinkingLevel,
-        VerdictStatus,
+        AdmissibilityStatus, AnnotationLevel, CanonDocketAssessment, CaseloadDiscovery,
+        CaseloadDocket, CaseloadEvidence, CaseloadIntake, CaseloadValidation, ColorabilityStatus,
+        DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode,
+        ExhibitAssessment, FileArtifact, FileChangeStatus, ThinkingLevel, VerdictStatus,
     };
     use crate::provider::{GenerationResponse, ProviderError, TokenUsage};
     use serde_json::{Value, json};
@@ -600,10 +604,6 @@ mod tests {
                 ..CaseloadDiscovery::default()
             })
             .with_validation(CaseloadValidation::default())
-            .with_config(CaseloadConfig::default().with_node(
-                HeuristicNode::Audit,
-                ResolvedNodeConfig::with_thinking(DEFAULT_GOOGLE_GENERATOR_MODEL, None, Some(4096)),
-            ))
             .with_docket(CaseloadDocket::from_cases(docket_cases))
             .with_evidence(CaseloadEvidence::from_exhibits(exhibits))
     }
@@ -724,6 +724,7 @@ mod tests {
             let provider = RoutingAuditProvider::new(two_violation_routes());
             let _ = execute_audit(
                 &AuditOptions {
+                    reasoning_budget: Some(4096),
                     max_concurrent_calls: Some(2),
                     ..AuditOptions::default()
                 },
@@ -1168,18 +1169,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(
-                    CaseloadConfig::default()
-                        .with_node_model(HeuristicNode::Vet, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL)
-                        .with_node(
-                            HeuristicNode::Audit,
-                            ResolvedNodeConfig::with_thinking(
-                                DEFAULT_GOOGLE_GENERATOR_MODEL,
-                                None,
-                                Some(2048),
-                            ),
-                        ),
-                )
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
@@ -1234,8 +1223,16 @@ mod tests {
                 }),
             };
 
-            let after_vet =
-                execute_vet(&VetOptions::default(), caseload, &ws, &provider).expect("vet");
+            let after_vet = execute_vet(
+                &VetOptions {
+                    model: DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL.to_string(),
+                    ..VetOptions::default()
+                },
+                caseload,
+                &ws,
+                &provider,
+            )
+            .expect("vet");
             let contested_exhibits = after_vet.vetting.as_ref().unwrap().cases[canon_ref]
                 .contested_exhibits
                 .clone();
@@ -1435,10 +1432,9 @@ mod tests {
 
             assert_eq!(DEFAULT_AUDIT_TIMEOUT_MS, 60_000);
             let canon_ref = ".canons/readme/broad-cli-rule.md";
-            let (ws, fixture_caseload) = large_multi_module_fixture(canon_ref, 6);
-            let caseload = fixture_caseload.with_config(CaseloadConfig::default());
+            let (ws, caseload) = large_multi_module_fixture(canon_ref, 6);
 
-            // Default CaseloadConfig (no thinking_level or reasoning_budget) injects LOW thinking.
+            // Default AuditOptions (no thinking_level or reasoning_budget) injects LOW thinking.
             let capture_provider = DualStageMockProvider {
                 vet_violation_marker: String::new(),
                 audit_requests: Mutex::new(Vec::new()),
@@ -1557,7 +1553,6 @@ mod tests {
                     ..CaseloadDiscovery::default()
                 })
                 .with_validation(CaseloadValidation::default())
-                .with_config(CaseloadConfig::default())
                 .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
                     canon_ref.to_string(),
                     CanonDocketAssessment {
