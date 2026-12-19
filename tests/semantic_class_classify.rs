@@ -365,15 +365,34 @@ mod discovery_and_classification {
                 .contains_key(".canons/docs/human-only.canon.md")
         );
 
-        // Report projects .classification into JSON, HTML, and Markdown.
-        let report_model = build_report_model(&docketed, None);
+        assert_classify_report(&docketed);
+    }
+
+    fn assert_classify_report(docketed: &canon_clerk::caseload::Caseload) {
+        // Report projects .classification into JSON, HTML Sankey, and Markdown sieve.
+        let report_model = build_report_model(docketed, None);
         assert!(report_model.classification.is_some());
+        assert_eq!(
+            (
+                report_model.funnel.classify_forwarded,
+                report_model.funnel.classify_pruned,
+            ),
+            (Some(1), Some(1))
+        );
         let html = render_html(&report_model);
-        assert!(html.contains("Semantic Exhibit Classification"));
-        assert!(html.contains("audience:ai"));
+        for needle in [">classify</text>", ">forwarded<", ">pruned<", "Pruned (1)"] {
+            assert!(html.contains(needle), "HTML missing {needle}");
+        }
+        assert!(!html.contains("Semantic Exhibit Classification"));
         let md = render_markdown(&report_model);
-        assert!(md.contains("Semantic Exhibit Classification"));
-        assert!(md.contains("audience:ai"));
+        for needle in [
+            "| `discover` | `classify` | `docket` |",
+            "CL[\"classify<br/>1 forwarded\"]",
+            "CP[\"Pruned<br/>semantic-class\"]",
+        ] {
+            assert!(md.contains(needle), "Markdown missing {needle}");
+        }
+        assert!(!md.contains("Semantic Exhibit Classification"));
     }
 
     #[test]

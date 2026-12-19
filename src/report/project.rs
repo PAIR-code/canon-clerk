@@ -62,6 +62,11 @@ pub fn build_report_model(
         .unwrap_or_default();
 
     let candidate_ids = collect_canon_ids(caseload);
+    let classify_survivors: Option<BTreeSet<&str>> = caseload
+        .classification
+        .as_ref()
+        .and_then(|c| c.candidate_canons.as_ref())
+        .map(|list| list.iter().map(String::as_str).collect());
     let mut exhibit_set = BTreeSet::new();
     if let Some(disc) = &caseload.discovery {
         for f in &disc.target_files {
@@ -80,15 +85,21 @@ pub fn build_report_model(
         corpus_count,
         untriggered,
         candidates: candidate_ids.len(),
+        classify_forwarded: classify_survivors.as_ref().map(|_| 0),
+        classify_pruned: classify_survivors.as_ref().map(|_| 0),
         ..FunnelCounts::default()
     };
 
     let thresholds = StageThresholds::from_caseload(caseload);
 
     for id in candidate_ids {
+        let classify_pruned = classify_survivors
+            .as_ref()
+            .is_some_and(|survivors| !survivors.contains(id.as_str()));
         let lc = project_canon(
             &id,
             caseload,
+            classify_pruned,
             &adjudications,
             &audit_calls,
             &mut exhibit_set,
@@ -129,6 +140,11 @@ fn collect_canon_ids(caseload: &Caseload) -> Vec<String> {
     if let Some(disc) = &caseload.discovery {
         ids.extend(disc.candidate_canons.iter().cloned());
     }
+    if let Some(cls) = &caseload.classification
+        && let Some(cands) = &cls.candidate_canons
+    {
+        ids.extend(cands.iter().cloned());
+    }
     if let Some(dock) = &caseload.docket {
         ids.extend(dock.cases.keys().cloned());
     }
@@ -141,6 +157,7 @@ fn collect_canon_ids(caseload: &Caseload) -> Vec<String> {
 fn project_canon(
     id: &str,
     caseload: &Caseload,
+    classify_pruned: bool,
     adjudications: &BTreeMap<&str, &CanonAdjudication>,
     audit_calls: &BTreeMap<String, (u64, u64)>,
     exhibit_set: &mut BTreeSet<String>,
@@ -213,7 +230,14 @@ fn project_canon(
         .flatten();
     let annotations = adj.map(|a| a.annotations.clone()).unwrap_or_default();
 
-    let fate = derive_fate(caseload, docketed, &exhibits, vetted, audit_status);
+    let fate = derive_fate(
+        caseload,
+        classify_pruned,
+        docketed,
+        &exhibits,
+        vetted,
+        audit_status,
+    );
     let (audit_latency_ms, audit_total_tokens) = audit_calls
         .get(id)
         .map(|&(ms, tok)| (Some(ms), Some(tok)))
@@ -245,6 +269,7 @@ fn project_canon(
 
 fn derive_fate(
     caseload: &Caseload,
+    classify_pruned: bool,
     docketed: bool,
     exhibits: &[ExhibitEntry],
     vetted: Option<bool>,
@@ -265,6 +290,9 @@ fn derive_fate(
     if caseload.evidence.is_some() && docketed && !exhibits.iter().any(|e| e.admitted) {
         return CanonFate::AdmitExcluded;
     }
+    if classify_pruned && !docketed {
+        return CanonFate::ClassifyPruned;
+    }
     if caseload.docket.is_some() && !docketed {
         return CanonFate::DocketDismissed;
     }
@@ -272,6 +300,16 @@ fn derive_fate(
 }
 
 fn accumulate_funnel(lc: &CanonLifecycle, thresholds: &StageThresholds, funnel: &mut FunnelCounts) {
+    if let (Some(fwd), Some(pruned)) = (
+        funnel.classify_forwarded.as_mut(),
+        funnel.classify_pruned.as_mut(),
+    ) {
+        if lc.fate == CanonFate::ClassifyPruned {
+            *pruned += 1;
+        } else {
+            *fwd += 1;
+        }
+    }
     if lc.docketed {
         funnel.docketed += 1;
     } else if lc.docket_score.is_some() {

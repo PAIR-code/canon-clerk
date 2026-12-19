@@ -16,10 +16,53 @@
     }
   },
   "discovery": {
-    "corpus_count": 38,
+    "corpus_count": 40,
     "target_files": [
       "src/fixture.rs"
     ],
+    "candidate_canons": [
+      "fixture/classify-pruned-01.canon.md",
+      "fixture/classify-pruned-02.canon.md",
+      "fixture/admit-excluded-01.canon.md",
+      "fixture/admit-excluded-02.canon.md",
+      "fixture/admit-excluded-03.canon.md",
+      "fixture/docket-dismissed-01.canon.md",
+      "fixture/docket-dismissed-02.canon.md",
+      "fixture/docket-dismissed-03.canon.md",
+      "fixture/vet-tt-p0-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p1-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e1-snone.canon.md"
+    ]
+  },
+  "classification": {
+    "threshold": 0.5,
+    "scores": {
+      "src/fixture.rs": {
+        "diataxis:tutorial": 0.08,
+        "doc:rfc": 0.04
+      }
+    },
     "candidate_canons": [
       "fixture/admit-excluded-01.canon.md",
       "fixture/admit-excluded-02.canon.md",

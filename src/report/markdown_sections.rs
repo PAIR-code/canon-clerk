@@ -57,29 +57,46 @@ pub(super) fn write_kpi_table(out: &mut String, model: &ReportModel) {
         Some(ut) if ut > 0 => format!("**{}** candidates (*{ut}* un-triggered)", f.candidates),
         _ => format!("**{}** candidates", f.candidates),
     };
-    let _ = writeln!(
-        out,
-        "| `discover` | `docket` | `admit` | `vet` | `audit` |\n\
-         | :---: | :---: | :---: | :---: | :---: |\n\
-         | {discover_cell} | **{}** active (*{}* dismissed) | **{}** cases · **{}** exhibits | **{}** vetted · **{}** contested | **{}** pass · **{}** fail |\n",
-        f.docketed,
-        f.dismissed,
-        f.admitted_cases,
-        f.admitted_exhibits,
-        f.vetted,
-        f.contested,
-        f.audit_passed,
-        f.audit_failed
-    );
+    if let (Some(fwd), Some(pruned)) = (f.classify_forwarded, f.classify_pruned) {
+        let classify_cell = if pruned > 0 {
+            format!("**{fwd}** forwarded (*{pruned}* pruned)")
+        } else {
+            format!("**{fwd}** forwarded")
+        };
+        let _ = writeln!(
+            out,
+            "| `discover` | `classify` | `docket` | `admit` | `vet` | `audit` |\n\
+             | :---: | :---: | :---: | :---: | :---: | :---: |\n\
+             | {discover_cell} | {classify_cell} | **{}** active (*{}* dismissed) | **{}** cases · **{}** exhibits | **{}** vetted · **{}** contested | **{}** pass · **{}** fail |\n",
+            f.docketed,
+            f.dismissed,
+            f.admitted_cases,
+            f.admitted_exhibits,
+            f.vetted,
+            f.contested,
+            f.audit_passed,
+            f.audit_failed
+        );
+    } else {
+        let _ = writeln!(
+            out,
+            "| `discover` | `docket` | `admit` | `vet` | `audit` |\n\
+             | :---: | :---: | :---: | :---: | :---: |\n\
+             | {discover_cell} | **{}** active (*{}* dismissed) | **{}** cases · **{}** exhibits | **{}** vetted · **{}** contested | **{}** pass · **{}** fail |\n",
+            f.docketed,
+            f.dismissed,
+            f.admitted_cases,
+            f.admitted_exhibits,
+            f.vetted,
+            f.contested,
+            f.audit_passed,
+            f.audit_failed
+        );
+    }
 }
 
-pub(super) fn write_sieve_mermaid(out: &mut String, model: &ReportModel) {
+fn write_sieve_mermaid_leading(out: &mut String, model: &ReportModel) -> &'static str {
     let f = &model.funnel;
-    let has_corpus = f.corpus_count.is_some_and(|c| c > 0);
-    if f.candidates == 0 && !has_corpus {
-        return;
-    }
-    let _ = writeln!(out, "## 1. The Caseload Sieve\n\n```mermaid\nflowchart LR");
     if let Some(corpus) = f.corpus_count.filter(|&c| c > 0) {
         let _ = writeln!(out, "    C[\"corpus<br/>{corpus} canons\"]");
         if f.candidates > 0 {
@@ -101,18 +118,42 @@ pub(super) fn write_sieve_mermaid(out: &mut String, model: &ReportModel) {
     } else {
         let _ = writeln!(out, "    D[\"discover<br/>{} candidates\"]", f.candidates);
     }
+    if let (Some(fwd), Some(pruned)) = (f.classify_forwarded, f.classify_pruned) {
+        if fwd > 0 {
+            let _ = writeln!(out, "    D -->|{fwd}| CL[\"classify<br/>{fwd} forwarded\"]");
+        }
+        if pruned > 0 {
+            let _ = writeln!(
+                out,
+                "    D -.->|{pruned}| CP[\"Pruned<br/>semantic-class\"]"
+            );
+        }
+        "CL"
+    } else {
+        "D"
+    }
+}
+
+pub(super) fn write_sieve_mermaid(out: &mut String, model: &ReportModel) {
+    let f = &model.funnel;
+    let has_corpus = f.corpus_count.is_some_and(|c| c > 0);
+    if f.candidates == 0 && !has_corpus {
+        return;
+    }
+    let _ = writeln!(out, "## 1. The Caseload Sieve\n\n```mermaid\nflowchart LR");
+    let docket_src = write_sieve_mermaid_leading(out, model);
     if f.docketed > 0 {
         let _ = writeln!(
             out,
-            "    D -->|{}| DK[\"docket<br/>{} active\"]",
+            "    {docket_src} -->|{}| DK[\"docket<br/>{} active\"]",
             f.docketed, f.docketed
         );
     }
     if f.dismissed > 0 {
         let _ = writeln!(
             out,
-            "    D -.->|{}| DM[\"Dismissed<br/><0.50\"]",
-            f.dismissed
+            "    {docket_src} -.->|{}| DM[\"Dismissed<br/><{:.2}\"]",
+            f.dismissed, model.thresholds.docket
         );
     }
     if f.admitted_cases > 0 {
@@ -372,6 +413,7 @@ pub(super) fn write_docket_table(out: &mut String, model: &ReportModel) {
             CanonFate::Vetted => "vetted".to_string(),
             CanonFate::AdmitExcluded => "0 exhibits".to_string(),
             CanonFate::DocketDismissed => "dismissed".to_string(),
+            CanonFate::ClassifyPruned => "classify pruned".to_string(),
             CanonFate::Pending => "pending".to_string(),
         };
         let _ = writeln!(

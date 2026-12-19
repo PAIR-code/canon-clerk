@@ -29,7 +29,12 @@ pub(crate) fn write_matrix_card(out: &mut String, model: &ReportModel) {
     let docketed_n = model
         .canons
         .iter()
-        .filter(|c| c.fate != CanonFate::DocketDismissed)
+        .filter(|c| {
+            !matches!(
+                c.fate,
+                CanonFate::DocketDismissed | CanonFate::ClassifyPruned
+            )
+        })
         .count();
     let active_n = model
         .canons
@@ -56,6 +61,16 @@ pub(crate) fn write_matrix_card(out: &mut String, model: &ReportModel) {
         .iter()
         .filter(|c| c.fate == CanonFate::DocketDismissed)
         .count();
+    let pruned_n = model
+        .canons
+        .iter()
+        .filter(|c| c.fate == CanonFate::ClassifyPruned)
+        .count();
+    let pruned_btn = if pruned_n > 0 {
+        format!("<button class=\"pill-btn\" data-filter=\"pruned\">Pruned ({pruned_n})</button>")
+    } else {
+        String::new()
+    };
 
     let _ = write!(
         out,
@@ -71,6 +86,7 @@ pub(crate) fn write_matrix_card(out: &mut String, model: &ReportModel) {
          <button class=\"pill-btn\" data-filter=\"contested\">Contested ({contested_n})</button>\
          <button class=\"pill-btn\" data-filter=\"fail\">Failed ({fail_n})</button>\
          <button class=\"pill-btn\" data-filter=\"dismissed\">Dismissed ({dismissed_n})</button>\
+         {pruned_btn}\
          </div></div><div class=\"tbl-wrap\">"
     );
 
@@ -220,7 +236,10 @@ fn write_grid_matrix(out: &mut String, model: &ReportModel) {
         "<th class=\"num mono\">vet</th><th class=\"num\">Outcome</th></tr></thead><tbody>",
     );
     for c in &model.canons {
-        if c.fate == CanonFate::DocketDismissed {
+        if matches!(
+            c.fate,
+            CanonFate::DocketDismissed | CanonFate::ClassifyPruned
+        ) {
             continue;
         }
         let ex_map: BTreeMap<&str, _> = c
@@ -336,6 +355,9 @@ pub(super) fn fate_badge_html(c: &CanonLifecycle, thresholds: &StageThresholds) 
         }
         CanonFate::DocketDismissed => {
             "<span class=\"badge badge-muted mono\">dismissed</span>".to_string()
+        }
+        CanonFate::ClassifyPruned => {
+            "<span class=\"badge badge-muted mono\">classify pruned</span>".to_string()
         }
         CanonFate::Pending => "<span class=\"badge badge-muted mono\">pending</span>".to_string(),
     }

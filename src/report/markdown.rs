@@ -58,38 +58,6 @@ pub fn render_markdown_with_options(
     opts: &MarkdownRenderOptions<'_>,
 ) -> String {
     let mut out = render_summary_section(model, opts.report_url, opts.max_chars);
-    if let Some(classification) = model
-        .classification
-        .as_ref()
-        .filter(|c| !c.scores.is_empty())
-    {
-        let _ = writeln!(
-            out,
-            "\n### Semantic Exhibit Classification (threshold {:.2})\n",
-            classification.threshold
-        );
-        out.push_str("| Exhibit | Matched Classes | Scores |\n| :--- | :--- | :--- |\n");
-        for (exhibit, scores) in &classification.scores {
-            let mut matched = Vec::new();
-            let mut all_scores = Vec::new();
-            for (slug, score) in scores {
-                all_scores.push(format!("`{slug}`={score:.2}"));
-                if *score >= classification.threshold {
-                    matched.push(format!("`{slug}` ({score:.2})"));
-                }
-            }
-            let matched_str = if matched.is_empty() {
-                "—".to_string()
-            } else {
-                matched.join(", ")
-            };
-            let _ = writeln!(
-                out,
-                "| `{exhibit}` | {matched_str} | {} |",
-                all_scores.join(", ")
-            );
-        }
-    }
     let remaining = opts
         .max_chars
         .map(|limit| limit.saturating_sub(char_len(&out)));

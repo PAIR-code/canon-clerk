@@ -52,7 +52,6 @@ pub fn render_html(model: &ReportModel) -> String {
     write_sankey_card(&mut out, model);
     let next_section = write_score_cards(&mut out, model, 2);
     write_telemetry_charts(&mut out, model, next_section);
-    write_classification_card(&mut out, model);
     write_matrix_card(&mut out, model);
     write_trials_card(&mut out, model);
 
@@ -61,46 +60,6 @@ pub fn render_html(model: &ReportModel) -> String {
         "</div>\n<div id=\"svg-tip\" class=\"svg-tip\"></div>\n<script>{REPORT_JS}</script>\n</body>\n</html>\n"
     );
     out
-}
-
-fn write_classification_card(out: &mut String, model: &ReportModel) {
-    let Some(classification) = model
-        .classification
-        .as_ref()
-        .filter(|c| !c.scores.is_empty())
-    else {
-        return;
-    };
-    let _ = write!(
-        out,
-        "<section class=\"card\"><div class=\"card-hdr\"><h2>Semantic Exhibit Classification</h2>\
-         <span class=\"badge mono\">threshold {:.2}</span></div>\
-         <table class=\"matrix\"><thead><tr><th>Exhibit</th><th>Matched Classes</th><th>Scores</th></tr></thead><tbody>",
-        classification.threshold
-    );
-    for (exhibit, scores) in &classification.scores {
-        let mut matched = Vec::new();
-        let mut all_scores = Vec::new();
-        for (slug, score) in scores {
-            all_scores.push(format!("{slug}={score:.2}"));
-            if *score >= classification.threshold {
-                matched.push(format!("{slug} ({score:.2})"));
-            }
-        }
-        let matched_text = if matched.is_empty() {
-            "—".to_string()
-        } else {
-            matched.join(", ")
-        };
-        let _ = write!(
-            out,
-            "<tr><td class=\"mono\">{}</td><td class=\"mono\">{}</td><td class=\"mono\">{}</td></tr>",
-            escape_xml(exhibit),
-            escape_xml(&matched_text),
-            escape_xml(&all_scores.join(", "))
-        );
-    }
-    out.push_str("</tbody></table></section>\n");
 }
 
 fn write_header(out: &mut String, model: &ReportModel) {
@@ -177,10 +136,21 @@ fn write_failing_canons_callout(out: &mut String, model: &ReportModel) {
 
 fn write_sankey_card(out: &mut String, model: &ReportModel) {
     let sankey = render_sankey(model);
-    let subtitle = if model.funnel.corpus_count.is_some_and(|c| c > 0) {
-        "Canon corpus flowing through <code>discover</code>, <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>."
-    } else {
-        "Candidate canons flowing through <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>."
+    let has_corpus = model.funnel.corpus_count.is_some_and(|c| c > 0);
+    let has_classify = model.funnel.classify_forwarded.is_some();
+    let subtitle = match (has_corpus, has_classify) {
+        (true, true) => {
+            "Canon corpus flowing through <code>discover</code>, <code>classify</code>, <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>."
+        }
+        (true, false) => {
+            "Canon corpus flowing through <code>discover</code>, <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>."
+        }
+        (false, true) => {
+            "Candidate canons flowing through <code>classify</code>, <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>."
+        }
+        (false, false) => {
+            "Candidate canons flowing through <code>docket</code>, <code>admit</code>, <code>vet</code>, and <code>audit</code>."
+        }
     };
     let _ = write!(
         out,
