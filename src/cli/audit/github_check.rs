@@ -23,40 +23,22 @@ use crate::github::{
     GithubBypassMatch, GithubCheckTarget, GithubChecksClient, extract_pr_head_sha_from_event_json,
 };
 use crate::report::{
-    MarkdownRenderOptions, MarkdownRepoContext, build_report_model, render_check_run_markdown,
-    render_markdown_with_options,
+    DEFAULT_GITHUB_BASE_REF, DEFAULT_GITHUB_SERVER_URL, MarkdownRenderOptions, MarkdownRepoContext,
+    build_report_model, render_check_run_markdown, render_markdown_with_options,
 };
 use crate::telemetry::TelemetryEvent;
+use reqwest::Url;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct OwnedMarkdownRepoContext {
-    pub server_url: String,
-    pub repository: String,
-    pub base_ref: String,
-    pub head_sha: Option<String>,
-}
-
-impl OwnedMarkdownRepoContext {
-    pub(super) fn as_ref(&self) -> MarkdownRepoContext<'_> {
-        MarkdownRepoContext {
-            server_url: &self.server_url,
-            repository: &self.repository,
-            base_ref: &self.base_ref,
-            head_sha: self.head_sha.as_deref(),
-        }
-    }
-}
-
 pub(super) fn resolve_markdown_repo_context(
     args: &AuditArgs,
     github_target: Option<&GithubCheckTarget>,
     env: &BTreeMap<String, String>,
-) -> Option<OwnedMarkdownRepoContext> {
+) -> Option<MarkdownRepoContext> {
     let env_non_empty = |key: &str| {
         env.get(key)
             .map(|v| v.trim())
@@ -67,19 +49,22 @@ pub(super) fn resolve_markdown_repo_context(
     let repository = github_target
         .map(|t| format!("{}/{}", t.owner, t.repo))
         .or_else(|| env_non_empty("GITHUB_REPOSITORY"))?;
-    let server_url =
-        env_non_empty("GITHUB_SERVER_URL").unwrap_or_else(|| "https://github.com".to_string());
-    let base_ref = env_non_empty("GITHUB_BASE_REF").unwrap_or_else(|| "main".to_string());
+    let server_raw =
+        env_non_empty("GITHUB_SERVER_URL").unwrap_or_else(|| DEFAULT_GITHUB_SERVER_URL.to_string());
+    let server_url = Url::parse(&server_raw).ok()?;
+    let base_ref =
+        env_non_empty("GITHUB_BASE_REF").unwrap_or_else(|| DEFAULT_GITHUB_BASE_REF.to_string());
 
-    let head_sha = github_target
-        .map(|t| t.head_sha.trim())
+    let head_sha = args
+        .github_check
+        .github_head_sha
+        .as_deref()
+        .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .or_else(|| {
-            args.github_check
-                .github_head_sha
-                .as_deref()
-                .map(str::trim)
+            github_target
+                .map(|t| t.head_sha.trim())
                 .filter(|s| !s.is_empty())
                 .map(str::to_string)
         })
@@ -100,7 +85,7 @@ pub(super) fn resolve_markdown_repo_context(
             }
         });
 
-    Some(OwnedMarkdownRepoContext {
+    Some(MarkdownRepoContext {
         server_url,
         repository,
         base_ref,
@@ -113,7 +98,7 @@ pub(super) fn append_github_step_summary(
     caseload: &Caseload,
     telemetry_events: Option<&[TelemetryEvent]>,
     report_url: Option<&str>,
-    repo_context: Option<MarkdownRepoContext<'_>>,
+    repo_context: Option<&MarkdownRepoContext>,
 ) -> std::io::Result<()> {
     if let Some(parent) = summary_path.parent()
         && !parent.as_os_str().is_empty()
@@ -138,7 +123,7 @@ pub(super) fn write_github_markdown_summary(
     caseload: &Caseload,
     telemetry_events: Option<&[TelemetryEvent]>,
     report_url: Option<&str>,
-    repo_context: Option<MarkdownRepoContext<'_>>,
+    repo_context: Option<&MarkdownRepoContext>,
     out: &mut dyn Write,
 ) -> std::io::Result<()> {
     let model = build_report_model(caseload, telemetry_events);
@@ -183,7 +168,7 @@ pub(super) fn publish_github_check_if_enabled(
         caseload,
         telemetry_events,
         report_url,
-        repo_ctx.as_ref().map(OwnedMarkdownRepoContext::as_ref),
+        repo_ctx.as_ref(),
     );
     publish_check_run_report(args, target, &report)
 }
@@ -280,7 +265,7 @@ pub(super) fn build_audit_check_run_report(
     caseload: &Caseload,
     telemetry_events: Option<&[TelemetryEvent]>,
     report_url: Option<&str>,
-    repo_context: Option<MarkdownRepoContext<'_>>,
+    repo_context: Option<&MarkdownRepoContext>,
 ) -> CheckRunReport {
     let model = build_report_model(caseload, telemetry_events);
     let md = render_check_run_markdown(
@@ -381,49 +366,110 @@ pub(super) fn collect_validation_findings(
 
 #[cfg(test)]
 mod tests {
+    use super::super::AuditFormat;
+    use super::super::render::{AuditSummaryLinks, AuditWatermarks, render_audit_output};
     use super::*;
+    use crate::caseload::{AnnotationLevel, CanonAdjudication};
 
-    #[test]
-    fn test_resolve_markdown_repo_context_guards_pull_request_target_head_sha() {
-        let args = AuditArgs::default();
-        let mut env = BTreeMap::new();
-        env.insert(
-            "GITHUB_SERVER_URL".to_string(),
-            "https://github.com".to_string(),
-        );
-        env.insert(
-            "GITHUB_REPOSITORY".to_string(),
-            "PAIR-code/canon-clerk".to_string(),
-        );
-        env.insert("GITHUB_BASE_REF".to_string(), "main".to_string());
-        env.insert(
-            "GITHUB_EVENT_NAME".to_string(),
-            "pull_request_target".to_string(),
-        );
-        env.insert("GITHUB_SHA".to_string(), "base-main-sha".to_string());
+    mod step_summary_repo_links {
+        use super::*;
 
-        let ctx = resolve_markdown_repo_context(&args, None, &env).expect("repo context");
-        assert_eq!(ctx.repository, "PAIR-code/canon-clerk");
-        assert_eq!(ctx.base_ref, "main");
-        assert_eq!(ctx.head_sha, None);
+        fn sample_failing_caseload() -> Caseload {
+            let verdict = CaseloadVerdict::from_adjudications(vec![CanonAdjudication {
+                canon_path: ".canons/repo/custom.canon.md".to_string(),
+                compliance_summary: "Violation found.".to_string(),
+                compliance_score: 0.10,
+                status: VerdictStatus::Fail,
+                remediation: None,
+                annotations: vec![CodeAnnotation {
+                    path: "src/lib.rs".to_string(),
+                    start_line: 12,
+                    end_line: 14,
+                    start_column: None,
+                    end_column: None,
+                    annotation_level: AnnotationLevel::Failure,
+                    message: "Fix line range".to_string(),
+                    title: None,
+                }],
+            }]);
+            Caseload::default().with_verdict(verdict)
+        }
 
-        let dir = tempfile::tempdir().expect("tempdir");
-        let event_path = dir.path().join("event.json");
-        fs::write(
-            &event_path,
-            r#"{"pull_request":{"head":{"sha":"pr-head-456"}}}"#,
-        )
-        .expect("write event");
-        env.insert(
-            "GITHUB_EVENT_PATH".to_string(),
-            event_path.display().to_string(),
-        );
-        let pr_ctx = resolve_markdown_repo_context(&args, None, &env).expect("repo context");
-        assert_eq!(pr_ctx.head_sha.as_deref(), Some("pr-head-456"));
+        #[test]
+        fn test_step_summary_guards_pull_request_target_sha_and_resolves_event_head_sha() {
+            let caseload = sample_failing_caseload();
+            let wm = AuditWatermarks::pre_populated(0.50, 0.50, 0.80, 0.50, true);
+            let args = AuditArgs {
+                format: Some(AuditFormat::Github),
+                ..Default::default()
+            };
+            let dir = tempfile::tempdir().expect("tempdir");
 
-        env.remove("GITHUB_EVENT_PATH");
-        env.insert("GITHUB_EVENT_NAME".to_string(), "push".to_string());
-        let push_ctx = resolve_markdown_repo_context(&args, None, &env).expect("repo context");
-        assert_eq!(push_ctx.head_sha.as_deref(), Some("base-main-sha"));
+            let mut env = BTreeMap::new();
+            env.insert(
+                "GITHUB_REPOSITORY".to_string(),
+                "PAIR-code/canon-clerk".to_string(),
+            );
+            env.insert(
+                "GITHUB_EVENT_NAME".to_string(),
+                "pull_request_target".to_string(),
+            );
+            env.insert("GITHUB_SHA".to_string(), "base-main-sha".to_string());
+
+            // Without event JSON, pull_request_target links the local canon on main
+            // but keeps annotations unlinked instead of pointing at base GITHUB_SHA.
+            let summary_no_event = dir.path().join("summary-no-event.md");
+            env.insert(
+                "GITHUB_STEP_SUMMARY".to_string(),
+                summary_no_event.display().to_string(),
+            );
+            render_audit_output(
+                &args,
+                &caseload,
+                &wm,
+                None,
+                AuditSummaryLinks::default(),
+                &env,
+                &mut Vec::new(),
+            )
+            .expect("render without event");
+            let md_no_event = fs::read_to_string(&summary_no_event).expect("read summary");
+            assert!(md_no_event.contains(
+                "**Canon:** [`.canons/repo/custom.canon.md`](https://github.com/PAIR-code/canon-clerk/blob/main/.canons/repo/custom.canon.md)"
+            ));
+            assert!(md_no_event.contains("**`src/lib.rs:L12-L14`** (`failure`)"));
+            assert!(!md_no_event.contains("base-main-sha"));
+
+            // With GITHUB_EVENT_PATH containing pull_request.head.sha, deep-links to PR head.
+            let event_path = dir.path().join("event.json");
+            fs::write(
+                &event_path,
+                r#"{"pull_request":{"head":{"sha":"pr-head-456"}}}"#,
+            )
+            .expect("write event");
+            let summary_with_event = dir.path().join("summary-with-event.md");
+            env.insert(
+                "GITHUB_EVENT_PATH".to_string(),
+                event_path.display().to_string(),
+            );
+            env.insert(
+                "GITHUB_STEP_SUMMARY".to_string(),
+                summary_with_event.display().to_string(),
+            );
+            render_audit_output(
+                &args,
+                &caseload,
+                &wm,
+                None,
+                AuditSummaryLinks::default(),
+                &env,
+                &mut Vec::new(),
+            )
+            .expect("render with event");
+            let md_with_event = fs::read_to_string(&summary_with_event).expect("read summary");
+            assert!(md_with_event.contains(
+                "**[`src/lib.rs:L12-L14`](https://github.com/PAIR-code/canon-clerk/blob/pr-head-456/src/lib.rs#L12-L14)**"
+            ));
+        }
     }
 }

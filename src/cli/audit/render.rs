@@ -14,9 +14,7 @@
 
 //! Terminal 8-stage Funnel Provenance receipt and `stylish`/`compact`/`json`/`github` output formatters for `canon-clerk audit`.
 
-use super::github_check::{
-    OwnedMarkdownRepoContext, append_github_step_summary, resolve_markdown_repo_context,
-};
+use super::github_check::{append_github_step_summary, resolve_markdown_repo_context};
 use super::stages::AuditCascadeThresholds;
 use super::{AuditArgs, AuditFormat};
 use crate::caseload::{
@@ -205,7 +203,7 @@ pub(super) fn render_audit_output(
             caseload,
             telemetry_events,
             summary_links.report_url,
-            repo_ctx.as_ref().map(OwnedMarkdownRepoContext::as_ref),
+            repo_ctx.as_ref(),
         );
     }
 

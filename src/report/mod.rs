@@ -36,6 +36,7 @@ pub use markdown::{
     CheckRunMarkdown, MarkdownRenderOptions, MarkdownRepoContext, render_check_run_markdown,
     render_markdown, render_markdown_with_options,
 };
+pub use markdown_links::{DEFAULT_GITHUB_BASE_REF, DEFAULT_GITHUB_SERVER_URL};
 pub use model::{
     CanonFate, CanonLifecycle, ExhibitEntry, FunnelCounts, ReportFormat, ReportModel,
     StageThresholds,
@@ -498,16 +499,18 @@ mod tests {
             let model = outlink_sample_model();
 
             // With repo context + head_sha: built-in, local, and line deep links all resolve.
+            let ghes_ctx = MarkdownRepoContext {
+                server_url: reqwest::Url::parse("https://github.enterprise.local/")
+                    .expect("valid url"),
+                repository: "acme/widget".to_string(),
+                base_ref: "develop".to_string(),
+                head_sha: Some("abc123def".to_string()),
+            };
             let linked = render_markdown_with_options(
                 &model,
                 &MarkdownRenderOptions {
                     report_url: None,
-                    repo_context: Some(MarkdownRepoContext {
-                        server_url: "https://github.enterprise.local/",
-                        repository: "acme/widget",
-                        base_ref: "develop",
-                        head_sha: Some("abc123def"),
-                    }),
+                    repo_context: Some(&ghes_ctx),
                     max_chars: None,
                 },
             );
@@ -541,16 +544,17 @@ mod tests {
             assert!(offline.contains("**`scripts/my tool.sh:L10-L15`** (`failure`)"));
 
             // Empty head_sha: local canon still links, but annotations fall back to plain code spans.
+            let empty_sha_ctx = MarkdownRepoContext {
+                server_url: reqwest::Url::parse(DEFAULT_GITHUB_SERVER_URL).expect("valid url"),
+                repository: "acme/widget".to_string(),
+                base_ref: String::new(),
+                head_sha: Some("   ".to_string()),
+            };
             let empty_sha = render_markdown_with_options(
                 &model,
                 &MarkdownRenderOptions {
                     report_url: None,
-                    repo_context: Some(MarkdownRepoContext {
-                        server_url: "https://github.com",
-                        repository: "acme/widget",
-                        base_ref: "",
-                        head_sha: Some("   "),
-                    }),
+                    repo_context: Some(&empty_sha_ctx),
                     max_chars: None,
                 },
             );

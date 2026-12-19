@@ -27,7 +27,7 @@ use std::fmt::Write as _;
 pub(super) fn write_failing_canons_callout(
     out: &mut String,
     failing_trials: &[&CanonLifecycle],
-    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    repo_ctx: Option<&MarkdownRepoContext>,
 ) {
     if failing_trials.is_empty() {
         return;
@@ -283,7 +283,7 @@ pub(super) fn write_single_trial_record(
     out: &mut String,
     c: &CanonLifecycle,
     model: &ReportModel,
-    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    repo_ctx: Option<&MarkdownRepoContext>,
 ) {
     let open = if c.fate == CanonFate::Fail {
         " open"
@@ -338,7 +338,7 @@ fn write_markdown_annotation(
     out: &mut String,
     ann: &CodeAnnotation,
     patch: Option<&str>,
-    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    repo_ctx: Option<&MarkdownRepoContext>,
 ) {
     let span = if ann.start_line == ann.end_line {
         format!("L{}", ann.start_line)
@@ -376,7 +376,7 @@ fn write_markdown_annotation(
 pub(super) fn write_docket_table(
     out: &mut String,
     model: &ReportModel,
-    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    repo_ctx: Option<&MarkdownRepoContext>,
 ) {
     let docketed: Vec<&CanonLifecycle> = model.canons.iter().filter(|c| c.docketed).collect();
     if docketed.is_empty() {

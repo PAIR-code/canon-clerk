@@ -17,7 +17,13 @@
 
 use super::markdown::MarkdownRepoContext;
 use crate::caseload::CodeAnnotation;
-use std::fmt::Write as _;
+use reqwest::Url;
+
+/// Default GitHub web host origin used when `GITHUB_SERVER_URL` is unset.
+pub const DEFAULT_GITHUB_SERVER_URL: &str = "https://github.com";
+
+/// Default base branch ref used when `GITHUB_BASE_REF` is unset or blank.
+pub const DEFAULT_GITHUB_BASE_REF: &str = "main";
 
 const BUILTIN_CANONS_REPO_URL: &str = "https://github.com/PAIR-code/canon-clerk/blob/main/canons";
 
@@ -33,26 +39,48 @@ fn is_safe_relative_repo_path(path: &str) -> bool {
         .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
 
-fn percent_encode_path(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    for (idx, seg) in path.split('/').enumerate() {
-        if idx > 0 {
-            out.push('/');
-        }
-        for byte in seg.bytes() {
-            if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-                out.push(byte as char);
-            } else {
-                let _ = write!(out, "%{byte:02X}");
+fn append_segments(mut base: Url, segments: &[&str], fragment: Option<&str>) -> Option<String> {
+    {
+        let mut path = base.path_segments_mut().ok()?;
+        path.pop_if_empty();
+        for seg in segments {
+            for part in seg.split('/') {
+                path.push(part);
             }
         }
     }
-    out
+    base.set_fragment(fragment);
+    Some(base.into())
+}
+
+fn repo_blob_url(
+    ctx: &MarkdownRepoContext,
+    git_ref: &str,
+    rel_path: &str,
+    fragment: Option<&str>,
+) -> Option<String> {
+    let repo = ctx.repository.trim().trim_matches('/');
+    let (owner, name) = repo.split_once('/')?;
+    if owner.is_empty() || name.is_empty() || name.contains('/') {
+        return None;
+    }
+    if !is_safe_relative_repo_path(rel_path) {
+        return None;
+    }
+    let effective_ref = git_ref.trim();
+    if effective_ref.is_empty() {
+        return None;
+    }
+    append_segments(
+        ctx.server_url.clone(),
+        &[owner, name, "blob", effective_ref, rel_path],
+        fragment,
+    )
 }
 
 pub(super) fn canon_source_url(
     canon_path: &str,
-    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    repo_ctx: Option<&MarkdownRepoContext>,
 ) -> Option<String> {
     let trimmed = canon_path.trim();
     if let Some((realm, rest)) = trimmed
@@ -64,69 +92,46 @@ pub(super) fn canon_source_url(
         if !is_safe_relative_repo_path(rel) {
             return None;
         }
-        return Some(format!(
-            "{BUILTIN_CANONS_REPO_URL}/{realm}/{}.canon.md",
-            percent_encode_path(rel)
-        ));
+        let base = Url::parse(BUILTIN_CANONS_REPO_URL).ok()?;
+        let filename_rel = format!("{rel}.canon.md");
+        return append_segments(base, &[realm, &filename_rel], None);
     }
 
     let ctx = repo_ctx?;
-    let server = ctx.server_url.trim().trim_end_matches('/');
-    let repo = ctx.repository.trim().trim_matches('/');
-    if server.is_empty() || repo.is_empty() || !repo.contains('/') {
-        return None;
-    }
     let rel = trimmed.strip_prefix("./").unwrap_or(trimmed);
-    if !is_safe_relative_repo_path(rel) {
-        return None;
-    }
-    let base_ref = ctx.base_ref.trim();
-    let effective_ref = if base_ref.is_empty() {
-        "main"
-    } else {
-        base_ref
+    let effective_ref = match ctx.base_ref.trim() {
+        "" => DEFAULT_GITHUB_BASE_REF,
+        non_empty => non_empty,
     };
-    Some(format!(
-        "{server}/{repo}/blob/{}/{}",
-        percent_encode_path(effective_ref),
-        percent_encode_path(rel)
-    ))
+    repo_blob_url(ctx, effective_ref, rel, None)
 }
 
 pub(super) fn annotation_source_url(
     ann: &CodeAnnotation,
-    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    repo_ctx: Option<&MarkdownRepoContext>,
 ) -> Option<String> {
     let ctx = repo_ctx?;
-    let server = ctx.server_url.trim().trim_end_matches('/');
-    let repo = ctx.repository.trim().trim_matches('/');
-    let head_sha = ctx.head_sha.map(str::trim).filter(|s| !s.is_empty())?;
-    if server.is_empty() || repo.is_empty() || !repo.contains('/') {
-        return None;
-    }
+    let head_sha = ctx
+        .head_sha
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())?;
     let rel = ann
         .path
         .trim()
         .strip_prefix("./")
         .unwrap_or(ann.path.trim());
-    if !is_safe_relative_repo_path(rel) {
-        return None;
-    }
     let fragment = if ann.start_line == ann.end_line {
         format!("L{}", ann.start_line)
     } else {
         format!("L{}-L{}", ann.start_line, ann.end_line)
     };
-    Some(format!(
-        "{server}/{repo}/blob/{}/{}#{fragment}",
-        percent_encode_path(head_sha),
-        percent_encode_path(rel)
-    ))
+    repo_blob_url(ctx, head_sha, rel, Some(&fragment))
 }
 
 pub(super) fn format_canon_markdown_link(
     canon_path: &str,
-    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    repo_ctx: Option<&MarkdownRepoContext>,
 ) -> String {
     match canon_source_url(canon_path, repo_ctx) {
         Some(url) => format!("[`{canon_path}`]({url})"),

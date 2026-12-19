@@ -22,21 +22,23 @@ use super::markdown_sections::{
     write_token_volume_mermaid,
 };
 use super::model::{CanonFate, CanonLifecycle, ReportModel};
+use reqwest::Url;
 use std::fmt::Write as _;
 
 /// Optional repository link context for outlinking workspace-local canons and
 /// deep-linking `CodeAnnotation` findings to PR head commit lines in Markdown reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MarkdownRepoContext<'a> {
-    /// GitHub web host origin without trailing slash (e.g., `https://github.com`).
-    pub server_url: &'a str,
+pub struct MarkdownRepoContext {
+    /// GitHub web host origin (e.g., `https://github.com`).
+    pub server_url: Url,
     /// Repository slug in `<owner>/<repo>` form (e.g., `PAIR-code/canon-clerk`).
-    pub repository: &'a str,
+    pub repository: String,
     /// Target base branch or ref for workspace-local canon links (e.g., `main`).
-    pub base_ref: &'a str,
+    pub base_ref: String,
     /// Optional PR head commit SHA for `CodeAnnotation` file/line deep links.
-    /// Empty or whitespace-only values are treated as absent.
-    pub head_sha: Option<&'a str>,
+    /// When `None` (or blank), `CodeAnnotation` headers fall back to plain unlinked
+    /// `path:L<start>[-L<end>]` code spans.
+    pub head_sha: Option<String>,
 }
 
 /// Options controlling GitHub Flavored Markdown + Mermaid rendering.
@@ -46,9 +48,10 @@ pub struct MarkdownRenderOptions<'a> {
     /// When `None`, no external interactive report link is rendered in the Markdown header.
     pub report_url: Option<&'a str>,
     /// Optional repository link context for workspace-local canon outlinks and PR head line deep links.
-    /// Built-in `standard:` / `extended:` canons always outlink to `PAIR-code/canon-clerk` on `main`
-    /// even when `repo_context` is `None`.
-    pub repo_context: Option<MarkdownRepoContext<'a>>,
+    /// When `None`, workspace-local canons and `CodeAnnotation` headers fall back to plain unlinked
+    /// code spans, while built-in `standard:` / `extended:` canons still outlink to
+    /// `PAIR-code/canon-clerk` on `main`.
+    pub repo_context: Option<&'a MarkdownRepoContext>,
     /// Optional maximum Unicode character budget (e.g., GitHub's 65,535-char Checks API limit).
     /// When `Some(limit)`, structure-aware progressive truncation guarantees output stays within
     /// `limit` characters without breaking Mermaid fenced code blocks or `<details>` tags.
@@ -85,7 +88,7 @@ pub fn render_markdown_with_options(
 
     let Some(limit) = opts.max_chars else {
         let mut out = header;
-        if let Some(body) = render_body_section(model, opts.repo_context.as_ref(), None) {
+        if let Some(body) = render_body_section(model, opts.repo_context, None) {
             out.push_str(&body);
         }
         return out;
@@ -97,7 +100,7 @@ pub fn render_markdown_with_options(
 
     let remaining = limit.saturating_sub(char_len(&header));
     let mut out = header;
-    if let Some(body) = render_body_section(model, opts.repo_context.as_ref(), Some(remaining)) {
+    if let Some(body) = render_body_section(model, opts.repo_context, Some(remaining)) {
         out.push_str(&body);
     }
     out
@@ -110,7 +113,7 @@ pub fn render_check_run_markdown(
     opts: &MarkdownRenderOptions<'_>,
 ) -> CheckRunMarkdown {
     let summary = render_check_run_summary_section(model, opts);
-    let text = render_body_section(model, opts.repo_context.as_ref(), opts.max_chars);
+    let text = render_body_section(model, opts.repo_context, opts.max_chars);
     CheckRunMarkdown { summary, text }
 }
 
@@ -143,7 +146,7 @@ fn render_check_run_summary_section(
         .filter(|c| c.audit_summary.is_some() && c.fate == CanonFate::Fail)
         .collect();
     let mut callout = String::new();
-    write_failing_canons_callout(&mut callout, &failing_trials, opts.repo_context.as_ref());
+    write_failing_canons_callout(&mut callout, &failing_trials, opts.repo_context);
 
     let Some(limit) = opts.max_chars else {
         let mut out = String::with_capacity(header.len() + callout.len());
@@ -199,7 +202,7 @@ struct BoundedTrialsOutcome {
 fn append_bounded_trials(
     out: &mut String,
     model: &ReportModel,
-    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    repo_ctx: Option<&MarkdownRepoContext>,
     failing_trials: &[&CanonLifecycle],
     passing_trials: &[&CanonLifecycle],
     has_docket: bool,
@@ -276,7 +279,7 @@ fn append_bounded_trials(
 
 fn render_body_section(
     model: &ReportModel,
-    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    repo_ctx: Option<&MarkdownRepoContext>,
     max_chars: Option<usize>,
 ) -> Option<String> {
     let (failing_trials, passing_trials): (Vec<&CanonLifecycle>, Vec<&CanonLifecycle>) = model
@@ -386,7 +389,7 @@ fn format_omission_notice(
 
 fn render_compact_failing_trial(
     c: &CanonLifecycle,
-    repo_ctx: Option<&MarkdownRepoContext<'_>>,
+    repo_ctx: Option<&MarkdownRepoContext>,
     max_chars: usize,
 ) -> Option<String> {
     let score = c.audit_score.map(|s| format!("{s:.2}")).unwrap_or_default();
