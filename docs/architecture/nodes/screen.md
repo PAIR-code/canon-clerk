@@ -49,7 +49,7 @@ flowchart LR
   - `survey` (Branch C: `.survey` bounded repository-identity context for `in_scope` grounding).
   - `configure` (Branch B: resolved `screen` node model binding in `caseload.config.nodes.screen`, strictly requiring a `Discriminator` model, and verified provider credentials).
 - **Standalone Closure (`{intake, survey, configure, screen}`):** Zero dependency on `.canons/`, `discover`, or `validate`, enabling standalone issue triage and prompt-injection firewalling even in greenfield repositories without a `.canons/` directory.
-- **Converged Apprisal Track Closure (`{intake, discover, validate, survey, configure, screen, apprise}`):** Upstream of `apprise`, preserving the [Guarded / Lazy Scheduling Invariant](../scheduling.md#3-the-guarded--lazy-scheduling-invariant) so local `discover` (0 candidates) and `validate` (malformed canons) still short-circuit before `survey`, JIT `configure`, and `screen`.
+- **Converged Apprisal Track Closure:** Runs upstream of `apprise` within the [Apprisal Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) closure ([`../scheduling.md` §2](../scheduling.md#2-transitive-closure-isolation--pruning-matrix)), preserving the [Guarded / Lazy Scheduling Invariant](../scheduling.md#3-the-guarded--lazy-scheduling-invariant) so local `discover` (0 candidates) and `validate` (malformed canons) still short-circuit before `survey`, JIT `configure`, and `screen`.
 - **Adjudication Track & Diagnostic Isolation:** Pruned from all [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) closures; diagnostic leaf `probe` is never scheduled.
 
 ---

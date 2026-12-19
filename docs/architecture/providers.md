@@ -71,7 +71,7 @@ Discriminative context/question-batching budgets (`DecisionBudgetProfile`) and s
 
 | Knob | Specificity Cascade | Default Posture | Envelope Persistence |
 | :--- | :--- | :--- | :--- |
-| `threshold` | `--<node>-threshold` $\succ$ `CANON_CLERK_<NODE>_THRESHOLD` $\succ$ `nodes.<node>.threshold` $\succ$ default | Asymmetric high-confidence bar on `vet`; symmetric midpoint gate on `screen`, `apprise`, `docket`, `admit`, `audit` | Execution parameter (not in `.config`) |
+| `threshold` | `--<node>-threshold` $\succ$ `CANON_CLERK_<NODE>_THRESHOLD` $\succ$ `nodes.<node>.threshold` $\succ$ default | Asymmetric high-confidence bar on `vet`; symmetric midpoint gate on all other heuristic nodes | Execution parameter (not in `.config`) |
 | `batchSize` *(`apprise`, `docket` only)* | `--<node>-batch-size` $\succ$ `CANON_CLERK_<NODE>_BATCH_SIZE` $\succ$ `nodes.<node>.batchSize` $\succ$ profile default | Profile-bound screening batch ceiling (largest on `gemini`, moderate on cloud `systemone`, conservative on `local:*`) | Execution parameter (not in `.config`; rejected on `admit`, `vet`, `audit`) |
 | `concurrency` | `--<node>-concurrency` $\succ$ `CANON_CLERK_<NODE>_CONCURRENCY` $\succ$ `nodes.<node>.concurrency` $\succ$ profile default | Bounded parallel workers on cloud profiles; serialized on `local:*` | Execution parameter (not in `.config`) |
 | `thinkingLevel` / `reasoningBudget` | `--thinking-level` / `--reasoning-budget` $\succ$ `CANON_CLERK_THINKING_LEVEL` / `CANON_CLERK_REASONING_BUDGET` $\succ$ `nodes.<node>.*` $\succ$ `defaults.*` $\succ$ stage default | `"low"` (`includeThoughts: true`) on `audit` | Recorded on `.config.nodes.audit` when explicitly set |
