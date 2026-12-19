@@ -79,7 +79,7 @@ flowchart LR
 ## 4. Process & Domain Logic (`core`)
 
 1. **Built-In Declarative Catalog (`canons/semantic-classes.yaml`):**
-   - Resolves canonical `<axis>:<slug>` definitions, discriminative `Noul` hypotheses, and alias validation hints from the embedded semantic-class catalog defined in [`SPEC.md` §4.2](../../../SPEC.md#42-deterministic-derivation-rules) and [`../policy.md`](../policy.md) (which also governs the strict separation from `file-types.yaml`).
+   - Resolves canonical `<axis>:<slug>` descriptions (from which `classify` synthesizes each discriminative `Noul` question) and alias validation hints from the embedded semantic-class catalog defined in [`SPEC.md` §4.2](../../../SPEC.md#42-deterministic-derivation-rules) and [`../policy.md`](../policy.md) (which also governs the strict separation from `file-types.yaml`).
 2. **Whole Post-Patch File Context (Not Diff Hunks Alone):**
    - Document genre and audience are whole-document properties. For each unique exhibit requiring classification, `classify` materializes the post-patch UTF-8 file content (reconstructed in memory via the `--workspace-state base` diff overlay per [`../exhibits.md` §3](../exhibits.md#3-workspace-state--in-memory-patch-overlay), paired with its repository-relative POSIX path) and bounds it deterministically to the active model's `DecisionBudgetProfile` state character ceiling ([`../providers.md` §4](../providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)).
 3. **Amortized `O(E)` Parallel `Noul` Evaluation (`Discriminator` Required):**

@@ -112,3 +112,13 @@ The `consistency_bench` CLI adapter (invoked via `./scripts/bench-consistency.sh
   - **`0`:** Benchmark completed across all configured trials (including zero-candidate, empty-docket, and zero-evidence short-circuits or runs where flippers were observed—flipper presence is diagnostic data, not a process error).
   - **`1`:** Candidate canon failed static `validate` linting, or local runtime I/O error.
   - **`2`:** CLI usage error, invalid batch/trial/threshold specification, missing credentials, or upstream provider failure.
+
+---
+
+## 6. Semantic-Class Golden Calibration Harness
+
+Alongside multi-trial flipper benchmarking, the `bench` domain provides an out-of-band **Semantic-Class Golden Calibration Harness** (`classify_calibration` / `scripts/bench-classify-calibration.sh`) for empirically validating semantic-class definitions in `canons/semantic-classes.yaml` against a curated multi-label golden manifest (`tests/fixtures/classify-calibration/manifest.yaml`):
+
+- **Production Fidelity & Candidate Sweeps:** Evaluates each golden exhibit through the same `classify` execution engine and budget profile as production runs, while supporting `--catalog <PATH>` overrides to A/B test candidate `semantic-classes.yaml` definitions without modifying the embedded catalog and `--scores-json <PATH>` to re-fold saved score matrices offline at alternative thresholds.
+- **Quantitative Separation Metrics:** Reports per-slug precision, recall, F1, exact Mann-Whitney U AUROC, positive-vs.-negative score margin (`mean_pos - mean_neg`, `min_pos`, `max_neg`), directional cross-slug false-positive bleed pairs, and per-exhibit misclassifications in Markdown or JSON (`--output-json`).
+- **Hermetic Offline Guard:** Routine `cargo test` runs validate golden manifest integrity, catalog coverage, and metrics computation hermetically without network calls or credentials.
