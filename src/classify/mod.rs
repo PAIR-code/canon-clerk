@@ -203,7 +203,7 @@ fn build_noul_questions(slugs: &[String]) -> Result<BTreeMap<String, String>, Cl
             })?;
         let prompt = format!(
             "Question: {}\n\
-             - Answer YES when the file in `state` clearly matches this category ({}).\n\
+             - Answer YES when the file in `state` clearly matches `{slug}` ({}).\n\
              - Answer NO otherwise.",
             def.hypothesis, def.description
         );
