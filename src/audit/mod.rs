@@ -52,6 +52,7 @@ use fold::fold_case_slice_adjudications;
 use prompt::{AUDIT_SYSTEM_INSTRUCTION, build_audit_schema};
 use slices::{MAX_AUDIT_TRIAL_CHARS, build_audit_case_slices};
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 /// Default substantive compliance threshold for `audit` (`docs/architecture/nodes/audit.md` §4.5).
 pub const DEFAULT_AUDIT_THRESHOLD: f64 = 0.5;
@@ -59,8 +60,8 @@ pub const DEFAULT_AUDIT_THRESHOLD: f64 = 0.5;
 /// Default maximum concurrent in-flight per-case trial calls during `audit`.
 pub const DEFAULT_AUDIT_MAX_CONCURRENT_CALLS: usize = 4;
 
-/// Default per-trial timeout ceiling in milliseconds (`60_000ms` / 60 seconds) for bounded slice trials.
-pub const DEFAULT_AUDIT_TIMEOUT_MS: u64 = 60_000;
+/// Default per-trial timeout ceiling (`60s`) for bounded slice trials.
+pub const DEFAULT_AUDIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Environment variable name for overriding `--audit-threshold` (`docs/architecture/nodes/audit.md` §5).
 pub const ENV_AUDIT_THRESHOLD: &str = "CANON_CLERK_AUDIT_THRESHOLD";
@@ -79,8 +80,8 @@ pub struct AuditOptions {
     pub reasoning_budget: Option<u32>,
     /// Substantive compliance score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_AUDIT_THRESHOLD`]).
     pub threshold: f64,
-    /// Per-request timeout ceiling in milliseconds (defaults to [`DEFAULT_AUDIT_TIMEOUT_MS`]).
-    pub timeout_ms: u64,
+    /// Per-request timeout ceiling (defaults to [`DEFAULT_AUDIT_TIMEOUT`]).
+    pub timeout: Duration,
     /// Optional maximum concurrent in-flight per-case trial calls (`>= 1`; defaults to [`DEFAULT_AUDIT_MAX_CONCURRENT_CALLS`]).
     pub max_concurrent_calls: Option<usize>,
     /// Post-image head-context line budget for modified diff exhibits (`0` disables; defaults to [`DEFAULT_DIFF_HEAD_LINES`]).
@@ -106,7 +107,7 @@ impl Default for AuditOptions {
             thinking_level: None,
             reasoning_budget: None,
             threshold: DEFAULT_AUDIT_THRESHOLD,
-            timeout_ms: DEFAULT_AUDIT_TIMEOUT_MS,
+            timeout: DEFAULT_AUDIT_TIMEOUT,
             max_concurrent_calls: None,
             diff_head_lines: DEFAULT_DIFF_HEAD_LINES,
         }
@@ -346,7 +347,7 @@ fn prepare_all_trial_calls(
                 response_schema: response_schema.clone(),
                 thinking_level: effective_thinking_level,
                 reasoning_budget: effective_reasoning_budget,
-                timeout_ms: options.timeout_ms,
+                timeout: options.timeout,
                 call_label: Some(call_label),
             };
             prepared_calls.push(PreparedTrialCall {
@@ -461,7 +462,7 @@ mod tests {
                                 reasoning_tokens: 220,
                                 total_tokens: 725,
                             },
-                            latency_ms: 340,
+                            latency: std::time::Duration::from_millis(340),
                             resolved_model: "gemini-2.5-pro".to_string(),
                         }),
                         Err(err) => Err(err.clone()),
@@ -1037,7 +1038,7 @@ mod tests {
                 Ok(DecisionResponse {
                     scores,
                     resolved_model: "jev-1.14.0".to_string(),
-                    latency_ms: 40,
+                    latency: std::time::Duration::from_millis(40),
                     usage: TokenUsage {
                         prompt_tokens: 150,
                         completion_tokens: 0,
@@ -1060,7 +1061,7 @@ mod tests {
                         return Ok(GenerationResponse {
                             payload: payload.clone(),
                             resolved_model: "gemini-3.1-pro".to_string(),
-                            latency_ms: 120,
+                            latency: std::time::Duration::from_millis(120),
                             usage: TokenUsage {
                                 prompt_tokens: 400,
                                 completion_tokens: 60,
@@ -1074,7 +1075,7 @@ mod tests {
                 Ok(GenerationResponse {
                     payload: self.default_audit_payload.clone(),
                     resolved_model: "gemini-3.1-pro".to_string(),
-                    latency_ms: 100,
+                    latency: std::time::Duration::from_millis(100),
                     usage: TokenUsage {
                         prompt_tokens: 350,
                         completion_tokens: 40,
@@ -1412,7 +1413,7 @@ mod tests {
                     {
                         Err(ProviderError::Timeout {
                             model_specifier: request.model_specifier.clone(),
-                            timeout_ms: request.timeout_ms,
+                            timeout: request.timeout,
                         })
                     } else {
                         Ok(GenerationResponse {
@@ -1422,7 +1423,7 @@ mod tests {
                                 "annotations": []
                             }),
                             resolved_model: "gemini-4-carbon".to_string(),
-                            latency_ms: 800,
+                            latency: Duration::from_millis(800),
                             usage: TokenUsage::default(),
                             thoughts: Vec::new(),
                         })
@@ -1430,7 +1431,7 @@ mod tests {
                 }
             }
 
-            assert_eq!(DEFAULT_AUDIT_TIMEOUT_MS, 60_000);
+            assert_eq!(DEFAULT_AUDIT_TIMEOUT, Duration::from_secs(60));
             let canon_ref = ".canons/readme/broad-cli-rule.md";
             let (ws, caseload) = large_multi_module_fixture(canon_ref, 6);
 
@@ -1462,7 +1463,7 @@ mod tests {
                 reqs.iter()
                     .all(|r| r.thinking_level == Some(ThinkingLevel::Low)
                         && r.reasoning_budget.is_none()
-                        && r.timeout_ms == 60_000)
+                        && r.timeout == Duration::from_secs(60))
             );
             let total = reqs.len();
             let labels: Vec<&str> = reqs

@@ -463,7 +463,7 @@ mod tests {
                     reasoning_tokens: 90,
                     total_tokens: 400,
                 },
-                latency_ms: 80,
+                latency: std::time::Duration::from_millis(80),
                 resolved_model: "gemini-2.5-pro".to_string(),
             })
         }
@@ -522,7 +522,7 @@ mod tests {
                     reasoning_tokens: 0,
                     total_tokens: 250,
                 },
-                latency_ms: 40,
+                latency: std::time::Duration::from_millis(40),
                 resolved_model: "gemini-decision-1".to_string(),
             })
         }
@@ -1363,7 +1363,7 @@ mod tests {
                         reasoning_tokens: 20,
                         total_tokens: 260,
                     },
-                    latency_ms: 90,
+                    latency: std::time::Duration::from_millis(90),
                     resolved_model: crate::caseload::DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
                 })
             }
@@ -1390,7 +1390,7 @@ mod tests {
                 Ok(crate::provider::DecisionResponse {
                     scores,
                     resolved_model: "jev-1.14.0".to_string(),
-                    latency_ms: 35,
+                    latency: std::time::Duration::from_millis(35),
                     usage: TokenUsage {
                         prompt_tokens: 100,
                         completion_tokens: 0,
@@ -1778,7 +1778,7 @@ mod tests {
                     }),
                     thoughts: Vec::new(),
                     usage: TokenUsage::default(),
-                    latency_ms: 10,
+                    latency: std::time::Duration::from_millis(10),
                     resolved_model: crate::caseload::DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
                 })
             }
@@ -1805,7 +1805,7 @@ mod tests {
                 Ok(DecisionResponse {
                     scores,
                     usage: TokenUsage::default(),
-                    latency_ms: 10,
+                    latency: std::time::Duration::from_millis(10),
                     resolved_model: request.model_specifier.clone(),
                 })
             }

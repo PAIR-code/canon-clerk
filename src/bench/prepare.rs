@@ -466,7 +466,7 @@ mod tests {
     use super::*;
     use crate::apprise::DEFAULT_APPRISE_THRESHOLD;
     use crate::canon::ParseCanonOptions;
-    use crate::provider::DEFAULT_GENERATION_TIMEOUT_MS;
+    use crate::provider::DEFAULT_GENERATION_TIMEOUT;
 
     mod batch_sweep_parsing {
         use super::*;
@@ -482,7 +482,7 @@ mod tests {
                 flag_concurrency: Some(3),
                 env: &env,
                 stored_config: None,
-                timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+                timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
             })
             .expect("resolve sweep specs");
 
@@ -502,7 +502,7 @@ mod tests {
                 flag_concurrency: None,
                 env: &env,
                 stored_config: None,
-                timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+                timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
             })
             .expect("resolve default apprise specs");
             assert_eq!(default_apprise_specs.len(), 1);
@@ -516,7 +516,7 @@ mod tests {
                 flag_concurrency: None,
                 env: &env,
                 stored_config: None,
-                timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+                timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
             })
             .expect("resolve default docket specs");
             assert_eq!(default_docket_specs.len(), 1);
@@ -538,7 +538,7 @@ mod tests {
                 flag_concurrency: Some(0),
                 env: &env,
                 stored_config: None,
-                timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+                timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
             })
             .expect_err("zero concurrency must fail");
             assert_eq!(zero_conc.exit_code(), 2);

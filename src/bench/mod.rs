@@ -234,7 +234,7 @@ fn execute_single_trial(
             let opts = AppriseOptions {
                 model: stage_model.to_string(),
                 threshold: spec.threshold,
-                timeout_ms: spec.timeout_ms,
+                timeout: std::time::Duration::from_millis(spec.timeout_ms),
                 max_canons_per_call: spec.max_canons_per_call,
                 max_concurrent_calls: spec.max_concurrent_calls,
             };
@@ -249,7 +249,7 @@ fn execute_single_trial(
             let opts = DocketOptions {
                 model: stage_model.to_string(),
                 threshold: spec.threshold,
-                timeout_ms: spec.timeout_ms,
+                timeout: std::time::Duration::from_millis(spec.timeout_ms),
                 max_canons_per_call: spec.max_canons_per_call,
                 max_concurrent_calls: spec.max_concurrent_calls,
             };
@@ -264,7 +264,7 @@ fn execute_single_trial(
             let opts = AdmitOptions {
                 model: stage_model.to_string(),
                 threshold: spec.threshold,
-                timeout_ms: spec.timeout_ms,
+                timeout: std::time::Duration::from_millis(spec.timeout_ms),
                 max_concurrent_calls: spec.max_concurrent_calls,
                 ..AdmitOptions::default()
             };
@@ -279,7 +279,7 @@ fn execute_single_trial(
             let opts = VetOptions {
                 model: stage_model.to_string(),
                 threshold: spec.threshold,
-                timeout_ms: spec.timeout_ms,
+                timeout: std::time::Duration::from_millis(spec.timeout_ms),
                 max_concurrent_calls: spec.max_concurrent_calls,
                 ..VetOptions::default()
             };
@@ -296,7 +296,7 @@ fn execute_single_trial(
                 thinking_level: options.audit_thinking_level,
                 reasoning_budget: options.audit_reasoning_budget,
                 threshold: spec.threshold,
-                timeout_ms: spec.timeout_ms,
+                timeout: std::time::Duration::from_millis(spec.timeout_ms),
                 max_concurrent_calls: spec.max_concurrent_calls,
                 ..AuditOptions::default()
             };
@@ -347,7 +347,7 @@ mod tests {
     use crate::docket::DEFAULT_DOCKET_THRESHOLD;
     use crate::intake::IntakeOptions;
     use crate::provider::{
-        DEFAULT_GENERATION_TIMEOUT_MS, DecisionRequest, DecisionResponse, GenerationRequest,
+        DEFAULT_GENERATION_TIMEOUT, DecisionRequest, DecisionResponse, GenerationRequest,
         GenerationResponse, ProviderError,
     };
     use crate::telemetry::SteppingTelemetryClock;
@@ -394,7 +394,7 @@ mod tests {
                     reasoning_tokens: 0,
                     total_tokens: 200,
                 },
-                latency_ms: 110,
+                latency: std::time::Duration::from_millis(110),
             })
         }
     }
@@ -454,7 +454,7 @@ mod tests {
                     threshold: DEFAULT_DOCKET_THRESHOLD,
                     max_canons_per_call: None,
                     max_concurrent_calls: None,
-                    timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+                    timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
                 }],
                 ..ConsistencyBenchOptions::default()
             };
@@ -597,7 +597,7 @@ mod tests {
                         reasoning_tokens: 130,
                         total_tokens: 500,
                     },
-                    latency_ms: 210,
+                    latency: std::time::Duration::from_millis(210),
                 })
             }
 
@@ -626,7 +626,7 @@ mod tests {
                         reasoning_tokens: 0,
                         total_tokens: 150,
                     },
-                    latency_ms: 60,
+                    latency: std::time::Duration::from_millis(60),
                 })
             }
         }
@@ -645,7 +645,7 @@ mod tests {
                         threshold: DEFAULT_AUDIT_THRESHOLD,
                         max_canons_per_call: None,
                         max_concurrent_calls: None,
-                        timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+                        timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
                     }],
                     ..ConsistencyBenchOptions::default()
                 },
@@ -730,7 +730,7 @@ mod tests {
                         reasoning_tokens: 0,
                         total_tokens: 150,
                     },
-                    latency_ms: 80,
+                    latency: std::time::Duration::from_millis(80),
                 })
             }
         }
@@ -748,7 +748,7 @@ mod tests {
                         threshold: DEFAULT_ADMIT_THRESHOLD,
                         max_canons_per_call: None,
                         max_concurrent_calls: None,
-                        timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+                        timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
                     }],
                     ..ConsistencyBenchOptions::default()
                 },

@@ -32,6 +32,7 @@ use crate::provider::{ProviderError, TokenUsage};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::time::Duration;
 
 /// Constructs and normalizes a System One `POST .../systemone` URL from a base URL (`transport.md` §2.3):
 /// - Bare origins (`http://127.0.0.1:8080` or `http://127.0.0.1:8080/`) normalize to `{origin}/v1/systemone`.
@@ -57,15 +58,15 @@ pub(crate) fn post_typesafe_json<T: Serialize>(
     base_url: &str,
     model_specifier: &str,
     auth: HttpAuth<'_>,
-    timeout_ms: u64,
+    timeout: Duration,
     payload: &T,
-) -> Result<RawHttpOutcome, (ProviderError, u64)> {
+) -> Result<RawHttpOutcome, (ProviderError, Duration)> {
     let url = build_systemone_url(base_url);
     let req = JsonPostRequest {
         url: &url,
         model_specifier,
         auth,
-        timeout_ms,
+        timeout,
     };
     execute_json_post(client, &req, payload)
 }
@@ -201,8 +202,10 @@ impl DecisionModelProvider for TypesafeDecisionProvider {
         request: &DecisionRequest,
         on_retry: Option<RetryObserver<'_>>,
     ) -> Result<DecisionResponse, ProviderError> {
-        if request.timeout_ms == 0 {
-            return Err(ProviderError::InvalidTimeout { timeout_ms: 0 });
+        if request.timeout.is_zero() {
+            return Err(ProviderError::InvalidTimeout {
+                timeout: Duration::ZERO,
+            });
         }
 
         if self.auth_policy == AuthPolicy::RequiredApiKey && !self.auth.has_secret() {
@@ -214,7 +217,7 @@ impl DecisionModelProvider for TypesafeDecisionProvider {
             return Ok(DecisionResponse {
                 scores: BTreeMap::new(),
                 resolved_model: request.model_specifier.clone(),
-                latency_ms: 0,
+                latency: Duration::ZERO,
                 usage: TokenUsage::default(),
             });
         }
@@ -238,7 +241,7 @@ impl DecisionModelProvider for TypesafeDecisionProvider {
                 url: &url,
                 model_specifier: &request.model_specifier,
                 auth: HttpAuth::from_provider_auth(&self.auth),
-                timeout_ms: request.timeout_ms,
+                timeout: request.timeout,
                 call_label: request.call_label.as_deref(),
                 format_http_error: build_typesafe_http_status_error,
             },
@@ -248,7 +251,7 @@ impl DecisionModelProvider for TypesafeDecisionProvider {
 
         decode_systemone_response(
             &outcome.body,
-            outcome.latency_ms,
+            outcome.latency,
             &request.model_specifier,
             &wire_to_domain,
         )
@@ -282,7 +285,7 @@ fn validate_systemone_specifier(raw: &str, expected_slug: &str) -> Result<(), Pr
 
 fn decode_systemone_response(
     body: &str,
-    latency_ms: u64,
+    latency: Duration,
     model_specifier: &str,
     wire_to_domain: &[(String, String)],
 ) -> Result<DecisionResponse, ProviderError> {
@@ -333,7 +336,7 @@ fn decode_systemone_response(
     Ok(DecisionResponse {
         scores,
         resolved_model,
-        latency_ms,
+        latency,
         usage,
     })
 }
@@ -433,6 +436,10 @@ mod tests {
 
     #[test]
     fn test_decode_systemone_response_maps_wire_keys_to_domain_subjects() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::thread;
+
         let raw = r#"{
             "model": "jev-1.14.0",
             "answers": {
@@ -441,14 +448,41 @@ mod tests {
             },
             "usage": { "input_tokens": 410, "output_tokens": 0 }
         }"#;
-        let mapping = vec![
-            ("q_0".to_string(), ".canons/cli/rule-a.md".to_string()),
-            ("q_1".to_string(), ".canons/cli/rule-b.md".to_string()),
-        ];
-        let decoded = decode_systemone_response(raw, 105, "typesafe:jev-latest", &mapping)
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let addr = listener.local_addr().expect("local addr");
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().expect("accept");
+            let mut buf = [0_u8; 4096];
+            let _ = stream.read(&mut buf);
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                raw.len(),
+                raw
+            );
+            stream.write_all(resp.as_bytes()).expect("write response");
+        });
+
+        let provider = TypesafeDecisionProvider::with_requester_and_base_url(
+            "synthetic-key",
+            SharedHttpRequester::new(RetryPolicy::new(0, Duration::ZERO)),
+            format!("http://{addr}/v1"),
+        );
+        let req = DecisionRequest {
+            model_specifier: "typesafe:jev-latest".to_string(),
+            state: "diff".to_string(),
+            questions: BTreeMap::from([
+                (".canons/cli/rule-a.md".to_string(), "Rule A?".to_string()),
+                (".canons/cli/rule-b.md".to_string(), "Rule B?".to_string()),
+            ]),
+            timeout: Duration::from_secs(2),
+            call_label: None,
+        };
+        let decoded = provider
+            .evaluate_decisions(&req)
             .expect("decode valid systemone response");
+        server.join().expect("server joined");
+
         assert_eq!(decoded.resolved_model, "jev-1.14.0");
-        assert_eq!(decoded.latency_ms, 105);
         assert_eq!(decoded.scores[".canons/cli/rule-a.md"], 0.94);
         assert_eq!(decoded.scores[".canons/cli/rule-b.md"], 0.08);
         assert_eq!(decoded.usage.prompt_tokens, 410);
@@ -468,7 +502,7 @@ mod tests {
             model_specifier: "typesafe:jev-latest".to_string(),
             state: "diff".to_string(),
             questions: BTreeMap::from([("k".to_string(), "q?".to_string())]),
-            timeout_ms: 5000,
+            timeout: Duration::from_secs(5),
             call_label: None,
         };
         assert_eq!(
@@ -543,7 +577,7 @@ mod tests {
             model_specifier: "typesafe:jev-latest".to_string(),
             state: "diff".to_string(),
             questions: BTreeMap::from([("rule".to_string(), "Is it colorable?".to_string())]),
-            timeout_ms: 500,
+            timeout: Duration::from_millis(500),
             call_label: None,
         };
 

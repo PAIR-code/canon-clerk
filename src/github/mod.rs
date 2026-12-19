@@ -83,8 +83,8 @@ pub const GITHUB_CHECKS_MAX_ANNOTATIONS_PER_REQUEST: usize = 50;
 /// Maximum character length accepted by GitHub for Check Run `output.summary` and `output.text`.
 pub const GITHUB_CHECKS_MAX_OUTPUT_CHARS: usize = 65_535;
 
-/// Default wire timeout in milliseconds for each GitHub Checks API HTTP request.
-pub const DEFAULT_GITHUB_API_TIMEOUT_MS: u64 = 30_000;
+/// Default wire timeout for each GitHub Checks API HTTP request (`30s`).
+pub const DEFAULT_GITHUB_API_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 const TRUNCATION_NOTICE: &str =
     "\n\n...(truncated to fit GitHub's 65,535-character Check Run output limit)";

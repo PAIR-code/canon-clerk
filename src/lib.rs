@@ -49,7 +49,7 @@ pub use apprise::{
 };
 pub use audit::{
     AuditError, AuditOptions, DEFAULT_AUDIT_MAX_CONCURRENT_CALLS, DEFAULT_AUDIT_THRESHOLD,
-    DEFAULT_AUDIT_TIMEOUT_MS, ENV_AUDIT_CONCURRENCY, ENV_AUDIT_THRESHOLD, execute_audit,
+    DEFAULT_AUDIT_TIMEOUT, ENV_AUDIT_CONCURRENCY, ENV_AUDIT_THRESHOLD, execute_audit,
     resolve_canon_reference_paths,
 };
 pub use bench::{
@@ -146,7 +146,7 @@ pub use embedded::{
     find_standard_canon, standard_canons,
 };
 pub use github::{
-    CheckRunConclusion, CheckRunPublisher, CheckRunReport, DEFAULT_GITHUB_API_TIMEOUT_MS,
+    CheckRunConclusion, CheckRunPublisher, CheckRunReport, DEFAULT_GITHUB_API_TIMEOUT,
     DEFAULT_GITHUB_API_URL, DEFAULT_GITHUB_CHECK_NAME, ENV_CANON_CLERK_GITHUB_CHECK_RUN_ID,
     ENV_GH_TOKEN, ENV_GITHUB_API_URL, ENV_GITHUB_EVENT_NAME, ENV_GITHUB_EVENT_PATH,
     ENV_GITHUB_REPOSITORY, ENV_GITHUB_SHA, ENV_GITHUB_TOKEN,
@@ -164,20 +164,19 @@ pub use policy::{
     detect_nested_policy_files, discover_policy_files_on_disk, is_direct_policy_file_path,
 };
 pub use probe::{
-    DEFAULT_PROBE_TIMEOUT_MS, ENV_PROBE_TIMEOUT_MS, EndpointProber, GeminiDecisionsEndpointProber,
+    DEFAULT_PROBE_TIMEOUT, ENV_PROBE_TIMEOUT_MS, EndpointProber, GeminiDecisionsEndpointProber,
     GeminiEndpointProber, MultiProviderEndpointProber, ProbeError, ProbeOptions,
     TypesafeEndpointProber, execute_probe,
 };
 pub use provider::{
-    DEFAULT_BASE_BACKOFF_MS, DEFAULT_COOLDOWN_SLOT_MS, DEFAULT_GEMINI_BASE_URL,
-    DEFAULT_GENERATION_TIMEOUT_MS, DEFAULT_LOCAL_GENERATION_TIMEOUT_MS,
-    DEFAULT_LOCAL_MAX_CONCURRENT_CALLS, DEFAULT_MAX_BACKOFF_MS, DEFAULT_MAX_RETRIES,
+    DEFAULT_BASE_BACKOFF, DEFAULT_COOLDOWN_SLOT, DEFAULT_GEMINI_BASE_URL,
+    DEFAULT_GENERATION_TIMEOUT, DEFAULT_LOCAL_GENERATION_TIMEOUT,
+    DEFAULT_LOCAL_MAX_CONCURRENT_CALLS, DEFAULT_MAX_BACKOFF, DEFAULT_MAX_RETRIES,
     DEFAULT_TYPESAFE_BASE_URL, DecisionBudgetProfile, DecisionModelProvider, DecisionRequest,
     DecisionResponse, ENV_MAX_BACKOFF_MS, ENV_MAX_RETRIES, ENV_TIMEOUT_MS, GeminiDecisionProvider,
     GeminiModelProvider, GenerationRequest, GenerationResponse, MultiModelProvider, ProviderError,
     RetryNotification, RetryObserver, RetryPolicy, SharedHttpRequester, StructuredModelProvider,
-    TokenUsage, TypesafeDecisionProvider, default_concurrency_for_model,
-    default_timeout_ms_for_model,
+    TokenUsage, TypesafeDecisionProvider, default_concurrency_for_model, default_timeout_for_model,
 };
 pub use screen::{
     DEFAULT_SCREEN_THRESHOLD, ENV_SCREEN_THRESHOLD, ScreenError, ScreenOptions, execute_screen,

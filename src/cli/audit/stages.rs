@@ -126,7 +126,7 @@ pub(super) fn execute_jit_configure_docket_admit_and_audit(
     let stored = configure_options.stored_config.as_ref();
     let stage_opts = build_stage_options(args, env, stored, thresholds)?;
     let retry_policy = args.transport.resolve_retry_policy(env, stored)?;
-    let explicit_timeout_ms = args.transport.resolve_explicit_timeout_ms(env, stored)?;
+    let explicit_timeout = args.transport.resolve_explicit_timeout(env, stored)?;
 
     let config_was_present =
         can_fast_forward_existing_config(&configure_options, caseload.config.as_ref());
@@ -142,14 +142,11 @@ pub(super) fn execute_jit_configure_docket_admit_and_audit(
         Err(skipped) => return Ok(skipped),
     };
     let cfg_snapshot = configured.config.clone().unwrap_or_default();
-    let docket_opts = stage_opts.docket_opts(
-        &cfg_snapshot,
-        thresholds.docket_threshold,
-        explicit_timeout_ms,
-    );
-    let admit_opts = stage_opts.admit_opts(&cfg_snapshot, explicit_timeout_ms);
-    let vet_opts = stage_opts.vet_opts(&cfg_snapshot, explicit_timeout_ms);
-    let audit_opts = stage_opts.audit_opts(&cfg_snapshot, explicit_timeout_ms);
+    let docket_opts =
+        stage_opts.docket_opts(&cfg_snapshot, thresholds.docket_threshold, explicit_timeout);
+    let admit_opts = stage_opts.admit_opts(&cfg_snapshot, explicit_timeout);
+    let vet_opts = stage_opts.vet_opts(&cfg_snapshot, explicit_timeout);
+    let audit_opts = stage_opts.audit_opts(&cfg_snapshot, explicit_timeout);
     let live_instance;
     let active_provider: &dyn StructuredModelProvider = match backend {
         ClosureBackend::Hermetic { provider, .. } => *provider,

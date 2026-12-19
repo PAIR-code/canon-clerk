@@ -15,26 +15,26 @@
 //! Multi-source upstream retry-delay extraction (`Retry-After` RFC 9110 headers, JSON `RetryInfo`, and message hints).
 
 use serde_json::Value;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
-/// Extracts an upstream-advised retry delay in milliseconds across Tiers 1–3 in descending precedence:
+/// Extracts an upstream-advised retry delay across Tiers 1–3 in descending precedence:
 /// 1. HTTP `Retry-After` response header (delta-seconds or RFC 9110 HTTP-date).
 /// 2. Structured JSON metadata (`google.rpc.RetryInfo.retryDelay`, `retry_after`, `retry_after_ms`).
 /// 3. Embedded diagnostic message hints (`"Please retry in <N>s"`, `"retry after <N>ms"`, etc.).
-pub(super) fn extract_advised_retry_delay_ms(
+pub(super) fn extract_advised_retry_delay(
     retry_after_header: Option<&str>,
     body: &str,
     now_unix_ms: u64,
-) -> Option<u64> {
+) -> Option<Duration> {
     if let Some(header) = retry_after_header
         && let Some(ms) = parse_retry_after_header(header, now_unix_ms)
     {
-        return Some(ms);
+        return Some(Duration::from_millis(ms));
     }
     if let Some(ms) = parse_json_retry_delay_ms(body) {
-        return Some(ms);
+        return Some(Duration::from_millis(ms));
     }
-    parse_message_retry_delay_ms(body)
+    parse_message_retry_delay_ms(body).map(Duration::from_millis)
 }
 
 fn parse_non_negative_seconds_to_ms(raw: &str) -> Option<u64> {

@@ -24,7 +24,7 @@ use super::{
     BenchmarkStage, ConsistencyBenchOptions, ConsistencyBenchReport, TrialSummary,
     execute_consistency_bench_observed,
 };
-use crate::audit::DEFAULT_AUDIT_TIMEOUT_MS;
+use crate::audit::DEFAULT_AUDIT_TIMEOUT;
 use crate::caseload::Caseload;
 use crate::cli::node_args::AllNodeModelArgs;
 use crate::cli::runners::load_optional_host_stored_config;
@@ -34,7 +34,7 @@ use crate::cli::{
     write_caseload_file,
 };
 use crate::discover::WorkspaceSnapshot;
-use crate::provider::{DEFAULT_GENERATION_TIMEOUT_MS, MultiModelProvider, StructuredModelProvider};
+use crate::provider::{DEFAULT_GENERATION_TIMEOUT, MultiModelProvider, StructuredModelProvider};
 use crate::telemetry::{SystemTelemetryClock, TelemetryClock};
 use clap::{Parser, ValueEnum};
 use io::{
@@ -285,10 +285,10 @@ pub fn run_consistency_bench_cli(
     .map_err(map_bench_error)?;
     populate_stage_disk_contents(resolved.stage, &cwd, &caseload, &mut snapshot);
 
-    let stage_timeout_ms = if resolved.stage == BenchmarkStage::Audit {
-        DEFAULT_AUDIT_TIMEOUT_MS
+    let stage_timeout = if resolved.stage == BenchmarkStage::Audit {
+        DEFAULT_AUDIT_TIMEOUT
     } else {
-        DEFAULT_GENERATION_TIMEOUT_MS
+        DEFAULT_GENERATION_TIMEOUT
     };
     let specs = resolve_config_specs(&ConfigSweepInputs {
         stage: resolved.stage,
@@ -297,7 +297,7 @@ pub fn run_consistency_bench_cli(
         flag_concurrency: cli.concurrency,
         env: &env_map,
         stored_config: configure_opts.stored_config.as_ref(),
-        timeout_ms: stage_timeout_ms,
+        timeout_ms: stage_timeout.as_millis() as u64,
     })
     .map_err(map_bench_error)?;
 
@@ -378,7 +378,7 @@ pub fn run_consistency_bench_hermetic(
         flag_concurrency: cli.concurrency,
         env: deps.env,
         stored_config: configure_opts.stored_config.as_ref(),
-        timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+        timeout_ms: DEFAULT_GENERATION_TIMEOUT.as_millis() as u64,
     })
     .map_err(map_bench_error)?;
 
@@ -549,7 +549,7 @@ mod tests {
                     reasoning_tokens: 0,
                     total_tokens: 120,
                 },
-                latency_ms: 95,
+                latency: std::time::Duration::from_millis(95),
             })
         }
     }

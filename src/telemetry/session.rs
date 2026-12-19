@@ -199,7 +199,7 @@ impl<'a> StageScope<'a> {
         &self,
         label: Option<&str>,
         resolved_model: &str,
-        latency_ms: u64,
+        latency: std::time::Duration,
         usage: TokenUsage,
     ) {
         if !self.enabled {
@@ -209,7 +209,7 @@ impl<'a> StageScope<'a> {
             stage: self.stage,
             label: label.unwrap_or_default().trim().to_string(),
             resolved_model: resolved_model.to_string(),
-            latency_ms,
+            latency_ms: latency.as_millis() as u64,
             usage,
         });
         self.record_usage(usage);
@@ -226,7 +226,7 @@ impl<'a> StageScope<'a> {
         self.record_model_call(
             label,
             &response.resolved_model,
-            response.latency_ms,
+            response.latency,
             response.usage,
         );
     }
@@ -239,7 +239,7 @@ impl<'a> StageScope<'a> {
         self.record_model_call(
             label,
             &response.resolved_model,
-            response.latency_ms,
+            response.latency,
             response.usage,
         );
     }
@@ -260,7 +260,7 @@ impl<'a> StageScope<'a> {
             host: notice.host.clone(),
             attempt: notice.attempt,
             max_retries: notice.max_retries,
-            wait_ms: notice.wait_ms,
+            wait_ms: notice.wait.as_millis() as u64,
             reason: notice.reason.clone(),
         });
     }
@@ -363,9 +363,10 @@ impl StructuredModelProvider for InstrumentedModelProvider<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::provider::DEFAULT_GENERATION_TIMEOUT_MS;
+    use crate::provider::DEFAULT_GENERATION_TIMEOUT;
     use crate::telemetry::{RecordingTelemetrySink, SteppingTelemetryClock};
     use serde_json::json;
+    use std::time::Duration;
 
     struct StubProvider {
         responses: Mutex<Vec<Result<GenerationResponse, ProviderError>>>,
@@ -390,7 +391,7 @@ mod tests {
                     Ok(GenerationResponse {
                         payload: json!({"ok": true}),
                         resolved_model: "gemini-4-carbon".to_string(),
-                        latency_ms: 120,
+                        latency: Duration::from_millis(120),
                         usage: TokenUsage {
                             prompt_tokens: 100,
                             completion_tokens: 20,
@@ -406,7 +407,7 @@ mod tests {
                     Ok(GenerationResponse {
                         payload: json!({"ok": true}),
                         resolved_model: "gemini-4-carbon".to_string(),
-                        latency_ms: 95,
+                        latency: Duration::from_millis(95),
                         usage: TokenUsage {
                             prompt_tokens: 80,
                             completion_tokens: 15,
@@ -437,7 +438,7 @@ mod tests {
                 response_schema: json!({"type": "object"}),
                 thinking_level: None,
                 reasoning_budget: Some(512),
-                timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+                timeout: DEFAULT_GENERATION_TIMEOUT,
                 call_label: Some(".canons/cli/first.md".to_string()),
             };
             let mut req2 = req1.clone();
@@ -536,7 +537,7 @@ mod tests {
                     Ok(GenerationResponse {
                         payload: json!({"ok": true}),
                         resolved_model: "gemini-4-carbon".to_string(),
-                        latency_ms: 1410,
+                        latency: Duration::from_millis(1410),
                         usage: TokenUsage {
                             prompt_tokens: 500,
                             completion_tokens: 60,
@@ -547,7 +548,7 @@ mod tests {
                     }),
                     Err(ProviderError::Timeout {
                         model_specifier: "google:gemini-4-carbon".to_string(),
-                        timeout_ms: 60_000,
+                        timeout: Duration::from_secs(60),
                     }),
                 ]),
             };
@@ -559,7 +560,7 @@ mod tests {
                 response_schema: json!({"type": "object"}),
                 thinking_level: None,
                 reasoning_budget: None,
-                timeout_ms: 60_000,
+                timeout: Duration::from_secs(60),
                 call_label: Some(".canons/cli/fast-case.md".to_string()),
             };
             let mut req2 = req1.clone();
@@ -569,7 +570,7 @@ mod tests {
                 .run_stage(PipelineStage::Audit, |scope| {
                     let instrumented = scope.instrument_provider(&provider);
                     instrumented.generate_structured(&req1)?;
-                    req1.timeout_ms = 60_000;
+                    req1.timeout = Duration::from_secs(60);
                     instrumented.generate_structured(&req2)?;
                     Ok::<_, ProviderError>(())
                 })

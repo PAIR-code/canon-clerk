@@ -31,6 +31,7 @@ use crate::provider::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 /// Default maximum concurrent in-flight heuristic calls on built-in `local:*` nodes (`configure.md` §4.3).
 pub const DEFAULT_LOCAL_MAX_CONCURRENT_CALLS: usize = 1;
@@ -147,8 +148,8 @@ pub struct DecisionRequest {
     pub state: String,
     /// Deterministic map from domain subject identifier to closed yes/no `Noul` instruction text.
     pub questions: BTreeMap<String, String>,
-    /// Per-request timeout ceiling in milliseconds.
-    pub timeout_ms: u64,
+    /// Per-request timeout ceiling.
+    pub timeout: Duration,
     /// Optional concise work-unit identifier (e.g. `canon_ref` or batch label) for per-call telemetry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_label: Option<String>,
@@ -161,8 +162,8 @@ pub struct DecisionResponse {
     pub scores: BTreeMap<String, f64>,
     /// Concrete model version identifier reported by the upstream provider endpoint.
     pub resolved_model: String,
-    /// End-to-end request roundtrip latency in milliseconds.
-    pub latency_ms: u64,
+    /// End-to-end request roundtrip latency.
+    pub latency: Duration,
     /// Token accounting metrics for out-of-band telemetry reporting.
     pub usage: TokenUsage,
 }
@@ -613,8 +614,10 @@ mod tests {
                     },
                 ),
             ]);
-            let provider =
-                MultiModelProvider::from_connections(connections, RetryPolicy::new(0, 0));
+            let provider = MultiModelProvider::from_connections(
+                connections,
+                RetryPolicy::new(0, Duration::ZERO),
+            );
 
             let local_res = DecisionModelProvider::evaluate_decisions(
                 &provider,
@@ -622,7 +625,7 @@ mod tests {
                     model_specifier: "local-dev:kev-0.8b".to_string(),
                     state: "diff".to_string(),
                     questions: BTreeMap::from([("rule.md".to_string(), "Applies?".to_string())]),
-                    timeout_ms: 2_000,
+                    timeout: Duration::from_secs(2),
                     call_label: None,
                 },
             )
@@ -636,7 +639,7 @@ mod tests {
                     model_specifier: "lan-gpu:clef-flash".to_string(),
                     state: "diff".to_string(),
                     questions: BTreeMap::from([("rule.md".to_string(), "Applies?".to_string())]),
-                    timeout_ms: 2_000,
+                    timeout: Duration::from_secs(2),
                     call_label: None,
                 },
             )
@@ -687,8 +690,10 @@ mod tests {
                     auth: ProviderAuth::GoogApiKey("corp-gemini-secret".to_string()),
                 },
             )]);
-            let provider =
-                MultiModelProvider::from_connections(connections, RetryPolicy::new(0, 0));
+            let provider = MultiModelProvider::from_connections(
+                connections,
+                RetryPolicy::new(0, Duration::ZERO),
+            );
 
             let corp_dec = DecisionModelProvider::evaluate_decisions(
                 &provider,
@@ -696,7 +701,7 @@ mod tests {
                     model_specifier: "google-corp:gemini-decision-1".to_string(),
                     state: "diff".to_string(),
                     questions: BTreeMap::from([("rule.md".to_string(), "Complies?".to_string())]),
-                    timeout_ms: 2_000,
+                    timeout: Duration::from_secs(2),
                     call_label: None,
                 },
             )
@@ -711,7 +716,7 @@ mod tests {
                     response_schema: json!({"type": "object"}),
                     thinking_level: None,
                     reasoning_budget: None,
-                    timeout_ms: 2_000,
+                    timeout: Duration::from_secs(2),
                     call_label: None,
                 })
                 .expect("google-corp gemini-4-carbon succeeds");

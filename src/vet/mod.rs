@@ -28,12 +28,13 @@ use crate::caseload::{
 use crate::configure::is_discriminative_model;
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::{
-    DEFAULT_GENERATION_TIMEOUT_MS, DecisionBudgetProfile, ProviderError, StructuredModelProvider,
+    DEFAULT_GENERATION_TIMEOUT, DecisionBudgetProfile, ProviderError, StructuredModelProvider,
     default_concurrency_for_model,
 };
 use crate::spans::DEFAULT_DIFF_HEAD_LINES;
 use slices::{DiscriminativeCasePlan, build_discriminative_case_plan};
 use std::fmt;
+use std::time::Duration;
 
 /// Default high-confidence prima facie direct-compliance threshold for `vet` (`docs/architecture/nodes/vet.md` §3).
 pub const DEFAULT_VET_THRESHOLD: f64 = 0.80;
@@ -69,8 +70,8 @@ pub struct VetOptions {
     pub construct_present_threshold: f64,
     /// Statute-aware exception-satisfaction clearance threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD`]).
     pub exception_satisfied_threshold: f64,
-    /// Per-request timeout ceiling in milliseconds (defaults to [`DEFAULT_GENERATION_TIMEOUT_MS`]).
-    pub timeout_ms: u64,
+    /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT`]).
+    pub timeout: Duration,
     /// Optional maximum concurrent in-flight per-case vetting calls (`>= 1`; defaults to [`DEFAULT_VET_MAX_CONCURRENT_CALLS`]).
     pub max_concurrent_calls: Option<usize>,
     /// Post-image head-context line budget for modified diff exhibits (`0` disables; defaults to [`DEFAULT_DIFF_HEAD_LINES`]).
@@ -85,7 +86,7 @@ impl Default for VetOptions {
             exception_threshold: DEFAULT_VET_EXCEPTION_THRESHOLD,
             construct_present_threshold: DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD,
             exception_satisfied_threshold: DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD,
-            timeout_ms: DEFAULT_GENERATION_TIMEOUT_MS,
+            timeout: DEFAULT_GENERATION_TIMEOUT,
             max_concurrent_calls: None,
             diff_head_lines: DEFAULT_DIFF_HEAD_LINES,
         }
@@ -314,7 +315,7 @@ pub fn execute_vet(
             construct_present_threshold: thresholds.construct_present_threshold,
             exception_satisfied_threshold: thresholds.exception_satisfied_threshold,
             concurrency_limit,
-            timeout_ms: options.timeout_ms,
+            timeout: options.timeout,
         },
         provider,
     )?;
@@ -409,7 +410,7 @@ mod tests {
                     return Ok(GenerationResponse {
                         payload: payload.clone(),
                         resolved_model: "gemini-2.5-flash-lite".to_string(),
-                        latency_ms: 110,
+                        latency: std::time::Duration::from_millis(110),
                         usage: TokenUsage {
                             prompt_tokens: 200,
                             completion_tokens: 30,
@@ -472,7 +473,7 @@ mod tests {
             Ok(DecisionResponse {
                 scores,
                 resolved_model: "jev-1.14.0".to_string(),
-                latency_ms: 85,
+                latency: std::time::Duration::from_millis(85),
                 usage: TokenUsage {
                     prompt_tokens: 180,
                     completion_tokens: 0,
@@ -1355,7 +1356,7 @@ mod tests {
                     Ok(DecisionResponse {
                         scores: BTreeMap::from([("compliant".to_string(), 0.99)]),
                         resolved_model: "gemini-decision-1".to_string(),
-                        latency_ms: 20,
+                        latency: std::time::Duration::from_millis(20),
                         usage: TokenUsage::default(),
                     })
                 }
@@ -1501,7 +1502,7 @@ mod tests {
                     Ok(DecisionResponse {
                         scores,
                         resolved_model: "gemini-decision-2".to_string(),
-                        latency_ms: 12,
+                        latency: std::time::Duration::from_millis(12),
                         usage: TokenUsage::default(),
                     })
                 }
@@ -1866,7 +1867,7 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                     Ok(DecisionResponse {
                         scores,
                         resolved_model: "jev-2-flash".to_string(),
-                        latency_ms: 15,
+                        latency: std::time::Duration::from_millis(15),
                         usage: TokenUsage::default(),
                     })
                 }

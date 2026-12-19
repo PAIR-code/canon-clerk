@@ -349,7 +349,7 @@ fn run_screen_configure_and_stage(
     let screen_model = cfg_snapshot
         .model_for(HeuristicNode::Screen)
         .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
-    let timeout_ms = args.transport.resolve_timeout_ms_for_model(
+    let timeout = args.transport.resolve_timeout_for_model(
         env,
         configure_options.stored_config.as_ref(),
         screen_model,
@@ -357,7 +357,7 @@ fn run_screen_configure_and_stage(
     let screen_opts = ScreenOptions {
         model: screen_model.to_string(),
         threshold,
-        timeout: std::time::Duration::from_millis(timeout_ms),
+        timeout,
     };
     let live_instance;
     let active_provider: &dyn StructuredModelProvider = match backend {
@@ -397,7 +397,7 @@ fn run_screen_core(
         .resolve_retry_policy(env, stored_config.as_ref())?;
     let _validated_timeout = args
         .transport
-        .resolve_explicit_timeout_ms(env, stored_config.as_ref())?;
+        .resolve_explicit_timeout(env, stored_config.as_ref())?;
 
     let incoming = args.io.read_caseload(stdin)?;
     let cli_intent = resolve_screen_intent(args, env)?;
@@ -531,7 +531,7 @@ mod tests {
             Ok(DecisionResponse {
                 scores: self.scores.clone(),
                 resolved_model: "gemini-decision-1".to_string(),
-                latency_ms: 35,
+                latency: std::time::Duration::from_millis(35),
                 usage: TokenUsage {
                     prompt_tokens: 180,
                     completion_tokens: 0,

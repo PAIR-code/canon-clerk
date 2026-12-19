@@ -244,18 +244,18 @@ pub(super) fn execute_jit_configure_docket_and_admit(
     let docket_opts = DocketOptions {
         model: docket_model.to_string(),
         threshold: thresholds.docket_threshold,
-        timeout_ms: args
+        timeout: args
             .transport
-            .resolve_timeout_ms_for_model(env, stored_ref, docket_model)?,
+            .resolve_timeout_for_model(env, stored_ref, docket_model)?,
         max_canons_per_call: docket_batch_size,
         max_concurrent_calls: docket_concurrency,
     };
     let admit_opts = AdmitOptions {
         model: admit_model.to_string(),
         threshold: thresholds.admit_threshold,
-        timeout_ms: args
+        timeout: args
             .transport
-            .resolve_timeout_ms_for_model(env, stored_ref, admit_model)?,
+            .resolve_timeout_for_model(env, stored_ref, admit_model)?,
         max_concurrent_calls: admit_concurrency,
         diff_head_lines: args.diff_context.resolve_diff_head_lines(env, stored_ref)?,
     };

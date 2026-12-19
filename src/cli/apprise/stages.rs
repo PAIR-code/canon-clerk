@@ -200,13 +200,13 @@ fn resolve_apprise_screen(
         .and_then(|c| c.model_for(HeuristicNode::Screen))
         .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL)
         .to_string();
-    let screen_timeout_ms =
-        args.transport
-            .resolve_timeout_ms_for_model(env, stored, &screen_model)?;
+    let screen_timeout = args
+        .transport
+        .resolve_timeout_for_model(env, stored, &screen_model)?;
     let screen_opts = ScreenOptions {
         model: screen_model,
         threshold: screen_threshold,
-        timeout: std::time::Duration::from_millis(screen_timeout_ms),
+        timeout: screen_timeout,
     };
     let active_provider: &dyn crate::provider::StructuredModelProvider = match backend {
         ClosureBackend::Hermetic { provider, .. } => *provider,
@@ -379,13 +379,13 @@ fn run_apprise_stage(
     let apprise_model = cfg_snapshot
         .model_for(HeuristicNode::Apprise)
         .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
-    let timeout_ms = args
+    let timeout = args
         .transport
-        .resolve_timeout_ms_for_model(env, stored, apprise_model)?;
+        .resolve_timeout_for_model(env, stored, apprise_model)?;
     let apprise_opts = AppriseOptions {
         model: apprise_model.to_string(),
         threshold,
-        timeout_ms,
+        timeout,
         max_canons_per_call: tuning.max_canons_per_call,
         max_concurrent_calls: tuning.max_concurrent_calls,
     };

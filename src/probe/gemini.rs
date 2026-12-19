@@ -29,6 +29,7 @@ use crate::provider::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 #[derive(Debug, Serialize)]
 struct GeminiGenerateContentRequest<'a> {
@@ -133,7 +134,7 @@ impl EndpointProber for GeminiEndpointProber {
         &self,
         model_specifier: &str,
         api_key: &str,
-        timeout_ms: u64,
+        timeout: Duration,
         thinking_level: Option<ThinkingLevel>,
         reasoning_budget: Option<u32>,
     ) -> ProbeEndpointResult {
@@ -157,18 +158,18 @@ impl EndpointProber for GeminiEndpointProber {
             &self.base_url,
             model_specifier,
             api_key,
-            timeout_ms,
+            timeout,
             &payload,
         ) {
             Ok(outcome) => decode_gemini_probe_response(
                 outcome.status_code,
                 &outcome.body,
                 model_specifier,
-                outcome.latency_ms,
+                outcome.latency.as_millis() as u64,
             ),
-            Err((err, latency_ms)) => ProbeEndpointResult {
+            Err((err, latency)) => ProbeEndpointResult {
                 status: ProbeStatus::Error,
-                latency_ms,
+                latency_ms: latency.as_millis() as u64,
                 resolved_model: None,
                 error: Some(err.to_string()),
             },
@@ -262,7 +263,7 @@ impl EndpointProber for MultiProviderEndpointProber {
         &self,
         model_specifier: &str,
         api_key: &str,
-        timeout_ms: u64,
+        timeout: Duration,
         thinking_level: Option<ThinkingLevel>,
         reasoning_budget: Option<u32>,
     ) -> ProbeEndpointResult {
@@ -276,7 +277,7 @@ impl EndpointProber for MultiProviderEndpointProber {
                     decisions.probe_endpoint(
                         model_specifier,
                         api_key,
-                        timeout_ms,
+                        timeout,
                         thinking_level,
                         reasoning_budget,
                     )
@@ -284,7 +285,7 @@ impl EndpointProber for MultiProviderEndpointProber {
                     generator.probe_endpoint(
                         model_specifier,
                         api_key,
-                        timeout_ms,
+                        timeout,
                         thinking_level,
                         reasoning_budget,
                     )
@@ -293,7 +294,7 @@ impl EndpointProber for MultiProviderEndpointProber {
             Some(ProtocolProberEntry::SystemOne(sys)) => sys.probe_endpoint(
                 model_specifier,
                 api_key,
-                timeout_ms,
+                timeout,
                 thinking_level,
                 reasoning_budget,
             ),
