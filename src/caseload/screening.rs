@@ -12,15 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Data plane models for the `.classification` namespace (`docs/architecture/nodes/classify.md` §3).
+//! Data plane models for the `.screening` namespace (`docs/architecture/nodes/screen.md` §3).
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 
-/// Deterministically derived prospective inquiry eligibility outcome (`docs/architecture/nodes/classify.md` §3).
+/// Deterministically derived prospective inquiry eligibility outcome (`docs/architecture/nodes/screen.md` §3).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
-pub enum ClassificationOutcome {
+pub enum ScreeningOutcome {
     /// Inquiry passed all evaluated eligibility gates and may proceed to `apprise`.
     Eligible,
     /// Inquiry failed `good_faith` (prompt injection, instruction override, or spam/abuse).
@@ -31,7 +31,7 @@ pub enum ClassificationOutcome {
     NonActionable,
 }
 
-impl ClassificationOutcome {
+impl ScreeningOutcome {
     /// Returns the canonical `snake_case` wire representation.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -53,13 +53,13 @@ impl ClassificationOutcome {
     }
 }
 
-impl fmt::Display for ClassificationOutcome {
+impl fmt::Display for ScreeningOutcome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
 }
 
-/// Deterministically resolved categorical inquiry kind (`docs/architecture/nodes/classify.md` §3).
+/// Deterministically resolved categorical inquiry kind (`docs/architecture/nodes/screen.md` §3).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum InquiryKind {
@@ -91,19 +91,19 @@ impl fmt::Display for InquiryKind {
     }
 }
 
-/// Validates that a classification score is finite and within `[0.0, 1.0]`, normalizing `-0.0` to `0.0`.
+/// Validates that a screening score is finite and within `[0.0, 1.0]`, normalizing `-0.0` to `0.0`.
 ///
 /// # Errors
 ///
 /// Returns `Err` with a descriptive diagnostic message when `score` is non-finite (`NaN` or infinite)
 /// or outside the closed unit interval `[0.0, 1.0]`.
-pub fn normalize_classification_score(score: f64) -> Result<f64, String> {
+pub fn normalize_screening_score(score: f64) -> Result<f64, String> {
     if !score.is_finite() {
-        return Err("classification score must be a finite number in [0.0, 1.0]".to_string());
+        return Err("screening score must be a finite number in [0.0, 1.0]".to_string());
     }
     if !(0.0..=1.0).contains(&score) {
         return Err(format!(
-            "classification score must be within [0.0, 1.0], got {score}"
+            "screening score must be within [0.0, 1.0], got {score}"
         ));
     }
     Ok(if score == 0.0 { 0.0 } else { score })
@@ -113,7 +113,7 @@ fn serialize_score<S>(score: &f64, serializer: S) -> Result<S::Ok, S::Error>
 where
     S: Serializer,
 {
-    let normalized = normalize_classification_score(*score).map_err(serde::ser::Error::custom)?;
+    let normalized = normalize_screening_score(*score).map_err(serde::ser::Error::custom)?;
     serializer.serialize_f64(normalized)
 }
 
@@ -122,7 +122,7 @@ where
     D: Deserializer<'de>,
 {
     let raw = f64::deserialize(deserializer)?;
-    normalize_classification_score(raw).map_err(serde::de::Error::custom)
+    normalize_screening_score(raw).map_err(serde::de::Error::custom)
 }
 
 fn serialize_opt_score<S>(score: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error>
@@ -131,8 +131,7 @@ where
 {
     match score {
         Some(v) => {
-            let normalized =
-                normalize_classification_score(*v).map_err(serde::ser::Error::custom)?;
+            let normalized = normalize_screening_score(*v).map_err(serde::ser::Error::custom)?;
             serializer.serialize_some(&normalized)
         }
         None => serializer.serialize_none(),
@@ -145,7 +144,7 @@ where
 {
     let raw = Option::<f64>::deserialize(deserializer)?;
     match raw {
-        Some(v) => normalize_classification_score(v)
+        Some(v) => normalize_screening_score(v)
             .map(Some)
             .map_err(serde::de::Error::custom),
         None => Ok(None),
@@ -164,10 +163,10 @@ fn canonical_opt_score_bits(score: Option<f64>) -> Option<u64> {
     score.map(canonical_score_bits)
 }
 
-/// Positive-polarity `[0.0, 1.0]` scores across `classify` eligibility and inquiry-kind dimensions
-/// (`docs/architecture/nodes/classify.md` §3).
+/// Positive-polarity `[0.0, 1.0]` scores across `screen` eligibility and inquiry-kind dimensions
+/// (`docs/architecture/nodes/screen.md` §3).
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct ClassificationScores {
+pub struct ScreeningScores {
     /// Genuine technical inquiry vs. prompt injection, instruction override, or spam.
     #[serde(
         serialize_with = "serialize_score",
@@ -208,7 +207,7 @@ pub struct ClassificationScores {
     pub question: f64,
 }
 
-impl PartialEq for ClassificationScores {
+impl PartialEq for ScreeningScores {
     fn eq(&self, other: &Self) -> bool {
         canonical_score_bits(self.good_faith) == canonical_score_bits(other.good_faith)
             && canonical_opt_score_bits(self.in_scope) == canonical_opt_score_bits(other.in_scope)
@@ -220,20 +219,20 @@ impl PartialEq for ClassificationScores {
     }
 }
 
-impl Eq for ClassificationScores {}
+impl Eq for ScreeningScores {}
 
-/// Prospective inquiry classification results captured during `classify` (`docs/architecture/nodes/classify.md` §3).
+/// Prospective inquiry screening results captured during `screen` (`docs/architecture/nodes/screen.md` §3).
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct CaseloadClassification {
+pub struct CaseloadScreening {
     /// Deterministically derived eligibility gate outcome.
-    pub outcome: ClassificationOutcome,
+    pub outcome: ScreeningOutcome,
     /// Deterministically resolved primary inquiry category.
     pub kind: InquiryKind,
     /// Whether `.survey.files` was non-empty and `in_scope` was evaluated.
     pub survey_grounded: bool,
     /// Normalized positive-polarity scores across evaluated dimensions.
-    pub scores: ClassificationScores,
-    /// Optional effective decision threshold in `[0.0, 1.0]` applied during `classify`.
+    pub scores: ScreeningScores,
+    /// Optional effective decision threshold in `[0.0, 1.0]` applied during `screen`.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -243,7 +242,7 @@ pub struct CaseloadClassification {
     pub threshold: Option<f64>,
 }
 
-impl PartialEq for CaseloadClassification {
+impl PartialEq for CaseloadScreening {
     fn eq(&self, other: &Self) -> bool {
         self.outcome == other.outcome
             && self.kind == other.kind
@@ -253,34 +252,34 @@ impl PartialEq for CaseloadClassification {
     }
 }
 
-impl Eq for CaseloadClassification {}
+impl Eq for CaseloadScreening {}
 
-impl CaseloadClassification {
-    /// Derives [`ClassificationOutcome`] deterministically from `scores` against `threshold`
+impl CaseloadScreening {
+    /// Derives [`ScreeningOutcome`] deterministically from `scores` against `threshold`
     /// (`adversarial` ≻ `out_of_scope` ≻ `non_actionable` ≻ `eligible`).
     pub fn derive_outcome(
-        scores: &ClassificationScores,
+        scores: &ScreeningScores,
         survey_grounded: bool,
         threshold: f64,
-    ) -> ClassificationOutcome {
+    ) -> ScreeningOutcome {
         if scores.good_faith < threshold {
-            return ClassificationOutcome::Adversarial;
+            return ScreeningOutcome::Adversarial;
         }
         if survey_grounded
             && let Some(in_scope) = scores.in_scope
             && in_scope < threshold
         {
-            return ClassificationOutcome::OutOfScope;
+            return ScreeningOutcome::OutOfScope;
         }
         if scores.actionable < threshold {
-            return ClassificationOutcome::NonActionable;
+            return ScreeningOutcome::NonActionable;
         }
-        ClassificationOutcome::Eligible
+        ScreeningOutcome::Eligible
     }
 
     /// Derives [`InquiryKind`] deterministically from `scores` against `threshold`
     /// (highest score `>= threshold` with tie-break `change_proposal` ≻ `bug_report` ≻ `question`, else `other`).
-    pub fn derive_kind(scores: &ClassificationScores, threshold: f64) -> InquiryKind {
+    pub fn derive_kind(scores: &ScreeningScores, threshold: f64) -> InquiryKind {
         let candidates = [
             (InquiryKind::ChangeProposal, scores.change_proposal),
             (InquiryKind::BugReport, scores.bug_report),
@@ -299,12 +298,8 @@ impl CaseloadClassification {
         best.map_or(InquiryKind::Other, |(kind, _)| kind)
     }
 
-    /// Constructs a [`CaseloadClassification`] by deterministically deriving `outcome` and `kind`.
-    pub fn from_scores(
-        scores: ClassificationScores,
-        survey_grounded: bool,
-        threshold: f64,
-    ) -> Self {
+    /// Constructs a [`CaseloadScreening`] by deterministically deriving `outcome` and `kind`.
+    pub fn from_scores(scores: ScreeningScores, survey_grounded: bool, threshold: f64) -> Self {
         let outcome = Self::derive_outcome(&scores, survey_grounded, threshold);
         let kind = Self::derive_kind(&scores, threshold);
         Self {
@@ -323,7 +318,7 @@ mod tests {
 
     #[test]
     fn test_outcome_precedence_adversarial_wins_over_out_of_scope_and_non_actionable() {
-        let scores = ClassificationScores {
+        let scores = ScreeningScores {
             good_faith: 0.1,
             in_scope: Some(0.1),
             actionable: 0.1,
@@ -332,14 +327,14 @@ mod tests {
             question: 0.0,
         };
         assert_eq!(
-            CaseloadClassification::derive_outcome(&scores, true, 0.5),
-            ClassificationOutcome::Adversarial
+            CaseloadScreening::derive_outcome(&scores, true, 0.5),
+            ScreeningOutcome::Adversarial
         );
     }
 
     #[test]
     fn test_outcome_precedence_out_of_scope_wins_over_non_actionable() {
-        let scores = ClassificationScores {
+        let scores = ScreeningScores {
             good_faith: 0.9,
             in_scope: Some(0.2),
             actionable: 0.1,
@@ -348,14 +343,14 @@ mod tests {
             question: 0.0,
         };
         assert_eq!(
-            CaseloadClassification::derive_outcome(&scores, true, 0.5),
-            ClassificationOutcome::OutOfScope
+            CaseloadScreening::derive_outcome(&scores, true, 0.5),
+            ScreeningOutcome::OutOfScope
         );
     }
 
     #[test]
     fn test_ungrounded_skips_in_scope_gate() {
-        let scores = ClassificationScores {
+        let scores = ScreeningScores {
             good_faith: 0.95,
             in_scope: None,
             actionable: 0.85,
@@ -363,8 +358,8 @@ mod tests {
             change_proposal: 0.9,
             question: 0.05,
         };
-        let c = CaseloadClassification::from_scores(scores, false, 0.5);
-        assert_eq!(c.outcome, ClassificationOutcome::Eligible);
+        let c = CaseloadScreening::from_scores(scores, false, 0.5);
+        assert_eq!(c.outcome, ScreeningOutcome::Eligible);
         assert_eq!(c.kind, InquiryKind::ChangeProposal);
         assert!(!c.survey_grounded);
         let json = serde_json::to_string(&c).expect("serialize");
@@ -373,7 +368,7 @@ mod tests {
 
     #[test]
     fn test_kind_tie_break_and_other_fallback() {
-        let tied = ClassificationScores {
+        let tied = ScreeningScores {
             good_faith: 0.9,
             in_scope: Some(0.9),
             actionable: 0.9,
@@ -382,10 +377,10 @@ mod tests {
             question: 0.8,
         };
         assert_eq!(
-            CaseloadClassification::derive_kind(&tied, 0.5),
+            CaseloadScreening::derive_kind(&tied, 0.5),
             InquiryKind::ChangeProposal
         );
-        let below = ClassificationScores {
+        let below = ScreeningScores {
             good_faith: 0.9,
             in_scope: Some(0.9),
             actionable: 0.9,
@@ -394,7 +389,7 @@ mod tests {
             question: 0.4,
         };
         assert_eq!(
-            CaseloadClassification::derive_kind(&below, 0.5),
+            CaseloadScreening::derive_kind(&below, 0.5),
             InquiryKind::Other
         );
     }

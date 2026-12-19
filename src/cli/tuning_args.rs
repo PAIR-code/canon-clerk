@@ -44,7 +44,7 @@ pub struct RejectedUnqualifiedTuningArgs {
 /// Subcommand-specific remediation hints for rejecting unqualified or retired tuning flags.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UnqualifiedTuningHints<'a> {
-    /// Subcommand name displayed in usage diagnostics (for example, `"classify"` or `"audit"`).
+    /// Subcommand name displayed in usage diagnostics (for example, `"screen"` or `"audit"`).
     pub subcommand: &'a str,
     /// Stage-prefixed threshold flag hint inserted after `Hint: Pass stage-prefixed `.
     pub threshold_hint: &'a str,

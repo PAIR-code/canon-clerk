@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Closure-scoped `--<node>-model` CLI argument groups for the Apprisal Track (`classify` and `apprise`).
+//! Closure-scoped `--<node>-model` CLI argument groups for the Apprisal Track (`screen` and `apprise`).
 
 use crate::caseload::HeuristicNode;
 use crate::cli::CliError;
@@ -20,17 +20,17 @@ use crate::cli::node_args::{insert_opt, reject_out_of_closure_model_flag};
 use clap::Args;
 use std::collections::BTreeMap;
 
-/// Closure-scoped `--classify-model` argument group for `canon-clerk classify`.
+/// Closure-scoped `--screen-model` argument group for `canon-clerk screen`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
-pub struct ClassifyNodeModelArgs {
-    /// Canonical `<provider>:<model>` override for `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
+pub struct ScreenNodeModelArgs {
+    /// Canonical `<provider>:<model>` override for `screen` (when omitted, falls back to `CANON_CLERK_SCREEN_MODEL`, `nodes.screen.model`, then the active provider's default discriminator).
     #[arg(
-        long = "classify-model",
+        long = "screen-model",
         value_name = "PROVIDER:MODEL",
         help_heading = "Model & Reasoning Options",
-        help = "Canonical <provider>:<model> override for classify (fallback env: CANON_CLERK_CLASSIFY_MODEL)"
+        help = "Canonical <provider>:<model> override for screen (fallback env: CANON_CLERK_SCREEN_MODEL)"
     )]
-    pub classify_model: Option<String>,
+    pub screen_model: Option<String>,
 
     /// Hidden out-of-closure capture for `--apprise-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
@@ -49,7 +49,7 @@ pub struct ClassifyNodeModelArgs {
     pub(crate) rejected_audit_model: Option<String>,
 }
 
-impl ClassifyNodeModelArgs {
+impl ScreenNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
     ///
     /// # Errors
@@ -68,32 +68,32 @@ impl ClassifyNodeModelArgs {
             reject_out_of_closure_model_flag(
                 flag,
                 val,
-                "classify",
-                "`--classify-model <PROVIDER:MODEL>`",
+                "screen",
+                "`--screen-model <PROVIDER:MODEL>`",
             )?;
         }
         let mut map = BTreeMap::new();
-        insert_opt(&mut map, HeuristicNode::Classify, &self.classify_model);
+        insert_opt(&mut map, HeuristicNode::Screen, &self.screen_model);
         Ok(map)
     }
 
-    /// Returns `true` when `--classify-model` was explicitly supplied.
+    /// Returns `true` when `--screen-model` was explicitly supplied.
     pub fn has_overrides(&self) -> bool {
-        self.classify_model.is_some()
+        self.screen_model.is_some()
     }
 }
 
-/// Closure-scoped `[classify, apprise]` model argument group for `canon-clerk apprise`.
+/// Closure-scoped `[screen, apprise]` model argument group for `canon-clerk apprise`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct AppriseNodeModelArgs {
-    /// Canonical `<provider>:<model>` override for upstream `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
+    /// Canonical `<provider>:<model>` override for upstream `screen` (when omitted, falls back to `CANON_CLERK_SCREEN_MODEL`, `nodes.screen.model`, then the active provider's default discriminator).
     #[arg(
-        long = "classify-model",
+        long = "screen-model",
         value_name = "PROVIDER:MODEL",
         help_heading = "Model & Reasoning Options",
-        help = "Canonical <provider>:<model> override for upstream classify (fallback env: CANON_CLERK_CLASSIFY_MODEL)"
+        help = "Canonical <provider>:<model> override for upstream screen (fallback env: CANON_CLERK_SCREEN_MODEL)"
     )]
-    pub classify_model: Option<String>,
+    pub screen_model: Option<String>,
 
     /// Canonical `<provider>:<model>` override for `apprise` (when omitted, falls back to `CANON_CLERK_APPRISE_MODEL`, `nodes.apprise.model`, then the active provider's default discriminator).
     #[arg(
@@ -136,17 +136,17 @@ impl AppriseNodeModelArgs {
                 flag,
                 val,
                 "apprise",
-                "`--apprise-model <PROVIDER:MODEL>` or `--classify-model <PROVIDER:MODEL>`",
+                "`--apprise-model <PROVIDER:MODEL>` or `--screen-model <PROVIDER:MODEL>`",
             )?;
         }
         let mut map = BTreeMap::new();
-        insert_opt(&mut map, HeuristicNode::Classify, &self.classify_model);
+        insert_opt(&mut map, HeuristicNode::Screen, &self.screen_model);
         insert_opt(&mut map, HeuristicNode::Apprise, &self.apprise_model);
         Ok(map)
     }
 
-    /// Returns `true` when `--classify-model` or `--apprise-model` was explicitly supplied.
+    /// Returns `true` when `--screen-model` or `--apprise-model` was explicitly supplied.
     pub fn has_overrides(&self) -> bool {
-        self.classify_model.is_some() || self.apprise_model.is_some()
+        self.screen_model.is_some() || self.apprise_model.is_some()
     }
 }

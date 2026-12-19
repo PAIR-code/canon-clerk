@@ -12,16 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.probe`, `.classification`, `.apprisal`, `.docket`, `.evidence`, `.vetting`, `.verdict`).
+//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.probe`, `.screening`, `.apprisal`, `.docket`, `.evidence`, `.vetting`, `.verdict`).
 
 mod apprisal;
-mod classification;
 mod config;
 mod discovery;
 mod docket;
 mod evidence;
 mod intake;
 mod probe;
+mod screening;
 mod survey;
 mod validation;
 mod verdict;
@@ -30,10 +30,6 @@ mod vetting_types;
 
 pub use apprisal::{
     ApprisalStatus, CanonApprisalAssessment, CaseloadApprisal, normalize_unit_score,
-};
-pub use classification::{
-    CaseloadClassification, ClassificationOutcome, ClassificationScores, InquiryKind,
-    normalize_classification_score,
 };
 pub use config::{
     CaseloadConfig, DEFAULT_AUDIT_THINKING_LEVEL, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
@@ -55,6 +51,9 @@ pub use intake::{
     normalize_commit_messages,
 };
 pub use probe::{CaseloadProbe, ProbeStatus, ProbeTargetResult};
+pub use screening::{
+    CaseloadScreening, InquiryKind, ScreeningOutcome, ScreeningScores, normalize_screening_score,
+};
 pub use survey::{
     CaseloadSurvey, DEFAULT_SURVEY_MAX_FILE_CHARS, DEFAULT_SURVEY_MAX_TOTAL_CHARS, SurveyFile,
     SurveyOmissionReason,
@@ -104,9 +103,9 @@ pub struct Caseload {
     /// Probe: Live deduplicated provider connectivity and endpoint latency diagnostics.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub probe: Option<CaseloadProbe>,
-    /// Classification: Prospective inquiry firewall outcome, kind, and per-dimension scores.
+    /// Screening: Prospective inquiry firewall outcome, kind, and per-dimension scores.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub classification: Option<CaseloadClassification>,
+    pub screening: Option<CaseloadScreening>,
     /// Apprisal: Prospective statutory applicability assessments against design intent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apprisal: Option<CaseloadApprisal>,
@@ -141,7 +140,7 @@ impl Caseload {
             config: None,
             survey: None,
             probe: None,
-            classification: None,
+            screening: None,
             apprisal: None,
             docket: None,
             evidence: None,
@@ -186,9 +185,9 @@ impl Caseload {
         self
     }
 
-    /// Returns a new `Caseload` with the `.classification` namespace populated, preserving all other stage fields.
-    pub fn with_classification(mut self, classification: CaseloadClassification) -> Self {
-        self.classification = Some(classification);
+    /// Returns a new `Caseload` with the `.screening` namespace populated, preserving all other stage fields.
+    pub fn with_screening(mut self, screening: CaseloadScreening) -> Self {
+        self.screening = Some(screening);
         self
     }
 

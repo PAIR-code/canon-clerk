@@ -188,7 +188,7 @@ fn resolved_model_for_stage(stage: BenchmarkStage, caseload: &Caseload) -> Strin
         .map(ToString::to_string)
         .unwrap_or_else(|| match node {
             HeuristicNode::Audit => DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
-            HeuristicNode::Classify
+            HeuristicNode::Screen
             | HeuristicNode::Apprise
             | HeuristicNode::Docket
             | HeuristicNode::Admit

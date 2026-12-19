@@ -10,7 +10,7 @@
 
 `survey` serves as the **Repository Identity Cataloger** (Branch C: Repository Context Track) of the Canon Clerk evaluation pipeline. It deterministically gathers a bounded, workspace-rooted snapshot of **what the repository is**—its top-level documentation, manifests, and declared identity files—onto `.survey` on the cumulative `Caseload` envelope.
 
-Downstream Apprisal Track stages (such as `classify` and `advise`) consume `.survey` to ground `in_scope` classification and pre-flight advisory guidance without re-probing the local workspace checkout during `--caseload` replays or violating `intake`'s pure-in-memory invariant.
+Downstream Apprisal Track stages (such as `screen` and `advise`) consume `.survey` to ground `in_scope` screening and pre-flight advisory guidance without re-probing the local workspace checkout during `--caseload` replays or violating `intake`'s pure-in-memory invariant.
 
 - **Imperative Verb:** `survey`
 - **Court Clerkship Role:** Repository identity survey and bounded contextualization (Branch C).

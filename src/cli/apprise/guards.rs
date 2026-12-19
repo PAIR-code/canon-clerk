@@ -22,11 +22,11 @@ use crate::apprise::{
 };
 use crate::caseload::{Caseload, HeuristicNode, normalize_unit_score};
 use crate::cli::CliError;
-use crate::cli::classify::resolve_classify_threshold;
 use crate::cli::closure::has_provider_overrides;
 use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::check_retired_tuning_env_vars;
 use crate::cli::runners::load_optional_host_stored_config;
+use crate::cli::screen::resolve_screen_threshold;
 use crate::configure::StoredConfig;
 use crate::intake::IntakeOptions;
 use std::collections::BTreeMap;
@@ -39,8 +39,7 @@ pub(super) fn validate_apprise_preflight(
     args.provider.validate_thinking_flags()?;
     ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
     let stored_config = load_optional_host_stored_config(env)?;
-    let classify =
-        resolve_classify_threshold(args.classify_threshold, env, stored_config.as_ref())?;
+    let screen = resolve_screen_threshold(args.screen_threshold, env, stored_config.as_ref())?;
     let _validated_survey = args.survey.resolve_options(env)?;
     let apprise = resolve_apprise_threshold(args.apprise_threshold, env, stored_config.as_ref())?;
     let _validated_batch_size =
@@ -53,7 +52,7 @@ pub(super) fn validate_apprise_preflight(
     let _validated_timeout = args
         .transport
         .resolve_explicit_timeout_ms(env, stored_config.as_ref())?;
-    Ok((stored_config, AppriseThresholds { classify, apprise }))
+    Ok((stored_config, AppriseThresholds { screen, apprise }))
 }
 
 pub(super) fn ensure_stage_prefixed_threshold_flags(args: &AppriseArgs) -> Result<(), CliError> {
@@ -233,7 +232,7 @@ pub(super) fn can_fast_forward_completed_apprisal(
         && !intake_opts.has_designated_source()
         && args.canons.is_empty()
         && !args.survey.has_explicit_overrides()
-        && args.classify_threshold.is_none()
+        && args.screen_threshold.is_none()
         && args.apprise_threshold.is_none()
         && args.apprise_batch_size.is_none()
         && args.apprise_concurrency.is_none()

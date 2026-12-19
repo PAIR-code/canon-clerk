@@ -66,7 +66,7 @@ pub enum SurveyFormat {
 }
 
 /// Reusable transitive `--survey-*` and `--no-survey-context` CLI options for closures containing `survey`
-/// (`survey`, `classify`, `apprise`; `docs/architecture/nodes/survey.md` §5).
+/// (`survey`, `screen`, `apprise`; `docs/architecture/nodes/survey.md` §5).
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct SurveyPolicyArgs {
     /// Repeatable workspace-relative glob overriding `survey-context-chain:` and built-in defaults.

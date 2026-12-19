@@ -48,12 +48,12 @@ pub const DEFAULT_PROBE_THINKING_LEVEL: ThinkingLevel = ThinkingLevel::Low;
 
 /// Heuristic evaluation DAG node governed by per-node model and operational cascades (`configure.md` §3–4).
 ///
-/// Variant ordering matches canonical DAG stage progression (`classify` → `apprise` → `docket` → `admit` → `vet` → `audit`).
+/// Variant ordering matches canonical DAG stage progression (`screen` → `apprise` → `docket` → `admit` → `vet` → `audit`).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum HeuristicNode {
-    /// Prospective inquiry firewall and categorical classifier (`classify`).
-    Classify,
+    /// Prospective inquiry firewall and eligibility screener (`screen`).
+    Screen,
     /// Prospective statutory notice (`apprise`).
     Apprise,
     /// Macro subject-matter jurisdiction triage (`docket`).
@@ -69,7 +69,7 @@ pub enum HeuristicNode {
 impl HeuristicNode {
     /// All six heuristic DAG nodes in canonical stage progression order.
     pub const ALL: [Self; 6] = [
-        Self::Classify,
+        Self::Screen,
         Self::Apprise,
         Self::Docket,
         Self::Admit,
@@ -80,7 +80,7 @@ impl HeuristicNode {
     /// Returns the canonical `snake_case` node identifier.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Classify => "classify",
+            Self::Screen => "screen",
             Self::Apprise => "apprise",
             Self::Docket => "docket",
             Self::Admit => "admit",
@@ -89,10 +89,10 @@ impl HeuristicNode {
         }
     }
 
-    /// Returns the stage-prefixed CLI model flag (`"--classify-model"`, `"--apprise-model"`, etc.).
+    /// Returns the stage-prefixed CLI model flag (`"--screen-model"`, `"--apprise-model"`, etc.).
     pub const fn cli_model_flag(self) -> &'static str {
         match self {
-            Self::Classify => "--classify-model",
+            Self::Screen => "--screen-model",
             Self::Apprise => "--apprise-model",
             Self::Docket => "--docket-model",
             Self::Admit => "--admit-model",
@@ -101,10 +101,10 @@ impl HeuristicNode {
         }
     }
 
-    /// Returns the stage-prefixed model environment variable (`"CANON_CLERK_CLASSIFY_MODEL"`, etc.).
+    /// Returns the stage-prefixed model environment variable (`"CANON_CLERK_SCREEN_MODEL"`, etc.).
     pub const fn env_model_var(self) -> &'static str {
         match self {
-            Self::Classify => "CANON_CLERK_CLASSIFY_MODEL",
+            Self::Screen => "CANON_CLERK_SCREEN_MODEL",
             Self::Apprise => "CANON_CLERK_APPRISE_MODEL",
             Self::Docket => "CANON_CLERK_DOCKET_MODEL",
             Self::Admit => "CANON_CLERK_ADMIT_MODEL",
@@ -130,7 +130,7 @@ impl FromStr for HeuristicNode {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
-            "classify" => Ok(Self::Classify),
+            "screen" => Ok(Self::Screen),
             "apprise" => Ok(Self::Apprise),
             "docket" => Ok(Self::Docket),
             "admit" => Ok(Self::Admit),
@@ -301,7 +301,7 @@ impl Default for CaseloadConfig {
     fn default() -> Self {
         let mut nodes = BTreeMap::new();
         for node in [
-            HeuristicNode::Classify,
+            HeuristicNode::Screen,
             HeuristicNode::Apprise,
             HeuristicNode::Docket,
             HeuristicNode::Admit,
@@ -336,7 +336,7 @@ mod tests {
             let default_cfg = CaseloadConfig::default();
             let json = serde_json::to_string(&default_cfg).expect("serialize default config");
             let expected = format!(
-                r#"{{"provider":"{DEFAULT_PROVIDER}","nodes":{{"classify":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"apprise":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"docket":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"admit":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"vet":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"audit":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}}}}}}"#
+                r#"{{"provider":"{DEFAULT_PROVIDER}","nodes":{{"screen":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"apprise":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"docket":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"admit":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"vet":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"audit":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}}}}}}"#
             );
             assert_eq!(json, expected);
             assert!(!json.contains("reasoning_budget"));

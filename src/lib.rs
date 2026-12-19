@@ -20,7 +20,6 @@ pub mod audit;
 pub mod bench;
 pub mod canon;
 pub mod caseload;
-pub mod classify;
 pub mod cli;
 mod concurrency;
 pub mod configure;
@@ -33,6 +32,7 @@ pub mod policy;
 pub mod probe;
 pub mod provider;
 pub mod report;
+pub mod screen;
 pub(crate) mod spans;
 pub mod survey;
 pub mod telemetry;
@@ -77,35 +77,30 @@ pub use canon::{
 pub use caseload::{
     ActiveExhibits, AdmissibilityStatus, AnnotationLevel, ApprisalStatus, CASELOAD_SCHEMA_VERSION,
     CanonAdjudication, CanonApprisalAssessment, CanonDocketAssessment, CanonVettingAssessment,
-    Caseload, CaseloadApprisal, CaseloadClassification, CaseloadConfig, CaseloadDiscovery,
-    CaseloadDocket, CaseloadEvidence, CaseloadIntake, CaseloadProbe, CaseloadSurvey,
-    CaseloadValidation, CaseloadVerdict, CaseloadVetting, ClassificationOutcome,
-    ClassificationScores, CodeAnnotation, ColorabilityStatus, ContentOmissionReason, ContestedSpan,
-    DEFAULT_AUDIT_THINKING_LEVEL, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-    DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_LOCAL_DISCRIMINATOR_MODEL,
-    DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER, DEFAULT_SURVEY_MAX_FILE_CHARS,
-    DEFAULT_SURVEY_MAX_TOTAL_CHARS, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode,
-    ExhibitAssessment, ExhibitChunkAssessment, ExhibitVettingScores, FileArtifact,
-    FileChangeStatus, HeuristicNode, InquiryKind, IntakeScope, LOCAL_PROVIDER, LinkedIssueContext,
-    PatchOmissionReason, ProbeStatus, ProbeTargetResult, ResolvedNodeConfig, SurveyFile,
-    SurveyOmissionReason, TYPESAFE_PROVIDER, ThinkingLevel, ValidationOutcome, ValidationResult,
-    ValidationSubjectKind, VerdictStatus, VettingStatus, WorkspaceState,
-    canonicalize_contested_spans, normalize_admissibility_score, normalize_classification_score,
-    normalize_colorability_score, normalize_compliance_score, normalize_unit_score,
-    normalize_vetting_score, sort_annotations,
-};
-pub use classify::{
-    ClassifyError, ClassifyOptions, DEFAULT_CLASSIFY_THRESHOLD, ENV_CLASSIFY_THRESHOLD,
-    execute_classify,
+    Caseload, CaseloadApprisal, CaseloadConfig, CaseloadDiscovery, CaseloadDocket,
+    CaseloadEvidence, CaseloadIntake, CaseloadProbe, CaseloadScreening, CaseloadSurvey,
+    CaseloadValidation, CaseloadVerdict, CaseloadVetting, CodeAnnotation, ColorabilityStatus,
+    ContentOmissionReason, ContestedSpan, DEFAULT_AUDIT_THINKING_LEVEL,
+    DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
+    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER,
+    DEFAULT_SURVEY_MAX_FILE_CHARS, DEFAULT_SURVEY_MAX_TOTAL_CHARS,
+    DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode, ExhibitAssessment, ExhibitChunkAssessment,
+    ExhibitVettingScores, FileArtifact, FileChangeStatus, HeuristicNode, InquiryKind, IntakeScope,
+    LOCAL_PROVIDER, LinkedIssueContext, PatchOmissionReason, ProbeStatus, ProbeTargetResult,
+    ResolvedNodeConfig, ScreeningOutcome, ScreeningScores, SurveyFile, SurveyOmissionReason,
+    TYPESAFE_PROVIDER, ThinkingLevel, ValidationOutcome, ValidationResult, ValidationSubjectKind,
+    VerdictStatus, VettingStatus, WorkspaceState, canonicalize_contested_spans,
+    normalize_admissibility_score, normalize_colorability_score, normalize_compliance_score,
+    normalize_screening_score, normalize_unit_score, normalize_vetting_score, sort_annotations,
 };
 pub use cli::{
     AdmitArgs, AdmitFormat, AdmitNodeModelArgs, AllNodeModelArgs, AppriseArgs, AppriseFormat,
     AppriseNodeModelArgs, AuditArgs, AuditFormat, AuditNodeModelArgs, CanonSelectionArgs,
-    CaseloadIoArgs, ClassifyArgs, ClassifyFormat, ClassifyNodeModelArgs, Cli, CliError, Commands,
-    ConfigureArgs, ConfigureFormat, DiffContextArgs, DiscoverArgs, DiscoverFormat, DocketArgs,
-    DocketFormat, DocketNodeModelArgs, ENV_LOG_FILE, ENV_VERBOSE, FilingSourceArgs,
-    GithubCheckArgs, IntakeArgs, OnMissingCredentials, ProbeArgs, ProbeFormat, ProviderConfigArgs,
-    ProviderTransportArgs, RejectedUnqualifiedTuningArgs, ResolvedFilingSource, StageDisposition,
+    CaseloadIoArgs, Cli, CliError, Commands, ConfigureArgs, ConfigureFormat, DiffContextArgs,
+    DiscoverArgs, DiscoverFormat, DocketArgs, DocketFormat, DocketNodeModelArgs, ENV_LOG_FILE,
+    ENV_VERBOSE, FilingSourceArgs, GithubCheckArgs, IntakeArgs, OnMissingCredentials, ProbeArgs,
+    ProbeFormat, ProviderConfigArgs, ProviderTransportArgs, RejectedUnqualifiedTuningArgs,
+    ResolvedFilingSource, ScreenArgs, ScreenFormat, ScreenNodeModelArgs, StageDisposition,
     StderrProgressSink, StderrTelemetryOptions, SurveyArgs, SurveyFormat, SurveyPolicyArgs,
     UnqualifiedTuningHints, ValidateArgs, ValidateFormat, VetArgs, VetFormat, VetNodeModelArgs,
     WorkspaceStateArg, build_cli_telemetry_sink, init_logging, map_survey_error,
@@ -113,22 +108,22 @@ pub use cli::{
     run_admit_live_with_telemetry, run_admit_with_snapshot_and_provider, run_admit_with_telemetry,
     run_apprise, run_apprise_live_with_telemetry, run_apprise_with_snapshot_and_provider,
     run_apprise_with_telemetry, run_audit, run_audit_live_with_telemetry,
-    run_audit_with_snapshot_and_provider, run_audit_with_telemetry, run_classify,
-    run_classify_live_with_telemetry, run_classify_with_provider, run_configure,
+    run_audit_with_snapshot_and_provider, run_audit_with_telemetry, run_configure,
     run_configure_with_env, run_configure_with_telemetry, run_discover, run_discover_in_workspace,
     run_discover_with_telemetry, run_docket, run_docket_live_with_telemetry,
     run_docket_with_snapshot_and_provider, run_docket_with_telemetry, run_intake,
     run_intake_with_telemetry, run_probe, run_probe_live_with_telemetry,
-    run_probe_with_env_and_prober, run_probe_with_telemetry, run_survey, run_survey_in_workspace,
+    run_probe_with_env_and_prober, run_probe_with_telemetry, run_screen,
+    run_screen_live_with_telemetry, run_screen_with_provider, run_survey, run_survey_in_workspace,
     run_survey_with_env_and_telemetry, run_survey_with_telemetry, run_validate,
     run_validate_in_workspace, run_validate_with_telemetry, run_vet, run_vet_live_with_telemetry,
     run_vet_with_snapshot_and_provider, run_vet_with_telemetry,
 };
 pub use configure::{
     AuthPolicy, ConfigureError, ConfigureOptions, ConfigureScope, DEFAULT_LOCAL_BASE_URL,
-    ENV_ADMIT_MODEL, ENV_APPRISE_MODEL, ENV_AUDIT_MODEL, ENV_CLASSIFY_MODEL, ENV_DOCKET_MODEL,
-    ENV_GEMINI_API_KEY, ENV_GEMINI_BASE_URL, ENV_LOCAL_API_KEY, ENV_LOCAL_BASE_URL, ENV_PROVIDER,
-    ENV_REASONING_BUDGET, ENV_THINKING_LEVEL, ENV_TYPESAFE_API_KEY, ENV_TYPESAFE_BASE_URL,
+    ENV_ADMIT_MODEL, ENV_APPRISE_MODEL, ENV_AUDIT_MODEL, ENV_DOCKET_MODEL, ENV_GEMINI_API_KEY,
+    ENV_GEMINI_BASE_URL, ENV_LOCAL_API_KEY, ENV_LOCAL_BASE_URL, ENV_PROVIDER, ENV_REASONING_BUDGET,
+    ENV_SCREEN_MODEL, ENV_THINKING_LEVEL, ENV_TYPESAFE_API_KEY, ENV_TYPESAFE_BASE_URL,
     ENV_VET_MODEL, ModelCapability, PROVIDER_CAPABILITIES, ProtocolDriver, ProviderAuth,
     ProviderCapability, ProviderConnection, ProviderProfile, ProviderRegistry, StoredConfig,
     StoredDefaultsConfig, StoredNodeConfig, StoredProviderConfig, execute_configure,
@@ -183,6 +178,9 @@ pub use provider::{
     RetryNotification, RetryObserver, RetryPolicy, SharedHttpRequester, StructuredModelProvider,
     TokenUsage, TypesafeDecisionProvider, default_concurrency_for_model,
     default_timeout_ms_for_model,
+};
+pub use screen::{
+    DEFAULT_SCREEN_THRESHOLD, ENV_SCREEN_THRESHOLD, ScreenError, ScreenOptions, execute_screen,
 };
 pub use spans::{DEFAULT_DIFF_HEAD_LINES, ENV_DIFF_HEAD_LINES, MAX_HEAD_CONTEXT_CHARS};
 pub use survey::{

@@ -44,14 +44,14 @@ pub enum StageDisposition {
     SkippedAbsentVetting,
     /// Downstream `audit` skipped because upstream `vet` cleared all active cases (`contested_cases` empty).
     SkippedAllVetted,
-    /// `classify` executed and short-circuited (`out_of_scope` or `non_actionable`).
-    ClassifyNonEligible,
-    /// `classify` executed and tripped the adversarial firewall (`adversarial`).
-    ClassifyAdversarial,
-    /// Downstream `apprise` skipped because upstream `classify` returned `out_of_scope` or `non_actionable`.
-    SkippedClassifyNonEligible,
-    /// Downstream `apprise` halted because upstream `classify` returned `adversarial`.
-    HaltedClassifyAdversarial,
+    /// `screen` executed and short-circuited (`out_of_scope` or `non_actionable`).
+    ScreenNonEligible,
+    /// `screen` executed and tripped the adversarial firewall (`adversarial`).
+    ScreenAdversarial,
+    /// Downstream `apprise` skipped because upstream `screen` returned `out_of_scope` or `non_actionable`.
+    SkippedScreenNonEligible,
+    /// Downstream `apprise` halted because upstream `screen` returned `adversarial`.
+    HaltedScreenAdversarial,
 }
 
 pub(crate) fn glyph_for(disp: StageDisposition) -> &'static str {
@@ -65,10 +65,10 @@ pub(crate) fn glyph_for(disp: StageDisposition) -> &'static str {
         | StageDisposition::SkippedZeroEvidence
         | StageDisposition::SkippedAbsentVetting
         | StageDisposition::SkippedAllVetted
-        | StageDisposition::ClassifyNonEligible
-        | StageDisposition::SkippedClassifyNonEligible
-        | StageDisposition::HaltedClassifyAdversarial => "⊘",
-        StageDisposition::ValidationFailed | StageDisposition::ClassifyAdversarial => "✗",
+        | StageDisposition::ScreenNonEligible
+        | StageDisposition::SkippedScreenNonEligible
+        | StageDisposition::HaltedScreenAdversarial => "⊘",
+        StageDisposition::ValidationFailed | StageDisposition::ScreenAdversarial => "✗",
     }
 }
 
@@ -94,7 +94,7 @@ pub(crate) fn format_thousands(n: usize) -> String {
 }
 
 pub(crate) use crate::cli::apprisal_provenance::{
-    write_classify_provenance, write_survey_provenance,
+    write_screen_provenance, write_survey_provenance,
 };
 
 /// Writes the `intake` provenance line for prospective statutory apprisal (`apprise`).

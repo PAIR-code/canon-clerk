@@ -46,8 +46,8 @@ pub enum PipelineStage {
     Survey,
     /// Diagnostic Leaf: Live provider connectivity and roundtrip latency check.
     Probe,
-    /// Apprisal Track: Pre-apprise prospective inquiry firewall and categorical classifier.
-    Classify,
+    /// Apprisal Track: Pre-apprise prospective inquiry firewall and eligibility screener.
+    Screen,
     /// Apprisal Track: Prospective statutory applicability screening against design intent.
     Apprise,
     /// Cascade Spine: Macro subject-matter jurisdiction screening (`colorability_score`).
@@ -70,7 +70,7 @@ impl PipelineStage {
             Self::Configure => "configure",
             Self::Survey => "survey",
             Self::Probe => "probe",
-            Self::Classify => "classify",
+            Self::Screen => "screen",
             Self::Apprise => "apprise",
             Self::Docket => "docket",
             Self::Admit => "admit",
@@ -79,13 +79,13 @@ impl PipelineStage {
         }
     }
 
-    /// Returns `true` when this stage invokes remote provider endpoints (`probe`, `classify`,
+    /// Returns `true` when this stage invokes remote provider endpoints (`probe`, `screen`,
     /// `apprise`, `docket`, `admit`, `vet`, `audit`) rather than executing purely locally in milliseconds.
     pub const fn is_remote(self) -> bool {
         matches!(
             self,
             Self::Probe
-                | Self::Classify
+                | Self::Screen
                 | Self::Apprise
                 | Self::Docket
                 | Self::Admit
