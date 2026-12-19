@@ -18,13 +18,32 @@ use super::content_matcher::{compile_content_matcher, parse_optional_content_mat
 use super::file_type::parse_optional_file_types;
 use super::file_type_catalog::FileTypeCatalog;
 use super::leaf_modifiers::{
-    parse_optional_content_class, parse_optional_match_shebang, validate_match_shebang_list,
+    ContentClass, parse_optional_content_class, parse_optional_match_shebang,
+    validate_match_shebang_list,
 };
 use super::path_chain::{
     CompiledPathPolicyRule, PathPolicyEntry, PathPolicyEntryError, PathPolicySelector, PolicyAction,
 };
+use super::semantic_class_catalog::{SemanticClassCatalog, parse_optional_semantic_classes};
 use crate::discover::glob_matcher::GlobPattern;
 use serde_yaml::Value;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EntryParseMode {
+    PathOnly,
+    FileTypeCatalog,
+    TriggerChain,
+}
+
+impl EntryParseMode {
+    const fn allows_riders(self) -> bool {
+        !matches!(self, Self::PathOnly)
+    }
+
+    const fn allows_semantic_class(self) -> bool {
+        matches!(self, Self::TriggerChain)
+    }
+}
 
 /// Validates and parses a raw YAML mapping value into a path-only [`PathPolicyEntry`]
 /// (rejecting auxiliary keys such as `match-str` / `match-regex`, per `SPEC.md` §7.2).
@@ -34,7 +53,11 @@ use serde_yaml::Value;
 /// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
 /// or glob syntax violation.
 pub fn parse_path_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, false, Some(FileTypeCatalog::embedded()))
+    parse_entry_impl(
+        item,
+        EntryParseMode::PathOnly,
+        Some(FileTypeCatalog::embedded()),
+    )
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
@@ -59,7 +82,7 @@ pub fn parse_trigger_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathP
 pub fn parse_trigger_policy_entry_syntax(
     item: &Value,
 ) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, true, None)
+    parse_entry_impl(item, EntryParseMode::TriggerChain, None)
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
@@ -73,7 +96,7 @@ pub fn parse_trigger_policy_entry_with_catalog(
     item: &Value,
     catalog: &FileTypeCatalog,
 ) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, true, Some(catalog))
+    parse_entry_impl(item, EntryParseMode::TriggerChain, Some(catalog))
 }
 
 /// Parses and compiles a `file-types.yaml` catalog rule entry without checking `file-type:` slugs
@@ -82,15 +105,17 @@ pub fn parse_trigger_policy_entry_with_catalog(
 pub(super) fn parse_and_compile_catalog_entry(
     item: &Value,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    let entry = parse_entry_impl(item, true, None)?;
+    let entry = parse_entry_impl(item, EntryParseMode::FileTypeCatalog, None)?;
     compile_entry_impl(&entry, None)
 }
 
 fn parse_entry_impl(
     item: &Value,
-    allow_riders: bool,
+    mode: EntryParseMode,
     catalog: Option<&FileTypeCatalog>,
 ) -> Result<PathPolicyEntry, PathPolicyEntryError> {
+    let allow_riders = mode.allows_riders();
+    let allow_semantic_class = mode.allows_semantic_class();
     let Some(mapping) = item.as_mapping() else {
         return Err(PathPolicyEntryError::NotMapping);
     };
@@ -99,12 +124,16 @@ fn parse_entry_impl(
         let Some(key_str) = key.as_str() else {
             return Err(PathPolicyEntryError::NonStringKey);
         };
+        if key_str == "semantic-class" && allow_riders && !allow_semantic_class {
+            return Err(PathPolicyEntryError::SemanticClassForbiddenInFileTypes);
+        }
         let is_allowed = matches!(key_str, "allow" | "deny")
             || (allow_riders
                 && matches!(
                     key_str,
                     "file-type" | "match-shebang" | "content-class" | "match-str" | "match-regex"
-                ));
+                ))
+            || (allow_semantic_class && key_str == "semantic-class");
         if !is_allowed {
             return Err(PathPolicyEntryError::UnknownKey(key_str.to_string()));
         }
@@ -152,6 +181,12 @@ fn parse_entry_impl(
         None
     };
 
+    let semantic_classes = if allow_semantic_class {
+        parse_optional_semantic_classes(mapping)?
+    } else {
+        None
+    };
+
     let entry = PathPolicyEntry {
         action,
         pattern: trimmed.to_string(),
@@ -159,6 +194,7 @@ fn parse_entry_impl(
         match_shebang,
         content_class,
         content_matcher,
+        semantic_classes,
     };
     let _ = compile_entry_impl(&entry, catalog)?;
     Ok(entry)
@@ -239,6 +275,13 @@ fn compile_entry_impl(
         .map(compile_content_matcher)
         .transpose()?;
 
+    if let Some(classes) = &entry.semantic_classes {
+        SemanticClassCatalog::embedded().validate_semantic_class_list(classes)?;
+        if entry.content_class == Some(ContentClass::Binary) {
+            return Err(PathPolicyEntryError::UnsatisfiableBinarySemanticClass);
+        }
+    }
+
     Ok(CompiledPathPolicyRule {
         action: entry.action,
         selector,
@@ -246,6 +289,7 @@ fn compile_entry_impl(
         match_shebang: entry.match_shebang.clone(),
         content_class: entry.content_class,
         content_matcher,
+        semantic_classes: entry.semantic_classes.clone(),
     })
 }
 

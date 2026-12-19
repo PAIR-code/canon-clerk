@@ -151,12 +151,17 @@ if [ ! -f "$EMBEDDED_ROOT/file-types.yaml" ]; then
     exit 1
 fi
 
+if [ ! -f "$EMBEDDED_ROOT/semantic-classes.yaml" ]; then
+    echo "FAIL: canons/semantic-classes.yaml does not exist at $EMBEDDED_ROOT/semantic-classes.yaml" >&2
+    exit 1
+fi
+
 if [ ! -d "$LOCAL_CANONS_DIR" ]; then
     echo "FAIL: .canons/ directory does not exist at $LOCAL_CANONS_DIR" >&2
     exit 1
 fi
 
-# 0a. Verify top-level canons/ contains only standard/, extended/, file-types.yaml, and optional README.md
+# 0a. Verify top-level canons/ contains only standard/, extended/, file-types.yaml, semantic-classes.yaml, and optional README.md
 for entry in "$EMBEDDED_ROOT"/* "$EMBEDDED_ROOT"/.*; do
     base="$(basename "$entry")"
     case "$base" in
@@ -172,14 +177,14 @@ for entry in "$EMBEDDED_ROOT"/* "$EMBEDDED_ROOT"/.*; do
                 FAILED=1
             fi
             ;;
-        file-types.yaml|README.md)
+        file-types.yaml|semantic-classes.yaml|README.md)
             if [ ! -f "$entry" ]; then
                 echo "FAIL: canons/$base must be a regular file" >&2
                 FAILED=1
             fi
             ;;
         *)
-            echo "FAIL: Unexpected entry canons/$base (expected standard/, extended/, file-types.yaml, or README.md)" >&2
+            echo "FAIL: Unexpected entry canons/$base (expected standard/, extended/, file-types.yaml, semantic-classes.yaml, or README.md)" >&2
             FAILED=1
             ;;
     esac

@@ -53,6 +53,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let extended_root = manifest_dir.join(EmbeddedRealm::Extended.dir_name());
     println!("cargo:rerun-if-changed=canons/standard");
     println!("cargo:rerun-if-changed=canons/file-types.yaml");
+    println!("cargo:rerun-if-changed=canons/semantic-classes.yaml");
     println!("cargo:rerun-if-changed=canons/extended");
 
     let mut standard_entries = collect_embedded_entries(&standard_root, EmbeddedRealm::Standard)?;

@@ -18,7 +18,8 @@ use super::telemetry_join::TelemetrySummary;
 use crate::admit::DEFAULT_ADMIT_THRESHOLD;
 use crate::audit::DEFAULT_AUDIT_THRESHOLD;
 use crate::caseload::{
-    Caseload, CodeAnnotation, ExhibitChunkAssessment, ExhibitVettingScores, VerdictStatus,
+    Caseload, CaseloadClassification, CodeAnnotation, ExhibitChunkAssessment, ExhibitVettingScores,
+    VerdictStatus,
 };
 use crate::docket::DEFAULT_DOCKET_THRESHOLD;
 use crate::vet::{
@@ -463,6 +464,9 @@ pub struct ReportModel {
     pub funnel: FunnelCounts,
     /// All projected candidate canons sorted deterministically by severity and score.
     pub canons: Vec<CanonLifecycle>,
+    /// Optional semantic exhibit classification scores and effective threshold from `.classification`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classification: Option<CaseloadClassification>,
     /// Optional operational telemetry summary joined from `--telemetry`.
     pub telemetry: Option<TelemetrySummary>,
 }

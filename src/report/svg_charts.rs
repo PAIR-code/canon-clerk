@@ -316,6 +316,7 @@ mod tests {
                 sample_canon("standard:m/rule-m", "rule-m", 0.5, Vec::new()),
                 sample_canon("standard:a/rule-a", "rule-a", 0.0, Vec::new()),
             ],
+            classification: None,
             telemetry: None,
         }
     }
@@ -427,6 +428,7 @@ mod tests {
             executed_stages: crate::report::model::ExecutedStages::default(),
             funnel: FunnelCounts::default(),
             canons: vec![pass_canon, exc_canon, contested_canon],
+            classification: None,
             telemetry: None,
         }
     }
@@ -510,6 +512,7 @@ mod tests {
             executed_stages: crate::report::model::ExecutedStages::default(),
             funnel: FunnelCounts::default(),
             canons: vec![canon],
+            classification: None,
             telemetry: None,
         };
 
@@ -566,6 +569,7 @@ mod tests {
             executed_stages: crate::report::model::ExecutedStages::default(),
             funnel: FunnelCounts::default(),
             canons: vec![absent_canon, exc_sat_canon, contested_canon],
+            classification: None,
             telemetry: None,
         }
     }

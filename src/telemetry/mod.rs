@@ -50,6 +50,8 @@ pub enum PipelineStage {
     Screen,
     /// Apprisal Track: Prospective statutory applicability screening against design intent.
     Apprise,
+    /// Adjudication Track: Lazy amortized semantic exhibit classification.
+    Classify,
     /// Cascade Spine: Macro subject-matter jurisdiction screening (`colorability_score`).
     Docket,
     /// Cascade Spine: Micro evidentiary relevance screening (`admissibility_score`).
@@ -72,6 +74,7 @@ impl PipelineStage {
             Self::Probe => "probe",
             Self::Screen => "screen",
             Self::Apprise => "apprise",
+            Self::Classify => "classify",
             Self::Docket => "docket",
             Self::Admit => "admit",
             Self::Vet => "vet",
@@ -87,6 +90,7 @@ impl PipelineStage {
             Self::Probe
                 | Self::Screen
                 | Self::Apprise
+                | Self::Classify
                 | Self::Docket
                 | Self::Admit
                 | Self::Vet

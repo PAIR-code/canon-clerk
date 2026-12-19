@@ -1,0 +1,72 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Authoritative built-in `semantic-class:` catalog (`SPEC.md` §4.2.3).
+#
+# Multi-label, non-mutually-exclusive functional document genres evaluated
+# lazily by the `classify` stage using a `Discriminator` model.
+
+semantic-classes:
+  # Audience axis
+  audience:human:
+    description: "Documentation or prose written for human readers (developers, operators, or end users)."
+    hypothesis: "Is this file written to be read by human readers (such as developers, operators, or end users)?"
+
+  audience:ai:
+    description: "Instructions, skills, prompts, or orientation rules authored specifically for AI coding assistants or autonomous agents."
+    hypothesis: "Is this file authored specifically as instructions, skills, prompts, or operational guidelines for AI coding assistants or autonomous agents?"
+
+  # Diátaxis documentation quadrants
+  diataxis:tutorial:
+    description: "Learning-oriented, step-by-step hands-on lesson guiding a newcomer through a complete practical exercise."
+    hypothesis: "Is this document a learning-oriented, step-by-step hands-on tutorial that guides a newcomer through completing a practical exercise?"
+
+  diataxis:how-to:
+    description: "Task-oriented procedural guide showing how to accomplish a specific real-world goal or solve a concrete problem."
+    hypothesis: "Is this document a task-oriented how-to guide providing concrete steps to accomplish a specific goal or solve a particular problem?"
+
+  diataxis:reference:
+    description: "Information-oriented technical reference describing APIs, CLI flags, schemas, configuration options, or system mechanics."
+    hypothesis: "Is this document an information-oriented technical reference describing APIs, CLI flags, schemas, configuration options, or exact system behavior?"
+
+  diataxis:explanation:
+    description: "Understanding-oriented conceptual discussion explaining design background, architecture rationale, trade-offs, or how concepts fit together."
+    hypothesis: "Is this document an understanding-oriented conceptual explanation discussing background, design rationale, trade-offs, or mental models?"
+
+  # Engineering document genres
+  doc:spec:
+    description: "Normative technical or formal specification defining contracts, protocols, file formats, or invariants."
+    hypothesis: "Is this document a normative technical specification defining formal contracts, protocols, schemas, or MUST/SHOULD requirements?"
+
+  doc:rfc:
+    description: "Request for Comments or design proposal pitching a planned technical change, alternatives, and trade-offs for review."
+    hypothesis: "Is this document an RFC or technical design proposal pitching a proposed change, alternatives, and trade-offs for review?"
+
+  doc:adr:
+    description: "Architecture Decision Record capturing a specific architectural decision, its context, and its consequences."
+    hypothesis: "Is this document an Architecture Decision Record (ADR) documenting a specific architectural decision, its context, and its consequences?"
+
+aliases:
+  human: audience:human
+  ai: audience:ai
+  readership:human: audience:human
+  readership:ai: audience:ai
+  tutorial: diataxis:tutorial
+  how-to: diataxis:how-to
+  howto: diataxis:how-to
+  reference: diataxis:reference
+  explanation: diataxis:explanation
+  spec: doc:spec
+  rfc: doc:rfc
+  adr: doc:adr

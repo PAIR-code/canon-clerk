@@ -27,12 +27,14 @@ fn later_requires_readable_text(later: &PathPolicyEntry) -> bool {
     later.content_class == Some(ContentClass::Text)
         || later.match_shebang.is_some()
         || later.content_matcher.is_some()
+        || later.semantic_classes.is_some()
 }
 
 fn later_requires_readable_head(later: &PathPolicyEntry) -> bool {
     later.content_class.is_some()
         || later.match_shebang.is_some()
         || later.content_matcher.is_some()
+        || later.semantic_classes.is_some()
 }
 
 fn file_types_cover_later(
@@ -89,6 +91,17 @@ pub(super) fn entry_occludes(
             return false;
         }
     }
+    if let Some(earlier_semantic) = earlier.semantic_classes.as_deref() {
+        let Some(later_semantic) = later.semantic_classes.as_deref() else {
+            return false;
+        };
+        if !later_semantic
+            .iter()
+            .all(|slug| earlier_semantic.iter().any(|e| e == slug))
+        {
+            return false;
+        }
+    }
     true
 }
 
@@ -106,7 +119,10 @@ pub(super) fn union_occludes(
     let mut union_shebangs: Vec<String> = Vec::new();
 
     for &(_, earlier) in reachable {
-        if earlier.content_matcher.is_some() || !path_subsumes(earlier, later) {
+        if earlier.content_matcher.is_some()
+            || earlier.semantic_classes.is_some()
+            || !path_subsumes(earlier, later)
+        {
             continue;
         }
         if let Some(class) = earlier.content_class

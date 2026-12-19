@@ -119,6 +119,7 @@ pub fn build_report_model(
         executed_stages: ExecutedStages::from_caseload(caseload),
         funnel,
         canons,
+        classification: caseload.classification.clone(),
         telemetry: telemetry_summary,
     }
 }

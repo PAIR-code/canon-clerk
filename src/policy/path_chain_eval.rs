@@ -14,12 +14,25 @@
 
 //! Short-circuit evaluation engine for compiled path policy chains (`SPEC.md` §4.2.3, §7.2).
 
-use super::file_type::matches_file_types;
+use super::file_type::{is_binary_bytes, matches_file_types};
 use super::file_type_catalog::FileTypeCatalog;
 use super::leaf_modifiers::{matches_content_class_bytes, matches_shebang_bytes};
 use super::path_chain::{CompiledPathPolicyRule, PolicyAction};
 use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+
+/// Tri-state result of offline deterministic trigger-policy-chain evaluation when
+/// `semantic-class:` modifiers may be present (`SPEC.md` §4.2.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TriggerEvalOutcome {
+    /// Deterministically allowed (no semantic classification required).
+    Allow,
+    /// Deterministically denied (including implicit trailing `deny: all`).
+    Deny,
+    /// Outcome depends on lazy `classify` scores for the listed canonical `semantic-class:` slugs.
+    PendingSemantic(BTreeSet<String>),
+}
 
 /// Evaluates an ordered path-only policy chain top-to-bottom (first match wins) against `scope_rel_path`.
 ///
@@ -195,4 +208,187 @@ pub fn evaluate_path_policy_chain_with_catalog<P: FileExhibitContentProvider>(
         }
     }
     None
+}
+
+fn deterministic_predicates_match<P: FileExhibitContentProvider>(
+    rule: &CompiledPathPolicyRule,
+    scope_rel_path: &str,
+    workspace_rel_path: &Path,
+    catalog: &FileTypeCatalog,
+    provider: &mut P,
+    cached_head: &mut Option<Option<Vec<u8>>>,
+) -> bool {
+    if !rule.selector.matches(scope_rel_path) {
+        return false;
+    }
+    if let Some(tags) = &rule.file_types
+        && !catalog.matches_tags_with_provider(workspace_rel_path, tags, provider)
+    {
+        return false;
+    }
+    if let Some(shebangs) = &rule.match_shebang {
+        let head = cached_head.get_or_insert_with(|| provider.load_raw_head());
+        let matched = head
+            .as_deref()
+            .is_some_and(|bytes| matches_shebang_bytes(bytes, shebangs));
+        if !matched {
+            return false;
+        }
+    }
+    if let Some(class) = rule.content_class {
+        let head = cached_head.get_or_insert_with(|| provider.load_raw_head());
+        let matched = head
+            .as_deref()
+            .is_some_and(|bytes| matches_content_class_bytes(bytes, class));
+        if !matched {
+            return false;
+        }
+    }
+    if let Some(matcher) = &rule.content_matcher {
+        let matched = provider
+            .load_content()
+            .is_some_and(|content| matcher.matches(content));
+        if !matched {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_scannable_text_exhibit<P: FileExhibitContentProvider>(
+    provider: &mut P,
+    cached_head: &mut Option<Option<Vec<u8>>>,
+) -> bool {
+    let head = cached_head.get_or_insert_with(|| provider.load_raw_head());
+    head.as_deref().is_some_and(|bytes| !is_binary_bytes(bytes))
+}
+
+/// Evaluates a `trigger-policy-chain:` offline with deferred `semantic-class:` resolution
+/// (`SPEC.md` §4.2.3).
+///
+/// Short-circuits strictly in cost order. When evaluation reaches a rule with `semantic-class:`
+/// whose deterministic predicates match a scannable text exhibit, checks whether all reachable
+/// outcomes in the remaining suffix share the same polarity (`Allow` or `Deny`, including the
+/// implicit trailing `deny: all`). Polarity-uniform suffixes resolve deterministically with zero
+/// LLM calls; otherwise returns [`TriggerEvalOutcome::PendingSemantic`] with the exact union of
+/// `semantic-class:` slugs needed to resolve the chain.
+pub fn evaluate_trigger_policy_chain_deferred<P: FileExhibitContentProvider>(
+    rules: &[CompiledPathPolicyRule],
+    target: PathPolicyTarget<'_>,
+    catalog: &FileTypeCatalog,
+    provider: &mut P,
+) -> TriggerEvalOutcome {
+    let scope_rel_path = target.scope_rel_path.to_string_lossy();
+    let mut cached_head: Option<Option<Vec<u8>>> = None;
+
+    for (idx, rule) in rules.iter().enumerate() {
+        if !deterministic_predicates_match(
+            rule,
+            &scope_rel_path,
+            target.workspace_rel_path,
+            catalog,
+            provider,
+            &mut cached_head,
+        ) {
+            continue;
+        }
+
+        let Some(classes) = &rule.semantic_classes else {
+            return match rule.action {
+                PolicyAction::Allow => TriggerEvalOutcome::Allow,
+                PolicyAction::Deny => TriggerEvalOutcome::Deny,
+            };
+        };
+
+        // Fail closed on deleted, binary, or unreadable files.
+        if !is_scannable_text_exhibit(provider, &mut cached_head) {
+            continue;
+        }
+
+        // Polarity-uniform suffix check across this rule and all reachable subsequent rules.
+        let mut can_allow = rule.action == PolicyAction::Allow;
+        let mut can_deny = rule.action == PolicyAction::Deny;
+        let mut demanded: BTreeSet<String> = classes.iter().cloned().collect();
+        let mut hit_unconditional_terminator = false;
+
+        for later in &rules[idx + 1..] {
+            if !deterministic_predicates_match(
+                later,
+                &scope_rel_path,
+                target.workspace_rel_path,
+                catalog,
+                provider,
+                &mut cached_head,
+            ) {
+                continue;
+            }
+            match later.action {
+                PolicyAction::Allow => can_allow = true,
+                PolicyAction::Deny => can_deny = true,
+            }
+            if let Some(later_classes) = &later.semantic_classes {
+                demanded.extend(later_classes.iter().cloned());
+            } else {
+                hit_unconditional_terminator = true;
+                break;
+            }
+        }
+
+        if !hit_unconditional_terminator {
+            // Implicit trailing `deny: all` is reachable if all semantic rules miss.
+            can_deny = true;
+        }
+
+        return match (can_allow, can_deny) {
+            (true, false) => TriggerEvalOutcome::Allow,
+            (false, true) => TriggerEvalOutcome::Deny,
+            _ => TriggerEvalOutcome::PendingSemantic(demanded),
+        };
+    }
+
+    TriggerEvalOutcome::Deny
+}
+
+/// Evaluates a `trigger-policy-chain:` with persisted per-exhibit `semantic-class:` scores
+/// folded at `threshold` (`score >= threshold`, `SPEC.md` §4.2.3).
+///
+/// Returns [`PolicyAction::Allow`] when the chain resolves to `allow`, or [`PolicyAction::Deny`]
+/// when it resolves to `deny` or falls through to the implicit trailing `deny: all`.
+pub fn evaluate_trigger_policy_chain_with_semantic_scores<P: FileExhibitContentProvider>(
+    rules: &[CompiledPathPolicyRule],
+    target: PathPolicyTarget<'_>,
+    catalog: &FileTypeCatalog,
+    provider: &mut P,
+    exhibit_scores: &BTreeMap<String, f64>,
+    threshold: f64,
+) -> PolicyAction {
+    let scope_rel_path = target.scope_rel_path.to_string_lossy();
+    let mut cached_head: Option<Option<Vec<u8>>> = None;
+
+    for rule in rules {
+        if !deterministic_predicates_match(
+            rule,
+            &scope_rel_path,
+            target.workspace_rel_path,
+            catalog,
+            provider,
+            &mut cached_head,
+        ) {
+            continue;
+        }
+        if let Some(classes) = &rule.semantic_classes {
+            if !is_scannable_text_exhibit(provider, &mut cached_head) {
+                continue;
+            }
+            let matched = classes
+                .iter()
+                .any(|slug| exhibit_scores.get(slug).copied().unwrap_or(0.0) >= threshold);
+            if !matched {
+                continue;
+            }
+        }
+        return rule.action;
+    }
+
+    PolicyAction::Deny
 }

@@ -133,6 +133,43 @@ pub(super) fn resolve_admit_discover(
     Ok((updated, StageDisposition::Executed))
 }
 
+fn build_docket_and_admit_opts(
+    args: &AdmitArgs,
+    env: &BTreeMap<String, String>,
+    stored_ref: Option<&StoredConfig>,
+    cfg_snapshot: &crate::caseload::CaseloadConfig,
+    thresholds: CascadeThresholds,
+) -> Result<(DocketOptions, AdmitOptions), CliError> {
+    let docket_batch_size = resolve_docket_batch_size(args.docket_batch_size, env, stored_ref)?;
+    let docket_concurrency = resolve_docket_concurrency(args.docket_concurrency, env, stored_ref)?;
+    let admit_concurrency = resolve_admit_concurrency(args.admit_concurrency, env, stored_ref)?;
+    let docket_model = cfg_snapshot
+        .model_for(HeuristicNode::Docket)
+        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
+    let admit_model = cfg_snapshot
+        .model_for(HeuristicNode::Admit)
+        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
+    let docket_opts = DocketOptions {
+        model: docket_model.to_string(),
+        threshold: thresholds.docket_threshold,
+        timeout: args
+            .transport
+            .resolve_timeout_for_model(env, stored_ref, docket_model)?,
+        max_canons_per_call: docket_batch_size,
+        max_concurrent_calls: docket_concurrency,
+    };
+    let admit_opts = AdmitOptions {
+        model: admit_model.to_string(),
+        threshold: thresholds.admit_threshold,
+        timeout: args
+            .transport
+            .resolve_timeout_for_model(env, stored_ref, admit_model)?,
+        max_concurrent_calls: admit_concurrency,
+        diff_head_lines: args.diff_context.resolve_diff_head_lines(env, stored_ref)?,
+    };
+    Ok((docket_opts, admit_opts))
+}
+
 fn try_pre_populated_empty_docket(
     caseload: &Caseload,
     docket_pre_populated: bool,
@@ -186,6 +223,9 @@ pub(super) fn execute_jit_configure_docket_and_admit(
     let mut required_nodes = vec![HeuristicNode::Admit];
     if !docket_pre_populated {
         required_nodes.insert(0, HeuristicNode::Docket);
+        if crate::classify::needs_pipeline_classification(&caseload) {
+            required_nodes.insert(0, HeuristicNode::Classify);
+        }
     }
     let configure_options = resolve_closure_branch_b_options(
         &args.provider,
@@ -194,25 +234,8 @@ pub(super) fn execute_jit_configure_docket_and_admit(
         stored_config,
         env,
     )?;
-    let docket_batch_size = resolve_docket_batch_size(
-        args.docket_batch_size,
-        env,
-        configure_options.stored_config.as_ref(),
-    )?;
-    let docket_concurrency = resolve_docket_concurrency(
-        args.docket_concurrency,
-        env,
-        configure_options.stored_config.as_ref(),
-    )?;
-    let admit_concurrency = resolve_admit_concurrency(
-        args.admit_concurrency,
-        env,
-        configure_options.stored_config.as_ref(),
-    )?;
-
-    let retry_policy = args
-        .transport
-        .resolve_retry_policy(env, configure_options.stored_config.as_ref())?;
+    let stored_ref = configure_options.stored_config.as_ref();
+    let retry_policy = args.transport.resolve_retry_policy(env, stored_ref)?;
 
     let config_was_present =
         can_fast_forward_existing_config(&configure_options, caseload.config.as_ref());
@@ -234,30 +257,22 @@ pub(super) fn execute_jit_configure_docket_and_admit(
     } else {
         StageDisposition::Executed
     };
-    let docket_model = cfg_snapshot
-        .model_for(HeuristicNode::Docket)
-        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
-    let admit_model = cfg_snapshot
-        .model_for(HeuristicNode::Admit)
-        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
-    let stored_ref = configure_options.stored_config.as_ref();
-    let docket_opts = DocketOptions {
-        model: docket_model.to_string(),
-        threshold: thresholds.docket_threshold,
-        timeout: args
-            .transport
-            .resolve_timeout_for_model(env, stored_ref, docket_model)?,
-        max_canons_per_call: docket_batch_size,
-        max_concurrent_calls: docket_concurrency,
-    };
-    let admit_opts = AdmitOptions {
-        model: admit_model.to_string(),
-        threshold: thresholds.admit_threshold,
-        timeout: args
-            .transport
-            .resolve_timeout_for_model(env, stored_ref, admit_model)?,
-        max_concurrent_calls: admit_concurrency,
-        diff_head_lines: args.diff_context.resolve_diff_head_lines(env, stored_ref)?,
+    let (docket_opts, admit_opts) =
+        build_docket_and_admit_opts(args, env, stored_ref, &cfg_snapshot, thresholds)?;
+    let configured = if docket_pre_populated {
+        configured
+    } else {
+        crate::cli::classify::run_lazy_pipeline_classify(
+            configured,
+            &args.classify,
+            env,
+            stored_ref,
+            docket_opts.timeout,
+            snapshot,
+            backend,
+            active_provider,
+            telemetry,
+        )?
     };
 
     execute_configured_admit_spine(

@@ -20,6 +20,7 @@ pub mod audit;
 pub mod bench;
 pub mod canon;
 pub mod caseload;
+pub mod classify;
 pub mod cli;
 mod concurrency;
 pub mod configure;
@@ -77,10 +78,10 @@ pub use canon::{
 pub use caseload::{
     ActiveExhibits, AdmissibilityStatus, AnnotationLevel, ApprisalStatus, CASELOAD_SCHEMA_VERSION,
     CanonAdjudication, CanonApprisalAssessment, CanonDocketAssessment, CanonVettingAssessment,
-    Caseload, CaseloadApprisal, CaseloadConfig, CaseloadDiscovery, CaseloadDocket,
-    CaseloadEvidence, CaseloadIntake, CaseloadProbe, CaseloadScreening, CaseloadSurvey,
-    CaseloadValidation, CaseloadVerdict, CaseloadVetting, CodeAnnotation, ColorabilityStatus,
-    ContentOmissionReason, ContestedSpan, DEFAULT_AUDIT_THINKING_LEVEL,
+    Caseload, CaseloadApprisal, CaseloadClassification, CaseloadConfig, CaseloadDiscovery,
+    CaseloadDocket, CaseloadEvidence, CaseloadIntake, CaseloadProbe, CaseloadScreening,
+    CaseloadSurvey, CaseloadValidation, CaseloadVerdict, CaseloadVetting, CodeAnnotation,
+    ColorabilityStatus, ContentOmissionReason, ContestedSpan, DEFAULT_AUDIT_THINKING_LEVEL,
     DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
     DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER,
     DEFAULT_SURVEY_MAX_FILE_CHARS, DEFAULT_SURVEY_MAX_TOTAL_CHARS,
@@ -92,6 +93,10 @@ pub use caseload::{
     VerdictStatus, VettingStatus, WorkspaceState, canonicalize_contested_spans,
     normalize_admissibility_score, normalize_colorability_score, normalize_compliance_score,
     normalize_screening_score, normalize_unit_score, normalize_vetting_score, sort_annotations,
+};
+pub use classify::{
+    ClassifyError, ClassifyOptions, DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS,
+    DEFAULT_CLASSIFY_THRESHOLD, ENV_CLASSIFY_CONCURRENCY, ENV_CLASSIFY_THRESHOLD, execute_classify,
 };
 pub use cli::{
     AdmitArgs, AdmitFormat, AdmitNodeModelArgs, AllNodeModelArgs, AppriseArgs, AppriseFormat,

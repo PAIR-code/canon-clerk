@@ -79,6 +79,7 @@ impl ProviderCapability {
         match node {
             HeuristicNode::Screen
             | HeuristicNode::Apprise
+            | HeuristicNode::Classify
             | HeuristicNode::Docket
             | HeuristicNode::Admit
             | HeuristicNode::Vet => match self.default_discriminator {
@@ -175,6 +176,7 @@ impl ProviderProfile {
         match node {
             HeuristicNode::Screen
             | HeuristicNode::Apprise
+            | HeuristicNode::Classify
             | HeuristicNode::Docket
             | HeuristicNode::Admit
             | HeuristicNode::Vet => self.default_discriminator.as_deref(),

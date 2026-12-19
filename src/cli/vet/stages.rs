@@ -110,6 +110,25 @@ fn try_pre_populated_short_circuit(
     None
 }
 
+fn build_vet_required_nodes(
+    caseload: &Caseload,
+    docket_pre_populated: bool,
+    evidence_pre_populated: bool,
+) -> Vec<HeuristicNode> {
+    let mut required_nodes = Vec::new();
+    if !docket_pre_populated && !evidence_pre_populated {
+        if crate::classify::needs_pipeline_classification(caseload) {
+            required_nodes.push(HeuristicNode::Classify);
+        }
+        required_nodes.push(HeuristicNode::Docket);
+    }
+    if !evidence_pre_populated {
+        required_nodes.push(HeuristicNode::Admit);
+    }
+    required_nodes.push(HeuristicNode::Vet);
+    required_nodes
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "Internal stage helper threading CLI args, env, stored config, thresholds, caseload, workspace, backend, and telemetry"
@@ -143,14 +162,8 @@ pub(super) fn execute_jit_configure_docket_admit_and_vet(
 
     materialize_base_workspace_references(&caseload, snapshot, backend)?;
 
-    let mut required_nodes = Vec::new();
-    if !docket_pre_populated && !evidence_pre_populated {
-        required_nodes.push(HeuristicNode::Docket);
-    }
-    if !evidence_pre_populated {
-        required_nodes.push(HeuristicNode::Admit);
-    }
-    required_nodes.push(HeuristicNode::Vet);
+    let required_nodes =
+        build_vet_required_nodes(&caseload, docket_pre_populated, evidence_pre_populated);
 
     let configure_options = resolve_closure_branch_b_options(
         &args.provider,
@@ -204,6 +217,22 @@ pub(super) fn execute_jit_configure_docket_admit_and_vet(
         StageDisposition::PrePopulated
     } else {
         StageDisposition::Executed
+    };
+
+    let configured = if docket_pre_populated || evidence_pre_populated {
+        configured
+    } else {
+        crate::cli::classify::run_lazy_pipeline_classify(
+            configured,
+            &args.classify,
+            env,
+            configure_options.stored_config.as_ref(),
+            docket_opts.timeout,
+            snapshot,
+            backend,
+            active_provider,
+            telemetry,
+        )?
     };
 
     execute_configured_vet_spine(

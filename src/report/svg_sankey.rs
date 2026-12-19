@@ -348,6 +348,7 @@ mod tests {
             executed_stages: all_executed_stages(),
             funnel,
             canons: Vec::new(),
+            classification: None,
             telemetry: None,
         }
     }

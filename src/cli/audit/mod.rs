@@ -192,6 +192,9 @@ pub struct AuditArgs {
     pub docket_concurrency: Option<usize>,
 
     #[command(flatten)]
+    pub classify: crate::cli::ClassifyStageArgs,
+
+    #[command(flatten)]
     pub rejected_unqualified: RejectedUnqualifiedTuningArgs,
 
     /// Hidden capture rejecting out-of-closure `--apprise-threshold` (`scheduling.md` §4 Pattern C).
