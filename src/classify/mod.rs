@@ -35,6 +35,7 @@ use crate::provider::{
 use resolve::resolve_pipeline_projection;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
+use std::num::NonZeroUsize;
 use std::path::Path;
 use std::time::Duration;
 
@@ -58,7 +59,7 @@ pub struct ClassifyOptions {
     /// Semantic class decision threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_CLASSIFY_THRESHOLD`]).
     pub threshold: f64,
     /// Maximum concurrent per-exhibit model calls (`>= 1`).
-    pub concurrency: usize,
+    pub concurrency: NonZeroUsize,
     /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT`]).
     pub timeout: Duration,
     /// Optional standalone filter narrowing classification to specific canonical semantic class slugs.
@@ -71,7 +72,8 @@ impl Default for ClassifyOptions {
         Self {
             model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
             threshold: DEFAULT_CLASSIFY_THRESHOLD,
-            concurrency: DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS,
+            concurrency: NonZeroUsize::new(DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS)
+                .unwrap_or(NonZeroUsize::MIN),
             timeout: DEFAULT_GENERATION_TIMEOUT,
             semantic_classes: Vec::new(),
         }
@@ -83,8 +85,6 @@ impl Default for ClassifyOptions {
 pub enum ClassifyError {
     /// Configured threshold is non-finite or outside `[0.0, 1.0]`.
     InvalidThreshold { detail: String },
-    /// Configured concurrency is zero.
-    InvalidConcurrency { value: usize },
     /// Requested `--semantic-class` slug is not in `canons/semantic-classes.yaml`.
     UnknownSemanticClass {
         slug: String,
@@ -105,12 +105,6 @@ impl fmt::Display for ClassifyError {
         match self {
             Self::InvalidThreshold { detail } => {
                 write!(f, "invalid classify threshold: {detail}")
-            }
-            Self::InvalidConcurrency { value } => {
-                write!(
-                    f,
-                    "invalid classify concurrency '{value}': must be an integer >= 1"
-                )
             }
             Self::UnknownSemanticClass { slug, suggestion } => {
                 write!(f, "unknown semantic-class '{slug}'")?;
@@ -152,11 +146,6 @@ impl From<DiscoverError> for ClassifyError {
 fn validate_options(options: &ClassifyOptions) -> Result<f64, ClassifyError> {
     let threshold = normalize_classification_score(options.threshold)
         .map_err(|detail| ClassifyError::InvalidThreshold { detail })?;
-    if options.concurrency == 0 {
-        return Err(ClassifyError::InvalidConcurrency {
-            value: options.concurrency,
-        });
-    }
     let catalog = SemanticClassCatalog::embedded();
     for slug in &options.semantic_classes {
         let trimmed = slug.trim();
@@ -249,7 +238,7 @@ fn score_missing_exhibits(
 
     let results: Vec<(String, BTreeMap<String, f64>)> = execute_bounded_stage_work(
         &work_items,
-        options.concurrency,
+        options.concurrency.get(),
         provider,
         |_idx, (file_path, slugs, content)| {
             let state = build_exhibit_state(file_path, content, budget.max_state_chars);
@@ -283,7 +272,7 @@ fn score_missing_exhibits(
 /// Computes the union of `(exhibit_path -> sorted deduplicated semantic class slugs)` demanded
 /// by `caseload.discovery.pending_semantic`.
 #[must_use]
-pub fn demanded_semantic_classes(caseload: &Caseload) -> BTreeMap<String, Vec<String>> {
+fn demanded_semantic_classes(caseload: &Caseload) -> BTreeMap<String, Vec<String>> {
     let mut per_exhibit: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     if let Some(discovery) = &caseload.discovery {
         for exhibit_map in discovery.pending_semantic.values() {
@@ -303,7 +292,7 @@ pub fn demanded_semantic_classes(caseload: &Caseload) -> BTreeMap<String, Vec<St
 
 /// Returns `true` when `caseload` has unresolved `semantic-class:` pairs from `discover`.
 #[must_use]
-pub fn needs_pipeline_classification(caseload: &Caseload) -> bool {
+pub(crate) fn needs_pipeline_classification(caseload: &Caseload) -> bool {
     caseload
         .discovery
         .as_ref()

@@ -78,7 +78,7 @@ Comprehensive specifications for each imperative verb stage:
 | `configure` | Branch B (Environment Track) | Config resolver | 0 tokens, local | Valid config; fails fast (exit 2) on missing keys |
 | `survey` | Branch C (Repository Context Track) | Policy & file cataloger | 0 tokens, local | Bounded `.survey` payload; exits 0 (including 0 matches) |
 | `probe` | Diagnostic Leaf | Network probe | 0 tokens, single-shot ping | Reachable; fails fast (exit 2) on unreachable |
-| `classify` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens (lazy; 0 calls if unreferenced) | Multi-label `scores >= --classify-threshold` (0.50); exits 0 if all canons pruned |
+| `classify` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens (lazy; 0 calls if unreferenced) | Multi-label `scores >= --classify-threshold` (symmetric default); exits 0 if all canons pruned |
 | `docket` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `colorability_score >= 0.5`; exits 0 if empty |
 | `admit` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `admissibility_score >= 0.5`; exits 0 if no exhibits |
 | `vet` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `vetting_score >= 0.8` $\implies$ vetted (0), else contested (1) |

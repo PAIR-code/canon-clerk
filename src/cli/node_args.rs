@@ -19,7 +19,7 @@ use crate::cli::CliError;
 use clap::Args;
 use std::collections::BTreeMap;
 
-/// Full 6-node `--<node>-model` argument group for `configure`, `probe`, and `consistency_bench`.
+/// Full 7-node `--<node>-model` argument group for `configure`, `probe`, and `consistency_bench`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct AllNodeModelArgs {
     /// Canonical `<provider>:<model>` override for `screen` (when omitted, falls back to `CANON_CLERK_SCREEN_MODEL`, `nodes.screen.model`, then the active provider's default discriminator).
@@ -40,7 +40,7 @@ pub struct AllNodeModelArgs {
     )]
     pub apprise_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    /// Canonical `<provider>:<model>` override for `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
     #[arg(
         long = "classify-model",
         value_name = "PROVIDER:MODEL",
@@ -126,7 +126,7 @@ pub struct DocketNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for upstream `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
     #[arg(
         long = "classify-model",
         value_name = "PROVIDER:MODEL",
@@ -202,7 +202,7 @@ pub struct AdmitNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for upstream `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
     #[arg(
         long = "classify-model",
         value_name = "PROVIDER:MODEL",
@@ -285,7 +285,7 @@ pub struct VetNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for upstream `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
     #[arg(
         long = "classify-model",
         value_name = "PROVIDER:MODEL",
@@ -378,7 +378,7 @@ pub struct AuditNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for upstream `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
     #[arg(
         long = "classify-model",
         value_name = "PROVIDER:MODEL",

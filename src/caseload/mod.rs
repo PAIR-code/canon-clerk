@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.probe`, `.screening`, `.apprisal`, `.docket`, `.evidence`, `.vetting`, `.verdict`).
+//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.probe`, `.screening`, `.apprisal`, `.classification`, `.docket`, `.evidence`, `.vetting`, `.verdict`).
 
 mod apprisal;
 mod classification;
@@ -209,8 +209,10 @@ impl Caseload {
         self
     }
 
-    /// Returns the effective candidate canons slice, preferring `.classification.candidate_canons`
-    /// when `classify` ran in pipeline mode and falling back to `.discovery.candidate_canons`.
+    /// Returns the effective candidate canons slice in deterministic lexicographical canon-ID
+    /// order, preferring `.classification.candidate_canons` when `classify` ran in pipeline mode
+    /// and falling back to `.discovery.candidate_canons`.
+    /// Returns `None` when neither `.classification.candidate_canons` nor `.discovery` is populated.
     #[must_use]
     pub fn effective_candidate_canons(&self) -> Option<&[String]> {
         if let Some(canons) = self
@@ -227,6 +229,7 @@ impl Caseload {
 
     /// Returns the effective active exhibits, preferring `.classification.active_exhibits`
     /// when `classify` ran in pipeline mode and falling back to `.discovery.active_exhibits`.
+    /// Returns `None` when neither `.classification.active_exhibits` nor `.discovery` is populated.
     #[must_use]
     pub fn effective_active_exhibits(&self) -> Option<&ActiveExhibits> {
         if let Some(exhibits) = self
@@ -239,8 +242,11 @@ impl Caseload {
         self.discovery.as_ref().map(|d| &d.active_exhibits)
     }
 
-    /// Returns the effective trigger intersection map, preferring `.classification.triggers_join`
-    /// when `classify` ran in pipeline mode and falling back to `.discovery.triggers_join`.
+    /// Returns the effective trigger intersection map with lexicographically ordered canon-ID
+    /// keys (`BTreeMap`) and stably ordered exhibit path lists per canon, preferring
+    /// `.classification.triggers_join` when `classify` ran in pipeline mode and falling back to
+    /// `.discovery.triggers_join`.
+    /// Returns `None` when neither `.classification.triggers_join` nor `.discovery` is populated.
     #[must_use]
     pub fn effective_triggers_join(
         &self,

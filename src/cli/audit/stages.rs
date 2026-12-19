@@ -127,14 +127,12 @@ fn maybe_classify_before_docket(
 
 fn required_nodes_with_classify(
     caseload: &Caseload,
-    docket_pre: bool,
-    evidence_pre: bool,
-    vetting_pre: bool,
+    pre: &PrePopulatedFlags,
 ) -> Vec<crate::caseload::HeuristicNode> {
-    let mut nodes = compute_required_nodes(docket_pre, evidence_pre, vetting_pre);
-    if !docket_pre
-        && !evidence_pre
-        && !vetting_pre
+    let mut nodes = compute_required_nodes(pre.docket, pre.evidence, pre.vetting);
+    if !pre.docket
+        && !pre.evidence
+        && !pre.vetting
         && crate::classify::needs_pipeline_classification(caseload)
     {
         nodes.insert(0, crate::caseload::HeuristicNode::Classify);
@@ -169,8 +167,7 @@ pub(super) fn execute_jit_configure_docket_admit_and_audit(
 
     materialize_base_workspace_references(&caseload, snapshot, backend)?;
 
-    let required_nodes =
-        required_nodes_with_classify(&caseload, pre.docket, pre.evidence, pre.vetting);
+    let required_nodes = required_nodes_with_classify(&caseload, &pre);
 
     let configure_options = resolve_closure_branch_b_options(
         &args.provider,

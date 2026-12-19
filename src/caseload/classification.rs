@@ -89,6 +89,9 @@ pub struct CaseloadClassification {
 
 impl CaseloadClassification {
     /// Constructs a standalone classification record with raw per-exhibit scores and threshold.
+    ///
+    /// `threshold` must be finite and within `[0.0, 1.0]` (`-0.0` normalizes to `0.0`);
+    /// non-finite or out-of-range values fall back to `0.5`.
     #[must_use]
     pub fn standalone(threshold: f64, scores: BTreeMap<String, BTreeMap<String, f64>>) -> Self {
         Self {

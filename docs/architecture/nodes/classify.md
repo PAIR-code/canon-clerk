@@ -10,12 +10,12 @@
 
 `classify` performs **Amortized Semantic Exhibit Classification** on the [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track). Positioned lazily between `validate` and `docket`, it evaluates candidate file exhibits against the declarative `canons/semantic-classes.yaml` vocabulary in a single parallel discriminative forward pass (`Discriminator` / `Noul`, zero output tokens) per unique exhibit, resolving pending `semantic-class:` leaf modifiers in `trigger-policy-chain:` before macro jurisdiction triage (`docket`).
 
-In the court clerkship taxonomy, `classify` acts as the **Exhibits Intake Classifier** categorizing documents by functional genre and intended audience (such as `audience:human`, `audience:ai`, `diataxis:tutorial`, `doc:adr`) so genre-specific statutes only docket against relevant documents.
+In the court clerkship taxonomy, `classify` acts as the **Exhibits Intake Classifier** categorizing documents by functional genre and intended audience per the built-in semantic-class catalog ([`SPEC.md` §4.2](../../../SPEC.md#42-deterministic-derivation-rules)) so genre-specific statutes only docket against relevant documents.
 
 - **Imperative Verb:** `classify`
 - **Court Clerkship Role:** Multi-label semantic exhibit classification and deferred trigger-chain resolution.
 - **Metric Family:** Positive-polarity continuous probabilities in `[0.0, 1.0]` keyed by canonical `<axis>:<slug>` semantic class identifiers per exhibit, deterministically folded against `--classify-threshold`.
-- **Core Question:** *"Which semantic document classes (`audience:*`, `diataxis:*`, `doc:*`) apply to this post-patch file exhibit?"*
+- **Core Question:** *"Which canonical semantic document classes apply to this post-patch file exhibit?"*
 
 ---
 
@@ -50,18 +50,18 @@ flowchart LR
 
 - **Standalone Closure (`{intake, configure, classify}`):** Zero dependency on `.canons/`, `discover`, or `validate`, enabling standalone inspection of how Canon Clerk classifies repository files even when no canon references `semantic-class:`. Scores the full built-in `canons/semantic-classes.yaml` vocabulary (optionally narrowed via `--semantic-class <slug>`).
 - **Pipeline Closure (Adjudication Track):** Runs lazily between `validate` and `docket` (or when `canon-clerk classify --caseload <PATH>` receives an envelope with `.discovery` populated). Evaluates only the union of `semantic-class:` slugs demanded by unresolved `(canon, exhibit)` pairs from `discover`.
-- **Lazy Skip Invariant:** When executing downstream toward `docket`, `admit`, `vet`, or `audit` and zero candidate canons from `discover` have unresolved `semantic-class:` pairs, `classify` is skipped at zero token and zero model-call cost (omitting `.classification` on the `Caseload` envelope).
-- **Apprisal Track & Diagnostic Isolation:** Pruned from `screen`, `apprise`, and `probe` closures.
+- **Lazy Skip Invariant:** When executing downstream Adjudication Track stages ([`../overview.md` §2](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track)) and zero candidate canons from `discover` have unresolved `semantic-class:` pairs, `classify` is skipped at zero token and zero model-call cost (omitting `.classification` on the `Caseload` envelope).
+- **Apprisal Track & Diagnostic Isolation:** Pruned from Apprisal Track and diagnostic closures per [`../scheduling.md`](../scheduling.md).
 
 ---
 
 ## 3. Caseload Contribution & Data Plane Constraints
 
 ### Caseload Delta
-`classify` populates the `.classification` namespace on the cumulative `Caseload` envelope without mutating upstream `.discovery`:
+`classify` populates the `.classification` namespace on the cumulative `Caseload` envelope without mutating upstream `.discovery` (conforming to RFC 8259 JSON and POSIX.1-2017 workspace-relative paths):
 
-- **Effective Threshold (`threshold`):** Normalized `[0.0, 1.0]` decision threshold (`--classify-threshold`, default `0.50`) applied when folding raw scores into boolean class memberships.
-- **Per-Exhibit Score Matrix (`scores`):** Deterministic map (`BTreeMap<String, BTreeMap<String, f64>>`) keyed by repository-relative POSIX exhibit path, mapping each evaluated `<axis>:<slug>` semantic class to its calibrated continuous probability clamped to `[0.0, 1.0]`.
+- **Effective Threshold (`threshold`):** Normalized `[0.0, 1.0]` decision threshold (`--classify-threshold`, symmetric screening midpoint default) applied when folding raw scores into boolean class memberships.
+- **Per-Exhibit Score Matrix (`scores`):** Deterministic ordered map keyed by repository-relative POSIX exhibit path, mapping each evaluated `<axis>:<slug>` semantic class to its calibrated continuous probability clamped to `[0.0, 1.0]`.
 - **Resolved Pipeline Projection (Pipeline Mode Only, Omitted in Standalone Mode):**
   - `candidate_canons`: Stably sorted list of surviving candidate canons after resolving all pending `semantic-class:` trigger-policy-chain entries and applying `discover`'s bipartite `inspect:` plane retention rules.
   - `active_exhibits`: Pruned active exhibits retained by at least one surviving candidate canon.
@@ -73,24 +73,21 @@ flowchart LR
 2. **Zero-Call `--caseload` Threshold Re-Folding:** When an incoming `--caseload` already carries `.classification.scores` covering all demanded `(exhibit, semantic_class)` pairs and the caller supplies a different `--classify-threshold`, `classify` re-folds the persisted raw scores locally with **zero model calls** and updates `.classification.threshold` and the resolved candidate/exhibit projection (invalidating downstream `.docket`/`.evidence`/`.vetting`/`.verdict` when the threshold changed).
 3. **Completion-Order-Independent Deterministic Folding:** Concurrent per-exhibit `Discriminator` calls fold into lexicographically ordered `scores`, `candidate_canons`, `active_exhibits`, and `triggers_join`, producing byte-for-byte identical `.classification` envelopes regardless of worker completion order.
 4. **Fail-Closed Non-Scannable Exhibits:** Deleted files, binary/non-UTF-8 files, and missing files on workspace-absent diff replays deterministically evaluate as non-matching for `semantic-class:` without invoking the model.
-5. **All-Pruned Short-Circuit:** If pipeline resolution prunes `candidate_canons` to empty (`[]`), the engine attaches `.classification` and halts downstream cascade execution immediately with exit code `0`, scheduling zero `docket`, `admit`, `vet`, or `audit` calls.
+5. **All-Pruned Short-Circuit:** If pipeline resolution prunes `candidate_canons` to empty (`[]`), the engine attaches `.classification` and halts downstream Adjudication Track execution immediately with exit code `0`, scheduling zero downstream heuristic calls ([`../scheduling.md`](../scheduling.md)).
 
 ---
 
 ## 4. Process & Domain Logic (`core`)
 
 1. **Built-In Declarative Catalog (`canons/semantic-classes.yaml`):**
-   - Embedded at compile time alongside `canons/file-types.yaml`.
-   - Declares `semantic-classes:` mapping each canonical `<axis>:<slug>` (initially `audience:human`, `audience:ai`, `diataxis:tutorial`, `diataxis:how-to`, `diataxis:reference`, `diataxis:explanation`, `doc:spec`, `doc:rfc`, `doc:adr`) to its `description` and discriminative yes/no `Noul` `hypothesis`, plus `aliases:` for `validate` hints.
-   - `semantic-class:` is strictly prohibited inside `file-types.yaml` catalogs so `file-type:` remains 100% offline and deterministic.
+   - Resolves canonical `<axis>:<slug>` definitions, discriminative `Noul` hypotheses, and alias validation hints from the embedded semantic-class catalog defined in [`SPEC.md` §4.2](../../../SPEC.md#42-deterministic-derivation-rules) and [`../policy.md`](../policy.md) (which also governs the strict separation from `file-types.yaml`).
 2. **Whole Post-Patch File Context (Not Diff Hunks Alone):**
    - Document genre and audience are whole-document properties. For each unique exhibit requiring classification, `classify` materializes the post-patch UTF-8 file content (reconstructed in memory via the `--workspace-state base` diff overlay per [`../exhibits.md` §3](../exhibits.md#3-workspace-state--in-memory-patch-overlay), paired with its repository-relative POSIX path) and bounds it deterministically to the active model's `DecisionBudgetProfile` state character ceiling ([`../providers.md` §4](../providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)).
 3. **Amortized `O(E)` Parallel `Noul` Evaluation (`Discriminator` Required):**
    - Evaluates each unique scannable exhibit once across its required semantic class hypotheses in a single discriminative forward pass (zero output tokens) using `caseload.config.nodes.classify`, strictly requiring a `Discriminator` model ([`../providers.md` §2–§3](../providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities)).
    - Dispatches per-exhibit calls concurrently up to `--classify-concurrency` over the shared pooled provider transport ([`../transport.md`](../transport.md)), emitting `ProviderRetry`, `StageProgress`, per-call `ModelCall`, and `StageFinish` (`stage: "classify"`) telemetry.
 4. **Deterministic Trigger-Policy-Chain Resolution:**
-   - In pipeline mode, folds each exhibit's raw scores against `--classify-threshold` (`score >= threshold`) and re-evaluates pending `trigger-policy-chain:` entries top-to-bottom (first-match-wins, implicit trailing `deny: all`).
-   - Recomputes surviving `candidate_canons` (respecting `discover`'s bipartite required vs. optional `inspect:` planes so a canon with optional `diff?` and a satisfied metadata plane survives with an empty file set), `active_exhibits`, and `triggers_join`.
+   - In pipeline mode, folds each exhibit's raw scores against `--classify-threshold` (`score >= threshold`) and delegates pending trigger-chain resolution and bipartite `inspect:` plane retention to the shared policy and discovery contracts ([`../policy.md`](../policy.md), [`./discover.md`](./discover.md)) to recompute surviving `candidate_canons`, `active_exhibits`, and `triggers_join`.
 
 ---
 
@@ -116,10 +113,10 @@ canon-clerk classify docs/guide.md --format compact
 ### CLI Flags & Environment
 - `TARGETS` / `-` (Positional): Target file paths, directories, globs, or `-` for newline-delimited stdin paths (alongside shared filing source flags `--diff`, `--all-targets`, `--workspace-state`).
 - `--semantic-class <SLUG>` (repeatable, standalone `classify` only): Narrow standalone classification to one or more canonical slugs (validated against `canons/semantic-classes.yaml`, failing fast with exit code `2` on unknown slugs).
-- `--classify-threshold <FLOAT>` (fallback env: `CANON_CLERK_CLASSIFY_THRESHOLD`; config key: `nodes.classify.threshold`): Classification decision threshold in `[0.0, 1.0]` (default: `0.50`).
+- `--classify-threshold <FLOAT>` (fallback env: `CANON_CLERK_CLASSIFY_THRESHOLD`; config key: `nodes.classify.threshold`): Classification decision threshold in `[0.0, 1.0]` (symmetric screening midpoint default).
 - `--classify-concurrency <COUNT>` (`CANON_CLERK_CLASSIFY_CONCURRENCY`; config key: `nodes.classify.concurrency`): Positive integer (`>= 1`) bounding concurrent per-exhibit model calls (profile defaults per [`../providers.md` §4](../providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)).
-- **Shared Provider, Model, Credential & Endpoint Controls:** Accepts `--classify-model` (`CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`) and shared provider controls per [`../providers.md` §5](../providers.md#5-shared-provider-credential-endpoint--thinking-controls). Accepted transitively on `docket`, `admit`, `vet`, and `audit`; rejected with exit code `2` on out-of-closure commands (`intake`, `discover`, `validate`, `survey`, `screen`, `apprise`).
-- **Shared Transport, Telemetry & Output Controls:** `--timeout`, `--max-retries`, `--max-backoff-ms`, `-v`/`--verbose`, `--log-file`, `--format <stylish|json|compact>`, `--caseload <PATH|->`, `--output-caseload <PATH>`, `--json`.
+- **Shared Provider, Model, Credential & Endpoint Controls:** Accepts `--classify-model` (`CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`) and shared provider controls per [`../providers.md` §5](../providers.md#5-shared-provider-credential-endpoint--thinking-controls). Accepted transitively on downstream Adjudication Track commands and rejected with exit code `2` on out-of-closure commands per [`../scheduling.md`](../scheduling.md).
+- **Shared Transport, Telemetry & Output Controls:** Inherits standard retry/timeout, telemetry/logging, and Caseload I/O controls defined in [`../transport.md`](../transport.md) and [`../overview.md`](../overview.md), alongside `--format <stylish|json|compact>`.
 
 ### CLI Output Modes
 - **`stylish` (Default):** Renders the Pipeline Funnel Receipt (when in pipeline mode) followed by a per-exhibit semantic classification table listing matched classes (`>= threshold`) and their `[0.0, 1.0]` scores (plus full score breakdown when `-v` is set or in standalone mode).

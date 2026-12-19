@@ -31,6 +31,7 @@ use crate::configure::StoredConfig;
 use crate::provider::default_concurrency_for_model;
 use clap::{Args, ValueEnum};
 use std::collections::BTreeMap;
+use std::num::NonZeroUsize;
 
 const CLASSIFY_EXAMPLES: &str = "\
 Examples:
@@ -87,7 +88,7 @@ impl Eq for ClassifyStageArgs {}
 /// Closure-scoped `--classify-model` argument group for `canon-clerk classify`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClassifyNodeModelArgs {
-    /// Canonical `<provider>:<model>` override for `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    /// Canonical `<provider>:<model>` override for `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
     #[arg(
         long = "classify-model",
         value_name = "PROVIDER:MODEL",
@@ -112,6 +113,12 @@ pub struct ClassifyNodeModelArgs {
 
 impl ClassifyNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag
+    /// (`--screen-model`, `--apprise-model`, `--docket-model`, `--admit-model`, `--vet-model`, or
+    /// `--audit-model`) is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
             ("--screen-model", &self.rejected_screen_model),
@@ -194,6 +201,11 @@ pub struct ClassifyArgs {
 impl Eq for ClassifyArgs {}
 
 /// Resolves `--classify-threshold` via `CLI > CANON_CLERK_CLASSIFY_THRESHOLD > nodes.classify.threshold > 0.5`.
+///
+/// # Errors
+///
+/// Returns a usage [`CliError`] (exit code `2`) when the environment variable cannot be parsed as
+/// a float or the resolved threshold is non-finite or outside `[0.0, 1.0]`.
 pub(crate) fn resolve_classify_threshold(
     cli_val: Option<f64>,
     env_map: &BTreeMap<String, String>,
@@ -204,7 +216,8 @@ pub(crate) fn resolve_classify_threshold(
     } else if let Some(env_raw) = env_map.get(ENV_CLASSIFY_THRESHOLD) {
         env_raw.trim().parse::<f64>().map_err(|_| {
             CliError::usage(format!(
-                "Invalid `{ENV_CLASSIFY_THRESHOLD}` value '{env_raw}': expected a float in [0.0, 1.0]."
+                "Invalid `{ENV_CLASSIFY_THRESHOLD}` value '{env_raw}': expected a float in [0.0, 1.0].\n  \
+                 Hint: Pass `--classify-threshold 0.50` or set `{ENV_CLASSIFY_THRESHOLD}=0.50`."
             ))
         })?
     } else if let Some(stored_val) = stored
@@ -215,23 +228,33 @@ pub(crate) fn resolve_classify_threshold(
     } else {
         DEFAULT_CLASSIFY_THRESHOLD
     };
-    normalize_classification_score(raw)
-        .map_err(|detail| CliError::usage(format!("Invalid `--classify-threshold`: {detail}")))
+    normalize_classification_score(raw).map_err(|detail| {
+        CliError::usage(format!(
+            "Invalid `--classify-threshold`: {detail}.\n  \
+             Hint: Pass a float in [0.0, 1.0], e.g. `--classify-threshold 0.50`."
+        ))
+    })
 }
 
 /// Resolves `--classify-concurrency` via `CLI > CANON_CLERK_CLASSIFY_CONCURRENCY > nodes.classify.concurrency > profile default`.
+///
+/// # Errors
+///
+/// Returns a usage [`CliError`] (exit code `2`) when the environment variable cannot be parsed as
+/// a positive integer or the resolved concurrency is `0`.
 pub(crate) fn resolve_classify_concurrency(
     cli_val: Option<usize>,
     env_map: &BTreeMap<String, String>,
     stored: Option<&StoredConfig>,
     model_specifier: &str,
-) -> Result<usize, CliError> {
+) -> Result<NonZeroUsize, CliError> {
     let val = if let Some(v) = cli_val {
         v
     } else if let Some(env_raw) = env_map.get(ENV_CLASSIFY_CONCURRENCY) {
         env_raw.trim().parse::<usize>().map_err(|_| {
             CliError::usage(format!(
-                "Invalid `{ENV_CLASSIFY_CONCURRENCY}` value '{env_raw}': expected an integer >= 1."
+                "Invalid `{ENV_CLASSIFY_CONCURRENCY}` value '{env_raw}': expected an integer >= 1.\n  \
+                 Hint: Pass `--classify-concurrency 4` or set `{ENV_CLASSIFY_CONCURRENCY}=4`."
             ))
         })?
     } else if let Some(stored_val) = stored
@@ -242,10 +265,10 @@ pub(crate) fn resolve_classify_concurrency(
     } else {
         default_concurrency_for_model(model_specifier, DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS)
     };
-    if val == 0 {
-        return Err(CliError::usage(
-            "Invalid `--classify-concurrency`: must be an integer >= 1.",
-        ));
-    }
-    Ok(val)
+    NonZeroUsize::new(val).ok_or_else(|| {
+        CliError::usage(
+            "Invalid `--classify-concurrency`: must be an integer >= 1.\n  \
+             Hint: Pass a positive integer such as `--classify-concurrency 4`.",
+        )
+    })
 }

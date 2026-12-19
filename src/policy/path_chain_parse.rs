@@ -28,6 +28,23 @@ use super::semantic_class_catalog::{SemanticClassCatalog, parse_optional_semanti
 use crate::discover::glob_matcher::GlobPattern;
 use serde_yaml::Value;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EntryParseMode {
+    PathOnly,
+    FileTypeCatalog,
+    TriggerChain,
+}
+
+impl EntryParseMode {
+    const fn allows_riders(self) -> bool {
+        !matches!(self, Self::PathOnly)
+    }
+
+    const fn allows_semantic_class(self) -> bool {
+        matches!(self, Self::TriggerChain)
+    }
+}
+
 /// Validates and parses a raw YAML mapping value into a path-only [`PathPolicyEntry`]
 /// (rejecting auxiliary keys such as `match-str` / `match-regex`, per `SPEC.md` §7.2).
 ///
@@ -36,7 +53,11 @@ use serde_yaml::Value;
 /// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
 /// or glob syntax violation.
 pub fn parse_path_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, false, false, Some(FileTypeCatalog::embedded()))
+    parse_entry_impl(
+        item,
+        EntryParseMode::PathOnly,
+        Some(FileTypeCatalog::embedded()),
+    )
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
@@ -61,7 +82,7 @@ pub fn parse_trigger_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathP
 pub fn parse_trigger_policy_entry_syntax(
     item: &Value,
 ) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, true, true, None)
+    parse_entry_impl(item, EntryParseMode::TriggerChain, None)
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
@@ -75,7 +96,7 @@ pub fn parse_trigger_policy_entry_with_catalog(
     item: &Value,
     catalog: &FileTypeCatalog,
 ) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, true, true, Some(catalog))
+    parse_entry_impl(item, EntryParseMode::TriggerChain, Some(catalog))
 }
 
 /// Parses and compiles a `file-types.yaml` catalog rule entry without checking `file-type:` slugs
@@ -84,16 +105,17 @@ pub fn parse_trigger_policy_entry_with_catalog(
 pub(super) fn parse_and_compile_catalog_entry(
     item: &Value,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    let entry = parse_entry_impl(item, true, false, None)?;
+    let entry = parse_entry_impl(item, EntryParseMode::FileTypeCatalog, None)?;
     compile_entry_impl(&entry, None)
 }
 
 fn parse_entry_impl(
     item: &Value,
-    allow_riders: bool,
-    allow_semantic_class: bool,
+    mode: EntryParseMode,
     catalog: Option<&FileTypeCatalog>,
 ) -> Result<PathPolicyEntry, PathPolicyEntryError> {
+    let allow_riders = mode.allows_riders();
+    let allow_semantic_class = mode.allows_semantic_class();
     let Some(mapping) = item.as_mapping() else {
         return Err(PathPolicyEntryError::NotMapping);
     };

@@ -175,7 +175,7 @@ impl SemanticClassCatalog {
         self.classes.contains_key(slug)
     }
 
-    /// Looks up the definition for canonical `slug`.
+    /// Looks up the definition for canonical `slug`, returning `None` if `slug` is not present in the catalog.
     #[must_use]
     pub fn get(&self, slug: &str) -> Option<&SemanticClassDefinition> {
         self.classes.get(slug)
@@ -191,7 +191,8 @@ impl SemanticClassCatalog {
         self.classes.values()
     }
 
-    /// Suggests the closest canonical semantic-class slug for an unrecognized `unknown` value.
+    /// Suggests the closest canonical semantic-class slug for an unrecognized `unknown` value,
+    /// returning `None` when `unknown` is empty or no alias or edit-distance match is within threshold.
     #[must_use]
     pub fn suggest_slug(&self, unknown: &str) -> Option<&str> {
         let lower = unknown.trim().to_ascii_lowercase();
@@ -204,7 +205,6 @@ impl SemanticClassCatalog {
         if let Some(target) = self.aliases.get(&lower) {
             return Some(target.as_str());
         }
-        // Check suffix match after ':' (e.g. "tutorial" or "adr" even if not aliased)
         let mut best: Option<(&str, usize)> = None;
         for slug in self.classes.keys() {
             let dist = levenshtein(&lower, slug);

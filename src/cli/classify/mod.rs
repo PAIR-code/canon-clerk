@@ -44,13 +44,24 @@ use std::io::{Read, Write};
 
 pub(crate) fn map_classify_error(err: ClassifyError) -> CliError {
     match err {
-        ClassifyError::InvalidThreshold { .. }
-        | ClassifyError::InvalidConcurrency { .. }
-        | ClassifyError::UnknownSemanticClass { .. }
-        | ClassifyError::MissingIntake
-        | ClassifyError::UnsupportedGenerativeModel { .. }
-        | ClassifyError::Discovery(_) => CliError::usage(err.to_string()),
-        ClassifyError::Provider(p) => CliError::usage(p.to_string()),
+        ClassifyError::InvalidThreshold { .. } => CliError::usage(format!(
+            "{err}\n  Hint: Pass `--classify-threshold <FLOAT>` in [0.0, 1.0] (e.g. `--classify-threshold 0.50`) or set `CANON_CLERK_CLASSIFY_THRESHOLD`."
+        )),
+        ClassifyError::UnknownSemanticClass { .. } => CliError::usage(format!(
+            "{err}\n  Hint: Pass a canonical `<axis>:<slug>` from `canons/semantic-classes.yaml` via `--semantic-class <SLUG>` (or omit `--semantic-class` to score all built-in classes)."
+        )),
+        ClassifyError::MissingIntake => CliError::usage(format!(
+            "{err}\n  Hint: Pass target file paths (`canon-clerk classify README.md`), pipe a diff (`--diff -`), or supply an upstream `--caseload <PATH|->` produced by `canon-clerk intake`."
+        )),
+        ClassifyError::UnsupportedGenerativeModel { .. } => CliError::usage(format!(
+            "{err}\n  Hint: Override the classify model with `--classify-model <PROVIDER:MODEL>` or `CANON_CLERK_CLASSIFY_MODEL`."
+        )),
+        ClassifyError::Discovery(d) => CliError::usage(format!(
+            "{d}\n  Hint: Verify target file paths or `--diff` / `--workspace-state` inputs and retry `canon-clerk classify`."
+        )),
+        ClassifyError::Provider(p) => CliError::usage(format!(
+            "{p}\n  Hint: Check provider credentials (e.g. `GEMINI_API_KEY`), endpoint configuration (`--provider`, `--classify-model`), or retry settings (`--timeout`, `--max-retries`)."
+        )),
     }
 }
 
@@ -106,6 +117,11 @@ pub(crate) fn run_lazy_pipeline_classify(
 }
 
 /// Live entry point for `canon-clerk classify` wired from `src/cli/mod.rs`.
+///
+/// # Errors
+///
+/// Returns [`CliError`] on usage/flag errors (exit code `2`), missing filing sources, invalid
+/// provider configuration or credentials, model provider failures, or workspace I/O errors (exit code `1`).
 pub fn run_classify_live_with_telemetry(
     args: &ClassifyArgs,
     reader: &mut dyn Read,
@@ -129,6 +145,11 @@ pub fn run_classify_live_with_telemetry(
 }
 
 /// Hermetic entry point for testing `canon-clerk classify` with an in-memory snapshot and mock provider.
+///
+/// # Errors
+///
+/// Returns [`CliError`] on usage/flag errors (exit code `2`), missing filing sources, invalid
+/// configuration, or injected provider failures.
 pub fn run_classify_with_snapshot_and_provider(
     args: &ClassifyArgs,
     env_map: &BTreeMap<String, String>,

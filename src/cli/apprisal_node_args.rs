@@ -58,7 +58,7 @@ impl ScreenNodeModelArgs {
     /// # Errors
     ///
     /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag
-    /// (`--apprise-model`, `--docket-model`, `--admit-model`, `--vet-model`, or `--audit-model`)
+    /// (`--apprise-model`, `--classify-model`, `--docket-model`, `--admit-model`, `--vet-model`, or `--audit-model`)
     /// is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
@@ -131,7 +131,7 @@ impl AppriseNodeModelArgs {
     /// # Errors
     ///
     /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag
-    /// (`--docket-model`, `--admit-model`, `--vet-model`, or `--audit-model`) is supplied.
+    /// (`--classify-model`, `--docket-model`, `--admit-model`, `--vet-model`, or `--audit-model`) is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
             ("--classify-model", &self.rejected_classify_model),
