@@ -75,7 +75,7 @@ pub struct AuditOptions {
     pub model: String,
     /// Optional qualitative reasoning effort tier for `audit` trials (`None` falls back to [`DEFAULT_AUDIT_THINKING_LEVEL`] unless `reasoning_budget` is set).
     pub thinking_level: Option<ThinkingLevel>,
-    /// Optional reasoning token ceiling for `audit` trials.
+    /// Optional reasoning token ceiling for `audit` trials (`None` defers to `thinking_level`, or [`DEFAULT_AUDIT_THINKING_LEVEL`] when both are unset).
     pub reasoning_budget: Option<u32>,
     /// Substantive compliance score threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_AUDIT_THRESHOLD`]).
     pub threshold: f64,

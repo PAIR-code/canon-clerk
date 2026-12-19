@@ -92,7 +92,7 @@ pub fn execute_consistency_bench_observed(
         .discovery
         .as_ref()
         .map_or(0, |d| d.candidate_canons.len());
-    let model = resolved_model_for_stage(options.stage, caseload);
+    let stage_node = resolved_node_for_stage(options.stage, caseload);
     let mut base_caseload = clear_stage_and_downstream(options.stage, caseload.clone());
     let needs_upstream_evidence =
         matches!(options.stage, BenchmarkStage::Vet | BenchmarkStage::Audit);
@@ -103,7 +103,7 @@ pub fn execute_consistency_bench_observed(
         && !(needs_upstream_evidence && base_caseload.evidence.is_some())
     {
         let docket_opts = DocketOptions {
-            model: resolved_model_for_stage(BenchmarkStage::Docket, &base_caseload),
+            model: resolved_node_for_stage(BenchmarkStage::Docket, &base_caseload).model,
             ..DocketOptions::default()
         };
         base_caseload = execute_docket(&docket_opts, base_caseload, workspace, provider)
@@ -111,7 +111,7 @@ pub fn execute_consistency_bench_observed(
     }
     if needs_upstream_evidence && base_caseload.evidence.is_none() {
         let admit_opts = AdmitOptions {
-            model: resolved_model_for_stage(BenchmarkStage::Admit, &base_caseload),
+            model: resolved_node_for_stage(BenchmarkStage::Admit, &base_caseload).model,
             ..AdmitOptions::default()
         };
         base_caseload = execute_admit(&admit_opts, base_caseload, workspace, provider)
@@ -124,6 +124,7 @@ pub fn execute_consistency_bench_observed(
         for trial_idx in 1..=options.trials {
             let record = execute_single_trial(
                 options.stage,
+                &stage_node,
                 spec,
                 trial_idx,
                 &base_caseload,
@@ -151,7 +152,12 @@ pub fn execute_consistency_bench_observed(
             on_trial(&spec.label, &summary);
             records.push(record);
         }
-        config_reports.push(analyze_config_trials(spec, options.stage, &model, &records));
+        config_reports.push(analyze_config_trials(
+            spec,
+            options.stage,
+            &stage_node.model,
+            &records,
+        ));
     }
 
     Ok(ConsistencyBenchReport {
@@ -186,29 +192,36 @@ fn validate_bench_options(options: &ConsistencyBenchOptions) -> Result<(), Consi
     Ok(())
 }
 
-fn resolved_model_for_stage(stage: BenchmarkStage, caseload: &Caseload) -> String {
+fn resolved_node_for_stage(
+    stage: BenchmarkStage,
+    caseload: &Caseload,
+) -> crate::caseload::ResolvedNodeConfig {
     let node = stage.heuristic_node();
     caseload
         .config
         .as_ref()
-        .and_then(|c| c.model_for(node))
-        .map(ToString::to_string)
-        .unwrap_or_else(|| match node {
-            HeuristicNode::Audit => DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
-            HeuristicNode::Screen
-            | HeuristicNode::Apprise
-            | HeuristicNode::Docket
-            | HeuristicNode::Admit
-            | HeuristicNode::Vet => DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
+        .and_then(|c| c.node(node))
+        .cloned()
+        .unwrap_or_else(|| {
+            let default_model = match node {
+                HeuristicNode::Audit => DEFAULT_GOOGLE_GENERATOR_MODEL,
+                HeuristicNode::Screen
+                | HeuristicNode::Apprise
+                | HeuristicNode::Docket
+                | HeuristicNode::Admit
+                | HeuristicNode::Vet => DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
+            };
+            crate::caseload::ResolvedNodeConfig::new(default_model)
         })
 }
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "Internal single-trial helper binding stage, config spec, trial index, base caseload, workspace, provider, and clock"
+    reason = "Internal single-trial helper binding stage, resolved node config, config spec, trial index, base caseload, workspace, provider, and clock"
 )]
 fn execute_single_trial(
     stage: BenchmarkStage,
+    stage_node: &crate::caseload::ResolvedNodeConfig,
     spec: &ConsistencyConfigSpec,
     trial: usize,
     base_caseload: &Caseload,
@@ -219,11 +232,10 @@ fn execute_single_trial(
     let sink = RecordingTelemetrySink::new();
     let session = TelemetrySession::new(&sink, clock);
 
-    let stage_model = resolved_model_for_stage(stage, base_caseload);
     let enriched = match stage {
         BenchmarkStage::Apprise => {
             let opts = AppriseOptions {
-                model: stage_model,
+                model: stage_node.model.clone(),
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_canons_per_call: spec.max_canons_per_call,
@@ -238,7 +250,7 @@ fn execute_single_trial(
         }
         BenchmarkStage::Docket => {
             let opts = DocketOptions {
-                model: stage_model,
+                model: stage_node.model.clone(),
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_canons_per_call: spec.max_canons_per_call,
@@ -253,7 +265,7 @@ fn execute_single_trial(
         }
         BenchmarkStage::Admit => {
             let opts = AdmitOptions {
-                model: stage_model,
+                model: stage_node.model.clone(),
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_concurrent_calls: spec.max_concurrent_calls,
@@ -268,7 +280,7 @@ fn execute_single_trial(
         }
         BenchmarkStage::Vet => {
             let opts = VetOptions {
-                model: stage_model,
+                model: stage_node.model.clone(),
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_concurrent_calls: spec.max_concurrent_calls,
@@ -282,14 +294,10 @@ fn execute_single_trial(
                 .map_err(ConsistencyBenchError::Vet)?
         }
         BenchmarkStage::Audit => {
-            let audit_node = base_caseload
-                .config
-                .as_ref()
-                .and_then(|c| c.node(HeuristicNode::Audit));
             let opts = AuditOptions {
-                model: stage_model,
-                thinking_level: audit_node.and_then(|n| n.thinking_level),
-                reasoning_budget: audit_node.and_then(|n| n.reasoning_budget),
+                model: stage_node.model.clone(),
+                thinking_level: stage_node.thinking_level,
+                reasoning_budget: stage_node.reasoning_budget,
                 threshold: spec.threshold,
                 timeout_ms: spec.timeout_ms,
                 max_concurrent_calls: spec.max_concurrent_calls,
