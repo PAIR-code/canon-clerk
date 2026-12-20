@@ -19,7 +19,7 @@
 # reports beyond MAX_REPORTS (default: 200).
 #
 # Architectural rationale for native git over standard Pages actions:
-# - Third-party deploy actions are forbidden by .canons/repository-automation-must-use-first-party-github-tools.canon.md.
+# - Third-party deploy actions are forbidden by .canons/github-workflows-must-use-first-party-github-tools.canon.md.
 # - First-party actions/deploy-pages deploys a stateless whole-site tarball and cannot
 #   incrementally retain multiple concurrent PR report directories across runs.
 # - Passing GITHUB_TOKEN via ephemeral git -c http.extraheader avoids writing credentials
