@@ -54,9 +54,11 @@ versioning
 ALLOWED_EXTENDED_DOMAINS="
 agent-scripts
 conventional-commits
+diataxis
 epistemic-rigor
 openspec
 readme-authoring
+technical-prose
 visual-identity
 "
 
