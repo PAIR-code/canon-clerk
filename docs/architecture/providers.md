@@ -9,7 +9,7 @@
 
 Canon Clerk decouples **who hosts an endpoint** (a provider profile `<slug>`) from **what wire protocol it speaks** (`gemini` or `systemone`) and **what domain capability port a model satisfies** (`Discriminator` or `Generator`).
 
-This document is the single authoritative specification for built-in and custom provider profiles, canonical `<provider>:<model>` grammar, discriminative context/batching budgets (`DecisionBudgetProfile`), per-profile execution defaults, and shared provider/credential/endpoint/reasoning CLI and environment cascades. Related cross-cutting contracts reside in:
+Built-in and custom provider profiles govern canonical `<provider>:<model>` grammar, discriminative context/batching budgets (`DecisionBudgetProfile`), per-profile execution defaults, and shared provider/credential/endpoint/reasoning CLI and environment cascades. Related cross-cutting contracts reside in:
 - **[`nodes/configure.md`](nodes/configure.md):** Branch B runtime resolution, workspace-external `config.json` schema & POSIX `0600` security, 4-level node model cascade, and closure-exact validation.
 - **[`transport.md`](transport.md):** Shared pooled HTTPS reactor, wire-protocol HTTP routing, per-origin cooldown gating, bounded retry taxonomy, and timeout/retry controls (`--timeout`, `--max-retries`, `--max-backoff-ms`).
 - **[`scheduling.md`](scheduling.md):** Stage-prefixed CLI flag closure scoping and lazy `configure` scheduling.

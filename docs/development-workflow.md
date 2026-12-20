@@ -1,8 +1,8 @@
 # Development Workflow
 
-This guide covers day-to-day development practices for contributing to **Canon Clerk**, assuming you have completed the one-time machine setup in [Development Setup](development-setup.md).
+**Prerequisites:** Complete the one-time machine setup in [Development Setup](development-setup.md).
 
-Canon Clerk is designed for **AI-assisted pair programming**. As a contributor, you primarily steer project intent, review diffs, and guide architecture decisions, while your AI coding assistant (such as Antigravity, Claude Code, Cursor, or Copilot) executes the underlying operational workflows guided by [`AGENTS.md`](../AGENTS.md) and repository skills in [`.agents/skills/`](../.agents/skills/).
+Contributors steer project intent, review diffs, and guide architecture decisions while AI coding assistants (such as Antigravity, Claude Code, Cursor, or Copilot) execute the operational workflows defined in [`AGENTS.md`](../AGENTS.md) and [`.agents/skills/`](../.agents/skills/).
 
 ---
 
@@ -38,7 +38,7 @@ Under the hood, the assistant runs the companion scripts:
 
 ## 2. Feature Worktrees & Branch Lifecycle
 
-Canon Clerk uses Git worktrees in a triangular layout (`.bare`, super-root container, `main/`, and isolated feature worktrees) to keep workspaces clean and isolate development tasks.
+Canon Clerk isolates each issue in its own Git worktree using the [triangular worktree layout](triangular-worktrees.md).
 
 ### Branch & Worktree Naming Convention
 
@@ -110,7 +110,7 @@ git -C main push origin main
 
 Canon Clerk strictly enforces the [Conventional Commits](https://www.conventionalcommits.org/) specification for all commit messages and PR titles.
 
-To maintain clarity across a growing monorepo while supporting **Spec-Driven Development (SDD)**, our convention follows a strict orthogonal matrix:
+To maintain clarity across the repository while supporting **[Doc-Driven Architecture (DDA)](doc-driven-architecture.md)**, commits follow a strict orthogonal matrix:
 * **The Scope is ALWAYS the Surface / Component:** `(core)`, `(schema)`, `(configuration)`, `(cli)`, `(action)`, `(canons)`, `(agents)`, `(spec)`, `(deps)`, `(deps-dev)`, `(readme)`.
 * **The Type is ALWAYS the Intent:** `spec`, `feat`, `fix`, `test`, `docs`, `chore`, `build`, `ci`, `refactor`, `perf`, `revert`.
 
@@ -127,7 +127,7 @@ type(scope): description
 
 > [!TIP]
 > **Complete Reference Specification:**
-> For the complete surface-to-prefix mapping, SemVer release rules, GitHub label taxonomy, and Spec-Driven Development (SDD) progression, see the **[Conventional Commit & Label Taxonomy Reference](conventional-commits.md)**.
+> For the complete surface-to-prefix mapping, SemVer release rules, GitHub label taxonomy, and `spec` commit semantics, see the **[Conventional Commit & Label Taxonomy Reference](conventional-commits.md)**.
 
 ### Iterative Branch Commits
 
@@ -144,9 +144,7 @@ When you or your AI assistant encounter an unrelated bug, missing configuration,
 
 ### Doc-Driven Architecture (DDA)
 
-Canon Clerk employs **Doc-Driven Architecture (DDA)** to specify architectural contracts, DAG schemas, CLI flags, exit codes, and engine behaviors before writing code.
-
-The living system architecture resides directly under [`docs/architecture/`](architecture/overview.md) (with formal canon syntax in [`SPEC.md`](../SPEC.md)). Rather than relying on external SDD tooling or separate specification silos, the documentation itself serves as the authoritative, executable design standard.
+For substantive behavioral changes, update the living contracts in [`docs/architecture/`](architecture.md) or [`SPEC.md`](../SPEC.md) before writing code (see [Doc-Driven Architecture (DDA)](doc-driven-architecture.md) for the conceptual rationale):
 
 #### The DDA Progression
 
@@ -214,9 +212,9 @@ Under the hood, the assistant runs the composite script in `.agents/skills/pr-pr
 
 Stage or commit new files before running `preflight.sh` so they appear in the merge-base diff. Passing `--pr-title` (and optionally `--pr-body` / `--pr-body-file`) ensures PR-metadata canons evaluate locally rather than being pruned.
 
-### Benchmarking Stage Consistency & Flippers
+### Benchmarking Stage Consistency & Flakiness
 
-When modifying `**/*.canon.md` canons, calibrating stage prompts (`src/apprise/prompt.rs`, `src/docket/prompt.rs`), or tuning batching and concurrency settings, run the multi-trial consistency harness ([`scripts/bench-consistency.sh`](../scripts/bench-consistency.sh)) to measure run-to-run status agreement, sample score standard deviation (`stdev`), wall-clock latency, and side-by-side flipper rationales (requiring `GEMINI_API_KEY` or host `config.json` credentials):
+When modifying `**/*.canon.md` canons, calibrating stage prompts (`src/apprise/prompt.rs`, `src/docket/prompt.rs`), or tuning batching and concurrency settings, run the multi-trial consistency harness ([`scripts/bench-consistency.sh`](../scripts/bench-consistency.sh)) to measure run-to-run status agreement, sample score standard deviation (`stdev`), wall-clock latency, and side-by-side rationales for flaky subjects (subjects whose verdicts flip across trials; requires `GEMINI_API_KEY` or host `config.json` credentials):
 
 ```bash
 # Benchmark apprise across N=5 trials on a prospective target scope:
@@ -234,7 +232,7 @@ git diff upstream/main | ./scripts/bench-consistency.sh --stage docket --diff - 
 ./scripts/bench-consistency.sh --stage apprise --trials 5 --intent "Refactor parser" src/canon --json
 ```
 
-The harness executes deterministic Branch A + Branch B setup (`intake` → `discover` → `validate` + `configure`) once, runs `N` isolated trials of the target heuristic stage, streams per-trial progress to `stderr`, and emits Markdown summary and flipper rationale tables (or structured `ConsistencyBenchReport` JSON) to `stdout`. See **[Consistency & Flipper Benchmarking](architecture/benchmarking.md)** for the underlying architectural contracts and stage support matrix.
+The harness runs the deterministic filing and environment feeder branches ([Branch A and Branch B](architecture/overview.md): `intake` → `discover` → `validate` + `configure`) once, executes `N` isolated trials of the target heuristic stage, streams per-trial progress to `stderr`, and emits Markdown summary and flaky-subject rationale tables (or structured `ConsistencyBenchReport` JSON) to `stdout`. See **[Consistency & Flakiness Benchmarking](architecture/benchmarking.md)** for the underlying architectural contracts and stage support matrix.
 
 ---
 
@@ -279,10 +277,7 @@ Under Canon Clerk's squash-and-merge policy, **your PR title directly becomes th
 
 ### Monitoring CI & Diagnosing Failures
 
-Once your PR is open, continuous integration checks will run automatically:
-- **Hermetic checks (`pull_request`):** `Rust / Lint, Test & Validate` (license headers, file-size bounds, canon corpus taxonomy, `fmt`, `clippy`, tests, and `validate --all-canons --max-warnings 0`) and `PR Title / Conventional Commits` run on all pull requests without repository secrets.
-- **Live Canon Audit (`pull_request_target`):** `Canon Clerk / Canon Clerk Audit` ([`.github/workflows/canon-clerk.yml`](../.github/workflows/canon-clerk.yml)) checks out and builds the trusted `main` branch, invokes `canon-clerk audit --github-pr --publish-github-check --github-check-run-id "${CHECK_RUN_ID}" --on-missing-credentials skip --report-url ... --output-caseload caseload.json --log-file telemetry.jsonl` directly (ingesting the PR diff and metadata strictly as data via the GitHub REST API), attaches inline Check Run annotations directly onto the job's own Check Run (`Canon Clerk Audit`), writes the GFM/Mermaid report to `$GITHUB_STEP_SUMMARY`, renders `report.html` via `canon-clerk report`, and uploads `caseload.json`, `telemetry.jsonl`, `report.html`, and `pr-number.txt` for forensics. It runs automatically for repository maintainers (`OWNER`, `MEMBER`, `COLLABORATOR`, including triangular fork PRs), can be triggered on external contributor PRs by applying `canon-clerk: audit`, and is skipped natively (grey `Skipped` status) whenever `canon-clerk: skip` is applied.
-- **Interactive HTML Report Publishing (`workflow_run`):** `Publish Audit Report` ([`.github/workflows/publish-audit-report.yml`](../.github/workflows/publish-audit-report.yml)) runs after `Canon Clerk` completes, downloads `report.html` from the forensics artifact without elevating `pull_request_target` permissions, publishes an immutable snapshot to `reports/pr-<number>/<run-id>/index.html` on `gh-pages` (with a latest redirect at `reports/pr-<number>/index.html`) for 1-click viewing from the audit summary, and prunes older per-run reports to retain the most recent 200.
+Opening or updating a PR triggers three CI checks—`Rust / Lint, Test & Validate`, `PR Title / Conventional Commits`, and `Canon Clerk / Canon Clerk Audit` (followed by `Publish Audit Report` to publish the interactive HTML report). See the [CI Pipeline Reference](ci-pipeline.md) for workflow triggers, trust boundaries, label overrides (`canon-clerk: audit`, `canon-clerk: skip`), and artifact retention.
 
 #### Directing Your AI Assistant (Recommended)
 Prompt your assistant:

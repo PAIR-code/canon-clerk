@@ -1,12 +1,12 @@
 # Conventional Commit & Label Taxonomy Reference
 
-This document provides the complete reference specification for commit messages, pull request titles, and GitHub repository labels across **Canon Clerk**.
+Commit messages, pull request titles, and GitHub repository labels across **Canon Clerk** follow an orthogonal Conventional Commits matrix.
 
 ---
 
 ## 1. Orthogonal Matrix Principles
 
-To maintain clarity across a growing monorepo while supporting **Spec-Driven Development (SDD)**, our convention enforces an orthogonal matrix:
+To keep commit history clear across a growing repository while supporting **[Doc-Driven Architecture (DDA)](doc-driven-architecture.md)**, the convention enforces an orthogonal matrix:
 * **The Scope is ALWAYS the Surface / Component:** `(core)`, `(schema)`, `(configuration)`, `(cli)`, `(action)`, `(canons)`, `(agents)`, `(spec)`, `(deps)`, `(deps-dev)`, `(readme)`.
 * **The Type is ALWAYS the Intent:** `spec`, `feat`, `fix`, `test`, `docs`, `chore`, `build`, `ci`, `refactor`, `perf`, `revert`.
 
@@ -91,14 +91,12 @@ Standardized strictly on **`scope: canons`** (collapsing the deprecated `canon` 
 
 ---
 
-## 4. Doc-Driven Architecture (DDA) Lifecycle
+## 4. The `spec` Commit Type Contract
 
-Introducing `spec` as a first-class Conventional Commit type affords a structured Doc-Driven Architecture progression:
+The `spec(<surface>):` commit type identifies authoritative architecture and specification changes under `docs/architecture/` or `SPEC.md`:
 
-1. **Spec First (Design Phase):**
-   - Author or revise architecture contracts under `docs/architecture/` or `SPEC.md` using `spec(<surface>):`.
-   - These commits document architectural decisions and appear under a dedicated **"Specifications"** section in changelogs, but do not bump package SemVer versions.
-2. **Implementation (Code Phase):**
-   - Write tests and code fulfilling the specification using `test(<surface>):`, `feat(<surface>):`, or `fix(<surface>):`, referencing the spec in the commit description.
-3. **PR Squash-Merge to `main`:**
-   - When the PR squash-merges, the PR title triggers the appropriate SemVer bump (e.g. `feat(cli): support streaming output (#50)` triggers a minor bump) while the baselined spec lands atomically with the fulfilling code.
+- **Changelog Placement:** Grouped under a dedicated **"Specifications"** section in generated changelogs.
+- **SemVer Impact:** Non-releasing (does not trigger a SemVer version bump on its own).
+- **Squash-Merge Interaction:** When a PR containing both `spec(<surface>):` commits and fulfilling `feat(<surface>):` or `fix(<surface>):` commits squash-merges to `main`, the PR title determines the SemVer bump while the updated specification lands atomically with its implementation.
+
+For the conceptual background behind `spec` commits, see [Doc-Driven Architecture (DDA)](doc-driven-architecture.md); for the step-by-step contributor sequence, see [Development Workflow](development-workflow.md#doc-driven-architecture-dda).

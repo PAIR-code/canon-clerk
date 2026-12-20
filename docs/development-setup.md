@@ -1,8 +1,6 @@
 # Development Setup
 
-This guide walks you through setting up your local development environment for contributing to **Canon Clerk**.
-
-Canon Clerk recommends a **triangular Git workflow** combined with **Git worktrees**. This setup allows you to juggle multiple concurrent pull requests, test against separate branches simultaneously, and collaborate seamlessly with AI coding assistants—all while sharing a single local Git object store.
+Set up a local Rust toolchain, personal GitHub fork, and bare-clone worktree workspace for contributing to **Canon Clerk**. For the conceptual rationale and directory topology behind the triangular worktree layout, see [Triangular Git Worktrees](triangular-worktrees.md).
 
 ---
 
@@ -64,27 +62,7 @@ In Git terminology:
 
 ## 3. Triangular Git Worktree Setup
 
-### Architecture Overview
-
-A traditional clone keeps one working directory per repository. When working on multiple issues or using AI assistants, you would otherwise need to frequently stash changes, switch branches, or maintain multiple redundant clones.
-
-With a **bare clone + worktrees**, your directory structure looks like this:
-
-```text
-canon-clerk/                      # Workspace root (container folder)
-├── .bare/                        # Bare Git repository (database, objects, refs)
-├── .git                          # Pointer file: "gitdir: ./.bare"
-├── AGENTS.md                     # Symlink: ./main/AGENTS.md
-├── .agents/                      # Symlink: ./main/.agents
-├── main/                         # Worktree tracking upstream/main
-└── <issue-number>-<slug>/        # Dedicated worktrees for feature branches
-```
-
-In a **triangular workflow**:
-- You fetch updates directly from `upstream/main`.
-- You push your feature branches to `origin/<branch>`.
-- Pull requests are opened from `origin:<branch>` to `upstream:main`.
-- Local `main` stays pristine and never drifts out of sync with `upstream`.
+Configure a bare clone in `.bare/` with `upstream` pointing to `PAIR-code/canon-clerk` and `origin` pointing to your fork (see [Triangular Git Worktrees](triangular-worktrees.md) for the layout and remote topology):
 
 ### Step-by-Step Installation
 
