@@ -150,7 +150,7 @@ To prevent cross-stage parameter leakage in telescoping cascades, all stage-spec
    - `canon-clerk docket` accepts `--docket-*` flags.
    - `canon-clerk screen` accepts `--screen-*` and `--survey-*` / `--no-survey-context` flags.
    - `canon-clerk apprise` accepts `--apprise-*`, `--screen-*`, and `--survey-*` / `--no-survey-context` flags.
-   - `canon-clerk advise` accepts `--advise-model`, `--apprise-*`, `--screen-*`, and `--survey-*` / `--no-survey-context` flags (and rejects Adjudication Track `--classify-*`, `--docket-*`, `--admit-*`, `--vet-*`, `--audit-*` flags with exit code `2`).
+   - `canon-clerk advise` accepts `--advise-model`, `--apprise-*`, `--screen-*`, and `--survey-*` / `--no-survey-context` flags (and rejects [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) stage-prefixed flags with exit code `2`).
 2. **Strict Rejection (Exit 2):** Any subcommand whose closure does NOT execute a stage rejects that stage's flags with exit code `2` (Usage Error). For example:
    - `canon-clerk discover --admit-threshold 0.7` $\implies$ Exit `2` (unexpected flag; prevents dead-letter configuration).
    - `canon-clerk vet --audit-model google:gemini-4-carbon` $\implies$ Exit `2` (`audit` is outside `vet`'s closure).

@@ -61,7 +61,7 @@ impl ScreenNodeModelArgs {
     /// # Errors
     ///
     /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag
-    /// (`--apprise-model`, `--classify-model`, `--docket-model`, `--admit-model`, `--vet-model`, or `--audit-model`)
+    /// (`--apprise-model`, `--advise-model`, `--classify-model`, `--docket-model`, `--admit-model`, `--vet-model`, or `--audit-model`)
     /// is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [

@@ -38,7 +38,7 @@ $$\texttt{--provider <slug>} \;\succ\; \texttt{CANON\_CLERK\_PROVIDER} \;\succ\;
 
 Unrecognized provider slugs (not matching a built-in profile or a configured `providers.<slug>` profile in `config.json`) fail fast with exit code `2` and an actionable remediation hint.
 
-| Profile Slug | Wire Protocol | Default `baseUrl` | Auth Policy | Default `Discriminator` (`screen`, `apprise`, `classify`..`vet`) | Default `Generator` (`advise`, `audit`) |
+| Profile Slug | Wire Protocol | Default `baseUrl` | Auth Policy | Default `Discriminator` ([§2](#2-canonical-providermodel-grammar--protocol-bound-capabilities) screening & vetting nodes) | Default `Generator` ([§2](#2-canonical-providermodel-grammar--protocol-bound-capabilities) generative capstones) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `google` *(built-in default)* | `gemini` | `https://generativelanguage.googleapis.com/v1beta` | Required API key (`x-goog-api-key`) | `google:gemini-decision-2` | `google:gemini-4-carbon` |
 | `typesafe` *(built-in)* | `systemone` | `https://api.typesafe.ai/v1` | Required API key (`Bearer`) | `typesafe:jev-latest` | *(none)* |
@@ -49,7 +49,7 @@ Unrecognized provider slugs (not matching a built-in profile or a configured `pr
 ### Profile Declaration Invariants
 - **Built-In Profiles (`google`, `typesafe`, `local`):** Inherit their built-in wire protocol, default `baseUrl`, authentication policy (`RequiredApiKey` on `google`/`typesafe`; `OptionalApiKey` on `local`), and default per-capability models when omitted in `config.json`, and reject conflicting `protocol` overrides with exit code `2`.
 - **Zero-Code Custom Profiles (e.g., `local-dev`, `lan-gpu`, `google-corp`):** Must use lowercase kebab-case `<slug>` identifiers (`[a-z0-9]+(-[a-z0-9]+)*`) and explicitly declare both `protocol` (`"gemini"` or `"systemone"`) and `baseUrl` (`http://` or `https://` URL with a non-empty host authority), failing fast with exit code `2` and an actionable `Hint:` when omitted or malformed. When `defaultDiscriminator` or `defaultGenerator` is declared on a profile, it must carry the matching `<slug>:` prefix and satisfy the corresponding capability.
-- **Unprovisioned `advise` / `audit` on Discriminator-Only Profiles:** When the active profile defines no `defaultGenerator` (`typesafe`, `local`, or a custom `systemone` profile) and `advise` or `audit` is unpinned across Levels 1–3 ([`nodes/configure.md` §4](nodes/configure.md#4-process--domain-logic-configuration)), those generative nodes remain unprovisioned—allowing `screen`, `apprise`, `classify`..`vet`, and standalone `configure`/`probe` to succeed cleanly while failing fast with exit code `2` if generative `advise` or `audit` execution is required.
+- **Unprovisioned `advise` / `audit` on Discriminator-Only Profiles:** When the active profile defines no `defaultGenerator` (`typesafe`, `local`, or a custom `systemone` profile) and `advise` or `audit` is unpinned across Levels 1–3 ([`nodes/configure.md` §4](nodes/configure.md#4-process--domain-logic-configuration)), those generative nodes remain unprovisioned—allowing [§2](#2-canonical-providermodel-grammar--protocol-bound-capabilities) `Discriminator` stages and standalone `configure`/`probe` to succeed cleanly while failing fast with exit code `2` if generative `advise` or `audit` execution is required.
 
 ---
 

@@ -59,7 +59,7 @@ flowchart LR
   - `.screening.outcome` in `{"out_of_scope", "non_actionable"}` short-circuits cleanly with exit code `0` before any `apprise` or `advise` model call (`.apprisal` and `.advisory` omitted).
 - **Intent-Required Guard & Default `--all-canons` Scope:** Inherits `apprise`'s Intent-Required Guard (missing or blank intent fails fast with exit code `2`) and default `--all-canons` discovery scope when no explicit target scope or pre-populated `.discovery` is provided.
 - **Generative `advise` Model Requirement:** Strictly requires a `Generator` model ([`../providers.md` §2–§3](../providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities)). Configuring a `Discriminator` model on `advise` or invoking `advise` on a discriminator-only profile (`typesafe`, `local`, or custom `systemone`) without pinning `--advise-model` / `CANON_CLERK_ADVISE_MODEL` / `nodes.advise.model` fails fast in `configure` with exit code `2` (unless short-circuited upstream by zero candidates, non-eligible screening, or zero applicable canons on a pre-populated `--caseload`).
-- **Pruned from Execution:** Diagnostic leaf `probe` and the entire [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) (`classify`, `docket`, `admit`, `vet`, `audit`).
+- **Pruned from Execution:** Diagnostic leaf `probe` and the entire [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track).
 
 ---
 
@@ -146,7 +146,7 @@ canon-clerk advise --intent "Add custom policy chain" --provider typesafe --advi
 - **`advise` Stage Controls:**
   - `--advise-model <PROVIDER:MODEL>` (`CANON_CLERK_ADVISE_MODEL`; config key: `nodes.advise.model`): Canonical `Generator` model override.
   - Intentionally defines **no** `--advise-threshold`, `--advise-batch-size`, or `--advise-concurrency` knobs (single-turn non-blocking synthesis).
-- **Stage-Prefixed Flag Scoping:** Rejects unqualified generic flags and out-of-closure [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) flags (`--classify-*`, `--docket-*`, `--admit-*`, `--vet-*`, `--audit-*`) with exit code `2` per [`../scheduling.md` §4](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract).
+- **Stage-Prefixed Flag Scoping:** Rejects unqualified generic flags and out-of-closure [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) stage-prefixed flags with exit code `2` per [`../scheduling.md` §4](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract).
 - **Shared Provider, Credential, Endpoint, Thinking & Transport Controls:** Accepts shared provider/credential/endpoint/thinking overrides per [`../providers.md` §5](../providers.md#5-shared-provider-credential-endpoint--thinking-controls) and `--timeout`, `--max-retries`, `--max-backoff-ms` per [`../transport.md` §6](../transport.md#6-out-of-band-telemetry--cli-transport-controls).
 - **Output & Caseload I/O:** `--format <stylish|markdown|json>` (default: `stylish`; no `compact` TSV format), `--json`, `--caseload <PATH|->`, `--output-caseload <PATH>`, `-v`/`--verbose`, `--log-file <PATH>`.
 
