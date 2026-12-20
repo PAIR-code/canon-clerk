@@ -17,7 +17,10 @@
 //! (`SPEC.md` §7.6, `docs/architecture/policy.md` §6).
 
 use super::semantic_class_catalog::SemanticClassCatalog;
-use super::{PolicyError, PolicyFilePathKind};
+use super::{
+    PolicyError, PolicyFilePathKind, classify_canons_config_file_path,
+    detect_nested_canons_config_files,
+};
 use crate::canon::{Canon, CanonSourceKind};
 use crate::discover::glob_matcher::normalize_workspace_path;
 use std::collections::BTreeMap;
@@ -30,29 +33,7 @@ pub const SEMANTIC_CLASSES_FILENAME: &str = "semantic-classes.yaml";
 /// an ignored nested `semantic-classes.yaml` inside a `.canons/` subdirectory, or an unrelated
 /// file (`SPEC.md` §7.6).
 pub fn classify_semantic_classes_file_path(rel_path: impl AsRef<Path>) -> PolicyFilePathKind {
-    let raw = rel_path.as_ref().to_string_lossy();
-    let Ok(normalized) = normalize_workspace_path(&raw) else {
-        return PolicyFilePathKind::Other;
-    };
-    let segments: Vec<&str> = normalized.split('/').filter(|s| !s.is_empty()).collect();
-    if segments.last().copied() != Some(SEMANTIC_CLASSES_FILENAME) {
-        return PolicyFilePathKind::Other;
-    }
-
-    let Some(first_canons_idx) = segments.iter().position(|&seg| seg == ".canons") else {
-        return PolicyFilePathKind::Other;
-    };
-
-    if first_canons_idx + 2 == segments.len() {
-        let scope = if first_canons_idx == 0 {
-            None
-        } else {
-            Some(segments[..first_canons_idx].join("/"))
-        };
-        PolicyFilePathKind::Direct { scope }
-    } else {
-        PolicyFilePathKind::Nested
-    }
+    classify_canons_config_file_path(rel_path, SEMANTIC_CLASSES_FILENAME)
 }
 
 /// Returns `true` when `rel_path` is a canonical direct-child
@@ -71,18 +52,7 @@ where
     I: IntoIterator<Item = P>,
     P: AsRef<Path>,
 {
-    let mut nested: Vec<PathBuf> = existing_files
-        .into_iter()
-        .filter(|path| {
-            matches!(
-                classify_semantic_classes_file_path(path.as_ref()),
-                PolicyFilePathKind::Nested
-            )
-        })
-        .map(|path| path.as_ref().to_path_buf())
-        .collect();
-    nested.sort();
-    nested
+    detect_nested_canons_config_files(existing_files, SEMANTIC_CLASSES_FILENAME)
 }
 
 /// Compiled workspace registry of scoped `<scope>/.canons/semantic-classes.yaml` catalogs merged

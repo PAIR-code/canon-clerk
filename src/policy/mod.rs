@@ -81,7 +81,9 @@ use crate::discover::glob_matcher::{
     GlobPattern, is_ignored_path, normalize_workspace_path, scope_relative_path,
 };
 pub(crate) use parse::parse_policy_file;
-pub(crate) use scope_helpers::PolicyCanonSelector;
+pub(crate) use scope_helpers::{
+    PolicyCanonSelector, classify_canons_config_file_path, detect_nested_canons_config_files,
+};
 use scope_helpers::{
     canon_scope, file_scope_chain, is_extended_canon, is_inline_canon, is_strict_ancestor_scope,
     scope_ancestor_chain,
@@ -149,28 +151,7 @@ pub enum PolicyFilePathKind {
 /// Classifies a workspace-relative POSIX path as a direct policy file, an ignored nested policy file,
 /// or an unrelated file (`SPEC.md` §7.1).
 pub fn classify_policy_file_path(rel_path: &str) -> PolicyFilePathKind {
-    let Ok(normalized) = normalize_workspace_path(rel_path) else {
-        return PolicyFilePathKind::Other;
-    };
-    let segments: Vec<&str> = normalized.split('/').filter(|s| !s.is_empty()).collect();
-    if segments.last().copied() != Some(POLICY_CHAINS_FILENAME) {
-        return PolicyFilePathKind::Other;
-    }
-
-    let Some(first_canons_idx) = segments.iter().position(|&seg| seg == ".canons") else {
-        return PolicyFilePathKind::Other;
-    };
-
-    if first_canons_idx + 2 == segments.len() {
-        let scope = if first_canons_idx == 0 {
-            None
-        } else {
-            Some(segments[..first_canons_idx].join("/"))
-        };
-        PolicyFilePathKind::Direct { scope }
-    } else {
-        PolicyFilePathKind::Nested
-    }
+    classify_canons_config_file_path(rel_path, POLICY_CHAINS_FILENAME)
 }
 
 /// Returns `true` if `rel_path` is a canonical direct-child `<scope>/.canons/policy-chains.yaml` path.
