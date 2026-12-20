@@ -57,23 +57,29 @@ pub fn parse_path_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPoli
         item,
         EntryParseMode::PathOnly,
         Some(FileTypeCatalog::embedded()),
+        Some(SemanticClassCatalog::embedded()),
     )
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
-/// checking `file-type:` slugs against the built-in catalog (`SPEC.md` §4.2.3).
+/// checking `file-type:` and `semantic-class:` slugs against the built-in catalogs (`SPEC.md` §4.2.3).
 ///
 /// # Errors
 ///
 /// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
-/// glob syntax, `file-type:` membership, content-rider exclusivity/type/emptiness, or regex syntax violation.
+/// glob syntax, `file-type:`/`semantic-class:` membership, content-rider exclusivity/type/emptiness,
+/// or regex syntax violation.
 pub fn parse_trigger_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_trigger_policy_entry_with_catalog(item, FileTypeCatalog::embedded())
+    parse_trigger_policy_entry_with_catalogs(
+        item,
+        FileTypeCatalog::embedded(),
+        SemanticClassCatalog::embedded(),
+    )
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`]
-/// without validating `file-type:` slugs against any catalog, deferring membership checks to
-/// scope-aware resolution (`SPEC.md` §4.2.3, §7.5).
+/// without validating `file-type:` or `semantic-class:` slugs against any catalog, deferring
+/// membership checks to scope-aware resolution (`SPEC.md` §4.2.3, §7.5, §7.6).
 ///
 /// # Errors
 ///
@@ -82,21 +88,45 @@ pub fn parse_trigger_policy_entry(item: &Value) -> Result<PathPolicyEntry, PathP
 pub fn parse_trigger_policy_entry_syntax(
     item: &Value,
 ) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, EntryParseMode::TriggerChain, None)
+    parse_entry_impl(item, EntryParseMode::TriggerChain, None, None)
 }
 
 /// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
-/// validating `file-type:` slugs against `catalog` (`SPEC.md` §4.2.3, §7.5).
+/// validating `file-type:` slugs against `catalog` and `semantic-class:` slugs against the built-in
+/// catalog (`SPEC.md` §4.2.3, §7.5).
 ///
 /// # Errors
 ///
 /// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
-/// glob syntax, `file-type:` membership, content-rider exclusivity/type/emptiness, or regex syntax violation.
+/// glob syntax, `file-type:`/`semantic-class:` membership, content-rider exclusivity/type/emptiness,
+/// or regex syntax violation.
 pub fn parse_trigger_policy_entry_with_catalog(
     item: &Value,
     catalog: &FileTypeCatalog,
 ) -> Result<PathPolicyEntry, PathPolicyEntryError> {
-    parse_entry_impl(item, EntryParseMode::TriggerChain, Some(catalog))
+    parse_trigger_policy_entry_with_catalogs(item, catalog, SemanticClassCatalog::embedded())
+}
+
+/// Validates and parses a raw YAML mapping value into a `trigger-policy-chain` [`PathPolicyEntry`],
+/// validating `file-type:` slugs against `file_type_catalog` and `semantic-class:` slugs against
+/// `semantic_class_catalog` (`SPEC.md` §4.2.3, §7.5, §7.6).
+///
+/// # Errors
+///
+/// Returns [`PathPolicyEntryError`] on any YAML structure, polarity, scope-containment,
+/// glob syntax, `file-type:`/`semantic-class:` membership, content-rider exclusivity/type/emptiness,
+/// or regex syntax violation.
+pub fn parse_trigger_policy_entry_with_catalogs(
+    item: &Value,
+    file_type_catalog: &FileTypeCatalog,
+    semantic_class_catalog: &SemanticClassCatalog,
+) -> Result<PathPolicyEntry, PathPolicyEntryError> {
+    parse_entry_impl(
+        item,
+        EntryParseMode::TriggerChain,
+        Some(file_type_catalog),
+        Some(semantic_class_catalog),
+    )
 }
 
 /// Parses and compiles a `file-types.yaml` catalog rule entry without checking `file-type:` slugs
@@ -105,14 +135,15 @@ pub fn parse_trigger_policy_entry_with_catalog(
 pub(super) fn parse_and_compile_catalog_entry(
     item: &Value,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    let entry = parse_entry_impl(item, EntryParseMode::FileTypeCatalog, None)?;
-    compile_entry_impl(&entry, None)
+    let entry = parse_entry_impl(item, EntryParseMode::FileTypeCatalog, None, None)?;
+    compile_entry_impl(&entry, None, None)
 }
 
 fn parse_entry_impl(
     item: &Value,
     mode: EntryParseMode,
-    catalog: Option<&FileTypeCatalog>,
+    file_type_catalog: Option<&FileTypeCatalog>,
+    semantic_class_catalog: Option<&SemanticClassCatalog>,
 ) -> Result<PathPolicyEntry, PathPolicyEntryError> {
     let allow_riders = mode.allows_riders();
     let allow_semantic_class = mode.allows_semantic_class();
@@ -196,43 +227,63 @@ fn parse_entry_impl(
         content_matcher,
         semantic_classes,
     };
-    let _ = compile_entry_impl(&entry, catalog)?;
+    let _ = compile_entry_impl(&entry, file_type_catalog, semantic_class_catalog)?;
     Ok(entry)
 }
 
 /// Compiles a [`PathPolicyEntry`] into a [`CompiledPathPolicyRule`], validating any declared
-/// `file-type:` qualifiers against the built-in catalog.
+/// `file-type:` and `semantic-class:` qualifiers against the built-in catalogs.
 ///
 /// # Errors
 ///
 /// Returns [`PathPolicyEntryError`] if `entry.pattern` is empty (`EmptyPattern`), starts
 /// with a leading `/` (`LeadingSlash`), contains a `..` traversal segment
 /// (`DirectoryTraversal`), fails glob compilation (`InvalidGlob`), contains an empty or
-/// unknown `file-type:` slug (`EmptyFileType`, `UnknownFileType`), contains an invalid
-/// `match-shebang:` modifier (`EmptyMatchShebang`, `InvalidMatchShebangValue`), or contains
-/// an empty or syntactically invalid content matcher (`EmptyContentMatcher`, `InvalidRegex`).
+/// unknown `file-type:` or `semantic-class:` slug, contains an invalid `match-shebang:` modifier,
+/// or contains an empty or syntactically invalid content matcher.
 pub fn compile_path_policy_entry(
     entry: &PathPolicyEntry,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    compile_entry_impl(entry, Some(FileTypeCatalog::embedded()))
+    compile_entry_impl(
+        entry,
+        Some(FileTypeCatalog::embedded()),
+        Some(SemanticClassCatalog::embedded()),
+    )
 }
 
-/// Validates and compiles a [`PathPolicyEntry`] against `catalog`, allowing scoped custom
-/// `file-type:` qualifiers (`SPEC.md` §7.5).
+/// Validates and compiles a [`PathPolicyEntry`] against `catalog` (and the built-in
+/// [`SemanticClassCatalog`]), allowing scoped custom `file-type:` qualifiers (`SPEC.md` §7.5).
 ///
 /// # Errors
 ///
-/// Returns [`PathPolicyEntryError`] on any pattern, `file-type:`, modifier, or regex error.
+/// Returns [`PathPolicyEntryError`] on any pattern, `file-type:`, `semantic-class:`, modifier, or
+/// regex error.
 pub fn compile_path_policy_entry_with_catalog(
     entry: &PathPolicyEntry,
     catalog: &FileTypeCatalog,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
-    compile_entry_impl(entry, Some(catalog))
+    compile_entry_impl(entry, Some(catalog), Some(SemanticClassCatalog::embedded()))
+}
+
+/// Validates and compiles a [`PathPolicyEntry`] against scoped `file_type_catalog` and
+/// `semantic_class_catalog` (`SPEC.md` §7.5, §7.6).
+///
+/// # Errors
+///
+/// Returns [`PathPolicyEntryError`] on any pattern, `file-type:`, `semantic-class:`, modifier, or
+/// regex error.
+pub fn compile_path_policy_entry_with_catalogs(
+    entry: &PathPolicyEntry,
+    file_type_catalog: &FileTypeCatalog,
+    semantic_class_catalog: &SemanticClassCatalog,
+) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
+    compile_entry_impl(entry, Some(file_type_catalog), Some(semantic_class_catalog))
 }
 
 fn compile_entry_impl(
     entry: &PathPolicyEntry,
-    catalog: Option<&FileTypeCatalog>,
+    file_type_catalog: Option<&FileTypeCatalog>,
+    semantic_class_catalog: Option<&SemanticClassCatalog>,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
     let trimmed = entry.pattern.trim();
     if trimmed.is_empty() {
@@ -259,7 +310,7 @@ fn compile_entry_impl(
         PathPolicySelector::Glob(glob)
     };
 
-    if let Some(cat) = catalog
+    if let Some(cat) = file_type_catalog
         && let Some(tags) = &entry.file_types
     {
         cat.validate_file_type_list(tags)?;
@@ -276,7 +327,11 @@ fn compile_entry_impl(
         .transpose()?;
 
     if let Some(classes) = &entry.semantic_classes {
-        SemanticClassCatalog::embedded().validate_semantic_class_list(classes)?;
+        if let Some(sem_cat) = semantic_class_catalog {
+            sem_cat.validate_semantic_class_list(classes)?;
+        } else if classes.is_empty() || classes.iter().any(|s| s.trim().is_empty()) {
+            return Err(PathPolicyEntryError::EmptySemanticClass);
+        }
         if entry.content_class == Some(ContentClass::Binary) {
             return Err(PathPolicyEntryError::UnsatisfiableBinarySemanticClass);
         }

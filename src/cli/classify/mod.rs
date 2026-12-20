@@ -47,6 +47,7 @@ pub(crate) fn map_classify_error(err: ClassifyError) -> CliError {
         ClassifyError::InvalidThreshold { .. }
         | ClassifyError::UnknownSemanticClass { .. }
         | ClassifyError::MissingIntake
+        | ClassifyError::Policy(_)
         | ClassifyError::UnsupportedGenerativeModel { .. } => CliError::usage(err.to_string()),
         ClassifyError::Discovery(d) => CliError::usage(format!(
             "{d}\n  Hint: Verify target file paths or `--diff` / `--workspace-state` inputs and retry `canon-clerk classify`."

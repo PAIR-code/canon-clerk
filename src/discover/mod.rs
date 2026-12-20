@@ -31,7 +31,9 @@ use crate::caseload::{
     ActiveExhibits, Caseload, CaseloadDiscovery, CaseloadIntake, DiscoveryMode, FileChangeStatus,
     IntakeScope,
 };
-use crate::policy::{PolicyError, WorkspaceFileTypeRegistry, WorkspacePolicySet};
+use crate::policy::{
+    PolicyError, WorkspaceFileTypeRegistry, WorkspacePolicySet, WorkspaceSemanticClassRegistry,
+};
 pub(crate) use content::{resolve_raw_file_head, resolve_scannable_file_content};
 use evaluate::{
     DiscoverEvalContext, evaluate_candidate_canon, warn_nested_workspace_configs,
@@ -183,11 +185,13 @@ fn execute_discover_with_root(
     let active_policy = options.canon_patterns.is_empty().then_some(&policy_set);
 
     let file_type_registry = WorkspaceFileTypeRegistry::compile(&workspace.file_type_files)?;
-    let file_type_files: Vec<String> = file_type_registry
-        .file_type_files()
-        .iter()
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
+    let semantic_class_registry =
+        WorkspaceSemanticClassRegistry::compile(&workspace.semantic_class_files)?;
+    let provenance = DiscoveredProvenance {
+        policy_files,
+        file_type_files: path_bufs_to_strings(file_type_registry.file_type_files()),
+        semantic_class_files: path_bufs_to_strings(semantic_class_registry.semantic_class_files()),
+    };
 
     let parsed_inline_canons = parse_inline_canons(&options.inline_canons);
 
@@ -206,13 +210,8 @@ fn execute_discover_with_root(
     };
 
     if options.all_canons {
-        let discovery = build_all_canons_discovery(
-            &filtered_canons,
-            active_policy,
-            target_files,
-            policy_files,
-            file_type_files,
-        );
+        let discovery =
+            build_all_canons_discovery(&filtered_canons, active_policy, target_files, provenance);
         return Ok(caseload.with_discovery(discovery));
     }
 
@@ -225,29 +224,37 @@ fn execute_discover_with_root(
         target_file_tree: &target_file_tree,
         policy: active_policy,
         file_type_registry: &file_type_registry,
+        semantic_class_registry: &semantic_class_registry,
         workspace,
         workspace_root,
         content_cache: HashMap::new(),
         raw_head_cache: HashMap::new(),
     };
 
-    let discovery = build_triggered_discovery(
-        &filtered_canons,
-        active_policy,
-        &mut eval_ctx,
-        policy_files,
-        file_type_files,
-    );
+    let discovery =
+        build_triggered_discovery(&filtered_canons, active_policy, &mut eval_ctx, provenance);
 
     Ok(caseload.with_discovery(discovery))
+}
+
+struct DiscoveredProvenance {
+    policy_files: Vec<String>,
+    file_type_files: Vec<String>,
+    semantic_class_files: Vec<String>,
+}
+
+fn path_bufs_to_strings(paths: &[std::path::PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect()
 }
 
 fn build_triggered_discovery(
     filtered_canons: &BTreeMap<String, &Canon>,
     active_policy: Option<&WorkspacePolicySet>,
     eval_ctx: &mut DiscoverEvalContext<'_>,
-    policy_files: Vec<String>,
-    file_type_files: Vec<String>,
+    provenance: DiscoveredProvenance,
 ) -> CaseloadDiscovery {
     let mut candidate_canons = Vec::new();
     let mut active_files_set = BTreeSet::new();
@@ -293,8 +300,9 @@ fn build_triggered_discovery(
         universe_count: Some(filtered_canons.len()),
         corpus_count: Some(count_active_corpus(filtered_canons, active_policy)),
         target_files: eval_ctx.target_files.to_vec(),
-        policy_files,
-        file_type_files,
+        policy_files: provenance.policy_files,
+        file_type_files: provenance.file_type_files,
+        semantic_class_files: provenance.semantic_class_files,
         candidate_canons,
         inline_canons,
         active_exhibits,
@@ -352,8 +360,7 @@ fn build_all_canons_discovery(
     filtered_canons: &BTreeMap<String, &Canon>,
     active_policy: Option<&WorkspacePolicySet>,
     target_files: Vec<String>,
-    policy_files: Vec<String>,
-    file_type_files: Vec<String>,
+    provenance: DiscoveredProvenance,
 ) -> CaseloadDiscovery {
     let candidate_canons: Vec<String> = filtered_canons
         .iter()
@@ -374,8 +381,9 @@ fn build_all_canons_discovery(
         universe_count,
         corpus_count,
         target_files: target_files.clone(),
-        policy_files,
-        file_type_files,
+        policy_files: provenance.policy_files,
+        file_type_files: provenance.file_type_files,
+        semantic_class_files: provenance.semantic_class_files,
         candidate_canons,
         inline_canons,
         active_exhibits: ActiveExhibits {

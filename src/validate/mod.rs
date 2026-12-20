@@ -33,7 +33,10 @@ use crate::caseload::{
     ValidationResult, ValidationSubjectKind,
 };
 use crate::discover::{DiscoverError, WorkspaceSnapshot};
-use crate::policy::{FileTypeCatalog, WorkspaceFileTypeRegistry};
+use crate::policy::{
+    FileTypeCatalog, SemanticClassCatalog, WorkspaceFileTypeRegistry,
+    WorkspaceSemanticClassRegistry,
+};
 use rules_body::lint_body;
 use rules_frontmatter::{annotation_from_parse_error, lint_frontmatter};
 use rules_workspace::{
@@ -91,11 +94,34 @@ pub fn lint_canon_source(raw_content: &str, options: &ParseCanonOptions) -> Vali
 }
 
 /// Pure static linter that evaluates a single Canon Markdown document in-memory against a resolved
-/// [`FileTypeCatalog`] (merging built-ins with any visible `<scope>/.canons/file-types.yaml`).
+/// [`FileTypeCatalog`] (merging built-ins with any visible `<scope>/.canons/file-types.yaml`) and
+/// the built-in [`SemanticClassCatalog`].
 pub fn lint_canon_source_with_catalog(
     raw_content: &str,
     options: &ParseCanonOptions,
     catalog: &FileTypeCatalog,
+) -> ValidationResult {
+    lint_canon_source_with_catalogs(
+        raw_content,
+        options,
+        catalog,
+        SemanticClassCatalog::embedded(),
+        None,
+    )
+}
+
+/// Pure static linter that evaluates a single Canon Markdown document in-memory against resolved
+/// [`FileTypeCatalog`] and [`SemanticClassCatalog`] instances.
+///
+/// When `semantic_registry` is `Some`, unknown `semantic-class:` diagnostics include a note
+/// identifying any non-visible workspace `<scope>/.canons/semantic-classes.yaml` file that defines
+/// the slug; when `None`, cross-scope visibility notes are omitted.
+pub fn lint_canon_source_with_catalogs(
+    raw_content: &str,
+    options: &ParseCanonOptions,
+    catalog: &FileTypeCatalog,
+    semantic_catalog: &SemanticClassCatalog,
+    semantic_registry: Option<&WorkspaceSemanticClassRegistry>,
 ) -> ValidationResult {
     let source_info = options.source_ref.as_deref().and_then(resolve_source_info);
     let path = source_info
@@ -134,6 +160,8 @@ pub fn lint_canon_source_with_catalog(
                 effective_scope.as_deref(),
                 &ext,
                 catalog,
+                semantic_catalog,
+                semantic_registry,
                 &mut diagnostics,
             );
             Some(ext)
@@ -177,6 +205,82 @@ pub fn lint_canon_source_with_catalog(
     finalize_metadata(ValidationSubjectKind::Canon, diagnostics, false)
 }
 
+type DuplicateIdMap = BTreeMap<
+    (
+        Option<crate::canon::CanonSourceKind>,
+        Option<String>,
+        String,
+    ),
+    Vec<String>,
+>;
+
+fn validate_candidate_canon(
+    canon_ref: &str,
+    workspace: &WorkspaceSnapshot,
+    file_type_registry: &WorkspaceFileTypeRegistry,
+    semantic_class_registry: &WorkspaceSemanticClassRegistry,
+    duplicate_id_map: &DuplicateIdMap,
+) -> Vec<CodeAnnotation> {
+    let mut diagnostics = if let Some(canon) = workspace.canons.get(canon_ref) {
+        let parse_opts = ParseCanonOptions {
+            source_ref: Some(canon_ref.to_string()),
+            scope: canon.scope.clone(),
+        };
+        let catalog = file_type_registry.catalog_for_canon(canon);
+        let semantic_catalog = semantic_class_registry.catalog_for_canon(canon);
+        let mut meta = lint_canon_source_with_catalogs(
+            &canon.raw_content,
+            &parse_opts,
+            catalog,
+            semantic_catalog,
+            Some(semantic_class_registry),
+        );
+        let scope_key = (
+            canon.source_kind.clone(),
+            canon.scope.clone(),
+            canon.id.clone(),
+        );
+        if let Some(colliding_paths) = duplicate_id_map.get(&scope_key)
+            && colliding_paths.len() > 1
+        {
+            let others: Vec<&str> = colliding_paths
+                .iter()
+                .map(String::as_str)
+                .filter(|&p| p != canon_ref)
+                .collect();
+            meta.diagnostics.push(CodeAnnotation {
+                path: canon_ref.to_string(),
+                start_line: 1,
+                end_line: 1,
+                start_column: Some(1),
+                end_column: Some(1),
+                annotation_level: AnnotationLevel::Failure,
+                message: format!(
+                    "Duplicate canon id '{}' within scope; conflicts with: {}.",
+                    canon.id,
+                    others.join(", ")
+                ),
+                title: Some("duplicate-canon-id".to_string()),
+            });
+        }
+        check_valid_reference_targets(canon_ref, canon, workspace, &mut meta.diagnostics);
+        meta.diagnostics
+    } else {
+        vec![CodeAnnotation {
+            path: canon_ref.to_string(),
+            start_line: 1,
+            end_line: 1,
+            start_column: Some(1),
+            end_column: Some(1),
+            annotation_level: AnnotationLevel::Failure,
+            message: format!("Candidate canon file not found in workspace: '{canon_ref}'."),
+            title: Some("file-not-found".to_string()),
+        }]
+    };
+    sort_diagnostics(&mut diagnostics);
+    diagnostics
+}
+
 /// Executes the pure `validate` domain stage over `caseload.discovery.candidate_canons` and
 /// `caseload.discovery.policy_files` against an in-memory [`WorkspaceSnapshot`].
 pub fn execute_validate(
@@ -195,6 +299,9 @@ pub fn execute_validate(
 
     let file_type_registry = WorkspaceFileTypeRegistry::compile(&workspace.file_type_files)
         .map_err(DiscoverError::from)?;
+    let semantic_class_registry =
+        WorkspaceSemanticClassRegistry::compile(&workspace.semantic_class_files)
+            .map_err(DiscoverError::from)?;
     let duplicate_id_map = build_scope_id_collision_map(&workspace.canons);
 
     let mut raw_results: BTreeMap<String, (ValidationSubjectKind, Vec<CodeAnnotation>)> =
@@ -203,57 +310,13 @@ pub fn execute_validate(
     let mut any_errors = false;
 
     for canon_ref in &discovery.candidate_canons {
-        let mut diagnostics = if let Some(canon) = workspace.canons.get(canon_ref) {
-            let parse_opts = ParseCanonOptions {
-                source_ref: Some(canon_ref.clone()),
-                scope: canon.scope.clone(),
-            };
-            let catalog = file_type_registry.catalog_for_canon(canon);
-            let mut meta = lint_canon_source_with_catalog(&canon.raw_content, &parse_opts, catalog);
-            let scope_key = (
-                canon.source_kind.clone(),
-                canon.scope.clone(),
-                canon.id.clone(),
-            );
-            if let Some(colliding_paths) = duplicate_id_map.get(&scope_key)
-                && colliding_paths.len() > 1
-            {
-                let others: Vec<&str> = colliding_paths
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|&p| p != canon_ref.as_str())
-                    .collect();
-                meta.diagnostics.push(CodeAnnotation {
-                    path: canon_ref.clone(),
-                    start_line: 1,
-                    end_line: 1,
-                    start_column: Some(1),
-                    end_column: Some(1),
-                    annotation_level: AnnotationLevel::Failure,
-                    message: format!(
-                        "Duplicate canon id '{}' within scope; conflicts with: {}.",
-                        canon.id,
-                        others.join(", ")
-                    ),
-                    title: Some("duplicate-canon-id".to_string()),
-                });
-            }
-            check_valid_reference_targets(canon_ref, canon, workspace, &mut meta.diagnostics);
-            meta.diagnostics
-        } else {
-            vec![CodeAnnotation {
-                path: canon_ref.clone(),
-                start_line: 1,
-                end_line: 1,
-                start_column: Some(1),
-                end_column: Some(1),
-                annotation_level: AnnotationLevel::Failure,
-                message: format!("Candidate canon file not found in workspace: '{canon_ref}'."),
-                title: Some("file-not-found".to_string()),
-            }]
-        };
-
-        sort_diagnostics(&mut diagnostics);
+        let diagnostics = validate_candidate_canon(
+            canon_ref,
+            workspace,
+            &file_type_registry,
+            &semantic_class_registry,
+            &duplicate_id_map,
+        );
         for d in &diagnostics {
             match d.annotation_level {
                 AnnotationLevel::Failure => any_errors = true,

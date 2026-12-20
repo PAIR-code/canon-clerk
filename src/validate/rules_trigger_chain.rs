@@ -20,15 +20,22 @@ use crate::canon::{FrontmatterKeySpan, SourceSpan};
 use crate::caseload::{AnnotationLevel, CodeAnnotation};
 use crate::policy::{
     ContentClass, ContentMatcher, FileTypeCatalog, PathPolicyEntry, PathPolicyEntryError,
-    PolicyAction, parse_trigger_policy_entry_with_catalog,
+    PolicyAction, SemanticClassCatalog, WorkspaceSemanticClassRegistry,
+    parse_trigger_policy_entry_with_catalogs,
 };
 
 /// Validates `trigger-policy-chain:` syntax, scope containment, reachability, and adjacent same-polarity glob hygiene.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Internal trigger-policy-chain linter threading scope, file-type and semantic-class catalogs, and output diagnostics"
+)]
 pub(crate) fn check_trigger_policy_chain(
     path: &str,
     scope: Option<&str>,
     entry: &FrontmatterKeySpan,
     catalog: &FileTypeCatalog,
+    semantic_catalog: &SemanticClassCatalog,
+    semantic_registry: Option<&WorkspaceSemanticClassRegistry>,
     out: &mut Vec<CodeAnnotation>,
 ) {
     if entry.key != "trigger-policy-chain" {
@@ -60,10 +67,10 @@ pub(crate) fn check_trigger_policy_chain(
     let mut valid_entries: Vec<(usize, PathPolicyEntry)> = Vec::new();
     for (idx, item) in seq.iter().enumerate() {
         let span = item_or_value_span(entry, idx);
-        match parse_trigger_policy_entry_with_catalog(item, catalog) {
+        match parse_trigger_policy_entry_with_catalogs(item, catalog, semantic_catalog) {
             Ok(parsed) => valid_entries.push((idx, parsed)),
             Err(err) => {
-                let (rule_id, message) = map_entry_error(scope, err);
+                let (rule_id, message) = map_entry_error(scope, semantic_registry, err);
                 out.push(make_annotation(
                     path,
                     span,
@@ -231,7 +238,11 @@ fn check_adjacent_same_polarity_hygiene(
     }
 }
 
-fn map_entry_error(scope: Option<&str>, err: PathPolicyEntryError) -> (&'static str, String) {
+fn map_entry_error(
+    scope: Option<&str>,
+    semantic_registry: Option<&WorkspaceSemanticClassRegistry>,
+    err: PathPolicyEntryError,
+) -> (&'static str, String) {
     match err {
         PathPolicyEntryError::NotMapping => (
             "valid-trigger-policy-chain",
@@ -294,11 +305,14 @@ fn map_entry_error(scope: Option<&str>, err: PathPolicyEntryError) -> (&'static 
             "glob-syntax",
             format!("Invalid glob pattern '{pattern}' in 'trigger-policy-chain': {message}."),
         ),
-        other => map_rider_error(other),
+        other => map_rider_error(semantic_registry, other),
     }
 }
 
-fn map_semantic_class_error(err: PathPolicyEntryError) -> (&'static str, String) {
+fn map_semantic_class_error(
+    semantic_registry: Option<&WorkspaceSemanticClassRegistry>,
+    err: PathPolicyEntryError,
+) -> (&'static str, String) {
     match err {
         PathPolicyEntryError::InvalidSemanticClassValue => (
             "valid-trigger-policy-chain",
@@ -311,13 +325,30 @@ fn map_semantic_class_error(err: PathPolicyEntryError) -> (&'static str, String)
                 .to_string(),
         ),
         PathPolicyEntryError::UnknownSemanticClass { slug, suggestion } => {
+            let scope_note = semantic_registry
+                .and_then(|reg| reg.defining_files_for_slug(&slug))
+                .filter(|files| !files.is_empty())
+                .map(|files| {
+                    let joined = files
+                        .iter()
+                        .map(|p| format!("'{}'", p.display()))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!(" Note: '{slug}' is defined in {joined}, which is not visible from this scope.")
+                })
+                .unwrap_or_default();
             let hint = match suggestion {
                 Some(s) => format!(" Did you mean '{s}'?"),
-                None => " See SPEC.md §4.2.3 and canons/semantic-classes.yaml for canonical semantic-class slugs.".to_string(),
+                None if scope_note.is_empty() => {
+                    " See SPEC.md §4.2.3, canons/semantic-classes.yaml, or <scope>/.canons/semantic-classes.yaml for canonical semantic-class slugs.".to_string()
+                }
+                None => String::new(),
             };
             (
                 "valid-trigger-policy-chain",
-                format!("Unknown semantic-class '{slug}' in 'trigger-policy-chain'.{hint}"),
+                format!(
+                    "Unknown semantic-class '{slug}' in 'trigger-policy-chain'.{hint}{scope_note}"
+                ),
             )
         }
         PathPolicyEntryError::UnsatisfiableBinarySemanticClass => (
@@ -334,7 +365,10 @@ fn map_semantic_class_error(err: PathPolicyEntryError) -> (&'static str, String)
     }
 }
 
-fn map_rider_error(err: PathPolicyEntryError) -> (&'static str, String) {
+fn map_rider_error(
+    semantic_registry: Option<&WorkspaceSemanticClassRegistry>,
+    err: PathPolicyEntryError,
+) -> (&'static str, String) {
     match err {
         PathPolicyEntryError::InvalidFileTypeType => (
             "valid-trigger-policy-chain",
@@ -397,7 +431,9 @@ fn map_rider_error(err: PathPolicyEntryError) -> (&'static str, String) {
         | PathPolicyEntryError::EmptySemanticClass
         | PathPolicyEntryError::UnknownSemanticClass { .. }
         | PathPolicyEntryError::UnsatisfiableBinarySemanticClass
-        | PathPolicyEntryError::SemanticClassForbiddenInFileTypes => map_semantic_class_error(err),
+        | PathPolicyEntryError::SemanticClassForbiddenInFileTypes => {
+            map_semantic_class_error(semantic_registry, err)
+        }
         PathPolicyEntryError::BothMatchStrAndMatchRegex => (
             "valid-trigger-policy-chain",
             "'trigger-policy-chain' entry cannot specify both 'match-str' and 'match-regex'; choose one content rider."
