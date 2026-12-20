@@ -39,8 +39,8 @@ code-comments
 code-quality
 concurrency
 configuration
-documentation
 git-workflow
+living-specs
 parser-design
 repo-governance
 security

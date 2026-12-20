@@ -254,7 +254,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - documentation
+  - living-specs
 ---
 Normative specifications MUST be single-sourced and delegated via hyperlink.
 
@@ -265,7 +265,7 @@ Rationale: Separating normative definitions prevents silent divergence.";
         let patch = "\
 @@ -7,7 +7,7 @@
  tags:
-   - documentation
+   - living-specs
  ---
 -Normative specifications MUST be single-sourced.
 +Normative specifications MUST be single-sourced and delegated via hyperlink.
@@ -274,7 +274,7 @@ Rationale: Separating normative definitions prevents silent divergence.";
  ";
 
         let rendered = format_diff_patch_with_head_context(DiffHeadExpandInput {
-            path: "canons/standard/documentation/example.canon.md",
+            path: "canons/standard/living-specs/example.canon.md",
             patch,
             post_patch_content: Some(post_patch),
             budget: DiffHeadBudget(DEFAULT_DIFF_HEAD_LINES),

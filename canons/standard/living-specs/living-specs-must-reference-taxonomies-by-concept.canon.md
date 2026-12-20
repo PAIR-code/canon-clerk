@@ -7,7 +7,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - documentation
+  - living-specs
 ---
 References to externally defined groups, tracks, or taxonomies in non-authoritative living specification documents MUST cite the canonical concept name and hyperlink rather than re-enumerating members inline.
 
