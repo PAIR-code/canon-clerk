@@ -7,7 +7,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - documentation
+  - living-specs
 ---
 Empirical latency or throughput measurements dependent on specific hardware, models, or external providers in living specification documents MUST NOT appear in normative specification prose or tables.
 

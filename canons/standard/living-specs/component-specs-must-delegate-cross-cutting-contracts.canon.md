@@ -7,7 +7,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - documentation
+  - living-specs
 ---
 Normative specifications for cross-cutting contracts MUST be single-sourced in an authoritative document and delegated via hyperlink from component specifications rather than duplicated inline.
 

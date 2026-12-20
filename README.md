@@ -127,8 +127,8 @@ Canon Clerk embeds two first-party canon realms directly into the binary under [
 | ✨ **Code Quality** | [`canons/standard/code-quality/`](canons/standard/code-quality/) | Substantiated static-analysis suppressions with documented rationale. |
 | ⚡ **Concurrency & Async I/O** | [`canons/standard/concurrency/`](canons/standard/concurrency/) | Persistent, continuously driven runtime lifecycles for shared pooled or multiplexed asynchronous I/O clients. |
 | ⚙️ **Configuration** | [`canons/standard/configuration/`](canons/standard/configuration/) | Orthogonal configuration namespaces, `<provider>:<name>` specifier qualification, and deterministic specificity cascades. |
-| 📚 **Documentation** | [`canons/standard/documentation/`](canons/standard/documentation/) | Living specification single-sourcing: delegating cross-cutting contracts, omitting hardcoded collection counts, and referencing externally defined taxonomies by concept. |
 | 🔀 **Git Workflow** | [`canons/standard/git-workflow/`](canons/standard/git-workflow/) | Sanctioned issue scope hygiene and independent precursor domain-contract delivery. |
+| 📚 **Living Specs** | [`canons/standard/living-specs/`](canons/standard/living-specs/) | Living specification single-sourcing: delegating cross-cutting contracts, omitting hardcoded collection counts, and referencing externally defined taxonomies by concept. |
 | 🔍 **Parser Design** | [`canons/standard/parser-design/`](canons/standard/parser-design/) | Lexical/semantic phase separation, AST repeated-node cardinality, blank-payload normalization, and fault-tolerant diagnostics. |
 | 🛡️ **Repository Governance** | [`canons/standard/repo-governance/`](canons/standard/repo-governance/) | GitHub Actions workflow script and CLI delegation hygiene. |
 | 🔒 **Security** | [`canons/standard/security/`](canons/standard/security/) | Workspace-external secret storage and POSIX `0600` owner-only credential file enforcement. |

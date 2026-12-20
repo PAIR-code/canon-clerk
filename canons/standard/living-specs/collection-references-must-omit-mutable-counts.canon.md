@@ -7,7 +7,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - documentation
+  - living-specs
 ---
 References to extensible or externally defined collections, tracks, lists, or taxonomies in living specification documents MUST omit hardcoded item counts, whether written as numerals or number words.
 

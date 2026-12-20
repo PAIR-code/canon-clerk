@@ -10,7 +10,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - documentation
+  - living-specs
 ---
 Prose in living specification documents MUST state the system's current contract in timeless present tense rather than narrating historical migrations, changelogs, or temporal rollout phases.
 

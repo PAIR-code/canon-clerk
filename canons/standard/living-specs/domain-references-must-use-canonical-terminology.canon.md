@@ -7,7 +7,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - documentation
+  - living-specs
 ---
 References to domain concepts, components, or architectural tracks in living specification documents MUST use a single canonical term consistently across the document and its linked canonical labels rather than introducing ad-hoc synonyms.
 
