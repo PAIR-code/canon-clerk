@@ -42,7 +42,7 @@ flowchart TD
 The complete architectural specification is partitioned across the following dedicated documents:
 
 ### Core Framework & Execution Model
-- **[Caseload DAG Overview](architecture/overview.md):** The Caseload paradigm, Hexagonal Architecture (Ports & Adapters with the CLI binary as the driving adapter), Feeder Branches $\to$ Adjudication Track & Apprisal Track, the Architectural Triad (Colorability $\to$ Admissibility $\to$ Compliance), Token & Latency Sieve funnel, `Caseload` schema, and telemetry event stream.
+- **[Caseload DAG Overview](architecture/overview.md):** The Caseload paradigm, Hexagonal Architecture (Ports & Adapters with the CLI binary as the driving adapter), Feeder Branches $\to$ Adjudication Track & Advisory Track, the Architectural Triad (Colorability $\to$ Admissibility $\to$ Compliance), Token & Latency Sieve funnel, `Caseload` schema, and telemetry event stream.
 - **[DAG Scheduling & Semantics](architecture/scheduling.md):** Transitive dependency closure calculation, branch pruning, the Guarded/Lazy Scheduling Invariant (zero-credential short-circuits for un-governed changes), telescoping backfill mode, and the static schedule lookup table.
 - **[Provider Profiles, Capabilities & Decision Budgets](architecture/providers.md):** Built-in and custom provider profiles (`google`, `typesafe`, `local`, custom `<slug>`), canonical `<provider>:<model>` grammar, `Discriminator` vs. `Generator` capabilities, `DecisionBudgetProfile` context/batching matrices, per-profile defaults, and shared provider/credential/endpoint/thinking CLI & environment cascades.
 - **[Provider Transport & Rate-Limit Scheduling](architecture/transport.md):** Shared pooled HTTPS connection lifecycle on the persistent background reactor, per-origin `429`/`503` cooldown gating with monotonic coalescing and staggered release, multi-source retry-delay precedence, bounded transient retry (`--max-retries`, `--max-backoff-ms`), and single-shot `probe` isolation.
@@ -66,9 +66,9 @@ Comprehensive specifications for each imperative verb stage:
 - **[admit](architecture/nodes/admit.md):** Micro triage establishing evidentiary admissibility (`admissibility_score >= 0.5`) per active case (Adjudication Track).
 - **[vet](architecture/nodes/vet.md):** Pre-trial prima facie compliance vetting (`vetting_score >= 0.8`) clearing uncontested cases and binding contested cases over for trial (Adjudication Track).
 - **[audit](architecture/nodes/audit.md):** Generative substantive adjudication rendering decrees, evaluating exceptions, and generating line annotations for contested cases (Adjudication Track).
-- **[screen](architecture/nodes/screen.md):** Pre-apprise prospective inquiry firewall and eligibility screener gating `good_faith`, `in_scope` (grounded in `.survey`), `actionable`, and inquiry `kind` (Apprisal Track).
-- **[apprise](architecture/nodes/apprise.md):** Prospective design-time procedural notice identifying governing canons intersecting prospective intent (Apprisal Track).
-- **[advise](architecture/nodes/advise.md):** Generative advisory opinion capstone synthesizing applicable canons, `.survey` repo identity, and deduplicated `references:` into a cold-read pre-flight brief (Apprisal Track).
+- **[screen](architecture/nodes/screen.md):** Pre-apprise prospective inquiry firewall and eligibility screener gating `good_faith`, `in_scope` (grounded in `.survey`), `actionable`, and inquiry `kind` (Advisory Track).
+- **[apprise](architecture/nodes/apprise.md):** Prospective design-time procedural notice identifying governing canons intersecting prospective intent (Advisory Track).
+- **[advise](architecture/nodes/advise.md):** Generative advisory opinion capstone synthesizing applicable canons, `.survey` repo identity, and deduplicated `references:` into a cold-read pre-flight brief (Advisory Track).
 
 ---
 
@@ -87,9 +87,9 @@ Comprehensive specifications for each imperative verb stage:
 | `admit` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `admissibility_score >= 0.5`; exits 0 if no exhibits |
 | `vet` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `vetting_score >= 0.8` $\implies$ vetted (0), else contested (1) |
 | `audit` | Adjudication Track | [`Generator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, contested only | `compliance_score >= 0.5` $\implies$ pass (0), else fail (1) |
-| `screen` | Apprisal Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Screens `outcome` & `kind`; standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
-| `apprise` | Apprisal Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Determines prospective governing canons; exits 0 (or 1 if `screen` halts `adversarial`) |
-| `advise` | Apprisal Track | [`Generator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, single-turn synthesis | Synthesizes applicable canons into cold-read advisory brief; exits 0 (or 1 if `screen` halts `adversarial`) |
+| `screen` | Advisory Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Screens `outcome` & `kind`; standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
+| `apprise` | Advisory Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Determines prospective governing canons; exits 0 (or 1 if `screen` halts `adversarial`) |
+| `advise` | Advisory Track | [`Generator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, single-turn synthesis | Synthesizes applicable canons into cold-read advisory brief; exits 0 (or 1 if `screen` halts `adversarial`) |
 
 ---
 

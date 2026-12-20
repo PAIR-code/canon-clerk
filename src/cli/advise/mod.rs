@@ -78,7 +78,7 @@ pub enum AdviseFormat {
 #[derive(Args, Debug, Clone, Default, PartialEq)]
 #[command(
     about = "Prospective advisory opinion: synthesize applicable canons, survey context, and references into a pre-flight brief",
-    long_about = "Generative advisory capstone stage of the Caseload DAG (Apprisal Track). Executes the guarded [intake, discover, validate, survey, configure, screen, apprise, advise] closure to synthesize applicable governing canons, repository identity, and deduplicated references into a concise, self-contained, risk-prioritized pre-flight brief.",
+    long_about = "Generative advisory capstone stage of the Caseload DAG (Advisory Track). Executes the guarded [intake, discover, validate, survey, configure, screen, apprise, advise] closure to synthesize applicable governing canons, repository identity, and deduplicated references into a concise, self-contained, risk-prioritized pre-flight brief.",
     after_help = ADVISE_EXAMPLES
 )]
 pub struct AdviseArgs {

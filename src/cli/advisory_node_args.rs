@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Closure-scoped `--<node>-model` CLI argument groups for the Apprisal Track (`screen`, `apprise`, and `advise`).
+//! Closure-scoped `--<node>-model` CLI argument groups for the Advisory Track (`screen`, `apprise`, and `advise`).
 
 use crate::caseload::HeuristicNode;
 use crate::cli::CliError;

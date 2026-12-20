@@ -8,7 +8,7 @@
 
 ## 1. Domain Concept & Role (`core`)
 
-`classify` performs **Amortized Semantic Exhibit Classification** on the [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track). Positioned lazily between `validate` and `docket`, it evaluates candidate file exhibits against the declarative `canons/semantic-classes.yaml` vocabulary in a single parallel discriminative forward pass (`Discriminator` / `Noul`, zero output tokens) per unique exhibit, resolving pending `semantic-class:` leaf modifiers in `trigger-policy-chain:` before macro jurisdiction triage (`docket`).
+`classify` performs **Amortized Semantic Exhibit Classification** on the [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track). Positioned lazily between `validate` and `docket`, it evaluates candidate file exhibits against the declarative `canons/semantic-classes.yaml` vocabulary in a single parallel discriminative forward pass (`Discriminator` / `Noul`, zero output tokens) per unique exhibit, resolving pending `semantic-class:` leaf modifiers in `trigger-policy-chain:` before macro jurisdiction triage (`docket`).
 
 In the court clerkship taxonomy, `classify` acts as the **Exhibits Intake Classifier** categorizing documents by functional genre and intended audience per the built-in semantic-class catalog ([`SPEC.md` §4.2](../../../SPEC.md#42-deterministic-derivation-rules)) so genre-specific statutes only docket against relevant documents.
 
@@ -50,8 +50,8 @@ flowchart LR
 
 - **Standalone Closure (`{intake, configure, classify}`):** Zero dependency on `.canon.md` files, `discover`, or `validate`, enabling standalone inspection of how Canon Clerk classifies repository files even when no canon references `semantic-class:`. Loads and fail-fast validates discovered `<scope>/.canons/semantic-classes.yaml` catalogs from the trusted checkout (merged downward onto the built-in `canons/semantic-classes.yaml` vocabulary) and scores each target file against its enclosing scope's visible catalog (optionally narrowed via `--classify-semantic-class <slug>`, which evaluates each requested slug on every target whose enclosing scope defines it and fails fast with exit code `2` only when a requested slug is unknown across all targets' visible catalogs).
 - **Pipeline Closure (Adjudication Track):** Runs lazily between `validate` and `docket` (or when `canon-clerk classify --caseload <PATH>` receives an envelope with `.discovery` populated). Evaluates only the union of `semantic-class:` slugs demanded by unresolved `(canon, exhibit)` pairs from `discover`.
-- **Lazy Skip Invariant:** When executing downstream Adjudication Track stages ([`../overview.md` §2](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track)) and zero candidate canons from `discover` have unresolved `semantic-class:` pairs, `classify` is skipped at zero token and zero model-call cost (omitting `.classification` on the `Caseload` envelope).
-- **Apprisal Track & Diagnostic Isolation:** Pruned from Apprisal Track and diagnostic closures per [`../scheduling.md`](../scheduling.md).
+- **Lazy Skip Invariant:** When executing downstream Adjudication Track stages ([`../overview.md` §2](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)) and zero candidate canons from `discover` have unresolved `semantic-class:` pairs, `classify` is skipped at zero token and zero model-call cost (omitting `.classification` on the `Caseload` envelope).
+- **Advisory Track & Diagnostic Isolation:** Pruned from Advisory Track and diagnostic closures per [`../scheduling.md`](../scheduling.md).
 
 ---
 

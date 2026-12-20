@@ -25,7 +25,7 @@ In the court clerkship taxonomy, `apprise` represents the court exercising its *
 flowchart LR
     subgraph Inputs["Inputs"]
         Validate["validate (Branch A)<br/><code>.validation</code>"]
-        Screen["screen (Apprisal Track)<br/><code>.screening</code>"]
+        Screen["screen (Advisory Track)<br/><code>.screening</code>"]
         Config["configure (Branch B)<br/><code>.config</code>"]
         Params["Stage Flags<br/><i>(--apprise-threshold, --apprise-batch-size,<br/>--apprise-concurrency, --screen-*, --survey-*,<br/>--intent, --provider, --apprise-model)</i>"]
     end
@@ -48,14 +48,14 @@ flowchart LR
 
 - **Direct Prerequisites:**
   - `validate` (Branch A: validated candidate canons in `caseload.discovery.candidate_canons` and `caseload.validation`).
-  - `screen` (Apprisal Track: `.screening` inquiry firewall and categorical kind; short-circuits `out_of_scope`/`non_actionable` with exit `0` and halts `adversarial` with exit `1`).
+  - `screen` (Advisory Track: `.screening` inquiry firewall and categorical kind; short-circuits `out_of_scope`/`non_actionable` with exit `0` and halts `adversarial` with exit `1`).
   - `configure` (Branch B: resolved `screen` and `apprise` node model bindings in `caseload.config.nodes` and verified provider credentials).
 - **Transitive Prerequisites:** `intake`, `discover`, `survey`.
 - **The Intent-Required Invariant & Default `--all-canons` Scope:** Statutory apprisal strictly requires a non-empty prospective design `intent` (`--intent <text>`, `--github-issue [<number>]`, or pre-populated `.intake.intent`); omitting intent or supplying blank whitespace fails fast with exit code `2`. When non-empty design intent is supplied **without** an explicit target or canon scope (`TARGETS`, `-`, `--diff`, `--all-targets`, `--all-canons`, `--canon`, or pre-populated upstream `.discovery`), `apprise` defaults discovery to `--all-canons` so contributors and agents do not miss cross-cutting canons before they know every file they will touch. When explicit targets or canon filters *are* supplied, existing scoped discovery behavior is preserved.
 - **Branch Independence & Pruning:**
   - Evaluates without requiring code diffs, patches, or work-in-progress (WIP) exhibits.
   - Feeds directly into the generative capstone [`advise`](advise.md) when invoked via `canon-clerk advise` (or `--caseload` replay), while pruning `advise` during standalone `canon-clerk apprise`.
-  - Decoupled from the [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track): prunes all contentious adjudication stages from execution.
+  - Decoupled from the [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): prunes all contentious adjudication stages from execution.
   - Diagnostic leaf `probe` is never scheduled.
 
 ---
@@ -142,7 +142,7 @@ When discovery matches zero candidate canons, the command attaches an empty `.ap
 - **Shared Filing Source & Metadata Controls:** Accepts the shared filing source and metadata flags defined in [`intake.md` §5](intake.md#5-driving-adapter-cli).
 - **Shared Canon Selection Controls:** Accepts the shared canon selection scope flags defined in [`discover.md` §5](discover.md#5-driving-adapter-cli).
 - **Transitive Survey & Screen Controls:** Accepts `--survey-context <GLOB>`, `--no-survey-context`, `--survey-max-file-chars <COUNT>`, `--survey-max-total-chars <COUNT>` ([`survey.md` §5](survey.md#5-driving-adapter-cli)), `--screen-model <PROVIDER:MODEL>`, and `--screen-threshold <FLOAT>` ([`screen.md` §5](screen.md#5-driving-adapter-cli)).
-- `--apprise-threshold <FLOAT>` (fallback env: `CANON_CLERK_APPRISE_THRESHOLD`; config key: `nodes.apprise.threshold`): Prospective applicability threshold in `[0.0, 1.0]` (symmetric screening default). Ambiguous unqualified `--threshold` and out-of-closure [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) stage flags are rejected with exit code `2` per the [Stage-Prefixed Flag Scoping Contract](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract).
+- `--apprise-threshold <FLOAT>` (fallback env: `CANON_CLERK_APPRISE_THRESHOLD`; config key: `nodes.apprise.threshold`): Prospective applicability threshold in `[0.0, 1.0]` (symmetric screening default). Ambiguous unqualified `--threshold` and out-of-closure [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stage flags are rejected with exit code `2` per the [Stage-Prefixed Flag Scoping Contract](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract).
 - `--apprise-batch-size <COUNT>` (`CANON_CLERK_APPRISE_BATCH_SIZE`; config key: `nodes.apprise.batchSize`): Positive integer (`>= 1`) capping candidate canons evaluated per model call (profile defaults and cascade in [`../providers.md` §4](../providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)).
 - `--apprise-concurrency <COUNT>` (`CANON_CLERK_APPRISE_CONCURRENCY`; config key: `nodes.apprise.concurrency`): Positive integer (`>= 1`) bounding concurrent in-flight batch calls (profile defaults and cascade in [`../providers.md` §4](../providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)).
 - **Shared Provider, Model, Credential, Endpoint & Thinking Controls:** Accepts `--apprise-model` and shared provider/credential/endpoint/thinking overrides per [`../providers.md` §5](../providers.md#5-shared-provider-credential-endpoint--thinking-controls) (resolved JIT only when validated candidate canons exist).

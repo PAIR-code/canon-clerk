@@ -226,7 +226,7 @@ impl fmt::Display for ConfigureError {
                 f,
                 "Discriminative model `{specifier}` cannot be configured on `advise` \
                  (`advise` requires structured generative output to synthesize applicable canons into a pre-flight advisory brief).\n  \
-                 Hint: Configure `{specifier}` on discriminative Apprisal Track nodes (`--screen-model`, `--apprise-model`, or `--provider <slug>`) \
+                 Hint: Configure `{specifier}` on discriminative Advisory Track nodes (`--screen-model`, `--apprise-model`, or `--provider <slug>`) \
                  and keep a generative model such as `{DEFAULT_GOOGLE_GENERATOR_MODEL}` on `--advise-model`."
             ),
             Self::GenerativeScreeningUnsupported { node, specifier } => write!(

@@ -96,7 +96,7 @@ pub(crate) fn format_thousands(n: usize) -> String {
     out
 }
 
-pub(crate) use crate::cli::apprisal_provenance::{
+pub(crate) use crate::cli::advisory_provenance::{
     write_advise_provenance, write_screen_provenance, write_survey_provenance,
 };
 

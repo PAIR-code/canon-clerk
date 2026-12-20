@@ -16,8 +16,8 @@
 
 pub mod admit;
 pub mod advise;
-mod apprisal_node_args;
-mod apprisal_provenance;
+mod advisory_node_args;
+mod advisory_provenance;
 pub mod apprise;
 pub mod args;
 pub mod audit;

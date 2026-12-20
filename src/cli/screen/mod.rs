@@ -78,7 +78,7 @@ pub enum ScreenFormat {
 #[derive(Args, Debug, Clone, Default, PartialEq)]
 #[command(
     about = "Prospective inquiry firewall & eligibility screener: gate good-faith, scope, actionability, and kind",
-    long_about = "Prospective Inquiry Screening stage of the Caseload DAG (Apprisal Track). Executes the [intake, survey, configure, screen] closure in a single parallel discriminative forward pass with zero output tokens and zero dependency on `.canons/`.",
+    long_about = "Prospective Inquiry Screening stage of the Caseload DAG (Advisory Track). Executes the [intake, survey, configure, screen] closure in a single parallel discriminative forward pass with zero output tokens and zero dependency on `.canons/`.",
     after_help = SCREEN_EXAMPLES
 )]
 pub struct ScreenArgs {

@@ -29,7 +29,7 @@ flowchart LR
     Params --> Validate
 
     Validate --> Docket["docket<br/><i>(Adjudication Track)</i><br/><code>.docket</code>"]
-    Validate --> Apprise["apprise<br/><i>(Apprisal Track)</i><br/><code>.apprisal</code>"]
+    Validate --> Apprise["apprise<br/><i>(Advisory Track)</i><br/><code>.apprisal</code>"]
     Validate -. "standalone CLI" .-> ValidReport["Validation Report<br/><i>(Clean AST & schemas, Exit 0)</i>"]
     Validate -. "has_errors == true" .-> Abort["Diagnostics & Abort<br/><i>(Exit 1, blocks token spend)</i>"]
 

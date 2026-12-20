@@ -85,7 +85,7 @@ pub enum AppriseFormat {
 #[derive(Args, Debug, Clone, Default, PartialEq)]
 #[command(
     about = "Prospective statutory notice: determine governing canons for planned design intent and target scope",
-    long_about = "Statutory Apprisal stage of the Caseload DAG (Apprisal Track). Executes the guarded [intake, discover, validate, configure, apprise] closure to screen candidate canons against prospective architectural design intent and target scope across bounded concurrent batches before implementation begins.",
+    long_about = "Statutory Apprisal stage of the Caseload DAG (Advisory Track). Executes the guarded [intake, discover, validate, configure, apprise] closure to screen candidate canons against prospective architectural design intent and target scope across bounded concurrent batches before implementation begins.",
     after_help = APPRISE_EXAMPLES
 )]
 pub struct AppriseArgs {

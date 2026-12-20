@@ -46,11 +46,11 @@ pub enum PipelineStage {
     Survey,
     /// Diagnostic Leaf: Live provider connectivity and roundtrip latency check.
     Probe,
-    /// Apprisal Track: Pre-apprise prospective inquiry firewall and eligibility screener.
+    /// Advisory Track: Pre-apprise prospective inquiry firewall and eligibility screener.
     Screen,
-    /// Apprisal Track: Prospective statutory applicability screening against design intent.
+    /// Advisory Track: Prospective statutory applicability screening against design intent.
     Apprise,
-    /// Apprisal Track: Generative advisory opinion synthesizing applicable canons and references.
+    /// Advisory Track: Generative advisory opinion synthesizing applicable canons and references.
     Advise,
     /// Adjudication Track: Lazy amortized semantic exhibit classification.
     Classify,

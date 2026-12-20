@@ -107,7 +107,7 @@ fn ensure_stage_prefixed_flags(args: &AdviseArgs) -> Result<(), CliError> {
     ] {
         if val.is_some() {
             return Err(CliError::usage(format!(
-                "Out-of-closure flag `{flag}` is not valid for `canon-clerk advise` (`{stage}` is pruned from the Apprisal Track closure).\n  \
+                "Out-of-closure flag `{flag}` is not valid for `canon-clerk advise` (`{stage}` is pruned from the Advisory Track closure).\n  \
                  Hint: Pass `--advise-model`, `--apprise-*`, `--screen-*`, or `--survey-*` flags on `canon-clerk advise`."
             )));
         }
