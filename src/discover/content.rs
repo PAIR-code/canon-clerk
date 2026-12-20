@@ -15,7 +15,7 @@
 //! Post-patch raw-head and scannable UTF-8 file content loaders shared by `discover` and `classify`.
 
 use super::workspace::WorkspaceSnapshot;
-use crate::audit::apply_best_effort_unified_patch;
+use crate::audit::{UnifiedPatchInput, apply_best_effort_unified_patch};
 use crate::caseload::{
     CaseloadIntake, FileArtifact, FileChangeStatus, PatchOmissionReason, WorkspaceState,
 };
@@ -157,8 +157,13 @@ fn resolve_head_artifact(
     if artifact.status == FileChangeStatus::Added
         && let Some(patch) = artifact.patch.as_deref()
     {
-        return apply_best_effort_unified_patch("", None, file, patch)
-            .and_then(|s| accept_scannable(&s));
+        return apply_best_effort_unified_patch(UnifiedPatchInput {
+            base_content: "",
+            old_path: None,
+            new_path: file,
+            raw_hunks: patch,
+        })
+        .and_then(|s| accept_scannable(&s));
     }
     None
 }
@@ -179,8 +184,13 @@ fn resolve_base_artifact(
     match artifact.status {
         FileChangeStatus::Added => {
             if let Some(patch) = artifact.patch.as_deref() {
-                return apply_best_effort_unified_patch("", None, file, patch)
-                    .and_then(|s| accept_scannable(&s));
+                return apply_best_effort_unified_patch(UnifiedPatchInput {
+                    base_content: "",
+                    old_path: None,
+                    new_path: file,
+                    raw_hunks: patch,
+                })
+                .and_then(|s| accept_scannable(&s));
             }
             if artifact.patch_omission_reason == Some(PatchOmissionReason::Unchanged) {
                 return Some(String::new());
@@ -202,8 +212,13 @@ fn resolve_base_artifact(
                 workspace_root.and_then(|root| read_disk_scannable(root, base_path))
             }?;
             if let Some(patch) = artifact.patch.as_deref() {
-                apply_best_effort_unified_patch(&base_content, Some(base_path), file, patch)
-                    .and_then(|s| accept_scannable(&s))
+                apply_best_effort_unified_patch(UnifiedPatchInput {
+                    base_content: &base_content,
+                    old_path: Some(base_path),
+                    new_path: file,
+                    raw_hunks: patch,
+                })
+                .and_then(|s| accept_scannable(&s))
             } else if artifact.patch_omission_reason == Some(PatchOmissionReason::Unchanged) {
                 Some(base_content)
             } else {

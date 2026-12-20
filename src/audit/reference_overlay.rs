@@ -334,10 +334,12 @@ pub(crate) fn materialize_base_diff_exhibits(
         };
 
         if let Ok(post_patch) = apply_unified_patch(
-            &base_content,
-            Some(base_path),
-            diff_path,
-            patch,
+            UnifiedPatchInput {
+                base_content: &base_content,
+                old_path: Some(base_path),
+                new_path: diff_path,
+                raw_hunks: patch,
+            },
             "<diff-head-context>",
         ) {
             overlay_updates.push((diff_path.clone(), post_patch));
@@ -380,7 +382,15 @@ fn reconstruct_post_patch_content(
     };
 
     if let Some(patch) = artifact.patch.as_deref() {
-        return apply_unified_patch(base_content, Some(base_path), diff_path, patch, canon_ref);
+        return apply_unified_patch(
+            UnifiedPatchInput {
+                base_content,
+                old_path: Some(base_path),
+                new_path: diff_path,
+                raw_hunks: patch,
+            },
+            canon_ref,
+        );
     }
 
     if artifact.patch_omission_reason == Some(PatchOmissionReason::Unchanged) {
@@ -400,7 +410,15 @@ fn reconstruct_added_file(
     canon_ref: &str,
 ) -> Result<String, ReferenceOverlayError> {
     if let Some(patch) = artifact.patch.as_deref() {
-        return apply_unified_patch("", None, diff_path, patch, canon_ref);
+        return apply_unified_patch(
+            UnifiedPatchInput {
+                base_content: "",
+                old_path: None,
+                new_path: diff_path,
+                raw_hunks: patch,
+            },
+            canon_ref,
+        );
     }
     if artifact.patch_omission_reason == Some(PatchOmissionReason::Unchanged) {
         return Ok(String::new());
@@ -412,46 +430,49 @@ fn reconstruct_added_file(
     })
 }
 
-/// Applies a unified diff patch to `base_content` in memory, returning `None` on any parse or
-/// hunk-application failure (shared best-effort helper for `discover` content-rider scanning).
-pub(crate) fn apply_best_effort_unified_patch(
-    base_content: &str,
-    old_path: Option<&str>,
-    new_path: &str,
-    raw_hunks: &str,
-) -> Option<String> {
-    apply_unified_patch(base_content, old_path, new_path, raw_hunks, "<best-effort>").ok()
+/// Named-field inputs for applying unified diff hunks to an in-memory base file snapshot.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct UnifiedPatchInput<'a> {
+    pub(crate) base_content: &'a str,
+    pub(crate) old_path: Option<&'a str>,
+    pub(crate) new_path: &'a str,
+    pub(crate) raw_hunks: &'a str,
+}
+
+/// Applies a unified diff patch to `input.base_content` in memory, returning `None` on any parse
+/// or hunk-application failure (shared best-effort helper for `discover` content-rider scanning).
+pub(crate) fn apply_best_effort_unified_patch(input: UnifiedPatchInput<'_>) -> Option<String> {
+    apply_unified_patch(input, "<best-effort>").ok()
 }
 
 fn apply_unified_patch(
-    base_content: &str,
-    old_path: Option<&str>,
-    new_path: &str,
-    raw_hunks: &str,
+    input: UnifiedPatchInput<'_>,
     canon_ref: &str,
 ) -> Result<String, ReferenceOverlayError> {
-    let old_header = old_path.map_or_else(|| "/dev/null".to_string(), |p| format!("a/{p}"));
+    let old_header = input
+        .old_path
+        .map_or_else(|| "/dev/null".to_string(), |p| format!("a/{p}"));
     let mut full_patch =
-        String::with_capacity(raw_hunks.len() + old_header.len() + new_path.len() + 24);
+        String::with_capacity(input.raw_hunks.len() + old_header.len() + input.new_path.len() + 24);
     full_patch.push_str("--- ");
     full_patch.push_str(&old_header);
     full_patch.push_str("\n+++ b/");
-    full_patch.push_str(new_path);
+    full_patch.push_str(input.new_path);
     full_patch.push('\n');
-    full_patch.push_str(raw_hunks);
-    if !raw_hunks.ends_with('\n') {
+    full_patch.push_str(input.raw_hunks);
+    if !input.raw_hunks.ends_with('\n') {
         full_patch.push('\n');
     }
 
     let parsed =
         diffy::Patch::from_str(&full_patch).map_err(|err| ReferenceOverlayError::PatchFailed {
-            path: new_path.to_string(),
+            path: input.new_path.to_string(),
             canon_ref: canon_ref.to_string(),
             detail: format!("failed to parse unified patch: {err}"),
         })?;
 
-    diffy::apply(base_content, &parsed).map_err(|err| ReferenceOverlayError::PatchFailed {
-        path: new_path.to_string(),
+    diffy::apply(input.base_content, &parsed).map_err(|err| ReferenceOverlayError::PatchFailed {
+        path: input.new_path.to_string(),
         canon_ref: canon_ref.to_string(),
         detail: format!("failed to apply hunk(s) to base file: {err}"),
     })
