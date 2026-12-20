@@ -12,8 +12,6 @@ inspect:
 tags:
   - technical-prose
 ---
-User-facing technical documentation MUST omit maintainer-only implementation trivia irrelevant to external readers using the product.
-
 Exception: User-facing documentation MAY reference internal architecture or contributor workflows IFF the document explicitly targets contributors or links out to dedicated contributor documentation.
 
 Precedent: Google Developer Documentation Style Guide (Audience and Tone); Diátaxis Documentation Framework (Audience Alignment).
