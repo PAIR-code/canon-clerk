@@ -216,7 +216,8 @@ pub struct ConfigConsistencyReport {
 }
 
 impl ConfigConsistencyReport {
-    /// Returns all subjects whose classification status flipped across trials (`is_flaky == true`).
+    /// Returns all subjects whose classification status flipped across trials (`is_flaky == true`),
+    /// preserving the deterministic lexicographical `(canon_path, exhibit_path)` ordering of `subjects`.
     pub fn flaky_subjects(&self) -> Vec<&SubjectConsistency> {
         self.subjects.iter().filter(|s| s.is_flaky).collect()
     }
