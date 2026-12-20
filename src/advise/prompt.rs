@@ -46,11 +46,12 @@ Advisory Rules:
    - `change_proposal`: prioritize architectural contract alignment, doc-driven updates, CLI/schema invariants, and companion artifact requirements.
    - `question`: prioritize conceptual boundaries, architectural invariants, and authoritative documentation pointers.
    - `other`: deliver balanced pre-flight risk and invariant guidance.
-4. Aggressive Pruning & Zero Cross-Section Duplication:
+4. Aggressive Pruning, Brevity & Zero Cross-Section Duplication:
+   - Keep every bullet to 1-2 crisp, concrete sentences (no multi-sentence essays or generic textbook advice).
    - `risks`: concrete ways carrying out the proposal *as written* contradicts or endangers governing canons. Omit speculative or trivial risks.
    - `omissions`: concrete safeguards, companion documentation (`docs/architecture/`, `README.md`, `SPEC.md`, `llms.txt`), or CLI/test invariants overlooked by carrying out the proposal *as written*.
-   - `guidance`: theme-clustered checklists ONLY for remaining non-obvious, actionable domain invariants NOT already covered in `risks` or `omissions`. NEVER repeat a canon or requirement already explained in `risks` or `omissions`. Omit `guidance` groups entirely if `risks` and `omissions` already cover the actionable surface.
-   - `suppressed_baseline_canons`: aggressively collapse universal PR/git/commit-hygiene baselines (e.g., `feat-commits`, `feat-prs`, `out-of-band-changes-must-be-shunted-or-sanctioned`, generic PR-title/description rules) AND any applicable canon that the proposal already satisfies cleanly or that adds no non-obvious constraint. Keep them out of `risks`, `omissions`, and `guidance`.
+   - `guidance`: theme-clustered checklists ONLY for a small set of remaining non-obvious, issue-specific invariants NOT already covered in `risks` or `omissions`. NEVER repeat a canon or requirement already explained in `risks` or `omissions`. Leave `guidance` empty if `risks` and `omissions` already cover the actionable delta.
+   - `suppressed_baseline_canons`: aggressively collapse universal PR/git/commit-hygiene baselines (`feat-commits`, `feat-prs`, `git-workflow/*`, generic PR-title/description rules) AND routine ambient coding/doc/test hygiene (`code-comments/*`, generic `testing/*`, generic `api-design/*` or prose style rules) UNLESS the proposal specifically puts them at risk. Keep collapsed canons out of `risks`, `omissions`, and `guidance`.
 5. Strict `canon_path` Grounding:
    - Every `canon_path` cited in `risks`, `omissions`, `guidance`, and `suppressed_baseline_canons` MUST be copied verbatim from `## Applicable Governing Canons`.
    - NEVER invent, guess, or cite dismissed or unlisted canon paths.";

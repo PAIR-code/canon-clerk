@@ -340,12 +340,12 @@ fn write_markdown_provenance(
     advisory: &CaseloadAdvisory,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
-    writeln!(stdout, "### Provenance\n")?;
+    writeln!(stdout, "<details>")?;
     writeln!(
         stdout,
-        "- **Applicable canons:** {} ({} cited, {} universal baseline collapsed)",
-        advisory.provenance.applicable_canons.len(),
+        "<summary>Provenance ({}/{} canons cited, {} collapsed)</summary>\n",
         advisory.provenance.cited_canons.len(),
+        advisory.provenance.applicable_canons.len(),
         advisory.suppressed_baseline_canons.len()
     )?;
     for (label, list) in [
@@ -367,6 +367,7 @@ fn write_markdown_provenance(
             writeln!(stdout, "- **{label}:** {}", format_code_list(list))?;
         }
     }
+    writeln!(stdout, "\n</details>")?;
     Ok(())
 }
 
