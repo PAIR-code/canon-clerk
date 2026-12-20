@@ -6,7 +6,6 @@ inspect:
   - diff
 tags:
   - testing
-  - code-quality
 ---
 Unit tests MUST verify behavior strictly through public interfaces rather than coupling to private properties, internal helper functions, or execution sequences.
 

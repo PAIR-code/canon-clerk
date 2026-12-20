@@ -4,7 +4,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - semantic-class
+  - semantic-classes
 ---
 Each entry in `semantic-classes.yaml` MUST denote a single orthogonal document trait rather than bundling independent axes into a compound class.
 

@@ -36,7 +36,6 @@ build-systems
 canon-authoring
 cli
 code-comments
-code-quality
 concurrency
 configuration
 git-workflow
@@ -44,8 +43,9 @@ living-specs
 parser-design
 repo-governance
 security
-semantic-class
+semantic-classes
 shell-scripts
+static-analysis
 testing
 versioning
 "

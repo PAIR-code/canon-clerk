@@ -33,7 +33,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - code-quality
+  - static-analysis
   - security
 ---
 Inline static-analysis, linter, and security-scanner suppression directives MUST include a specific justification that is factually substantiated by the surrounding code.

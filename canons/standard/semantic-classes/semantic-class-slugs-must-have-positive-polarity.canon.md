@@ -4,7 +4,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - semantic-class
+  - semantic-classes
 ---
 Rationale: Ordered `trigger-policy-chain:` `deny:` and `allow:` entries already express set negation at zero additional model cost; negated slugs duplicate existing concepts and increase cross-slug evaluation overhead.
 

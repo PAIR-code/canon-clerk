@@ -6,7 +6,6 @@ inspect:
   - diff
 tags:
   - testing
-  - code-quality
 ---
 Offline tests exercising environment-sensitive behavior MUST inject an explicit, isolated environment controlling process environment variables and host configuration paths rather than inheriting ambient host state.
 
