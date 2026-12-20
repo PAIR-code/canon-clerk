@@ -42,24 +42,24 @@ flowchart TD
 ```
 
 ### Dependency Closure Calculation
-When an operator or CI workflow executes a subcommand $T$, the runner constructs the minimal ancestor subgraph $\text{Closure}(T)$ required to evaluate $T$:
+When an operator or CI workflow executes a subcommand $T$, the runner constructs the minimal ancestor subgraph $\text{Closure}(T)$ required to evaluate $T$ (branch and track labels follow the canonical taxonomy in [`overview.md` §2](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)):
 
 | Terminus Node ($T$) | Transitive Dependency Closure $\text{Closure}(T)$ | Pruned Branches & Nodes |
 | :--- | :--- | :--- |
-| `intake` | $\{\text{intake}\}$ | Branch B, Branch C, Diagnostic Leaf, downstream Branch A (`discover`, `validate`), Adjudication Track, Advisory Track |
-| `discover` | $\{\text{intake}, \text{discover}\}$ | Branch B, Branch C, Diagnostic Leaf, `validate`, Adjudication Track, Advisory Track |
-| `validate` | $\{\text{intake}, \text{discover}, \text{validate}\}$ | Branch B, Branch C, Diagnostic Leaf, Adjudication Track, Advisory Track |
-| `configure` | $\{\text{configure}\}$ | Branch A, Branch C, Diagnostic Leaf, Adjudication Track, Advisory Track |
-| `survey` | $\{\text{survey}\}$ | Branch A, Branch B, Diagnostic Leaf, Adjudication Track, Advisory Track |
-| `probe` | $\{\text{configure}, \text{probe}\}$ | Branch A, Branch C, Adjudication Track, Advisory Track |
-| `classify` | $\{\text{intake}, \text{configure}, \text{classify}\}$ *(standalone)*; $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}\}$ *(with `.discovery` caseload)* | Branch C, Diagnostic Leaf, Advisory Track, downstream Adjudication Track (`docket`, `admit`, `vet`, `audit`) |
-| `docket` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}\}$ | Branch C, Diagnostic Leaf, Advisory Track, downstream Adjudication Track (`admit`, `vet`, `audit`) |
-| `admit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}\}$ | Branch C, Diagnostic Leaf, Advisory Track, downstream Adjudication Track (`vet`, `audit`) |
-| `vet` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}, \text{vet}\}$ | Branch C, Diagnostic Leaf, Advisory Track, `audit` |
-| `audit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}, \text{vet}, \text{audit}\}$ | Branch C, Diagnostic Leaf, Advisory Track |
-| `screen` | $\{\text{intake}, \text{survey}, \text{configure}, \text{screen}\}$ | `discover`, `validate`, Diagnostic Leaf, Adjudication Track, `apprise`, `advise` |
-| `apprise` | $\{\text{intake}, \text{discover}, \text{validate}, \text{survey}, \text{configure}, \text{screen}, \text{apprise}\}$ | Diagnostic Leaf, Adjudication Track, `advise` |
-| `advise` | $\{\text{intake}, \text{discover}, \text{validate}, \text{survey}, \text{configure}, \text{screen}, \text{apprise}, \text{advise}\}$ | Diagnostic Leaf, Adjudication Track |
+| `intake` | $\{\text{intake}\}$ | Branch B, Branch C, Diagnostic Leaf, downstream Branch A (`discover`, `validate`), [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
+| `discover` | $\{\text{intake}, \text{discover}\}$ | Branch B, Branch C, Diagnostic Leaf, `validate`, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
+| `validate` | $\{\text{intake}, \text{discover}, \text{validate}\}$ | Branch B, Branch C, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
+| `configure` | $\{\text{configure}\}$ | Branch A, Branch C, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
+| `survey` | $\{\text{survey}\}$ | Branch A, Branch B, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
+| `probe` | $\{\text{configure}, \text{probe}\}$ | Branch A, Branch C, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
+| `classify` | $\{\text{intake}, \text{configure}, \text{classify}\}$ *(standalone)*; $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}\}$ *(with `.discovery` caseload)* | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), downstream [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`docket`, `admit`, `vet`, `audit`) |
+| `docket` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), downstream [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`admit`, `vet`, `audit`) |
+| `admit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), downstream [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`vet`, `audit`) |
+| `vet` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}, \text{vet}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), `audit` |
+| `audit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}, \text{vet}, \text{audit}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
+| `screen` | $\{\text{intake}, \text{survey}, \text{configure}, \text{screen}\}$ | `discover`, `validate`, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), `apprise`, `advise` |
+| `apprise` | $\{\text{intake}, \text{discover}, \text{validate}, \text{survey}, \text{configure}, \text{screen}, \text{apprise}\}$ | Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), `advise` |
+| `advise` | $\{\text{intake}, \text{discover}, \text{validate}, \text{survey}, \text{configure}, \text{screen}, \text{apprise}, \text{advise}\}$ | Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
 
 ### Transitive Closure Pruning Rules
 1. **Branch A Independence:** `configure` and `probe` execute with zero knowledge of Git diffs, modified files, or repository canons.
