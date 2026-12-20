@@ -20,4 +20,4 @@ Precedent: Diátaxis Documentation Framework (Daniele Procida, How-to Guides).
 
 Rationale: Practitioners consulting a how-to guide already know their goal; inline theory and beginner onboarding slow task execution and bury the operational sequence.
 
-Remediation: Extract conceptual background theory or beginner onboarding into smaller, dedicated explanation or tutorial documents matching their Diátaxis quadrant and link to them via hyperlink.
+Remediation: Extract conceptual background theory or beginner onboarding into dedicated explanation or tutorial documents and link to them.
