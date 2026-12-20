@@ -100,22 +100,34 @@ where
 mod tests {
     use super::*;
     use crate::provider::{GenerationRequest, GenerationResponse, ProviderError};
+    use std::sync::{Barrier, Condvar};
     use std::thread;
     use std::time::Duration;
 
     struct ProgressRecordingStubProvider {
         ticks: Mutex<Vec<(usize, usize, String)>>,
+        aborted: (Mutex<bool>, Condvar),
     }
 
     impl ProgressRecordingStubProvider {
         fn new() -> Self {
             Self {
                 ticks: Mutex::new(Vec::new()),
+                aborted: (Mutex::new(false), Condvar::new()),
             }
         }
 
         fn recorded_ticks(&self) -> Vec<(usize, usize, String)> {
             self.ticks.lock().expect("lock ticks").clone()
+        }
+
+        fn wait_for_abort(&self, timeout: Duration) {
+            let (lock, cvar) = &self.aborted;
+            let guard = lock.lock().expect("lock aborted");
+            let (guard, _) = cvar
+                .wait_timeout_while(guard, timeout, |aborted| !*aborted)
+                .expect("condvar wait");
+            assert!(*guard, "timed out waiting for cooperative abort signal");
         }
     }
 
@@ -135,6 +147,17 @@ mod tests {
                 .lock()
                 .expect("lock ticks")
                 .push((completed, total, label.to_string()));
+        }
+
+        fn clear_abort(&self) {
+            let (lock, _) = &self.aborted;
+            *lock.lock().expect("lock aborted") = false;
+        }
+
+        fn notify_abort(&self) {
+            let (lock, cvar) = &self.aborted;
+            *lock.lock().expect("lock aborted") = true;
+            cvar.notify_all();
         }
     }
 
@@ -172,15 +195,36 @@ mod tests {
 
         #[test]
         fn test_out_of_order_completions_fold_in_deterministic_input_order() {
+            const COMPLETION_ORDER: [usize; 4] = [1, 3, 2, 0];
             let provider = ProgressRecordingStubProvider::new();
-            let delays_ms = [60_u64, 5, 35, 10];
+            let items = [0_usize, 1, 2, 3];
+            let turn = (Mutex::new(0_usize), Condvar::new());
+            let completed_order = Mutex::new(Vec::new());
 
-            let outputs = execute_bounded_stage_work(&delays_ms, 4, &provider, |idx, &delay| {
-                thread::sleep(Duration::from_millis(delay));
+            let outputs = execute_bounded_stage_work(&items, 4, &provider, |idx, _| {
+                let (lock, cvar) = &turn;
+                let step = lock.lock().expect("lock turn");
+                let (mut step, _) = cvar
+                    .wait_timeout_while(step, Duration::from_secs(5), |s| {
+                        COMPLETION_ORDER[*s] != idx
+                    })
+                    .expect("condvar wait");
+                assert_eq!(
+                    COMPLETION_ORDER[*step], idx,
+                    "timed out waiting for worker {idx} completion turn"
+                );
+                completed_order.lock().expect("lock order").push(idx);
+                *step += 1;
+                cvar.notify_all();
+                drop(step);
                 Ok::<_, &str>((format!("item-{idx}"), format!("label-{idx}")))
             })
             .expect("concurrent items succeed");
 
+            assert_eq!(
+                *completed_order.lock().expect("lock order"),
+                COMPLETION_ORDER
+            );
             assert_eq!(outputs, vec!["item-0", "item-1", "item-2", "item-3"]);
             let ticks = provider.recorded_ticks();
             assert_eq!(ticks.len(), 4);
@@ -199,15 +243,18 @@ mod tests {
             let provider = ProgressRecordingStubProvider::new();
             let in_flight = AtomicUsize::new(0);
             let started = AtomicUsize::new(0);
+            let overlap = Barrier::new(2);
             let items: Vec<usize> = (0..8).collect();
 
             let err = execute_bounded_stage_work(&items, 2, &provider, |idx, _| {
                 started.fetch_add(1, Ordering::SeqCst);
                 in_flight.fetch_add(1, Ordering::SeqCst);
                 let result = if idx == 0 {
-                    thread::sleep(Duration::from_millis(40));
+                    overlap.wait();
+                    provider.wait_for_abort(Duration::from_secs(5));
                     Err("failure-at-0")
                 } else if idx == 1 {
+                    overlap.wait();
                     Err("failure-at-1")
                 } else {
                     Ok((idx, format!("ok-{idx}")))
