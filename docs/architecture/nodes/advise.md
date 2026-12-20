@@ -54,10 +54,8 @@ flowchart LR
   - `survey` (Branch C: `.survey` bounded repository-identity context).
   - `configure` (Branch B: resolved `Generator` binding in `caseload.config.nodes.advise`, optional reasoning controls, and verified provider credentials across executed closure nodes, evaluated JIT only when heuristic evaluation is required).
 - **Transitive Prerequisites:** `intake`, `discover`, `validate`.
-- **Upstream `screen` Gating Inheritance:**
-  - `.screening.outcome == "adversarial"` halts with exit code `1` before any `apprise` or `advise` model call (`.apprisal` and `.advisory` omitted; `.screening` persisted when `--json` or `--output-caseload` is active).
-  - `.screening.outcome` in `{"out_of_scope", "non_actionable"}` short-circuits cleanly with exit code `0` before any `apprise` or `advise` model call (`.apprisal` and `.advisory` omitted).
-- **Intent-Required Guard & Default `--all-canons` Scope:** Inherits `apprise`'s Intent-Required Guard (missing or blank intent fails fast with exit code `2`) and default `--all-canons` discovery scope when no explicit target scope or pre-populated `.discovery` is provided.
+- **Upstream `screen` Gating Inheritance:** Inherits the inquiry firewall contract from [`screen.md`](screen.md): `.screening.outcome == "adversarial"` halts with exit code `1` before any `apprise` or `advise` model call, and `"out_of_scope"` / `"non_actionable"` short-circuits cleanly with exit code `0` (in both cases omitting `.apprisal` and `.advisory`).
+- **Intent-Required Guard & Default `--all-canons` Scope:** Inherits `apprise`'s Intent-Required Guard and default `--all-canons` discovery scope from [`apprise.md`](apprise.md).
 - **Generative `advise` Model Requirement:** Strictly requires a `Generator` model ([`../providers.md` §2–§3](../providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities)). Configuring a `Discriminator` model on `advise` or invoking `advise` on a discriminator-only profile (`typesafe`, `local`, or custom `systemone`) without pinning `--advise-model` / `CANON_CLERK_ADVISE_MODEL` / `nodes.advise.model` fails fast in `configure` with exit code `2` (unless short-circuited upstream by zero candidates, non-eligible screening, or zero applicable canons on a pre-populated `--caseload`).
 - **Pruned from Execution:** Diagnostic leaf `probe` and the entire [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track).
 
@@ -66,7 +64,7 @@ flowchart LR
 ## 3. Caseload Contribution & Data Plane Constraints
 
 ### Caseload Delta
-`advise` populates the `.advisory` namespace on the cumulative `Caseload` envelope with a structured, cold-read-ready advisory brief:
+Per the cumulative `Caseload` envelope contract in [`../overview.md`](../overview.md), `advise` populates the `.advisory` namespace with a structured, cold-read-ready advisory brief:
 
 - **`summary` (string):** Concise executive synthesis framing the pre-flight brief for the inquiry's `.screening.kind`.
 - **`inquiry_kind` (optional string enum):** Categorical inquiry kind carried from `.screening.kind` (`"bug_report"`, `"change_proposal"`, `"question"`, or `"other"`), omitted when `.screening` was absent.
@@ -81,7 +79,7 @@ flowchart LR
   - `canon_paths` (sorted, deduplicated array of strings): Verified `"applicable"` `canon_path` identifiers from `.apprisal`.
 - **`guidance` (array of `AdvisoryGuidanceGroup`):** Self-contained, theme-clustered domain guidance distilling applicable canon invariants, `Exception` clauses, and `Remediation` directives so a cold-reading agent does not need to open dozens of canon files. Each group contains:
   - `theme` (string): Concise domain cluster label.
-  - `items` (array of `AdvisoryGuidanceItem`): Each containing `guidance` (string) and `canon_paths` (sorted, deduplicated array of verified `"applicable"` `canon_path`s).
+  - `directives` (array of `AdvisoryGuidanceItem`): Each containing `guidance` (string) and `canon_paths` (sorted, deduplicated array of verified `"applicable"` `canon_path`s).
 - **`suppressed_baseline_canons` (sorted, deduplicated array of strings, omitted when empty):** Verified `"applicable"` universal PR-hygiene baseline canons intentionally collapsed/omitted from the primary brief because the inquiry does not put them at risk.
 - **`provenance` (`AdvisoryProvenance`):** Deterministically computed grounding and coverage metadata:
   - `applicable_canons` (sorted array of strings): Complete set of `"applicable"` `canon_path`s from `.apprisal` supplied to `advise`.
@@ -91,11 +89,11 @@ flowchart LR
   - `omitted_references` (sorted array of strings, omitted when empty): Matched `references:` paths excluded due to aggregate reference context ceilings or unreadable/binary content.
 
 ### Data Plane & Domain Invariants
-1. **Envelope Immutability:** Executing `advise` enriches `.advisory` without mutating or discarding pre-existing sections on an incoming `Caseload`.
+1. **Envelope Immutability:** Follows the cross-cutting `Caseload` envelope immutability contract in [`../overview.md`](../overview.md), enriching `.advisory` without mutating or discarding pre-existing sections.
 2. **Strict `canon_path` Grounding:** Every `canon_path` cited in `risks`, `omissions`, `guidance`, and `suppressed_baseline_canons` MUST belong to `.apprisal`'s `"applicable"` `canon_path` set. Unknown, dismissed, or hallucinated `canon_path`s are rejected as malformed structured output (exit code `2`) rather than silently dropped.
 3. **Empty-Applicable Short-Circuit:** If `.apprisal` contains zero `"applicable"` canons, `advise` attaches an empty `.advisory` record (`risks: []`, `omissions: []`, `guidance: []`, empty `applicable_canons`) and exits `0` immediately with zero generator calls.
 4. **Canonical Determinism:** All `canon_paths`, `artifact_paths`, `suppressed_baseline_canons`, and `provenance` lists sort and deduplicate lexicographically, and prompt inputs (applicable canons, `.survey.files`, and deduplicated `references:`) assemble in deterministic order.
-5. **Replay Boundary (`--caseload`):** Replaying `canon-clerk advise --caseload <apprise-caseload.json>` achieves zero-LLM-spend for upstream `screen`/`apprise` and zero-disk-read for `.survey` repository identity, while reading applicable canon statutes and `references:` from the trusted workspace checkout (matching `audit` replaying from `vet`).
+5. **Replay Boundary (`--caseload`):** Follows the `--caseload` fast-forward replay contract in [`../scheduling.md`](../scheduling.md): replaying `canon-clerk advise --caseload <apprise-caseload.json>` achieves zero-LLM-spend for upstream `screen`/`apprise` and zero-disk-read for `.survey` repository identity, while reading applicable canon statutes and `references:` from the trusted workspace checkout (matching [`audit.md`](audit.md) replaying from `vet`).
 
 ---
 
@@ -111,7 +109,7 @@ flowchart LR
    - **Applicable Governing Statutes:** Injects each `"applicable"` canon's `canon_path`, `apprisal_score`, title, primary normative invariant, `Exception` clauses, `Remediation` directive, and optional `Rationale`/`Precedent` context in deterministic order.
    - **Deduplicated `<scope>/`-Bounded `references:`:** Computes the deduplicated union of frontmatter `references:` paths across all applicable canons (skipping files already injected verbatim via `.survey.files` to prevent duplicate context), resolved strictly within `<scope>/` from the trusted workspace checkout under bounded per-file and aggregate character ceilings. When the aggregate ceiling is reached, prioritizes references cited by the most applicable canons (tie-broken lexicographically) and records any excluded paths in `provenance.omitted_references`.
 3. **Single-Turn Constrained Structured Synthesis (`Generator` Required):**
-   - Dispatches a single isolated generation turn over the shared pooled provider transport ([`../transport.md`](../transport.md)) at `temperature: 0.0` using the stage's projected model specifier (resolved from `caseload.config.nodes.advise` at the composition boundary), forwarding explicit `thinking_level`/`reasoning_budget` overrides or defaulting to qualitative thinking level `"low"` (`includeThoughts: true`), matching `audit`.
+   - Dispatches a single isolated generation turn over the shared pooled provider transport ([`../transport.md`](../transport.md)) using deterministic greedy decoding with the stage's projected model specifier (resolved from `caseload.config.nodes.advise` at the composition boundary), forwarding explicit `thinking_level`/`reasoning_budget` overrides or defaulting to qualitative thinking level `"low"` (`includeThoughts: true`), matching [`audit.md`](audit.md).
    - Emits `StageStart`, `ProviderRetry` (when applicable), `ModelCall`, `Thought`, and `StageFinish` telemetry with `stage: "advise"`.
    - Enforces a constant-size (`O(1)`) constrained JSON Schema paired with strict post-decode validation rejecting any unknown or non-applicable `canon_path` (so large applicable canon sets never exceed provider grammar-state limits).
    - Instructs the generator to surface concrete risks and latent omissions first, group remaining guidance by domain theme, and collapse universal PR-hygiene baselines into `suppressed_baseline_canons` unless the inquiry actively endangers them.

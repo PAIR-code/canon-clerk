@@ -59,9 +59,9 @@ pub struct AdvisoryGuidanceItem {
 pub struct AdvisoryGuidanceGroup {
     /// Concise domain cluster label (e.g. `"CLI & Configuration"`, `"Architecture & Documentation"`).
     pub theme: String,
-    /// Self-contained checklist items under this domain theme.
+    /// Self-contained checklist directives under this domain theme.
     #[serde(default)]
-    pub items: Vec<AdvisoryGuidanceItem>,
+    pub directives: Vec<AdvisoryGuidanceItem>,
 }
 
 /// Deterministic grounding and canon-coverage provenance metadata on `.advisory`.

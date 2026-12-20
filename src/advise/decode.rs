@@ -254,13 +254,15 @@ impl DecodeContext<'_> {
                     field: "theme",
                 },
             )?;
-            let raw_items = g_map
-                .get("items")
+            let raw_directives = g_map
+                .get("directives")
                 .and_then(Value::as_array)
-                .ok_or_else(|| self.schema_err(format!("{g_ctx}.items must be a JSON array")))?;
-            let mut items = Vec::with_capacity(raw_items.len());
-            for (i_idx, item) in raw_items.iter().enumerate() {
-                let i_ctx = format!("{g_ctx}.items[{i_idx}]");
+                .ok_or_else(|| {
+                    self.schema_err(format!("{g_ctx}.directives must be a JSON array"))
+                })?;
+            let mut directives = Vec::with_capacity(raw_directives.len());
+            for (i_idx, item) in raw_directives.iter().enumerate() {
+                let i_ctx = format!("{g_ctx}.directives[{i_idx}]");
                 let i_map = item
                     .as_object()
                     .ok_or_else(|| self.schema_err(format!("{i_ctx} must be a JSON object")))?;
@@ -279,12 +281,12 @@ impl DecodeContext<'_> {
                     },
                 )?;
                 cited.extend(canon_paths.iter().cloned());
-                items.push(AdvisoryGuidanceItem {
+                directives.push(AdvisoryGuidanceItem {
                     guidance,
                     canon_paths,
                 });
             }
-            out.push(AdvisoryGuidanceGroup { theme, items });
+            out.push(AdvisoryGuidanceGroup { theme, directives });
         }
         Ok(out)
     }

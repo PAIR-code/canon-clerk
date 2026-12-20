@@ -645,7 +645,7 @@ mod tests {
             }],
             "guidance": [{
                 "theme": "CLI Ergonomics",
-                "items": [{
+                "directives": [{
                     "guidance": "Use positive-polarity kebab-case flags.",
                     "canon_paths": [".canons/cli/cli-flags-must-use-positive-polarity.md"]
                 }]
@@ -878,68 +878,6 @@ mod tests {
         }
 
         #[test]
-        fn test_advise_rejects_unprovisioned_discriminator_only_profile_and_discriminator_model() {
-            let snapshot = sample_snapshot();
-            let provider = DualStubProvider::eligible(BTreeMap::new(), sample_advisory_payload());
-
-            let mut ts_env = BTreeMap::new();
-            ts_env.insert(
-                ENV_TYPESAFE_API_KEY.to_string(),
-                "synthetic-ts-key".to_string(),
-            );
-            ts_env.insert(
-                "XDG_CONFIG_HOME".to_string(),
-                "/nonexistent-canon-clerk-xdg-dir".to_string(),
-            );
-
-            let unprovisioned_args = AdviseArgs {
-                filing: FilingSourceArgs {
-                    intent: Some("Add CLI flag".to_string()),
-                    ..FilingSourceArgs::default()
-                },
-                provider: ProviderConfigArgs {
-                    provider: Some("typesafe".to_string()),
-                    ..ProviderConfigArgs::default()
-                },
-                ..AdviseArgs::default()
-            };
-            let err = run_advise_with_snapshot_and_provider(
-                &unprovisioned_args,
-                &mut Cursor::new(b""),
-                &mut Vec::new(),
-                &snapshot,
-                &ts_env,
-                &provider,
-            )
-            .expect_err("typesafe without --advise-model must fail exit 2");
-            assert_eq!(err.exit_code(), 2);
-            assert!(err.to_string().contains("--advise-model"));
-
-            let disc_model_args = AdviseArgs {
-                filing: FilingSourceArgs {
-                    intent: Some("Add CLI flag".to_string()),
-                    ..FilingSourceArgs::default()
-                },
-                models: AdviseNodeModelArgs {
-                    advise_model: Some(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string()),
-                    ..AdviseNodeModelArgs::default()
-                },
-                ..AdviseArgs::default()
-            };
-            let err2 = run_advise_with_snapshot_and_provider(
-                &disc_model_args,
-                &mut Cursor::new(b""),
-                &mut Vec::new(),
-                &snapshot,
-                &google_env(),
-                &provider,
-            )
-            .expect_err("discriminator model on --advise-model must fail exit 2");
-            assert_eq!(err2.exit_code(), 2);
-            assert!(err2.to_string().contains("--advise-model"));
-        }
-
-        #[test]
         fn test_advise_caseload_fast_forward_completed_advisory_with_zero_calls() {
             let mut assessments = BTreeMap::new();
             assessments.insert(
@@ -1028,6 +966,72 @@ mod tests {
             assert_eq!(res.advisory, pre.advisory);
             let rendered = String::from_utf8(out).expect("utf8");
             assert!(rendered.contains("fast-forward: pre-populated"));
+        }
+    }
+
+    mod provider_and_model_guards {
+        use super::*;
+
+        #[test]
+        fn test_advise_rejects_unprovisioned_discriminator_only_profile_and_discriminator_model() {
+            let snapshot = sample_snapshot();
+            let provider = DualStubProvider::eligible(BTreeMap::new(), sample_advisory_payload());
+
+            let mut ts_env = BTreeMap::new();
+            ts_env.insert(
+                ENV_TYPESAFE_API_KEY.to_string(),
+                "synthetic-ts-key".to_string(),
+            );
+            ts_env.insert(
+                "XDG_CONFIG_HOME".to_string(),
+                "/nonexistent-canon-clerk-xdg-dir".to_string(),
+            );
+
+            let unprovisioned_args = AdviseArgs {
+                filing: FilingSourceArgs {
+                    intent: Some("Add CLI flag".to_string()),
+                    ..FilingSourceArgs::default()
+                },
+                provider: ProviderConfigArgs {
+                    provider: Some("typesafe".to_string()),
+                    ..ProviderConfigArgs::default()
+                },
+                ..AdviseArgs::default()
+            };
+            let err = run_advise_with_snapshot_and_provider(
+                &unprovisioned_args,
+                &mut Cursor::new(b""),
+                &mut Vec::new(),
+                &snapshot,
+                &ts_env,
+                &provider,
+            )
+            .expect_err("typesafe without --advise-model must fail exit 2");
+            assert_eq!(err.exit_code(), 2);
+            assert!(err.to_string().contains("--advise-model"));
+
+            let disc_model_args = AdviseArgs {
+                filing: FilingSourceArgs {
+                    intent: Some("Add CLI flag".to_string()),
+                    ..FilingSourceArgs::default()
+                },
+                models: AdviseNodeModelArgs {
+                    advise_model: Some(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string()),
+                    ..AdviseNodeModelArgs::default()
+                },
+                ..AdviseArgs::default()
+            };
+            let err2 = run_advise_with_snapshot_and_provider(
+                &disc_model_args,
+                &mut Cursor::new(b""),
+                &mut Vec::new(),
+                &snapshot,
+                &google_env(),
+                &provider,
+            )
+            .expect_err("discriminator model on --advise-model must fail exit 2");
+            assert_eq!(err2.exit_code(), 2);
+            assert!(err2.to_string().contains("--advise-model"));
         }
     }
 }

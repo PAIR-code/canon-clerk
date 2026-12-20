@@ -38,7 +38,7 @@ pub struct AdviseOptions {
     pub model: String,
     /// Optional qualitative extended-thinking effort tier (defaults to `"low"` when unset alongside `reasoning_budget`).
     pub thinking_level: Option<ThinkingLevel>,
-    /// Optional explicit reasoning token budget (mutually exclusive with `thinking_level`).
+    /// Optional explicit reasoning token budget (mutually exclusive with `thinking_level`). When `None`, no explicit token budget override is sent and reasoning defers to `thinking_level` (defaulting to `"low"` when both are omitted).
     pub reasoning_budget: Option<u32>,
     /// Wire-only per-attempt timeout ceiling.
     pub timeout: Duration,
@@ -382,7 +382,7 @@ mod tests {
                 }],
                 "guidance": [{
                     "theme": "CLI Conventions",
-                    "items": [{
+                    "directives": [{
                         "guidance": "Use kebab-case for all new flags.",
                         "canon_paths": [".canons/cli-kebab.canon.md"]
                     }]

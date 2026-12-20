@@ -342,7 +342,7 @@ pub(super) fn build_advise_schema() -> Value {
                     "type": "object",
                     "properties": {
                         "theme": { "type": "string" },
-                        "items": {
+                        "directives": {
                             "type": "array",
                             "items": {
                                 "type": "object",
@@ -358,8 +358,8 @@ pub(super) fn build_advise_schema() -> Value {
                             }
                         }
                     },
-                    "propertyOrdering": ["theme", "items"],
-                    "required": ["theme", "items"]
+                    "propertyOrdering": ["theme", "directives"],
+                    "required": ["theme", "directives"]
                 }
             },
             "suppressed_baseline_canons": {

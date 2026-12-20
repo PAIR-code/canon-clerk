@@ -190,7 +190,7 @@ fn write_stylish_advisory_brief(
         writeln!(stdout, "\nGrouped Domain Guidance:")?;
         for group in &advisory.guidance {
             writeln!(stdout, "  [{}]", group.theme)?;
-            for item in &group.items {
+            for item in &group.directives {
                 writeln!(stdout, "    - {}", item.guidance)?;
                 if !item.canon_paths.is_empty() {
                     writeln!(stdout, "      Canons: {}", item.canon_paths.join(", "))?;
@@ -323,7 +323,7 @@ fn write_markdown_guidance(
     writeln!(stdout, "### Grouped Domain Guidance\n")?;
     for group in &advisory.guidance {
         writeln!(stdout, "#### {}\n", group.theme)?;
-        for item in &group.items {
+        for item in &group.directives {
             let cites = format_code_list(&item.canon_paths);
             if cites.is_empty() {
                 writeln!(stdout, "- {}", item.guidance)?;
