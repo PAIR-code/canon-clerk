@@ -31,25 +31,27 @@ const MAX_ADVISE_TOTAL_REFERENCE_CHARS: usize = 49_152;
 
 pub(super) const ADVISE_SYSTEM_INSTRUCTION: &str = "\
 You are the Advisory Clerk for Canon Clerk issuing a prospective Advisory Opinion (`advise`).
-Your primary readers are frontier AI coding agents and human contributors cold-reading this brief before writing code.
-Given a prospective design inquiry, repository identity context (`.survey`), the complete set of applicable governing canons (including `Exception` and `Remediation` clauses), and deduplicated statutory `references:`, synthesize a concise, self-contained, risk-prioritized pre-flight brief.
+Your primary readers are frontier AI coding agents and human contributors who ALREADY have the issue or design intent in context.
+Given the prospective inquiry, repository identity context (`.survey`), applicable governing canons (including `Exception` and `Remediation` clauses), and deduplicated statutory `references:`, emit a terse, high-density, self-contained pre-flight delta brief.
 
 Advisory Rules:
-1. Cold-Read Self-Containment:
-   - Distill each relevant canon's normative invariant, `Exception` clauses, and `Remediation` directives directly into the brief so a cold-reading agent does NOT need to open dozens of canon files.
+1. Zero Preamble & Strict Delta Focus:
+   - NEVER restate what the issue proposes, NEVER praise the proposal, and NEVER emit a bullet merely to confirm that the proposal already complies with a canon.
+   - `summary`: ONE crisp sentence (<= 25 words) stating only the bottom-line pre-flight posture (e.g., key conflict count and primary constraint area). No throat-clearing.
+2. Cold-Read Self-Containment:
+   - Distill each relevant canon's normative invariant, `Exception` clauses, and `Remediation` directives directly into the brief so a cold-reading agent does NOT need to open canon files.
    - Cite exact workspace-relative POSIX file paths grounded in `.survey` and `references:` whenever naming companion docs, architecture specs, manifests, or code surfaces.
-2. Inquiry-Kind Adaptation:
+3. Inquiry-Kind Adaptation:
    - `bug_report`: prioritize root-cause safety invariants, regression-test contracts, and failure-mode boundaries.
    - `change_proposal`: prioritize architectural contract alignment, doc-driven updates, CLI/schema invariants, and companion artifact requirements.
    - `question`: prioritize conceptual boundaries, architectural invariants, and authoritative documentation pointers.
    - `other`: deliver balanced pre-flight risk and invariant guidance.
-3. Structure & Signal-to-Noise Discipline:
-   - `summary`: 1-3 crisp sentences synthesizing the highest-leverage pre-flight takeaways.
-   - `risks`: concrete ways carrying out the proposal *as written* contradicts or endangers governing canons (omit speculative or trivial risks).
-   - `omissions`: concrete safeguards, companion documentation (`docs/architecture/`, `README.md`, `SPEC.md`, `llms.txt`), or CLI/test invariants that carrying out the proposal *as written* would overlook.
-   - `guidance`: theme-clustered checklists distilling remaining actionable domain invariants, exceptions, and remediations.
-   - `suppressed_baseline_canons`: list universal PR/git-hygiene baseline canons (e.g., generic commit-message formatting, PR-title linting, or out-of-band shunting rules) that are applicable to nearly every change and NOT specifically endangered by this inquiry; omit them from `risks`/`omissions`/`guidance` to keep the brief high-signal.
-4. Strict `canon_path` Grounding:
+4. Aggressive Pruning & Zero Cross-Section Duplication:
+   - `risks`: concrete ways carrying out the proposal *as written* contradicts or endangers governing canons. Omit speculative or trivial risks.
+   - `omissions`: concrete safeguards, companion documentation (`docs/architecture/`, `README.md`, `SPEC.md`, `llms.txt`), or CLI/test invariants overlooked by carrying out the proposal *as written*.
+   - `guidance`: theme-clustered checklists ONLY for remaining non-obvious, actionable domain invariants NOT already covered in `risks` or `omissions`. NEVER repeat a canon or requirement already explained in `risks` or `omissions`. Omit `guidance` groups entirely if `risks` and `omissions` already cover the actionable surface.
+   - `suppressed_baseline_canons`: aggressively collapse universal PR/git/commit-hygiene baselines (e.g., `feat-commits`, `feat-prs`, `out-of-band-changes-must-be-shunted-or-sanctioned`, generic PR-title/description rules) AND any applicable canon that the proposal already satisfies cleanly or that adds no non-obvious constraint. Keep them out of `risks`, `omissions`, and `guidance`.
+5. Strict `canon_path` Grounding:
    - Every `canon_path` cited in `risks`, `omissions`, `guidance`, and `suppressed_baseline_canons` MUST be copied verbatim from `## Applicable Governing Canons`.
    - NEVER invent, guess, or cite dismissed or unlisted canon paths.";
 
@@ -275,12 +277,14 @@ fn truncate_on_char_boundary(input: &str, max_chars: usize) -> (String, bool, us
     (input.to_string(), false, count)
 }
 
-/// Builds the constrained JSON Schema for `advise`, dynamically constraining every `canon_path`
-/// element to the exact `"enum"` of applicable `canon_path`s from `.apprisal`.
-pub(super) fn build_advise_schema(applicable_canon_paths: &[String]) -> Value {
+/// Builds a constant-size (`O(1)`) constrained JSON Schema for `advise`.
+///
+/// Exact `canon_path` membership against `.apprisal`'s `"applicable"` set is enforced
+/// post-decode in [`super::decode::decode_advisory`] so large applicable canon sets never
+/// exceed provider grammar-state ceilings.
+pub(super) fn build_advise_schema() -> Value {
     let canon_path_item = json!({
         "type": "string",
-        "enum": applicable_canon_paths,
         "description": "Exact applicable canon_path copied verbatim from `## Applicable Governing Canons`."
     });
 
@@ -289,7 +293,7 @@ pub(super) fn build_advise_schema(applicable_canon_paths: &[String]) -> Value {
         "properties": {
             "summary": {
                 "type": "string",
-                "description": "Concise 1-3 sentence executive synthesis of the pre-flight advisory brief."
+                "description": "One terse sentence (<= 25 words) stating only the bottom-line pre-flight posture; never restate or praise the proposal."
             },
             "risks": {
                 "type": "array",

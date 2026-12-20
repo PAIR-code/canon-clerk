@@ -153,8 +153,7 @@ pub fn execute_advise(
         return Ok(caseload.with_advisory(CaseloadAdvisory::empty(inquiry_kind, survey_files)));
     }
 
-    let applicable_paths: Vec<String> = applicable.iter().map(|(p, _)| (*p).clone()).collect();
-    let applicable_set: BTreeSet<String> = applicable_paths.iter().cloned().collect();
+    let applicable_set: BTreeSet<String> = applicable.iter().map(|(p, _)| (*p).clone()).collect();
 
     let bundle = build_advise_prompt(
         intent,
@@ -177,7 +176,7 @@ pub fn execute_advise(
         model_specifier: options.model.clone(),
         system_instruction: ADVISE_SYSTEM_INSTRUCTION.to_string(),
         user_prompt: bundle.user_prompt,
-        response_schema: build_advise_schema(&applicable_paths),
+        response_schema: build_advise_schema(),
         thinking_level,
         reasoning_budget,
         timeout: options.timeout,

@@ -113,7 +113,7 @@ flowchart LR
 3. **Single-Turn Constrained Structured Synthesis (`Generator` Required):**
    - Dispatches a single isolated generation turn over the shared pooled provider transport ([`../transport.md`](../transport.md)) at `temperature: 0.0` using the stage's projected model specifier (resolved from `caseload.config.nodes.advise` at the composition boundary), forwarding explicit `thinking_level`/`reasoning_budget` overrides or defaulting to qualitative thinking level `"low"` (`includeThoughts: true`), matching `audit`.
    - Emits `StageStart`, `ProviderRetry` (when applicable), `ModelCall`, `Thought`, and `StageFinish` telemetry with `stage: "advise"`.
-   - Enforces a constrained JSON Schema whose `canon_path` item schemas dynamically constrain values to the exact `"enum"` of applicable `canon_path`s from `.apprisal`, paired with strict post-decode validation rejecting any unknown or non-applicable `canon_path`.
+   - Enforces a constant-size (`O(1)`) constrained JSON Schema paired with strict post-decode validation rejecting any unknown or non-applicable `canon_path` (so large applicable canon sets never exceed provider grammar-state limits).
    - Instructs the generator to surface concrete risks and latent omissions first, group remaining guidance by domain theme, and collapse universal PR-hygiene baselines into `suppressed_baseline_canons` unless the inquiry actively endangers them.
 
 ---
