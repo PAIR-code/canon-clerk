@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Pipeline Funnel Provenance receipt helpers for `survey` and `screen` stages.
+//! Pipeline Funnel Provenance receipt helpers for `survey`, `screen`, and `advise` stages.
 
-use crate::caseload::{CaseloadScreening, CaseloadSurvey, ScreeningOutcome};
+use crate::caseload::{CaseloadAdvisory, CaseloadScreening, CaseloadSurvey, ScreeningOutcome};
 use crate::cli::provenance::{StageDisposition, fast_forward_suffix, format_thousands, glyph_for};
 use std::io::Write;
 
@@ -108,4 +108,56 @@ pub(crate) fn write_screen_provenance(
         scr.scores.good_faith,
         scr.scores.actionable
     )
+}
+
+/// Writes the `advise` provenance line for `canon-clerk advise` closures (`docs/architecture/nodes/advise.md` §5).
+pub(crate) fn write_advise_provenance(
+    advisory: Option<&CaseloadAdvisory>,
+    screening: Option<&CaseloadScreening>,
+    disp: StageDisposition,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
+    match disp {
+        StageDisposition::SkippedZeroCandidates => {
+            writeln!(
+                stdout,
+                "  ⊘ advise    : (fast-forward: zero candidate canons)"
+            )
+        }
+        StageDisposition::SkippedValidationFailed => {
+            writeln!(
+                stdout,
+                "  ⊘ advise    : (fast-forward: canon validation failed)"
+            )
+        }
+        StageDisposition::SkippedScreenNonEligible => {
+            let reason = screening.map_or("non_eligible", |s| s.outcome.as_str());
+            writeln!(stdout, "  ⊘ advise    : (fast-forward: screen {reason})")
+        }
+        StageDisposition::HaltedScreenAdversarial => {
+            writeln!(stdout, "  ⊘ advise    : (halted: adversarial inquiry)")
+        }
+        StageDisposition::SkippedEmptyApplicable => {
+            writeln!(
+                stdout,
+                "  ⊘ advise    : 0 applicable canons (fast-forward: empty advisory)"
+            )
+        }
+        _ => {
+            let glyph = glyph_for(disp);
+            let suffix = fast_forward_suffix(disp);
+            let Some(adv) = advisory else {
+                return writeln!(stdout, "  {glyph} advise    : (not populated){suffix}");
+            };
+            let risks = adv.risks.len();
+            let omissions = adv.omissions.len();
+            let groups = adv.guidance.len();
+            let cited = adv.provenance.cited_canons.len();
+            let applicable = adv.provenance.applicable_canons.len();
+            writeln!(
+                stdout,
+                "  {glyph} advise    : {risks} risk(s), {omissions} omission(s), {groups} guidance group(s) ({cited}/{applicable} canons cited){suffix}"
+            )
+        }
+    }
 }

@@ -29,7 +29,7 @@ use std::io::Write;
 
 /// Named-field stage thresholds across the Apprisal Track (`screen` and `apprise`).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct AppriseThresholds {
+pub(crate) struct AppriseThresholds {
     pub screen: f64,
     pub apprise: f64,
 }
@@ -167,7 +167,7 @@ fn render_stylish_output(
     Ok(())
 }
 
-fn write_apprise_provenance(
+pub(crate) fn write_apprise_provenance(
     apprisal: Option<&CaseloadApprisal>,
     screening: Option<&crate::caseload::CaseloadScreening>,
     disp: StageDisposition,

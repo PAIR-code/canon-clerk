@@ -15,6 +15,7 @@
 //! Canon Clerk: Automated review gate enforcing declarative engineering rule packs.
 
 pub mod admit;
+pub mod advise;
 pub mod apprise;
 pub mod audit;
 pub mod bench;
@@ -44,6 +45,7 @@ pub use admit::{
     AdmitError, AdmitOptions, DEFAULT_ADMIT_MAX_CONCURRENT_CALLS, DEFAULT_ADMIT_THRESHOLD,
     ENV_ADMIT_CONCURRENCY, ENV_ADMIT_THRESHOLD, execute_admit,
 };
+pub use advise::{AdviseError, AdviseOptions, execute_advise};
 pub use apprise::{
     AppriseError, AppriseOptions, DEFAULT_APPRISE_MAX_CONCURRENT_CALLS, DEFAULT_APPRISE_THRESHOLD,
     ENV_APPRISE_BATCH_SIZE, ENV_APPRISE_CONCURRENCY, ENV_APPRISE_THRESHOLD, execute_apprise,
@@ -76,12 +78,14 @@ pub use canon::{
     resolve_source_info, scope_pattern, to_kebab_case, tokenize_canon,
 };
 pub use caseload::{
-    ActiveExhibits, AdmissibilityStatus, AnnotationLevel, ApprisalStatus, CASELOAD_SCHEMA_VERSION,
-    CanonAdjudication, CanonApprisalAssessment, CanonDocketAssessment, CanonVettingAssessment,
-    Caseload, CaseloadApprisal, CaseloadClassification, CaseloadConfig, CaseloadDiscovery,
-    CaseloadDocket, CaseloadEvidence, CaseloadIntake, CaseloadProbe, CaseloadScreening,
-    CaseloadSurvey, CaseloadValidation, CaseloadVerdict, CaseloadVetting, CodeAnnotation,
-    ColorabilityStatus, ContentOmissionReason, ContestedSpan, DEFAULT_AUDIT_THINKING_LEVEL,
+    ActiveExhibits, AdmissibilityStatus, AdvisoryGuidanceGroup, AdvisoryGuidanceItem,
+    AdvisoryOmission, AdvisoryProvenance, AdvisoryRisk, AnnotationLevel, ApprisalStatus,
+    CASELOAD_SCHEMA_VERSION, CanonAdjudication, CanonApprisalAssessment, CanonDocketAssessment,
+    CanonVettingAssessment, Caseload, CaseloadAdvisory, CaseloadApprisal, CaseloadClassification,
+    CaseloadConfig, CaseloadDiscovery, CaseloadDocket, CaseloadEvidence, CaseloadIntake,
+    CaseloadProbe, CaseloadScreening, CaseloadSurvey, CaseloadValidation, CaseloadVerdict,
+    CaseloadVetting, CodeAnnotation, ColorabilityStatus, ContentOmissionReason, ContestedSpan,
+    DEFAULT_ADVISE_THINKING_LEVEL, DEFAULT_AUDIT_THINKING_LEVEL,
     DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
     DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER,
     DEFAULT_SURVEY_MAX_FILE_CHARS, DEFAULT_SURVEY_MAX_TOTAL_CHARS,
@@ -100,19 +104,21 @@ pub use classify::{
     execute_classify_with_catalog,
 };
 pub use cli::{
-    AdmitArgs, AdmitFormat, AdmitNodeModelArgs, AllNodeModelArgs, AppriseArgs, AppriseFormat,
-    AppriseNodeModelArgs, AuditArgs, AuditFormat, AuditNodeModelArgs, CanonSelectionArgs,
-    CaseloadIoArgs, Cli, CliError, Commands, ConfigureArgs, ConfigureFormat, DiffContextArgs,
-    DiscoverArgs, DiscoverFormat, DocketArgs, DocketFormat, DocketNodeModelArgs, ENV_LOG_FILE,
-    ENV_VERBOSE, FilingSourceArgs, GithubCheckArgs, IntakeArgs, OnMissingCredentials, ProbeArgs,
-    ProbeFormat, ProviderConfigArgs, ProviderTransportArgs, RejectedUnqualifiedTuningArgs,
-    ResolvedFilingSource, ScreenArgs, ScreenFormat, ScreenNodeModelArgs, StageDisposition,
-    StderrProgressSink, StderrTelemetryOptions, SurveyArgs, SurveyFormat, SurveyPolicyArgs,
-    UnqualifiedTuningHints, ValidateArgs, ValidateFormat, VetArgs, VetFormat, VetNodeModelArgs,
-    WorkspaceStateArg, build_cli_telemetry_sink, init_logging, map_survey_error,
-    open_jsonl_log_sink, resolve_log_file_path, resolve_verbose_flag, run, run_admit,
-    run_admit_live_with_telemetry, run_admit_with_snapshot_and_provider, run_admit_with_telemetry,
-    run_apprise, run_apprise_live_with_telemetry, run_apprise_with_snapshot_and_provider,
+    AdmitArgs, AdmitFormat, AdmitNodeModelArgs, AdviseArgs, AdviseFormat, AdviseNodeModelArgs,
+    AllNodeModelArgs, AppriseArgs, AppriseFormat, AppriseNodeModelArgs, AuditArgs, AuditFormat,
+    AuditNodeModelArgs, CanonSelectionArgs, CaseloadIoArgs, Cli, CliError, Commands, ConfigureArgs,
+    ConfigureFormat, DiffContextArgs, DiscoverArgs, DiscoverFormat, DocketArgs, DocketFormat,
+    DocketNodeModelArgs, ENV_LOG_FILE, ENV_VERBOSE, FilingSourceArgs, GithubCheckArgs, IntakeArgs,
+    OnMissingCredentials, ProbeArgs, ProbeFormat, ProviderConfigArgs, ProviderTransportArgs,
+    RejectedUnqualifiedTuningArgs, ResolvedFilingSource, ScreenArgs, ScreenFormat,
+    ScreenNodeModelArgs, StageDisposition, StderrProgressSink, StderrTelemetryOptions, SurveyArgs,
+    SurveyFormat, SurveyPolicyArgs, UnqualifiedTuningHints, ValidateArgs, ValidateFormat, VetArgs,
+    VetFormat, VetNodeModelArgs, WorkspaceStateArg, build_cli_telemetry_sink, init_logging,
+    map_survey_error, open_jsonl_log_sink, resolve_log_file_path, resolve_verbose_flag, run,
+    run_admit, run_admit_live_with_telemetry, run_admit_with_snapshot_and_provider,
+    run_admit_with_telemetry, run_advise, run_advise_live_with_telemetry,
+    run_advise_with_snapshot_and_provider, run_advise_with_telemetry, run_apprise,
+    run_apprise_live_with_telemetry, run_apprise_with_snapshot_and_provider,
     run_apprise_with_telemetry, run_audit, run_audit_live_with_telemetry,
     run_audit_with_snapshot_and_provider, run_audit_with_telemetry, run_configure,
     run_configure_with_env, run_configure_with_telemetry, run_discover, run_discover_in_workspace,
@@ -127,12 +133,12 @@ pub use cli::{
 };
 pub use configure::{
     AuthPolicy, ConfigureError, ConfigureOptions, ConfigureScope, DEFAULT_LOCAL_BASE_URL,
-    ENV_ADMIT_MODEL, ENV_APPRISE_MODEL, ENV_AUDIT_MODEL, ENV_DOCKET_MODEL, ENV_GEMINI_API_KEY,
-    ENV_GEMINI_BASE_URL, ENV_LOCAL_API_KEY, ENV_LOCAL_BASE_URL, ENV_PROVIDER, ENV_REASONING_BUDGET,
-    ENV_SCREEN_MODEL, ENV_THINKING_LEVEL, ENV_TYPESAFE_API_KEY, ENV_TYPESAFE_BASE_URL,
-    ENV_VET_MODEL, ModelCapability, PROVIDER_CAPABILITIES, ProtocolDriver, ProviderAuth,
-    ProviderCapability, ProviderConnection, ProviderProfile, ProviderRegistry, StoredConfig,
-    StoredDefaultsConfig, StoredNodeConfig, StoredProviderConfig, execute_configure,
+    ENV_ADMIT_MODEL, ENV_ADVISE_MODEL, ENV_APPRISE_MODEL, ENV_AUDIT_MODEL, ENV_DOCKET_MODEL,
+    ENV_GEMINI_API_KEY, ENV_GEMINI_BASE_URL, ENV_LOCAL_API_KEY, ENV_LOCAL_BASE_URL, ENV_PROVIDER,
+    ENV_REASONING_BUDGET, ENV_SCREEN_MODEL, ENV_THINKING_LEVEL, ENV_TYPESAFE_API_KEY,
+    ENV_TYPESAFE_BASE_URL, ENV_VET_MODEL, ModelCapability, PROVIDER_CAPABILITIES, ProtocolDriver,
+    ProviderAuth, ProviderCapability, ProviderConnection, ProviderProfile, ProviderRegistry,
+    StoredConfig, StoredDefaultsConfig, StoredNodeConfig, StoredProviderConfig, execute_configure,
     is_discriminative_model, load_host_config_file, model_capability, normalize_model_specifier,
     parse_thinking_level, provider_capability, resolve_default_config_path, resolve_gemini_api_key,
     resolve_provider_connections,

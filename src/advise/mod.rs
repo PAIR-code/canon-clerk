@@ -1,0 +1,464 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Core domain execution engine for the `advise` Caseload DAG stage (`docs/architecture/nodes/advise.md`).
+
+mod decode;
+mod prompt;
+
+use crate::caseload::{
+    ApprisalStatus, CanonApprisalAssessment, Caseload, CaseloadAdvisory,
+    DEFAULT_ADVISE_THINKING_LEVEL, DEFAULT_GOOGLE_GENERATOR_MODEL, ThinkingLevel,
+};
+use crate::discover::WorkspaceSnapshot;
+use crate::provider::{
+    DEFAULT_GENERATION_TIMEOUT, GenerationRequest, ProviderError, StructuredModelProvider,
+};
+use decode::decode_advisory;
+use prompt::{ADVISE_SYSTEM_INSTRUCTION, build_advise_prompt, build_advise_schema};
+use std::collections::BTreeSet;
+use std::fmt;
+use std::time::Duration;
+
+/// Composition-projected runtime parameters for [`execute_advise`] (`docs/architecture/nodes/advise.md` §4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdviseOptions {
+    /// Canonical `<provider>:<model>` `Generator` specifier projected from `caseload.config.nodes.advise`.
+    pub model: String,
+    /// Optional qualitative extended-thinking effort tier (defaults to `"low"` when unset alongside `reasoning_budget`).
+    pub thinking_level: Option<ThinkingLevel>,
+    /// Optional explicit reasoning token budget (mutually exclusive with `thinking_level`). When `None`, no explicit token budget override is sent and reasoning defers to `thinking_level` (defaulting to `"low"` when both are omitted).
+    pub reasoning_budget: Option<u32>,
+    /// Wire-only per-attempt timeout ceiling.
+    pub timeout: Duration,
+}
+
+impl Default for AdviseOptions {
+    fn default() -> Self {
+        Self {
+            model: DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
+            thinking_level: Some(DEFAULT_ADVISE_THINKING_LEVEL),
+            reasoning_budget: None,
+            timeout: DEFAULT_GENERATION_TIMEOUT,
+        }
+    }
+}
+
+/// Domain errors produced during `advise` execution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AdviseError {
+    /// Upstream `.intake` namespace is missing on the incoming `Caseload`.
+    MissingIntake,
+    /// Prospective design intent (`.intake.intent`) is missing or blank.
+    MissingIntent,
+    /// Upstream `.apprisal` namespace is missing on the incoming `Caseload`.
+    MissingApprisal,
+    /// Upstream candidate canon static validation failed (`.validation.has_errors == true`).
+    ValidationFailed,
+    /// Generative provider transport, authentication, or structured-decoding failure.
+    Provider(ProviderError),
+}
+
+impl fmt::Display for AdviseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingIntake => write!(
+                f,
+                "Cannot execute `advise` without an upstream `.intake` record.\n  \
+                 Hint: Run `canon-clerk advise --intent <TEXT>` or supply `--caseload <PATH|->` with `.intake` populated."
+            ),
+            Self::MissingIntent => write!(
+                f,
+                "Prospective advisory synthesis requires a non-empty design intent (`--intent <TEXT>`).\n  \
+                 Hint: Pass `--intent <TEXT>` or `--github-issue [<NUMBER>]`, or supply `--caseload <PATH|->` with `.intake.intent` populated."
+            ),
+            Self::MissingApprisal => write!(
+                f,
+                "Cannot execute `advise` without an upstream `.apprisal` record.\n  \
+                 Hint: Run `canon-clerk advise --intent <TEXT>` directly or supply `--caseload <PATH|->` produced by `canon-clerk apprise --json`."
+            ),
+            Self::ValidationFailed => write!(
+                f,
+                "Cannot execute `advise` because candidate canon validation failed (`.validation.has_errors` is `true`).\n  \
+                 Hint: Fix the reported canon syntax/schema errors via `canon-clerk validate` before re-running `advise`."
+            ),
+            Self::Provider(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for AdviseError {}
+
+impl From<ProviderError> for AdviseError {
+    fn from(err: ProviderError) -> Self {
+        Self::Provider(err)
+    }
+}
+
+/// Executes the pure `advise` generative capstone stage and populates `.advisory` on `caseload`
+/// (`docs/architecture/nodes/advise.md` §3–§4).
+///
+/// # Errors
+///
+/// Returns [`AdviseError::MissingIntake`] when `.intake` is absent, [`AdviseError::MissingIntent`]
+/// when `.intake.intent` is missing or blank, [`AdviseError::ValidationFailed`] when
+/// `.validation.has_errors` is `true`, [`AdviseError::MissingApprisal`] when `.apprisal` is absent,
+/// or [`AdviseError::Provider`] when the structured generator fails or emits an unknown `canon_path`.
+pub fn execute_advise(
+    options: &AdviseOptions,
+    caseload: Caseload,
+    workspace: &WorkspaceSnapshot,
+    provider: &dyn StructuredModelProvider,
+) -> Result<Caseload, AdviseError> {
+    let intake = caseload.intake.as_ref().ok_or(AdviseError::MissingIntake)?;
+    let intent = intake
+        .intent
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or(AdviseError::MissingIntent)?;
+    if caseload.validation.as_ref().is_some_and(|v| v.has_errors) {
+        return Err(AdviseError::ValidationFailed);
+    }
+    let apprisal = caseload
+        .apprisal
+        .as_ref()
+        .ok_or(AdviseError::MissingApprisal)?;
+
+    let inquiry_kind = caseload.screening.as_ref().map(|s| s.kind);
+    let survey_files: Vec<String> = caseload
+        .survey
+        .as_ref()
+        .map(|s| s.files.keys().cloned().collect())
+        .unwrap_or_default();
+
+    let applicable: Vec<(&String, &CanonApprisalAssessment)> = apprisal
+        .assessments
+        .iter()
+        .filter(|(_, assessment)| assessment.apprisal_status == ApprisalStatus::Applicable)
+        .collect();
+
+    if applicable.is_empty() {
+        return Ok(caseload.with_advisory(CaseloadAdvisory::empty(inquiry_kind, survey_files)));
+    }
+
+    let applicable_set: BTreeSet<String> = applicable.iter().map(|(p, _)| (*p).clone()).collect();
+
+    let bundle = build_advise_prompt(
+        intent,
+        intake,
+        caseload.discovery.as_ref(),
+        caseload.survey.as_ref(),
+        inquiry_kind,
+        &applicable,
+        workspace,
+    );
+
+    let (thinking_level, reasoning_budget) =
+        match (options.thinking_level, options.reasoning_budget) {
+            (Some(level), _) => (Some(level), None),
+            (None, Some(budget)) => (None, Some(budget)),
+            (None, None) => (Some(DEFAULT_ADVISE_THINKING_LEVEL), None),
+        };
+
+    let request = GenerationRequest {
+        model_specifier: options.model.clone(),
+        system_instruction: ADVISE_SYSTEM_INSTRUCTION.to_string(),
+        user_prompt: bundle.user_prompt,
+        response_schema: build_advise_schema(),
+        thinking_level,
+        reasoning_budget,
+        timeout: options.timeout,
+        call_label: Some("advise".to_string()),
+    };
+
+    let response = provider.generate_structured(&request)?;
+
+    let advisory = decode_advisory(
+        &response.payload,
+        &applicable_set,
+        inquiry_kind,
+        survey_files,
+        bundle.grounded_references,
+        bundle.omitted_references,
+        &options.model,
+    )?;
+
+    Ok(caseload.with_advisory(advisory))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::canon::ParseCanonOptions;
+    use crate::caseload::{
+        CaseloadApprisal, CaseloadIntake, CaseloadScreening, CaseloadSurvey, InquiryKind,
+        ScreeningOutcome, ScreeningScores, SurveyFile,
+    };
+    use crate::provider::{DecisionRequest, DecisionResponse, GenerationResponse, TokenUsage};
+    use serde_json::json;
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+
+    struct RecordingGenerator {
+        requests: Mutex<Vec<GenerationRequest>>,
+        response: Result<serde_json::Value, ProviderError>,
+    }
+
+    impl RecordingGenerator {
+        fn succeeding(payload: serde_json::Value) -> Self {
+            Self {
+                requests: Mutex::new(Vec::new()),
+                response: Ok(payload),
+            }
+        }
+
+        fn captured(&self) -> Vec<GenerationRequest> {
+            self.requests.lock().expect("lock requests").clone()
+        }
+    }
+
+    impl StructuredModelProvider for RecordingGenerator {
+        fn generate_structured(
+            &self,
+            request: &GenerationRequest,
+        ) -> Result<GenerationResponse, ProviderError> {
+            self.requests
+                .lock()
+                .expect("lock requests")
+                .push(request.clone());
+            match &self.response {
+                Ok(payload) => Ok(GenerationResponse {
+                    payload: payload.clone(),
+                    resolved_model: "gemini-4-carbon".to_string(),
+                    latency: Duration::from_millis(120),
+                    usage: TokenUsage {
+                        prompt_tokens: 500,
+                        completion_tokens: 180,
+                        reasoning_tokens: 40,
+                        total_tokens: 720,
+                    },
+                    thoughts: vec!["Synthesizing pre-flight brief.".to_string()],
+                }),
+                Err(err) => Err(err.clone()),
+            }
+        }
+
+        fn evaluate_decisions(
+            &self,
+            _request: &DecisionRequest,
+        ) -> Result<DecisionResponse, ProviderError> {
+            panic!("advise must not invoke evaluate_decisions")
+        }
+    }
+
+    fn base_caseload(applicable_paths: &[&str]) -> Caseload {
+        let mut assessments = BTreeMap::new();
+        for path in applicable_paths {
+            assessments.insert(
+                (*path).to_string(),
+                CanonApprisalAssessment {
+                    apprisal_summary: "Applicable to planned work.".to_string(),
+                    apprisal_score: 0.92,
+                    apprisal_status: ApprisalStatus::Applicable,
+                },
+            );
+        }
+        assessments.insert(
+            ".canons/dismissed.canon.md".to_string(),
+            CanonApprisalAssessment {
+                apprisal_summary: "Unrelated.".to_string(),
+                apprisal_score: 0.08,
+                apprisal_status: ApprisalStatus::Dismissed,
+            },
+        );
+        let mut survey_files = BTreeMap::new();
+        survey_files.insert(
+            "Cargo.toml".to_string(),
+            SurveyFile {
+                content: "[package]\nname = \"canon-clerk\"\nversion = \"0.9.0\"\n".to_string(),
+                chars: 46,
+                original_chars: 46,
+                truncated: false,
+            },
+        );
+        Caseload::new()
+            .with_intake(CaseloadIntake {
+                intent: Some("Add a new --format markdown flag to advise".to_string()),
+                ..CaseloadIntake::default()
+            })
+            .with_survey(CaseloadSurvey {
+                policy_files: Vec::new(),
+                max_file_chars: 4096,
+                max_total_chars: 16384,
+                total_chars: 46,
+                files: survey_files,
+                omitted: BTreeMap::new(),
+            })
+            .with_screening(CaseloadScreening {
+                outcome: ScreeningOutcome::Eligible,
+                kind: InquiryKind::ChangeProposal,
+                survey_grounded: true,
+                threshold: Some(0.5),
+                scores: ScreeningScores {
+                    good_faith: 0.98,
+                    in_scope: Some(0.95),
+                    actionable: 0.92,
+                    bug_report: 0.05,
+                    change_proposal: 0.94,
+                    question: 0.06,
+                },
+            })
+            .with_apprisal(CaseloadApprisal {
+                threshold: Some(0.5),
+                assessments,
+            })
+    }
+
+    mod short_circuits_and_grounding {
+        use super::*;
+
+        #[test]
+        fn test_empty_applicable_short_circuits_with_zero_generator_calls() {
+            let caseload = base_caseload(&[]);
+            let provider = RecordingGenerator::succeeding(json!({}));
+            let out = execute_advise(
+                &AdviseOptions::default(),
+                caseload,
+                &WorkspaceSnapshot::new(),
+                &provider,
+            )
+            .expect("empty applicable must succeed");
+
+            assert!(provider.captured().is_empty());
+            let adv = out.advisory.expect(".advisory attached");
+            assert!(adv.is_empty_applicable());
+            assert_eq!(adv.inquiry_kind, Some(InquiryKind::ChangeProposal));
+            assert_eq!(adv.provenance.survey_files, vec!["Cargo.toml".to_string()]);
+        }
+
+        #[test]
+        fn test_injects_survey_statutes_and_deduplicated_references_without_duplicating_survey() {
+            let canon_a = "---\nreferences:\n  - \"Cargo.toml\"\n  - \"SPEC.md\"\n---\nPre-v1 refactors MUST omit backwards-compatibility shims.\n\nException: Explicit deprecation window approved.\n\nRemediation: Delete legacy shims directly.\n";
+            let canon_b =
+                "---\nreferences:\n  - \"SPEC.md\"\n---\nCLI flags MUST use kebab-case.\n";
+            let workspace = WorkspaceSnapshot::new()
+                .with_file_content("Cargo.toml", "[package]\nversion = \"0.9.0\"\n")
+                .with_file_content("SPEC.md", "# Canon Clerk Spec\nAuthoritative spec text.\n")
+                .with_canon_markdown(
+                    canon_a,
+                    &ParseCanonOptions::with_source_ref(".canons/pre-v1.canon.md"),
+                )
+                .with_canon_markdown(
+                    canon_b,
+                    &ParseCanonOptions::with_source_ref(".canons/cli-kebab.canon.md"),
+                );
+
+            let caseload =
+                base_caseload(&[".canons/pre-v1.canon.md", ".canons/cli-kebab.canon.md"]);
+            let provider = RecordingGenerator::succeeding(json!({
+                "summary": "Pre-flight advisory for adding --format markdown.",
+                "risks": [{
+                    "title": "Avoid legacy format aliases",
+                    "detail": "Since Cargo.toml is 0.9.0, omit backwards-compatibility shims.",
+                    "canon_paths": [".canons/pre-v1.canon.md"]
+                }],
+                "omissions": [{
+                    "title": "Update architecture spec",
+                    "detail": "Document --format markdown in docs/architecture/nodes/advise.md.",
+                    "artifact_paths": ["docs/architecture/nodes/advise.md"],
+                    "canon_paths": [".canons/cli-kebab.canon.md"]
+                }],
+                "guidance": [{
+                    "theme": "CLI Conventions",
+                    "directives": [{
+                        "guidance": "Use kebab-case for all new flags.",
+                        "canon_paths": [".canons/cli-kebab.canon.md"]
+                    }]
+                }],
+                "suppressed_baseline_canons": []
+            }));
+
+            let out = execute_advise(&AdviseOptions::default(), caseload, &workspace, &provider)
+                .expect("advise should succeed");
+
+            let reqs = provider.captured();
+            assert_eq!(reqs.len(), 1);
+            assert_eq!(reqs[0].thinking_level, Some(ThinkingLevel::Low));
+            assert!(reqs[0].user_prompt.contains("version = \"0.9.0\""));
+            assert!(reqs[0].user_prompt.contains("Authoritative spec text."));
+            assert!(
+                reqs[0]
+                    .user_prompt
+                    .contains("Delete legacy shims directly.")
+            );
+            assert!(
+                reqs[0]
+                    .user_prompt
+                    .contains("Explicit deprecation window approved.")
+            );
+            // SPEC.md should appear once in grounded references; Cargo.toml was already in .survey.
+            assert_eq!(
+                reqs[0]
+                    .user_prompt
+                    .matches("### Reference: `SPEC.md`")
+                    .count(),
+                1
+            );
+            assert!(!reqs[0].user_prompt.contains("### Reference: `Cargo.toml`"));
+
+            let adv = out.advisory.expect(".advisory populated");
+            assert_eq!(
+                adv.provenance.grounded_references,
+                vec!["SPEC.md".to_string()]
+            );
+            assert_eq!(
+                adv.provenance.cited_canons,
+                vec![
+                    ".canons/cli-kebab.canon.md".to_string(),
+                    ".canons/pre-v1.canon.md".to_string()
+                ]
+            );
+        }
+    }
+
+    mod schema_validation {
+        use super::*;
+
+        #[test]
+        fn test_rejects_unknown_or_dismissed_canon_path_in_response() {
+            let workspace = WorkspaceSnapshot::new().with_canon_markdown(
+                "---\ntags: [cli]\n---\nCLI flags MUST use kebab-case.\n",
+                &ParseCanonOptions::with_source_ref(".canons/cli-kebab.canon.md"),
+            );
+            let caseload = base_caseload(&[".canons/cli-kebab.canon.md"]);
+            let provider = RecordingGenerator::succeeding(json!({
+                "summary": "Brief.",
+                "risks": [{
+                    "title": "Hallucinated citation",
+                    "detail": "Cites a dismissed canon.",
+                    "canon_paths": [".canons/dismissed.canon.md"]
+                }],
+                "omissions": [],
+                "guidance": [],
+                "suppressed_baseline_canons": []
+            }));
+
+            let err = execute_advise(&AdviseOptions::default(), caseload, &workspace, &provider)
+                .expect_err("must reject dismissed/unknown canon_path");
+            assert!(matches!(err, AdviseError::Provider(_)));
+            assert!(err.to_string().contains(".canons/dismissed.canon.md"));
+        }
+    }
+}

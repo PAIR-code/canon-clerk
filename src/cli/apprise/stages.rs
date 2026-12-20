@@ -59,7 +59,7 @@ pub(super) enum AppriseJitOutcome {
     },
 }
 
-pub(super) fn resolve_apprise_intake(
+pub(crate) fn resolve_apprise_intake(
     intake_opts: &IntakeOptions,
     incoming: Option<Caseload>,
     telemetry: &TelemetrySession<'_>,
@@ -122,7 +122,7 @@ fn execute_apprise_intake_body(
     Ok((updated, StageDisposition::Executed, cli_has_targets))
 }
 
-pub(super) fn resolve_apprise_discover(
+pub(crate) fn resolve_apprise_discover(
     canons: &CanonSelectionArgs,
     inline_canons: &BTreeMap<String, String>,
     mut caseload: Caseload,

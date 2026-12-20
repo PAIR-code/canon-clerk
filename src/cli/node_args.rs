@@ -19,7 +19,7 @@ use crate::cli::CliError;
 use clap::Args;
 use std::collections::BTreeMap;
 
-/// Full 7-node `--<node>-model` argument group for `configure`, `probe`, and `consistency_bench`.
+/// Full 8-node `--<node>-model` argument group for `configure`, `probe`, and `consistency_bench`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct AllNodeModelArgs {
     /// Canonical `<provider>:<model>` override for `screen` (when omitted, falls back to `CANON_CLERK_SCREEN_MODEL`, `nodes.screen.model`, then the active provider's default discriminator).
@@ -39,6 +39,15 @@ pub struct AllNodeModelArgs {
         help = "Canonical <provider>:<model> override for apprise (fallback env: CANON_CLERK_APPRISE_MODEL)"
     )]
     pub apprise_model: Option<String>,
+
+    /// Canonical `<provider>:<model>` override for `advise` (when omitted, falls back to `CANON_CLERK_ADVISE_MODEL`, `nodes.advise.model`, then the active provider's default generator).
+    #[arg(
+        long = "advise-model",
+        value_name = "PROVIDER:MODEL",
+        help_heading = "Model & Reasoning Options",
+        help = "Canonical <provider>:<model> override for advise (fallback env: CANON_CLERK_ADVISE_MODEL)"
+    )]
+    pub advise_model: Option<String>,
 
     /// Canonical `<provider>:<model>` override for `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
     #[arg(
@@ -92,6 +101,7 @@ impl AllNodeModelArgs {
         let mut map = BTreeMap::new();
         insert_opt(&mut map, HeuristicNode::Screen, &self.screen_model);
         insert_opt(&mut map, HeuristicNode::Apprise, &self.apprise_model);
+        insert_opt(&mut map, HeuristicNode::Advise, &self.advise_model);
         insert_opt(&mut map, HeuristicNode::Classify, &self.classify_model);
         insert_opt(&mut map, HeuristicNode::Docket, &self.docket_model);
         insert_opt(&mut map, HeuristicNode::Admit, &self.admit_model);
@@ -104,6 +114,7 @@ impl AllNodeModelArgs {
     pub fn has_overrides(&self) -> bool {
         self.screen_model.is_some()
             || self.apprise_model.is_some()
+            || self.advise_model.is_some()
             || self.classify_model.is_some()
             || self.docket_model.is_some()
             || self.admit_model.is_some()
@@ -112,7 +123,9 @@ impl AllNodeModelArgs {
     }
 }
 
-pub use crate::cli::apprisal_node_args::{AppriseNodeModelArgs, ScreenNodeModelArgs};
+pub use crate::cli::apprisal_node_args::{
+    AdviseNodeModelArgs, AppriseNodeModelArgs, ScreenNodeModelArgs,
+};
 
 /// Closure-scoped `--docket-model` argument group for `canon-clerk docket`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
@@ -140,6 +153,8 @@ pub struct DocketNodeModelArgs {
     pub(crate) rejected_screen_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
+    #[arg(long = "advise-model", hide = true, allow_hyphen_values = true)]
+    pub rejected_advise_model: Option<String>,
     #[arg(long = "admit-model", hide = true, allow_hyphen_values = true)]
     pub rejected_admit_model: Option<String>,
     #[arg(long = "vet-model", hide = true, allow_hyphen_values = true)]
@@ -158,6 +173,7 @@ impl DocketNodeModelArgs {
         for (flag, val) in [
             ("--screen-model", &self.rejected_screen_model),
             ("--apprise-model", &self.rejected_apprise_model),
+            ("--advise-model", &self.rejected_advise_model),
             ("--admit-model", &self.rejected_admit_model),
             ("--vet-model", &self.rejected_vet_model),
             ("--audit-model", &self.rejected_audit_model),
@@ -216,6 +232,8 @@ pub struct AdmitNodeModelArgs {
     pub(crate) rejected_screen_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
+    #[arg(long = "advise-model", hide = true, allow_hyphen_values = true)]
+    pub rejected_advise_model: Option<String>,
     #[arg(long = "vet-model", hide = true, allow_hyphen_values = true)]
     pub rejected_vet_model: Option<String>,
     #[arg(long = "audit-model", hide = true, allow_hyphen_values = true)]
@@ -232,6 +250,7 @@ impl AdmitNodeModelArgs {
         for (flag, val) in [
             ("--screen-model", &self.rejected_screen_model),
             ("--apprise-model", &self.rejected_apprise_model),
+            ("--advise-model", &self.rejected_advise_model),
             ("--vet-model", &self.rejected_vet_model),
             ("--audit-model", &self.rejected_audit_model),
         ] {
@@ -299,6 +318,8 @@ pub struct VetNodeModelArgs {
     pub(crate) rejected_screen_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
+    #[arg(long = "advise-model", hide = true, allow_hyphen_values = true)]
+    pub rejected_advise_model: Option<String>,
     #[arg(long = "audit-model", hide = true, allow_hyphen_values = true)]
     pub rejected_audit_model: Option<String>,
 }
@@ -313,6 +334,7 @@ impl VetNodeModelArgs {
         for (flag, val) in [
             ("--screen-model", &self.rejected_screen_model),
             ("--apprise-model", &self.rejected_apprise_model),
+            ("--advise-model", &self.rejected_advise_model),
             ("--audit-model", &self.rejected_audit_model),
         ] {
             reject_out_of_closure_model_flag(
@@ -392,6 +414,8 @@ pub struct AuditNodeModelArgs {
     pub(crate) rejected_screen_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_apprise_model: Option<String>,
+    #[arg(long = "advise-model", hide = true, allow_hyphen_values = true)]
+    pub rejected_advise_model: Option<String>,
 }
 
 impl AuditNodeModelArgs {
@@ -404,6 +428,7 @@ impl AuditNodeModelArgs {
         for (flag, val) in [
             ("--screen-model", &self.rejected_screen_model),
             ("--apprise-model", &self.rejected_apprise_model),
+            ("--advise-model", &self.rejected_advise_model),
         ] {
             reject_out_of_closure_model_flag(
                 flag,

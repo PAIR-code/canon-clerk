@@ -86,7 +86,7 @@ impl ProviderCapability {
                 Some(disc) => Some(disc),
                 None => self.default_generator,
             },
-            HeuristicNode::Audit => self.default_generator,
+            HeuristicNode::Advise | HeuristicNode::Audit => self.default_generator,
         }
     }
 }
@@ -180,7 +180,7 @@ impl ProviderProfile {
             | HeuristicNode::Docket
             | HeuristicNode::Admit
             | HeuristicNode::Vet => self.default_discriminator.as_deref(),
-            HeuristicNode::Audit => self.default_generator.as_deref(),
+            HeuristicNode::Advise | HeuristicNode::Audit => self.default_generator.as_deref(),
         }
     }
 }

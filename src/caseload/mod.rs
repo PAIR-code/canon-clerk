@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.probe`, `.screening`, `.apprisal`, `.classification`, `.docket`, `.evidence`, `.vetting`, `.verdict`).
+//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.probe`, `.screening`, `.apprisal`, `.advisory`, `.classification`, `.docket`, `.evidence`, `.vetting`, `.verdict`).
 
+mod advisory;
 mod apprisal;
 mod classification;
 mod config;
@@ -29,6 +30,10 @@ mod verdict;
 mod vetting;
 mod vetting_types;
 
+pub use advisory::{
+    AdvisoryGuidanceGroup, AdvisoryGuidanceItem, AdvisoryOmission, AdvisoryProvenance,
+    AdvisoryRisk, CaseloadAdvisory,
+};
 pub use apprisal::{
     ApprisalStatus, CanonApprisalAssessment, CaseloadApprisal, normalize_unit_score,
 };
@@ -36,10 +41,11 @@ pub use classification::{
     CaseloadClassification, DEFAULT_CLASSIFY_THRESHOLD, normalize_classification_score,
 };
 pub use config::{
-    CaseloadConfig, DEFAULT_AUDIT_THINKING_LEVEL, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-    DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_LOCAL_DISCRIMINATOR_MODEL,
-    DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL,
-    HeuristicNode, LOCAL_PROVIDER, ResolvedNodeConfig, TYPESAFE_PROVIDER, ThinkingLevel,
+    CaseloadConfig, DEFAULT_ADVISE_THINKING_LEVEL, DEFAULT_AUDIT_THINKING_LEVEL,
+    DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
+    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER,
+    DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, HeuristicNode, LOCAL_PROVIDER, ResolvedNodeConfig,
+    TYPESAFE_PROVIDER, ThinkingLevel,
 };
 pub use discovery::{ActiveExhibits, CaseloadDiscovery, DiscoveryMode};
 pub use docket::{
@@ -113,6 +119,9 @@ pub struct Caseload {
     /// Apprisal: Prospective statutory applicability assessments against design intent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub apprisal: Option<CaseloadApprisal>,
+    /// Advisory: Prospective generative advisory opinion synthesizing applicable canons and references.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub advisory: Option<CaseloadAdvisory>,
     /// Classification: Amortized semantic exhibit classification scores and resolved pipeline projection.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub classification: Option<CaseloadClassification>,
@@ -149,6 +158,7 @@ impl Caseload {
             probe: None,
             screening: None,
             apprisal: None,
+            advisory: None,
             classification: None,
             docket: None,
             evidence: None,
@@ -202,6 +212,12 @@ impl Caseload {
     /// Returns a new `Caseload` with the `.apprisal` namespace populated, preserving all other stage fields.
     pub fn with_apprisal(mut self, apprisal: CaseloadApprisal) -> Self {
         self.apprisal = Some(apprisal);
+        self
+    }
+
+    /// Returns a new `Caseload` with the `.advisory` namespace populated, preserving all other stage fields.
+    pub fn with_advisory(mut self, advisory: CaseloadAdvisory) -> Self {
+        self.advisory = Some(advisory);
         self
     }
 

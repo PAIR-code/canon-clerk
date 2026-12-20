@@ -15,8 +15,9 @@
 //! Domain error taxonomy and retired environment variable guards for `configure`.
 
 use super::{
-    ENV_AUDIT_MODEL, ENV_GEMINI_API_KEY, ENV_PROVIDER, ENV_REASONING_BUDGET, ENV_THINKING_LEVEL,
-    ENV_TYPESAFE_API_KEY, MissingCredentialSpec,
+    ConfigureScope, ENV_ADVISE_MODEL, ENV_AUDIT_MODEL, ENV_GEMINI_API_KEY, ENV_PROVIDER,
+    ENV_REASONING_BUDGET, ENV_THINKING_LEVEL, ENV_TYPESAFE_API_KEY, MissingCredentialSpec,
+    ModelCapability,
 };
 use crate::caseload::{
     DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
@@ -54,8 +55,12 @@ pub enum ConfigureError {
     },
     /// `audit` was invoked on a discriminator-only provider without an explicit `audit` model pin.
     UnprovisionedAuditModel { provider: String },
+    /// `advise` was invoked on a discriminator-only provider without an explicit `advise` model pin.
+    UnprovisionedAdviseModel { provider: String },
     /// Discriminative decision model (`<slug>:gemini-decision-*` or `systemone` `<slug>:<model>`) was configured on `audit`.
     DiscriminativeAuditUnsupported { specifier: String },
+    /// Discriminative decision model (`<slug>:gemini-decision-*` or `systemone` `<slug>:<model>`) was configured on `advise`.
+    DiscriminativeAdviseUnsupported { specifier: String },
     /// Generative model was configured on a discriminative screening/vetting node (`apprise`, `docket`, `admit`, `vet`).
     GenerativeScreeningUnsupported {
         node: HeuristicNode,
@@ -93,6 +98,55 @@ impl ConfigureError {
     pub fn missing_api_key_for_slug(slug: &str) -> Self {
         Self::MissingProviderApiKey {
             slug: slug.to_string(),
+        }
+    }
+
+    pub(super) fn check_unprovisioned_node(
+        node: HeuristicNode,
+        scope: &ConfigureScope,
+        provider_slug: &str,
+    ) -> Result<(), Self> {
+        match scope {
+            ConfigureScope::AllProvisioned => Ok(()),
+            ConfigureScope::Closure(required) if required.contains(&node) => match node {
+                HeuristicNode::Audit => Err(Self::UnprovisionedAuditModel {
+                    provider: provider_slug.to_string(),
+                }),
+                HeuristicNode::Advise => Err(Self::UnprovisionedAdviseModel {
+                    provider: provider_slug.to_string(),
+                }),
+                _ => Err(Self::UnprovisionedNodeModel {
+                    node,
+                    provider: provider_slug.to_string(),
+                }),
+            },
+            ConfigureScope::Closure(_) => Ok(()),
+        }
+    }
+
+    pub(super) fn check_node_capability(
+        node: HeuristicNode,
+        capability: ModelCapability,
+        model: &str,
+    ) -> Result<(), Self> {
+        match (node, capability) {
+            (HeuristicNode::Audit, ModelCapability::Discriminator) => {
+                Err(Self::DiscriminativeAuditUnsupported {
+                    specifier: model.to_string(),
+                })
+            }
+            (HeuristicNode::Advise, ModelCapability::Discriminator) => {
+                Err(Self::DiscriminativeAdviseUnsupported {
+                    specifier: model.to_string(),
+                })
+            }
+            (n, ModelCapability::Generator) if !n.requires_generator() => {
+                Err(Self::GenerativeScreeningUnsupported {
+                    node: n,
+                    specifier: model.to_string(),
+                })
+            }
+            _ => Ok(()),
         }
     }
 }
@@ -153,12 +207,27 @@ impl fmt::Display for ConfigureError {
                  in `~/.config/canon-clerk/config.json`) alongside `{ENV_GEMINI_API_KEY}`, or run `canon-clerk vet --provider {provider}` \
                  for discriminative compliance vetting."
             ),
+            Self::UnprovisionedAdviseModel { provider } => write!(
+                f,
+                "Provider `{provider}` does not define a default generative model for `advise` \
+                 (`advise` requires structured generative output to synthesize applicable canons into a pre-flight advisory brief).\n  \
+                 Hint: Pass `--advise-model {DEFAULT_GOOGLE_GENERATOR_MODEL}` (or set `{ENV_ADVISE_MODEL}` / `nodes.advise.model` \
+                 in `~/.config/canon-clerk/config.json`) alongside `{ENV_GEMINI_API_KEY}`, or run `canon-clerk apprise --provider {provider}` \
+                 for discriminative statutory notice."
+            ),
             Self::DiscriminativeAuditUnsupported { specifier } => write!(
                 f,
                 "Discriminative model `{specifier}` cannot be configured on `audit` \
                  (`audit` requires structured generative output for exception rulings, remediation guidance, and line annotations).\n  \
                  Hint: Configure `{specifier}` on screening/vetting nodes (`--docket-model`, `--admit-model`, `--vet-model`, or `--provider <slug>`) \
                  and keep a generative model such as `{DEFAULT_GOOGLE_GENERATOR_MODEL}` on `--audit-model`."
+            ),
+            Self::DiscriminativeAdviseUnsupported { specifier } => write!(
+                f,
+                "Discriminative model `{specifier}` cannot be configured on `advise` \
+                 (`advise` requires structured generative output to synthesize applicable canons into a pre-flight advisory brief).\n  \
+                 Hint: Configure `{specifier}` on discriminative Apprisal Track nodes (`--screen-model`, `--apprise-model`, or `--provider <slug>`) \
+                 and keep a generative model such as `{DEFAULT_GOOGLE_GENERATOR_MODEL}` on `--advise-model`."
             ),
             Self::GenerativeScreeningUnsupported { node, specifier } => write!(
                 f,

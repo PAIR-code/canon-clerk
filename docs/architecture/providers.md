@@ -26,7 +26,7 @@ Every model specifier across CLI flags, environment variables, `config.json` def
   - **`systemone` Protocol Profiles (`typesafe`, `local`, and custom `"protocol": "systemone"` profiles):** Classify `<slug>:<model>` strictly as `Discriminator` (`systemone` profiles do not provide `Generator` models and reject `defaultGenerator` with exit code `2`). Built-in `typesafe` validates `jev-*` model identifiers, whereas built-in `local` and custom `systemone` profiles accept any non-empty `[A-Za-z0-9._/-]+` `<model>` identifier (such as `local:kev-4b`, `local:kev-0.8b`, or `lan-gpu:clef-flash`, while rejecting generative `gemini-*` names).
 - **Stage Capability Requirements:**
   - **Screening & Vetting Nodes (`classify`, `screen`, `apprise`, `docket`, `admit`, `vet`):** Strictly require a `Discriminator` model. Configuring any `Generator` model on these nodes fails fast with exit code `2` and an actionable remediation hint pointing to supported discriminator providers (`google:gemini-decision-*`, `typesafe:jev-*`, or `local:*`).
-  - **Judicial Adjudication Node (`audit`):** Strictly requires a `Generator` model (to synthesize `Exception` rulings, `Remediation` prose, and 1-based `CodeAnnotation` spans). Configuring any `Discriminator` model on `audit` fails fast with exit code `2`.
+  - **Generative Capstone Nodes (`advise`, `audit`):** Strictly require a `Generator` model (`audit` to synthesize `Exception` rulings, `Remediation` prose, and 1-based `CodeAnnotation` spans; `advise` to synthesize grounded pre-flight advisory briefs). Configuring any `Discriminator` model on `advise` or `audit` fails fast with exit code `2`.
 
 ---
 
@@ -38,7 +38,7 @@ $$\texttt{--provider <slug>} \;\succ\; \texttt{CANON\_CLERK\_PROVIDER} \;\succ\;
 
 Unrecognized provider slugs (not matching a built-in profile or a configured `providers.<slug>` profile in `config.json`) fail fast with exit code `2` and an actionable remediation hint.
 
-| Profile Slug | Wire Protocol | Default `baseUrl` | Auth Policy | Default `Discriminator` (`apprise`..`vet`) | Default `Generator` (`audit`) |
+| Profile Slug | Wire Protocol | Default `baseUrl` | Auth Policy | Default `Discriminator` ([§2](#2-canonical-providermodel-grammar--protocol-bound-capabilities) screening & vetting nodes) | Default `Generator` ([§2](#2-canonical-providermodel-grammar--protocol-bound-capabilities) generative capstones) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `google` *(built-in default)* | `gemini` | `https://generativelanguage.googleapis.com/v1beta` | Required API key (`x-goog-api-key`) | `google:gemini-decision-2` | `google:gemini-4-carbon` |
 | `typesafe` *(built-in)* | `systemone` | `https://api.typesafe.ai/v1` | Required API key (`Bearer`) | `typesafe:jev-latest` | *(none)* |
@@ -49,7 +49,7 @@ Unrecognized provider slugs (not matching a built-in profile or a configured `pr
 ### Profile Declaration Invariants
 - **Built-In Profiles (`google`, `typesafe`, `local`):** Inherit their built-in wire protocol, default `baseUrl`, authentication policy (`RequiredApiKey` on `google`/`typesafe`; `OptionalApiKey` on `local`), and default per-capability models when omitted in `config.json`, and reject conflicting `protocol` overrides with exit code `2`.
 - **Zero-Code Custom Profiles (e.g., `local-dev`, `lan-gpu`, `google-corp`):** Must use lowercase kebab-case `<slug>` identifiers (`[a-z0-9]+(-[a-z0-9]+)*`) and explicitly declare both `protocol` (`"gemini"` or `"systemone"`) and `baseUrl` (`http://` or `https://` URL with a non-empty host authority), failing fast with exit code `2` and an actionable `Hint:` when omitted or malformed. When `defaultDiscriminator` or `defaultGenerator` is declared on a profile, it must carry the matching `<slug>:` prefix and satisfy the corresponding capability.
-- **Unprovisioned `audit` on Discriminator-Only Profiles:** When the active profile defines no `defaultGenerator` (`typesafe`, `local`, or a custom `systemone` profile) and `audit` is unpinned across Levels 1–3 ([`nodes/configure.md` §4](nodes/configure.md#4-process--domain-logic-configuration)), `audit` remains unprovisioned—allowing `apprise`..`vet` and standalone `configure`/`probe` to succeed cleanly while failing fast with exit code `2` if generative `audit` execution is required.
+- **Unprovisioned `advise` / `audit` on Discriminator-Only Profiles:** When the active profile defines no `defaultGenerator` (`typesafe`, `local`, or a custom `systemone` profile) and `advise` or `audit` is unpinned across Levels 1–3 ([`nodes/configure.md` §4](nodes/configure.md#4-process--domain-logic-configuration)), those generative nodes remain unprovisioned—allowing [§2](#2-canonical-providermodel-grammar--protocol-bound-capabilities) `Discriminator` stages and standalone `configure`/`probe` to succeed cleanly while failing fast with exit code `2` if generative `advise` or `audit` execution is required.
 
 ---
 
@@ -74,7 +74,7 @@ Discriminative context/question-batching budgets (`DecisionBudgetProfile`) and s
 | `threshold` | `--<node>-threshold` $\succ$ `CANON_CLERK_<NODE>_THRESHOLD` $\succ$ `nodes.<node>.threshold` $\succ$ default | Asymmetric high-confidence bar on `vet`; symmetric midpoint gate on all other heuristic nodes | Execution parameter (not in `.config`) |
 | `batchSize` *(`apprise`, `docket` only)* | `--<node>-batch-size` $\succ$ `CANON_CLERK_<NODE>_BATCH_SIZE` $\succ$ `nodes.<node>.batchSize` $\succ$ profile default | Profile-bound screening batch ceiling (largest on `gemini`, moderate on cloud `systemone`, conservative on `local:*`) | Execution parameter (not in `.config`; rejected on `admit`, `vet`, `audit`) |
 | `concurrency` | `--<node>-concurrency` $\succ$ `CANON_CLERK_<NODE>_CONCURRENCY` $\succ$ `nodes.<node>.concurrency` $\succ$ profile default | Bounded parallel workers on cloud profiles; serialized on `local:*` | Execution parameter (not in `.config`) |
-| `thinkingLevel` / `reasoningBudget` | `--thinking-level` / `--reasoning-budget` $\succ$ `CANON_CLERK_THINKING_LEVEL` / `CANON_CLERK_REASONING_BUDGET` $\succ$ `nodes.<node>.*` $\succ$ `defaults.*` $\succ$ stage default | `"low"` (`includeThoughts: true`) on `audit` | Recorded on `.config.nodes.audit` when explicitly set |
+| `thinkingLevel` / `reasoningBudget` | `--thinking-level` / `--reasoning-budget` $\succ$ `CANON_CLERK_THINKING_LEVEL` / `CANON_CLERK_REASONING_BUDGET` $\succ$ `nodes.<node>.*` $\succ$ `defaults.*` $\succ$ stage default | `"low"` (`includeThoughts: true`) on `advise` and `audit` | Recorded on `.config.nodes.<node>` (`advise`, `audit`) when explicitly set |
 
 ---
 

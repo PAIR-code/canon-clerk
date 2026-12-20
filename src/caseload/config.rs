@@ -43,12 +43,15 @@ pub const DEFAULT_LOCAL_DISCRIMINATOR_MODEL: &str = "local:kev-4b";
 /// Default qualitative thinking level applied to `audit` trials when neither `thinking_level` nor `reasoning_budget` is configured.
 pub const DEFAULT_AUDIT_THINKING_LEVEL: ThinkingLevel = ThinkingLevel::Low;
 
+/// Default qualitative thinking level applied to `advise` synthesis when neither `thinking_level` nor `reasoning_budget` is configured.
+pub const DEFAULT_ADVISE_THINKING_LEVEL: ThinkingLevel = ThinkingLevel::Low;
+
 /// Default qualitative thinking level applied to `probe` health checks on Gemini 4 models when unspecified.
 pub const DEFAULT_PROBE_THINKING_LEVEL: ThinkingLevel = ThinkingLevel::Low;
 
 /// Heuristic evaluation DAG node governed by per-node model and operational cascades (`configure.md` §3–4).
 ///
-/// Variant ordering matches canonical DAG stage progression (`screen` → `apprise` → `classify` → `docket` → `admit` → `vet` → `audit`).
+/// Variant ordering matches canonical DAG stage progression (`screen` → `apprise` → `advise` → `classify` → `docket` → `admit` → `vet` → `audit`).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum HeuristicNode {
@@ -56,6 +59,8 @@ pub enum HeuristicNode {
     Screen,
     /// Prospective statutory notice (`apprise`).
     Apprise,
+    /// Prospective generative advisory opinion (`advise`).
+    Advise,
     /// Lazy amortized semantic exhibit classification (`classify`).
     Classify,
     /// Macro subject-matter jurisdiction triage (`docket`).
@@ -69,10 +74,11 @@ pub enum HeuristicNode {
 }
 
 impl HeuristicNode {
-    /// All seven heuristic DAG nodes in canonical stage progression order.
-    pub const ALL: [Self; 7] = [
+    /// All eight heuristic DAG nodes in canonical stage progression order.
+    pub const ALL: [Self; 8] = [
         Self::Screen,
         Self::Apprise,
+        Self::Advise,
         Self::Classify,
         Self::Docket,
         Self::Admit,
@@ -85,6 +91,7 @@ impl HeuristicNode {
         match self {
             Self::Screen => "screen",
             Self::Apprise => "apprise",
+            Self::Advise => "advise",
             Self::Classify => "classify",
             Self::Docket => "docket",
             Self::Admit => "admit",
@@ -98,6 +105,7 @@ impl HeuristicNode {
         match self {
             Self::Screen => "--screen-model",
             Self::Apprise => "--apprise-model",
+            Self::Advise => "--advise-model",
             Self::Classify => "--classify-model",
             Self::Docket => "--docket-model",
             Self::Admit => "--admit-model",
@@ -111,12 +119,18 @@ impl HeuristicNode {
         match self {
             Self::Screen => "CANON_CLERK_SCREEN_MODEL",
             Self::Apprise => "CANON_CLERK_APPRISE_MODEL",
+            Self::Advise => "CANON_CLERK_ADVISE_MODEL",
             Self::Classify => "CANON_CLERK_CLASSIFY_MODEL",
             Self::Docket => "CANON_CLERK_DOCKET_MODEL",
             Self::Admit => "CANON_CLERK_ADMIT_MODEL",
             Self::Vet => "CANON_CLERK_VET_MODEL",
             Self::Audit => "CANON_CLERK_AUDIT_MODEL",
         }
+    }
+
+    /// Returns `true` when this node strictly requires a `Generator` model (`advise`, `audit`), and `false` for `Discriminator` nodes.
+    pub const fn requires_generator(self) -> bool {
+        matches!(self, Self::Advise | Self::Audit)
     }
 
     /// Returns `true` when this node supports candidate-canon `batchSize` configuration (`apprise`, `docket`).
@@ -138,6 +152,7 @@ impl FromStr for HeuristicNode {
         match s.trim().to_ascii_lowercase().as_str() {
             "screen" => Ok(Self::Screen),
             "apprise" => Ok(Self::Apprise),
+            "advise" => Ok(Self::Advise),
             "classify" => Ok(Self::Classify),
             "docket" => Ok(Self::Docket),
             "admit" => Ok(Self::Admit),
@@ -249,6 +264,16 @@ impl ResolvedNodeConfig {
             (None, None) => (Some(DEFAULT_AUDIT_THINKING_LEVEL), None),
         }
     }
+
+    /// Returns effective `(thinking_level, reasoning_budget)` for generative `advise` synthesis,
+    /// defaulting to [`DEFAULT_ADVISE_THINKING_LEVEL`] (`"low"`) when unset.
+    pub const fn effective_advise_thinking(&self) -> (Option<ThinkingLevel>, Option<u32>) {
+        match (self.thinking_level, self.reasoning_budget) {
+            (Some(level), _) => (Some(level), None),
+            (None, Some(budget)) => (None, Some(budget)),
+            (None, None) => (Some(DEFAULT_ADVISE_THINKING_LEVEL), None),
+        }
+    }
 }
 
 fn default_provider() -> String {
@@ -320,10 +345,12 @@ impl Default for CaseloadConfig {
                 ResolvedNodeConfig::new(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL),
             );
         }
-        nodes.insert(
-            HeuristicNode::Audit,
-            ResolvedNodeConfig::new(DEFAULT_GOOGLE_GENERATOR_MODEL),
-        );
+        for node in [HeuristicNode::Advise, HeuristicNode::Audit] {
+            nodes.insert(
+                node,
+                ResolvedNodeConfig::new(DEFAULT_GOOGLE_GENERATOR_MODEL),
+            );
+        }
         Self {
             provider: DEFAULT_PROVIDER.to_string(),
             nodes,
@@ -344,7 +371,7 @@ mod tests {
             let default_cfg = CaseloadConfig::default();
             let json = serde_json::to_string(&default_cfg).expect("serialize default config");
             let expected = format!(
-                r#"{{"provider":"{DEFAULT_PROVIDER}","nodes":{{"screen":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"apprise":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"classify":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"docket":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"admit":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"vet":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"audit":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}}}}}}"#
+                r#"{{"provider":"{DEFAULT_PROVIDER}","nodes":{{"screen":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"apprise":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"advise":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}},"classify":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"docket":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"admit":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"vet":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"audit":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}}}}}}"#
             );
             assert_eq!(json, expected);
             assert!(!json.contains("reasoning_budget"));

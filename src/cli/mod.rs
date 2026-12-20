@@ -15,6 +15,7 @@
 //! Canon Clerk CLI driving adapter and subcommand router.
 
 pub mod admit;
+pub mod advise;
 mod apprisal_node_args;
 mod apprisal_provenance;
 pub mod apprise;
@@ -50,6 +51,10 @@ pub use admit::{
     AdmitArgs, AdmitFormat, run_admit, run_admit_live_with_telemetry,
     run_admit_with_snapshot_and_provider, run_admit_with_telemetry,
 };
+pub use advise::{
+    AdviseArgs, AdviseFormat, run_advise, run_advise_live_with_telemetry,
+    run_advise_with_snapshot_and_provider, run_advise_with_telemetry,
+};
 pub use apprise::{
     AppriseArgs, AppriseFormat, run_apprise, run_apprise_live_with_telemetry,
     run_apprise_with_snapshot_and_provider, run_apprise_with_telemetry,
@@ -84,8 +89,8 @@ pub use io::{
     read_caseload_operand, read_operand_source, resolve_target_operands, write_caseload_file,
 };
 pub use node_args::{
-    AdmitNodeModelArgs, AllNodeModelArgs, AppriseNodeModelArgs, AuditNodeModelArgs,
-    DocketNodeModelArgs, RejectedUnqualifiedTuningArgs, ScreenNodeModelArgs,
+    AdmitNodeModelArgs, AdviseNodeModelArgs, AllNodeModelArgs, AppriseNodeModelArgs,
+    AuditNodeModelArgs, DocketNodeModelArgs, RejectedUnqualifiedTuningArgs, ScreenNodeModelArgs,
     UnqualifiedTuningHints, VetNodeModelArgs,
 };
 pub use probe::{
@@ -204,6 +209,8 @@ pub enum Commands {
     Screen(ScreenArgs),
     /// Prospective statutory notice: determine governing canons for planned design intent and target scope.
     Apprise(AppriseArgs),
+    /// Prospective advisory opinion: synthesize applicable canons, survey context, and references into a pre-flight brief.
+    Advise(AdviseArgs),
     /// Semantic exhibit classification: score documents against built-in semantic-class genres.
     Classify(ClassifyArgs),
     /// Macro jurisdiction triage: screen candidate canons to open active cases on the docket.
@@ -229,6 +236,7 @@ impl Commands {
             | Self::Probe(_)
             | Self::Screen(_)
             | Self::Apprise(_)
+            | Self::Advise(_)
             | Self::Classify(_)
             | Self::Docket(_)
             | Self::Admit(_)
@@ -250,6 +258,7 @@ impl Commands {
             | Self::Probe(_)
             | Self::Screen(_)
             | Self::Apprise(_)
+            | Self::Advise(_)
             | Self::Classify(_)
             | Self::Docket(_)
             | Self::Admit(_)
@@ -430,6 +439,9 @@ fn dispatch_subcommand(
         Commands::Apprise(args) => {
             run_apprise_live_with_telemetry(args, stdin, stdout, session)?;
         }
+        Commands::Advise(args) => {
+            run_advise_live_with_telemetry(args, stdin, stdout, session)?;
+        }
         Commands::Classify(args) => {
             run_classify_live_with_telemetry(args, stdin, stdout, session)?;
         }
@@ -531,6 +543,7 @@ mod tests {
                     | Commands::Probe(_)
                     | Commands::Screen(_)
                     | Commands::Apprise(_)
+                    | Commands::Advise(_)
                     | Commands::Classify(_)
                     | Commands::Docket(_)
                     | Commands::Admit(_)

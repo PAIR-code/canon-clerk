@@ -14,9 +14,9 @@
 
 //! CLI driving adapter for the `canon-clerk apprise` subcommand (`docs/architecture/nodes/apprise.md` §5).
 
-mod guards;
-mod render;
-mod stages;
+pub(crate) mod guards;
+pub(crate) mod render;
+pub(crate) mod stages;
 
 use crate::caseload::{Caseload, ScreeningOutcome};
 use crate::cli::CliError;
