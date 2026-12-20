@@ -19,3 +19,5 @@ Exception: A tutorial MAY include a brief inline clarification or prerequisite n
 Precedent: Diátaxis Documentation Framework (Daniele Procida, Tutorials).
 
 Rationale: Choice points and background theory interrupt a newcomer's hands-on momentum and turn a reliable first-run learning exercise into an error-prone decision tree.
+
+Remediation: Extract alternative workflows, extended conceptual digressions, or detailed option tables into dedicated how-to guide, explanation, or reference documents and link to them.
