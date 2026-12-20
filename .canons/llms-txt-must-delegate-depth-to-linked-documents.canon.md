@@ -9,7 +9,7 @@ tags:
   - internal
   - repo-governance
 ---
-`llms.txt` MUST only summarize and link to repository directories or files rather than inlining tutorial, explanatory, or specification content.
+`llms.txt` MUST only summarize and link to repository directories or files rather than inlining detailed documentation prose.
 
 Precedent: `llms.txt` Specification (llmstxt.org).
 
