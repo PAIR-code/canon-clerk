@@ -549,6 +549,29 @@ mod tests {
         }
     }
 
+    fn accept_until_shutdown(
+        listener: &TcpListener,
+        shutdown: &AtomicBool,
+        timeout: Duration,
+    ) -> Option<TcpStream> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if shutdown.load(Ordering::Acquire) || Instant::now() >= deadline {
+                return None;
+            }
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    return Some(stream);
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => return None,
+            }
+        }
+    }
+
     fn read_http_request(stream: &mut TcpStream) -> String {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
         let mut raw = Vec::new();
@@ -635,14 +658,23 @@ mod tests {
         fn spawn_coalescing_429_server(
             listener: TcpListener,
             hits_ref: Arc<AtomicUsize>,
+            shutdown: Arc<AtomicBool>,
         ) -> thread::JoinHandle<Vec<u64>> {
+            listener
+                .set_nonblocking(true)
+                .expect("set nonblocking listener");
             thread::spawn(move || {
                 let start = Instant::now();
+                let accept_timeout = Duration::from_secs(5);
                 // Accept both initial in-flight workers before replying 429 so neither worker
                 // can arm the origin cooldown gate before the other dispatches Attempt 1.
                 let mut initial_streams = Vec::with_capacity(2);
                 for _ in 0..2 {
-                    let (mut stream, _) = listener.accept().expect("accept initial 429");
+                    let Some(mut stream) =
+                        accept_until_shutdown(&listener, &shutdown, accept_timeout)
+                    else {
+                        return Vec::new();
+                    };
                     let _ = read_http_request(&mut stream);
                     hits_ref.fetch_add(1, Ordering::SeqCst);
                     initial_streams.push(stream);
@@ -653,8 +685,9 @@ mod tests {
                 }
 
                 let mut ok_timestamps_ms = Vec::with_capacity(4);
-                while ok_timestamps_ms.len() < 4 {
-                    let (mut stream, _) = listener.accept().expect("accept");
+                while let Some(mut stream) =
+                    accept_until_shutdown(&listener, &shutdown, accept_timeout)
+                {
                     let _ = read_http_request(&mut stream);
                     hits_ref.fetch_add(1, Ordering::SeqCst);
                     ok_timestamps_ms.push(start.elapsed().as_millis() as u64);
@@ -711,7 +744,12 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
             let addr = listener.local_addr().expect("local addr");
             let total_hits = Arc::new(AtomicUsize::new(0));
-            let server = spawn_coalescing_429_server(listener, Arc::clone(&total_hits));
+            let shutdown = Arc::new(AtomicBool::new(false));
+            let server = spawn_coalescing_429_server(
+                listener,
+                Arc::clone(&total_hits),
+                Arc::clone(&shutdown),
+            );
 
             let policy = RetryPolicy::new(2, Duration::from_secs(5))
                 .with_base_and_slot(Duration::from_millis(20), Duration::from_millis(15));
@@ -767,6 +805,7 @@ mod tests {
                 .expect("all 4 workers must recover and succeed");
             let elapsed = run_start.elapsed();
 
+            shutdown.store(true, Ordering::Release);
             let ok_times = server.join().expect("server joined");
             assert_eq!(
                 ordered,
@@ -985,15 +1024,29 @@ mod tests {
         fn test_cooperative_stage_abort_wakes_cooldown_parked_sibling_immediately() {
             let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
             let addr = listener.local_addr().expect("local addr");
+            listener
+                .set_nonblocking(true)
+                .expect("set nonblocking listener");
             let sink = Arc::new(SignalingTelemetrySink::new());
             let server_sink = Arc::clone(&sink);
+            let shutdown = Arc::new(AtomicBool::new(false));
+            let server_shutdown = Arc::clone(&shutdown);
 
             let server = thread::spawn(move || {
                 // Accept both already-in-flight workers before sending 429 so worker-1 is in-flight
                 // simultaneously when worker-0 enters its 3s cooldown sleep.
-                let (mut s_a, _) = listener.accept().expect("accept first");
+                let accept_timeout = Duration::from_secs(5);
+                let Some(mut s_a) =
+                    accept_until_shutdown(&listener, &server_shutdown, accept_timeout)
+                else {
+                    return;
+                };
                 let raw_a = read_http_request(&mut s_a);
-                let (mut s_b, _) = listener.accept().expect("accept second");
+                let Some(mut s_b) =
+                    accept_until_shutdown(&listener, &server_shutdown, accept_timeout)
+                else {
+                    return;
+                };
                 let raw_b = read_http_request(&mut s_b);
 
                 let (mut s_429, mut s_401) = if raw_a.contains("worker-0") {
@@ -1052,6 +1105,7 @@ mod tests {
                 })
                 .expect_err("stage must abort when worker-1 hits 401");
 
+            shutdown.store(true, Ordering::Release);
             assert!(
                 start.elapsed() < Duration::from_millis(800),
                 "notify_abort must wake worker-0 out of its 3s cooldown sleep immediately"
