@@ -15,6 +15,7 @@
 //! JIT `[survey, configure, screen, apprise, advise]` execution tail for `canon-clerk advise`.
 
 use super::AdviseArgs;
+use super::guards::{invalidate_overridden_namespaces, required_closure_nodes};
 use crate::advise::{AdviseOptions, execute_advise};
 use crate::apprise::{AppriseOptions, execute_apprise};
 use crate::audit::resolve_canon_reference_paths;
@@ -26,7 +27,7 @@ use crate::caseload::{
 use crate::cli::CliError;
 use crate::cli::apprise::guards::{resolve_apprise_batch_size, resolve_apprise_concurrency};
 use crate::cli::apprise::render::AppriseThresholds;
-use crate::cli::closure::{ClosureBackend, has_provider_overrides};
+use crate::cli::closure::ClosureBackend;
 use crate::cli::provenance::StageDisposition;
 use crate::cli::runners::{
     build_live_model_provider, resolve_closure_branch_b_options, run_branch_b_configure,
@@ -104,78 +105,13 @@ pub(super) fn execute_jit_apprisal_and_advise(
 ) -> Result<AdviseJitOutcome, CliError> {
     let (mut caseload, survey_disp) =
         resolve_advise_survey(args, env, caseload, backend, telemetry)?;
+    invalidate_overridden_namespaces(args, &mut caseload);
 
-    // Invalidate downstream namespaces if upstream flags were explicitly overridden.
-    let provider_overridden = has_provider_overrides(&args.provider);
-    if args.screen_threshold.is_some() || args.models.screen_model.is_some() || provider_overridden
-    {
-        caseload.screening = None;
-        caseload.apprisal = None;
-    }
-    if args.apprise_threshold.is_some()
-        || args.apprise_batch_size.is_some()
-        || args.apprise_concurrency.is_some()
-        || args.models.apprise_model.is_some()
-        || provider_overridden
-    {
-        caseload.apprisal = None;
-    }
-    caseload.advisory = None;
-
-    // If `.screening` is pre-populated and non-eligible/adversarial, honor firewall before configure.
-    if let Some(scr) = caseload.screening.as_ref() {
-        match scr.outcome {
-            ScreeningOutcome::Adversarial => {
-                return Ok(AdviseJitOutcome::HaltedAdversarial {
-                    caseload,
-                    survey_disp,
-                    configure_disp: StageDisposition::PrePopulated,
-                    screen_disp: StageDisposition::PrePopulated,
-                });
-            }
-            ScreeningOutcome::OutOfScope | ScreeningOutcome::NonActionable => {
-                return Ok(AdviseJitOutcome::ShortCircuitedNonEligible {
-                    caseload,
-                    survey_disp,
-                    configure_disp: StageDisposition::PrePopulated,
-                    screen_disp: StageDisposition::PrePopulated,
-                });
-            }
-            ScreeningOutcome::Eligible => {}
-        }
+    if let Some(early) = check_pre_populated_short_circuits(&caseload, survey_disp) {
+        return Ok(early);
     }
 
-    // If `.apprisal` is pre-populated with zero applicable canons, short-circuit cleanly with
-    // zero generator calls and without requiring `advise` generator credentials.
-    if let Some(apprisal) = caseload.apprisal.as_ref()
-        && apprisal.applicable_count() == 0
-    {
-        let inquiry_kind = caseload.screening.as_ref().map(|s| s.kind);
-        let survey_files = caseload
-            .survey
-            .as_ref()
-            .map(|s| s.files.keys().cloned().collect())
-            .unwrap_or_default();
-        let enriched = caseload.with_advisory(CaseloadAdvisory::empty(inquiry_kind, survey_files));
-        return Ok(AdviseJitOutcome::Completed {
-            caseload: enriched,
-            survey_disp,
-            configure_disp: StageDisposition::PrePopulated,
-            screen_disp: StageDisposition::PrePopulated,
-            apprise_disp: StageDisposition::PrePopulated,
-            advise_disp: StageDisposition::SkippedEmptyApplicable,
-        });
-    }
-
-    let mut required_nodes = Vec::new();
-    if caseload.screening.is_none() {
-        required_nodes.push(HeuristicNode::Screen);
-    }
-    if caseload.apprisal.is_none() {
-        required_nodes.push(HeuristicNode::Apprise);
-    }
-    required_nodes.push(HeuristicNode::Advise);
-
+    let required_nodes = required_closure_nodes(&caseload);
     let configure_options = resolve_closure_branch_b_options(
         &args.provider,
         args.models.resolve_node_models()?,
@@ -183,19 +119,8 @@ pub(super) fn execute_jit_apprisal_and_advise(
         stored_config,
         env,
     )?;
-    let max_canons_per_call = resolve_apprise_batch_size(
-        args.apprise_batch_size,
-        env,
-        configure_options.stored_config.as_ref(),
-    )?;
-    let max_concurrent_calls = resolve_apprise_concurrency(
-        args.apprise_concurrency,
-        env,
-        configure_options.stored_config.as_ref(),
-    )?;
-    let retry_policy = args
-        .transport
-        .resolve_retry_policy(env, configure_options.stored_config.as_ref())?;
+    let (max_canons_per_call, max_concurrent_calls, retry_policy) =
+        resolve_jit_tuning(args, env, configure_options.stored_config.as_ref())?;
     let config_was_present =
         can_fast_forward_existing_config(&configure_options, caseload.config.as_ref());
 
@@ -215,7 +140,6 @@ pub(super) fn execute_jit_apprisal_and_advise(
         )?),
     };
 
-    // 1. `screen`
     let (screened, screen_disp) = resolve_screen_stage(
         args,
         env,
@@ -227,29 +151,10 @@ pub(super) fn execute_jit_apprisal_and_advise(
         telemetry,
     )?;
 
-    if let Some(scr) = screened.screening.as_ref() {
-        match scr.outcome {
-            ScreeningOutcome::Adversarial => {
-                return Ok(AdviseJitOutcome::HaltedAdversarial {
-                    caseload: screened,
-                    survey_disp,
-                    configure_disp,
-                    screen_disp,
-                });
-            }
-            ScreeningOutcome::OutOfScope | ScreeningOutcome::NonActionable => {
-                return Ok(AdviseJitOutcome::ShortCircuitedNonEligible {
-                    caseload: screened,
-                    survey_disp,
-                    configure_disp,
-                    screen_disp,
-                });
-            }
-            ScreeningOutcome::Eligible => {}
-        }
+    if let Some(gated) = check_screen_gate(&screened, survey_disp, configure_disp, screen_disp) {
+        return Ok(gated);
     }
 
-    // 2. `apprise`
     let (apprised, apprise_disp) = resolve_apprise_stage(
         args,
         env,
@@ -265,33 +170,22 @@ pub(super) fn execute_jit_apprisal_and_advise(
         telemetry,
     )?;
 
-    // 3. Empty-applicable short-circuit before `advise`
     if apprised
         .apprisal
         .as_ref()
         .is_some_and(|a| a.applicable_count() == 0)
     {
-        let inquiry_kind = apprised.screening.as_ref().map(|s| s.kind);
-        let survey_files = apprised
-            .survey
-            .as_ref()
-            .map(|s| s.files.keys().cloned().collect())
-            .unwrap_or_default();
-        let enriched = apprised.with_advisory(CaseloadAdvisory::empty(inquiry_kind, survey_files));
-        return Ok(AdviseJitOutcome::Completed {
-            caseload: enriched,
+        return Ok(build_empty_applicable_outcome(
+            apprised,
             survey_disp,
             configure_disp,
             screen_disp,
             apprise_disp,
-            advise_disp: StageDisposition::SkippedEmptyApplicable,
-        });
+        ));
     }
 
-    // Hydrate deduplicated `references:` from trusted workspace checkout when running live.
     hydrate_applicable_references(&apprised, snapshot, backend);
 
-    // 4. `advise`
     let enriched = run_advise_stage(
         args,
         env,
@@ -312,6 +206,95 @@ pub(super) fn execute_jit_apprisal_and_advise(
         apprise_disp,
         advise_disp: StageDisposition::Executed,
     })
+}
+
+fn resolve_jit_tuning(
+    args: &AdviseArgs,
+    env: &BTreeMap<String, String>,
+    stored: Option<&StoredConfig>,
+) -> Result<(Option<usize>, Option<usize>, crate::provider::RetryPolicy), CliError> {
+    let max_canons = resolve_apprise_batch_size(args.apprise_batch_size, env, stored)?;
+    let max_concurrent = resolve_apprise_concurrency(args.apprise_concurrency, env, stored)?;
+    let retry_policy = args.transport.resolve_retry_policy(env, stored)?;
+    Ok((max_canons, max_concurrent, retry_policy))
+}
+
+fn check_pre_populated_short_circuits(
+    caseload: &Caseload,
+    survey_disp: StageDisposition,
+) -> Option<AdviseJitOutcome> {
+    if let Some(gated) = check_screen_gate(
+        caseload,
+        survey_disp,
+        StageDisposition::PrePopulated,
+        StageDisposition::PrePopulated,
+    ) {
+        return Some(gated);
+    }
+    if caseload
+        .apprisal
+        .as_ref()
+        .is_some_and(|a| a.applicable_count() == 0)
+    {
+        return Some(build_empty_applicable_outcome(
+            caseload.clone(),
+            survey_disp,
+            StageDisposition::PrePopulated,
+            StageDisposition::PrePopulated,
+            StageDisposition::PrePopulated,
+        ));
+    }
+    None
+}
+
+fn check_screen_gate(
+    caseload: &Caseload,
+    survey_disp: StageDisposition,
+    configure_disp: StageDisposition,
+    screen_disp: StageDisposition,
+) -> Option<AdviseJitOutcome> {
+    let scr = caseload.screening.as_ref()?;
+    match scr.outcome {
+        ScreeningOutcome::Adversarial => Some(AdviseJitOutcome::HaltedAdversarial {
+            caseload: caseload.clone(),
+            survey_disp,
+            configure_disp,
+            screen_disp,
+        }),
+        ScreeningOutcome::OutOfScope | ScreeningOutcome::NonActionable => {
+            Some(AdviseJitOutcome::ShortCircuitedNonEligible {
+                caseload: caseload.clone(),
+                survey_disp,
+                configure_disp,
+                screen_disp,
+            })
+        }
+        ScreeningOutcome::Eligible => None,
+    }
+}
+
+fn build_empty_applicable_outcome(
+    caseload: Caseload,
+    survey_disp: StageDisposition,
+    configure_disp: StageDisposition,
+    screen_disp: StageDisposition,
+    apprise_disp: StageDisposition,
+) -> AdviseJitOutcome {
+    let inquiry_kind = caseload.screening.as_ref().map(|s| s.kind);
+    let survey_files = caseload
+        .survey
+        .as_ref()
+        .map(|s| s.files.keys().cloned().collect())
+        .unwrap_or_default();
+    let enriched = caseload.with_advisory(CaseloadAdvisory::empty(inquiry_kind, survey_files));
+    AdviseJitOutcome::Completed {
+        caseload: enriched,
+        survey_disp,
+        configure_disp,
+        screen_disp,
+        apprise_disp,
+        advise_disp: StageDisposition::SkippedEmptyApplicable,
+    }
 }
 
 fn hydrate_applicable_references(

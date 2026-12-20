@@ -15,7 +15,7 @@
 //! Stage-prefixed flag validation, intent-required guard, and fast-forward predicates for `canon-clerk advise`.
 
 use super::AdviseArgs;
-use crate::caseload::Caseload;
+use crate::caseload::{Caseload, HeuristicNode};
 use crate::cli::CliError;
 use crate::cli::apprise::guards::{
     resolve_apprise_batch_size, resolve_apprise_concurrency, resolve_apprise_threshold,
@@ -131,4 +131,34 @@ pub(super) fn can_fast_forward_completed_advisory(
         && args.apprise_concurrency.is_none()
         && !args.models.has_overrides()
         && !has_provider_overrides(&args.provider)
+}
+
+pub(super) fn invalidate_overridden_namespaces(args: &AdviseArgs, caseload: &mut Caseload) {
+    let provider_overridden = has_provider_overrides(&args.provider);
+    if args.screen_threshold.is_some() || args.models.screen_model.is_some() || provider_overridden
+    {
+        caseload.screening = None;
+        caseload.apprisal = None;
+    }
+    if args.apprise_threshold.is_some()
+        || args.apprise_batch_size.is_some()
+        || args.apprise_concurrency.is_some()
+        || args.models.apprise_model.is_some()
+        || provider_overridden
+    {
+        caseload.apprisal = None;
+    }
+    caseload.advisory = None;
+}
+
+pub(super) fn required_closure_nodes(caseload: &Caseload) -> Vec<HeuristicNode> {
+    let mut nodes = Vec::new();
+    if caseload.screening.is_none() {
+        nodes.push(HeuristicNode::Screen);
+    }
+    if caseload.apprisal.is_none() {
+        nodes.push(HeuristicNode::Apprise);
+    }
+    nodes.push(HeuristicNode::Advise);
+    nodes
 }

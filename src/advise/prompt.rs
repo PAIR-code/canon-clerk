@@ -101,6 +101,24 @@ pub(super) fn build_advise_prompt(
     }
 
     // 3. Applicable Governing Canons
+    append_applicable_canons_section(&mut out, applicable, workspace);
+
+    // 4. Deduplicated <scope>/-bounded `references:` across applicable canons
+    let (grounded_references, omitted_references) =
+        append_deduplicated_references(&mut out, applicable, &survey_paths, workspace);
+
+    AdvisePromptBundle {
+        user_prompt: out,
+        grounded_references,
+        omitted_references,
+    }
+}
+
+fn append_applicable_canons_section(
+    out: &mut String,
+    applicable: &[(&String, &CanonApprisalAssessment)],
+    workspace: &WorkspaceSnapshot,
+) {
     let _ = writeln!(
         out,
         "## Applicable Governing Canons ({})\n",
@@ -113,45 +131,7 @@ pub(super) fn build_advise_prompt(
             assessment.apprisal_score
         );
         if let Some(canon) = workspace.canons.get(*canon_path) {
-            if !canon.title.trim().is_empty() {
-                let _ = writeln!(out, "- **Title:** {}", canon.title.trim());
-            }
-            if !canon.tags.is_empty() {
-                let _ = writeln!(out, "- **Tags:** {}", canon.tags.join(", "));
-            }
-            if !canon.invariant.trim().is_empty() {
-                let _ = writeln!(out, "- **Normative Invariant:** {}", canon.invariant.trim());
-            }
-            for (idx, exc) in canon.exceptions.iter().enumerate() {
-                let trimmed = exc.trim();
-                if !trimmed.is_empty() {
-                    let _ = writeln!(out, "- **Exception {}:** {trimmed}", idx + 1);
-                }
-            }
-            if let Some(rem) = canon
-                .remediation
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                let _ = writeln!(out, "- **Remediation:** {rem}");
-            }
-            if let Some(rat) = canon
-                .rationale
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                let _ = writeln!(out, "- **Rationale:** {rat}");
-            }
-            if let Some(prec) = canon
-                .precedent
-                .as_deref()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                let _ = writeln!(out, "- **Precedent:** {prec}");
-            }
+            append_canon_details(out, canon);
         } else if !assessment.apprisal_summary.trim().is_empty() {
             let _ = writeln!(
                 out,
@@ -161,15 +141,32 @@ pub(super) fn build_advise_prompt(
         }
         out.push('\n');
     }
+}
 
-    // 4. Deduplicated <scope>/-bounded `references:` across applicable canons
-    let (grounded_references, omitted_references) =
-        append_deduplicated_references(&mut out, applicable, &survey_paths, workspace);
-
-    AdvisePromptBundle {
-        user_prompt: out,
-        grounded_references,
-        omitted_references,
+fn append_canon_details(out: &mut String, canon: &crate::canon::Canon) {
+    if !canon.title.trim().is_empty() {
+        let _ = writeln!(out, "- **Title:** {}", canon.title.trim());
+    }
+    if !canon.tags.is_empty() {
+        let _ = writeln!(out, "- **Tags:** {}", canon.tags.join(", "));
+    }
+    if !canon.invariant.trim().is_empty() {
+        let _ = writeln!(out, "- **Normative Invariant:** {}", canon.invariant.trim());
+    }
+    for (idx, exc) in canon.exceptions.iter().enumerate() {
+        let trimmed = exc.trim();
+        if !trimmed.is_empty() {
+            let _ = writeln!(out, "- **Exception {}:** {trimmed}", idx + 1);
+        }
+    }
+    for (label, value) in [
+        ("Remediation", canon.remediation.as_deref()),
+        ("Rationale", canon.rationale.as_deref()),
+        ("Precedent", canon.precedent.as_deref()),
+    ] {
+        if let Some(text) = value.map(str::trim).filter(|s| !s.is_empty()) {
+            let _ = writeln!(out, "- **{label}:** {text}");
+        }
     }
 }
 

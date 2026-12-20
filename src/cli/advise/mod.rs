@@ -734,11 +734,8 @@ mod tests {
     }
 
     #[test]
-    fn test_advise_empty_applicable_short_circuit_and_formats_stylish_markdown_json() {
+    fn test_advise_empty_applicable_short_circuit() {
         let snapshot = sample_snapshot();
-        let canon_path = ".canons/cli/cli-flags-must-use-positive-polarity.md";
-
-        // 1. Empty applicable -> zero generator calls, empty .advisory, exit 0
         let empty_provider = DualStubProvider::eligible(BTreeMap::new(), sample_advisory_payload());
         let args_empty = AdviseArgs {
             filing: FilingSourceArgs {
@@ -766,8 +763,12 @@ mod tests {
         );
         let empty_str = String::from_utf8(empty_out).expect("utf8");
         assert!(empty_str.contains("0 applicable canons (fast-forward: empty advisory)"));
+    }
 
-        // 2. Full run in stylish, markdown, and json + telemetry
+    #[test]
+    fn test_advise_markdown_telemetry_and_caseload_replay() {
+        let snapshot = sample_snapshot();
+        let canon_path = ".canons/cli/cli-flags-must-use-positive-polarity.md";
         let mut apprise_scores = BTreeMap::new();
         apprise_scores.insert(canon_path.to_string(), 0.94);
 
@@ -786,7 +787,7 @@ mod tests {
             ..AdviseArgs::default()
         };
         let mut md_out = Vec::new();
-        let completed = run_advise_with_telemetry(
+        let mut upstream = run_advise_with_telemetry(
             &args_md,
             &mut Cursor::new(b""),
             &mut md_out,
@@ -799,18 +800,14 @@ mod tests {
 
         assert_eq!(provider.gen_call_count(), 1);
         let md_str = String::from_utf8(md_out).expect("utf8");
-        assert!(
-            !md_str.contains('\x1b'),
-            "markdown must contain zero ANSI codes"
-        );
+        assert!(!md_str.contains('\x1b'));
         assert!(md_str.contains("## Canon Clerk Advisory (`change_proposal`)"));
         assert!(md_str.contains("### Direct Risks & Conflicts"));
         assert!(md_str.contains("### Latent Omissions & Required Artifacts"));
         assert!(md_str.contains("### Grouped Domain Guidance"));
         assert!(md_str.contains(&format!("`{canon_path}`")));
         assert!(md_str.contains("`SPEC.md`"));
-
-        let has_advise_stage = sink.events().iter().any(|ev| {
+        assert!(sink.events().iter().any(|ev| {
             matches!(
                 ev,
                 TelemetryEvent::StageFinish {
@@ -818,14 +815,8 @@ mod tests {
                     ..
                 }
             )
-        });
-        assert!(
-            has_advise_stage,
-            "telemetry must record PipelineStage::Advise"
-        );
+        }));
 
-        // 3. Replay pre-populated .apprisal caseload -> zero decision calls, 1 generator call
-        let mut upstream = completed.clone();
         upstream.advisory = None;
         let upstream_json = serde_json::to_string(&upstream).expect("serialize upstream");
         let replay_provider = DualStubProvider::eligible(apprise_scores, sample_advisory_payload());

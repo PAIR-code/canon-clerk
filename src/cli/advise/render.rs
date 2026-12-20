@@ -258,6 +258,15 @@ fn render_markdown_output(caseload: &Caseload, stdout: &mut dyn Write) -> std::i
         return Ok(());
     }
 
+    write_markdown_risks_and_omissions(advisory, stdout)?;
+    write_markdown_guidance(advisory, stdout)?;
+    write_markdown_provenance(advisory, stdout)
+}
+
+fn write_markdown_risks_and_omissions(
+    advisory: &CaseloadAdvisory,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
     if !advisory.risks.is_empty() {
         writeln!(stdout, "### Direct Risks & Conflicts\n")?;
         for risk in &advisory.risks {
@@ -301,23 +310,36 @@ fn render_markdown_output(caseload: &Caseload, stdout: &mut dyn Write) -> std::i
         }
         writeln!(stdout)?;
     }
+    Ok(())
+}
 
-    if !advisory.guidance.is_empty() {
-        writeln!(stdout, "### Grouped Domain Guidance\n")?;
-        for group in &advisory.guidance {
-            writeln!(stdout, "#### {}\n", group.theme)?;
-            for item in &group.items {
-                let cites = format_code_list(&item.canon_paths);
-                if cites.is_empty() {
-                    writeln!(stdout, "- {}", item.guidance)?;
-                } else {
-                    writeln!(stdout, "- {} ({cites})", item.guidance)?;
-                }
-            }
-            writeln!(stdout)?;
-        }
+fn write_markdown_guidance(
+    advisory: &CaseloadAdvisory,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
+    if advisory.guidance.is_empty() {
+        return Ok(());
     }
+    writeln!(stdout, "### Grouped Domain Guidance\n")?;
+    for group in &advisory.guidance {
+        writeln!(stdout, "#### {}\n", group.theme)?;
+        for item in &group.items {
+            let cites = format_code_list(&item.canon_paths);
+            if cites.is_empty() {
+                writeln!(stdout, "- {}", item.guidance)?;
+            } else {
+                writeln!(stdout, "- {} ({cites})", item.guidance)?;
+            }
+        }
+        writeln!(stdout)?;
+    }
+    Ok(())
+}
 
+fn write_markdown_provenance(
+    advisory: &CaseloadAdvisory,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
     writeln!(stdout, "### Provenance\n")?;
     writeln!(
         stdout,
@@ -326,35 +348,25 @@ fn render_markdown_output(caseload: &Caseload, stdout: &mut dyn Write) -> std::i
         advisory.provenance.cited_canons.len(),
         advisory.suppressed_baseline_canons.len()
     )?;
-    if !advisory.provenance.survey_files.is_empty() {
-        writeln!(
-            stdout,
-            "- **Surveyed repo context:** {}",
-            format_code_list(&advisory.provenance.survey_files)
-        )?;
+    for (label, list) in [
+        ("Surveyed repo context", &advisory.provenance.survey_files),
+        (
+            "Grounded `references:`",
+            &advisory.provenance.grounded_references,
+        ),
+        (
+            "Omitted `references:` (budget/unreadable)",
+            &advisory.provenance.omitted_references,
+        ),
+        (
+            "Collapsed baseline canons",
+            &advisory.suppressed_baseline_canons,
+        ),
+    ] {
+        if !list.is_empty() {
+            writeln!(stdout, "- **{label}:** {}", format_code_list(list))?;
+        }
     }
-    if !advisory.provenance.grounded_references.is_empty() {
-        writeln!(
-            stdout,
-            "- **Grounded `references:`:** {}",
-            format_code_list(&advisory.provenance.grounded_references)
-        )?;
-    }
-    if !advisory.provenance.omitted_references.is_empty() {
-        writeln!(
-            stdout,
-            "- **Omitted `references:` (budget/unreadable):** {}",
-            format_code_list(&advisory.provenance.omitted_references)
-        )?;
-    }
-    if !advisory.suppressed_baseline_canons.is_empty() {
-        writeln!(
-            stdout,
-            "- **Collapsed baseline canons:** {}",
-            format_code_list(&advisory.suppressed_baseline_canons)
-        )?;
-    }
-
     Ok(())
 }
 

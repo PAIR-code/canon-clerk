@@ -15,8 +15,9 @@
 //! Domain error taxonomy and retired environment variable guards for `configure`.
 
 use super::{
-    ENV_ADVISE_MODEL, ENV_AUDIT_MODEL, ENV_GEMINI_API_KEY, ENV_PROVIDER, ENV_REASONING_BUDGET,
-    ENV_THINKING_LEVEL, ENV_TYPESAFE_API_KEY, MissingCredentialSpec,
+    ConfigureScope, ENV_ADVISE_MODEL, ENV_AUDIT_MODEL, ENV_GEMINI_API_KEY, ENV_PROVIDER,
+    ENV_REASONING_BUDGET, ENV_THINKING_LEVEL, ENV_TYPESAFE_API_KEY, MissingCredentialSpec,
+    ModelCapability,
 };
 use crate::caseload::{
     DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
@@ -97,6 +98,55 @@ impl ConfigureError {
     pub fn missing_api_key_for_slug(slug: &str) -> Self {
         Self::MissingProviderApiKey {
             slug: slug.to_string(),
+        }
+    }
+
+    pub(super) fn check_unprovisioned_node(
+        node: HeuristicNode,
+        scope: &ConfigureScope,
+        provider_slug: &str,
+    ) -> Result<(), Self> {
+        match scope {
+            ConfigureScope::AllProvisioned => Ok(()),
+            ConfigureScope::Closure(required) if required.contains(&node) => match node {
+                HeuristicNode::Audit => Err(Self::UnprovisionedAuditModel {
+                    provider: provider_slug.to_string(),
+                }),
+                HeuristicNode::Advise => Err(Self::UnprovisionedAdviseModel {
+                    provider: provider_slug.to_string(),
+                }),
+                _ => Err(Self::UnprovisionedNodeModel {
+                    node,
+                    provider: provider_slug.to_string(),
+                }),
+            },
+            ConfigureScope::Closure(_) => Ok(()),
+        }
+    }
+
+    pub(super) fn check_node_capability(
+        node: HeuristicNode,
+        capability: ModelCapability,
+        model: &str,
+    ) -> Result<(), Self> {
+        match (node, capability) {
+            (HeuristicNode::Audit, ModelCapability::Discriminator) => {
+                Err(Self::DiscriminativeAuditUnsupported {
+                    specifier: model.to_string(),
+                })
+            }
+            (HeuristicNode::Advise, ModelCapability::Discriminator) => {
+                Err(Self::DiscriminativeAdviseUnsupported {
+                    specifier: model.to_string(),
+                })
+            }
+            (n, ModelCapability::Generator) if !n.requires_generator() => {
+                Err(Self::GenerativeScreeningUnsupported {
+                    node: n,
+                    specifier: model.to_string(),
+                })
+            }
+            _ => Ok(()),
         }
     }
 }

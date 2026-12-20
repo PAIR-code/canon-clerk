@@ -364,33 +364,6 @@ fn target_nodes_for_scope(options: &ConfigureOptions) -> Vec<HeuristicNode> {
     }
 }
 
-fn handle_unprovisioned_node(
-    node: HeuristicNode,
-    scope: &ConfigureScope,
-    provider_slug: &str,
-) -> Result<(), ConfigureError> {
-    match scope {
-        ConfigureScope::AllProvisioned => Ok(()),
-        ConfigureScope::Closure(required) if required.contains(&node) => {
-            if node == HeuristicNode::Audit {
-                Err(ConfigureError::UnprovisionedAuditModel {
-                    provider: provider_slug.to_string(),
-                })
-            } else if node == HeuristicNode::Advise {
-                Err(ConfigureError::UnprovisionedAdviseModel {
-                    provider: provider_slug.to_string(),
-                })
-            } else {
-                Err(ConfigureError::UnprovisionedNodeModel {
-                    node,
-                    provider: provider_slug.to_string(),
-                })
-            }
-        }
-        ConfigureScope::Closure(_) => Ok(()),
-    }
-}
-
 /// Executes the pure, deterministic `configure` stage and populates `.config` on the [`Caseload`].
 pub fn execute_configure(
     options: &ConfigureOptions,
@@ -436,24 +409,17 @@ pub fn execute_configure(
         }) {
             Some(m) => m,
             None => {
-                handle_unprovisioned_node(node, &options.scope, &active_profile.slug)?;
+                ConfigureError::check_unprovisioned_node(
+                    node,
+                    &options.scope,
+                    &active_profile.slug,
+                )?;
                 continue;
             }
         };
 
         let capability = registry.classify_specifier(&model);
-        if node == HeuristicNode::Audit && capability == ModelCapability::Discriminator {
-            return Err(ConfigureError::DiscriminativeAuditUnsupported { specifier: model });
-        }
-        if node == HeuristicNode::Advise && capability == ModelCapability::Discriminator {
-            return Err(ConfigureError::DiscriminativeAdviseUnsupported { specifier: model });
-        }
-        if !node.requires_generator() && capability == ModelCapability::Generator {
-            return Err(ConfigureError::GenerativeScreeningUnsupported {
-                node,
-                specifier: model,
-            });
-        }
+        ConfigureError::check_node_capability(node, capability, &model)?;
 
         let existing_node = existing.and_then(|c| c.node(node));
         let (thinking_level, reasoning_budget) = resolve_node_thinking_options(
