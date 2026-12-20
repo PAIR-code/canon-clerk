@@ -16,188 +16,31 @@
 //! (`docs/architecture/nodes/classify.md`).
 
 mod resolve;
+mod types;
 
 use crate::caseload::{
-    Caseload, CaseloadClassification, CaseloadIntake, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL,
-    normalize_classification_score,
+    Caseload, CaseloadClassification, CaseloadIntake, normalize_classification_score,
 };
 use crate::concurrency::execute_bounded_stage_work;
 use crate::configure::is_discriminative_model;
 use crate::discover::{
-    DiscoverError, WorkspaceSnapshot, materialize_target_files, resolve_scannable_file_content,
+    WorkspaceSnapshot, materialize_target_files, resolve_scannable_file_content,
 };
 use crate::policy::{
-    PolicyError, SemanticClassCatalog, WorkspaceSemanticClassRegistry,
-    detect_nested_semantic_classes_files,
+    SemanticClassCatalog, WorkspaceSemanticClassRegistry, detect_nested_semantic_classes_files,
 };
-use crate::provider::{
-    DEFAULT_GENERATION_TIMEOUT, DecisionBudgetProfile, DecisionRequest, ProviderError,
-    StructuredModelProvider,
-};
+use crate::provider::{DecisionBudgetProfile, DecisionRequest, StructuredModelProvider};
 use resolve::resolve_pipeline_projection;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt::{self, Write as _};
-use std::num::NonZeroUsize;
+use std::fmt::Write as _;
 use std::path::Path;
-use std::time::Duration;
+use types::unknown_semantic_class_error;
 
 pub use crate::caseload::DEFAULT_CLASSIFY_THRESHOLD;
-
-/// Default maximum concurrent per-exhibit `classify` calls on cloud profiles.
-pub const DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS: usize = 4;
-
-/// Environment variable name for overriding `--classify-threshold`.
-pub const ENV_CLASSIFY_THRESHOLD: &str = "CANON_CLERK_CLASSIFY_THRESHOLD";
-
-/// Environment variable name for overriding `--classify-concurrency`.
-pub const ENV_CLASSIFY_CONCURRENCY: &str = "CANON_CLERK_CLASSIFY_CONCURRENCY";
-
-/// Domain input parameters for executing the `classify` pipeline stage.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ClassifyOptions {
-    /// Resolved discriminative `<provider>:<model>` specifier for `classify`.
-    pub model: String,
-    /// Semantic class decision threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_CLASSIFY_THRESHOLD`]).
-    pub threshold: f64,
-    /// Maximum concurrent per-exhibit model calls (`>= 1`).
-    pub concurrency: NonZeroUsize,
-    /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT`]).
-    pub timeout: Duration,
-    /// Optional standalone filter narrowing classification to specific canonical semantic class slugs.
-    /// Empty means all built-in slugs in `canons/semantic-classes.yaml` (ignored in pipeline mode).
-    pub semantic_classes: Vec<String>,
-}
-
-impl Default for ClassifyOptions {
-    fn default() -> Self {
-        Self {
-            model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
-            threshold: DEFAULT_CLASSIFY_THRESHOLD,
-            concurrency: NonZeroUsize::new(DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS)
-                .unwrap_or(NonZeroUsize::MIN),
-            timeout: DEFAULT_GENERATION_TIMEOUT,
-            semantic_classes: Vec::new(),
-        }
-    }
-}
-
-/// Domain errors produced during `classify` execution.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ClassifyError {
-    /// Configured threshold is non-finite or outside `[0.0, 1.0]`.
-    InvalidThreshold { detail: String },
-    /// Requested `--classify-semantic-class` slug is not in the visible semantic-class catalog(s).
-    UnknownSemanticClass {
-        slug: String,
-        suggestion: Option<String>,
-        defined_in_other_scopes: Vec<String>,
-    },
-    /// Prerequisite `.intake` namespace is missing from the incoming `Caseload`.
-    MissingIntake,
-    /// Workspace `<scope>/.canons/semantic-classes.yaml` catalog failed validation (exit code `2`).
-    Policy(PolicyError),
-    /// Target file materialization failed in standalone mode.
-    Discovery(DiscoverError),
-    /// A generative model was configured on `classify` instead of a discriminative `Noul` model.
-    UnsupportedGenerativeModel { specifier: String },
-    /// Structured/decision model provider error.
-    Provider(ProviderError),
-}
-
-impl fmt::Display for ClassifyError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::InvalidThreshold { detail } => {
-                write!(
-                    f,
-                    "invalid classify threshold: {detail}\n  \
-                     Hint: Pass `--classify-threshold <FLOAT>` in [0.0, 1.0] (e.g. `--classify-threshold 0.50`) or set `{ENV_CLASSIFY_THRESHOLD}`."
-                )
-            }
-            Self::UnknownSemanticClass {
-                slug,
-                suggestion,
-                defined_in_other_scopes,
-            } => {
-                write!(f, "unknown semantic-class '{slug}'")?;
-                if let Some(s) = suggestion {
-                    write!(f, ". Did you mean '{s}'?")?;
-                }
-                if !defined_in_other_scopes.is_empty() {
-                    let joined = defined_in_other_scopes
-                        .iter()
-                        .map(|p| format!("'{p}'"))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    write!(
-                        f,
-                        "\n  Note: '{slug}' is defined in {joined}, which is not visible from the target scope(s)."
-                    )?;
-                }
-                write!(
-                    f,
-                    "\n  Hint: Pass a canonical `<axis>:<slug>` from `canons/semantic-classes.yaml` or a visible `<scope>/.canons/semantic-classes.yaml` via `--classify-semantic-class <SLUG>` (or omit it to score all visible classes)."
-                )
-            }
-            Self::MissingIntake => write!(
-                f,
-                "Semantic classification requires an underlying filing (`.intake` populated from target paths, diff, or `--caseload`).\n  \
-                 Hint: Pass target file paths (`canon-clerk classify README.md`), pipe a diff (`--diff -`), or supply an upstream `--caseload <PATH|->` produced by `canon-clerk intake`."
-            ),
-            Self::Policy(err) => write!(f, "{err}"),
-            Self::Discovery(err) => write!(f, "{err}"),
-            Self::UnsupportedGenerativeModel { specifier } => write!(
-                f,
-                "`classify` strictly requires a `Discriminator` model, but resolved `{specifier}` (Generator).\n  \
-                 Hint: Pass `--classify-model <PROVIDER:MODEL>` (or set `CANON_CLERK_CLASSIFY_MODEL`) to a discriminator such as `{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}`, \
-                 `{DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL}`, or `{DEFAULT_LOCAL_DISCRIMINATOR_MODEL}`."
-            ),
-            Self::Provider(err) => write!(f, "{err}"),
-        }
-    }
-}
-
-impl std::error::Error for ClassifyError {}
-
-impl From<ProviderError> for ClassifyError {
-    fn from(value: ProviderError) -> Self {
-        Self::Provider(value)
-    }
-}
-
-impl From<DiscoverError> for ClassifyError {
-    fn from(value: DiscoverError) -> Self {
-        Self::Discovery(value)
-    }
-}
-
-impl From<PolicyError> for ClassifyError {
-    fn from(value: PolicyError) -> Self {
-        Self::Policy(value)
-    }
-}
-
-fn unknown_semantic_class_error(
-    slug: &str,
-    suggestion: Option<&str>,
-    registry: &WorkspaceSemanticClassRegistry,
-) -> ClassifyError {
-    let defined_in_other_scopes = registry
-        .defining_files_for_slug(slug)
-        .map(|files| {
-            files
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
-    ClassifyError::UnknownSemanticClass {
-        slug: slug.to_string(),
-        suggestion: suggestion.map(str::to_string),
-        defined_in_other_scopes,
-    }
-}
+pub use types::{
+    ClassifyError, ClassifyOptions, DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS,
+    ENV_CLASSIFY_CONCURRENCY, ENV_CLASSIFY_THRESHOLD,
+};
 
 fn validate_threshold(options: &ClassifyOptions) -> Result<f64, ClassifyError> {
     normalize_classification_score(options.threshold)
