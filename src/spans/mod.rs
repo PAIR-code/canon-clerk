@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Pure-Rust pan-source topological span tiling, explicit lexical span fences, and Strategy D
+//! Pure-Rust pan-source topological span tiling, explicit lexical span fences, and structural
 //! breadcrumb skeleton rendering (`docs/architecture/nodes/vet.md` §4.3, `audit.md` §3–§4).
 
 mod head_context;
@@ -26,7 +26,7 @@ pub(crate) use head_context::{
 pub(crate) use skeleton::render_breadcrumb_skeleton;
 pub(crate) use tiler::{TiledSpan, render_fenced_spans, tile_exhibit_lines};
 
-/// Structural language family used for topological cut scoring and Strategy D ancestor spines.
+/// Structural language family used for topological cut scoring and breadcrumb skeleton ancestor spines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SourceKind {
     Markdown,

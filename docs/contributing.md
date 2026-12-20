@@ -51,7 +51,7 @@ Canon Clerk enforces the [Conventional Commits](https://www.conventionalcommits.
 type(scope): description
 ```
 
-To support Spec-Driven Development (SDD) alongside standard engineering, we adopt an orthogonal matrix:
+To support [Doc-Driven Architecture (DDA)](doc-driven-architecture.md) alongside standard engineering, Canon Clerk adopts an orthogonal matrix:
 * **The Scope is ALWAYS the Surface / Component:** `(core)`, `(schema)`, `(configuration)`, `(cli)`, `(action)`, `(canons)`, `(agents)`, `(spec)`, `(deps)`, `(deps-dev)`, `(readme)`.
 * **The Type is ALWAYS the Intent:** `spec`, `feat`, `fix`, `test`, `docs`, `chore`, `build`, `ci`, `refactor`, `perf`, `revert`.
 

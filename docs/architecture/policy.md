@@ -9,7 +9,7 @@
 
 Canon Clerk separates **declarative repository policy** (version-controlled rules governing which canons or workspace context artifacts apply to a repository or monorepo subtree) from **clerk runtime configuration** (user-level provider credentials, endpoint URLs, model bindings, and execution budgets).
 
-This document is the single authoritative architectural contract for how `<scope>/.canons/policy-chains.yaml` files are discovered, isolated from untrusted inputs and runtime secrets, validated fail-fast, and evaluated via ordered `allow`/`deny` chains across independent DAG feeder branches. Its wire formats and conventions anchor to established external standards and precedents:
+The policy engine discovers `<scope>/.canons/policy-chains.yaml` files deterministically, isolates them from untrusted inputs and runtime secrets, validates them fail-fast, and evaluates ordered `allow`/`deny` chains across independent DAG feeder branches. Wire formats and conventions anchor to established external standards and precedents:
 - **YAML 1.2** for declarative `<scope>/.canons/policy-chains.yaml` policy files.
 - **XDG Base Directory Specification** (`$XDG_CONFIG_HOME`) and **RFC 8259 (JSON)** for workspace-external runtime configuration (`~/.config/canon-clerk/config.json`).
 - **POSIX.1** (and GNU/BSD CLI exit-status conventions) for workspace-relative POSIX paths, owner-only `0600`/`0400` secret file permissions, and exit code `2` usage/schema validation failures.

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Clap CLI driving adapter for the multi-run consistency and flipper benchmark harness.
+//! Clap CLI driving adapter for the multi-run consistency and flakiness benchmark harness.
 
 mod io;
 mod resolve;
@@ -51,7 +51,7 @@ use std::path::PathBuf;
 
 const BENCH_EXAMPLES: &str = "\
 Examples:
-  # Run N=5 apprise trials on prospective target scope and print flipper tables:
+  # Run N=5 apprise trials on prospective target scope and print flaky-subject tables:
   ./scripts/bench-consistency.sh --stage apprise --intent \"Add CLI output flag\" src/cli
 
   # Sweep unbounded vs. batched apprise configurations side-by-side and archive JSON:
@@ -66,7 +66,7 @@ Examples:
 /// Output presentation format for the consistency benchmark harness.
 #[derive(ValueEnum, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ConsistencyBenchFormat {
-    /// Human-readable Markdown summary tables and per-trial flipper rationales.
+    /// Human-readable Markdown summary tables and per-trial verdict-flip rationales.
     #[default]
     Markdown,
     /// Structured `ConsistencyBenchReport` JSON payload.
@@ -79,8 +79,8 @@ pub enum ConsistencyBenchFormat {
     name = "consistency_bench",
     author = "PAIR-code",
     version = env!("CARGO_PKG_VERSION"),
-    about = "Multi-run consistency and flipper benchmark harness for Caseload heuristic stages",
-    long_about = "Executes N repeated trials of a target Caseload stage (apprise, docket, admit, or audit) against an identical prepared upstream Caseload, reporting status agreement, score standard deviation, latency distribution, and per-run flipper rationales.",
+    about = "Multi-run consistency and flakiness benchmark harness for Caseload heuristic stages",
+    long_about = "Executes N repeated trials of a target Caseload stage (apprise, docket, admit, or audit) against an identical prepared upstream Caseload, reporting status agreement, score standard deviation, latency distribution, and per-run verdict-flip rationales.",
     after_help = BENCH_EXAMPLES
 )]
 pub struct ConsistencyBenchCli {
@@ -133,11 +133,11 @@ pub struct ConsistencyBenchCli {
     )]
     pub concurrency: Option<usize>,
 
-    /// Include unanimous non-flipper subjects in the Markdown report (`CANON_CLERK_BENCH_INCLUDE_STABLE`).
+    /// Include unanimous stable subjects in the Markdown report (`CANON_CLERK_BENCH_INCLUDE_STABLE`).
     #[arg(
         long = "include-stable",
         help_heading = "Benchmark Options",
-        help = "Include unanimous non-flipper subjects in Markdown output (fallback env: CANON_CLERK_BENCH_INCLUDE_STABLE)"
+        help = "Include unanimous stable subjects in Markdown output (fallback env: CANON_CLERK_BENCH_INCLUDE_STABLE)"
     )]
     pub include_stable: bool,
 
@@ -537,7 +537,7 @@ mod tests {
                 0.15
             };
             let scores = BTreeMap::from([
-                (".canons/cli/flipper.md".to_string(), flip_score),
+                (".canons/cli/flaky.md".to_string(), flip_score),
                 (".canons/cli/stable.md".to_string(), 0.95),
             ]);
             Ok(crate::provider::DecisionResponse {
@@ -559,7 +559,7 @@ mod tests {
             .with_file("src/cli/mod.rs")
             .with_canon_markdown(
                 "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST support env fallbacks.\n\nRationale: Scriptability.\n",
-                &ParseCanonOptions::with_source_ref(".canons/cli/flipper.md"),
+                &ParseCanonOptions::with_source_ref(".canons/cli/flaky.md"),
             )
             .with_canon_markdown(
                 "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI errors MUST suggest remediations.\n\nRationale: Recovery.\n",
@@ -682,7 +682,7 @@ mod tests {
 
             assert_eq!(report.trials, 3);
             assert_eq!(report.configs[0].model, "google:gemini-decision-1");
-            assert_eq!(report.configs[0].flipper_count, 1);
+            assert_eq!(report.configs[0].flaky_count, 1);
 
             let stdout_text = String::from_utf8(stdout).expect("utf8 stdout");
             let stderr_text = String::from_utf8(stderr).expect("utf8 stderr");
@@ -690,7 +690,7 @@ mod tests {
                 stdout_text
                     .contains("## Consistency Benchmark (`apprise`, N = 3, 2 candidate canons)")
             );
-            assert!(stdout_text.contains(".canons/cli/flipper.md"));
+            assert!(stdout_text.contains(".canons/cli/flaky.md"));
             assert!(!stdout_text.contains("[bench]"));
             assert!(stderr_text.contains("[bench] [unbounded] trial 1/3:"));
 

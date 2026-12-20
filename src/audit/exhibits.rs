@@ -121,7 +121,7 @@ pub(crate) fn append_admitted_exhibit_section(
     );
 }
 
-/// Renders a single admitted exhibit, applying Strategy D breadcrumb skeleton elision for file
+/// Renders a single admitted exhibit, applying structural breadcrumb skeleton elision for file
 /// exhibits when `hot_spans` is non-empty (`docs/architecture/nodes/audit.md` §3–§4).
 pub(crate) fn append_admitted_exhibit_section_with_spans(
     out: &mut String,

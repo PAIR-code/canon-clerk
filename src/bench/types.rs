@@ -126,7 +126,7 @@ pub struct TrialSummary {
     pub total_tokens: u64,
 }
 
-/// Multi-trial consistency and flipper analysis for a single canon or `(canon_path, exhibit_path)` subject.
+/// Multi-trial consistency and flakiness analysis for a single canon or `(canon_path, exhibit_path)` subject.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct SubjectConsistency {
     /// Repository-relative canon path or identifier.
@@ -135,7 +135,7 @@ pub struct SubjectConsistency {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exhibit_path: Option<String>,
     /// `true` if classification status varied across the `N` trials.
-    pub is_flipper: bool,
+    pub is_flaky: bool,
     /// Number of trials with an affirmative status (`applicable`, `docketed`, `admitted`, `vetted`, `pass`).
     pub positive_count: usize,
     /// Number of trials with a negative status (`dismissed`, `excluded`, `contested`, `fail`).
@@ -186,7 +186,7 @@ pub struct ConfigConsistencyReport {
     /// Total distinct subjects evaluated across trials.
     pub subject_count: usize,
     /// Count of subjects whose classification status flipped at least once.
-    pub flipper_count: usize,
+    pub flaky_count: usize,
     /// Fraction of subjects with 100% unanimous status agreement across all `N` trials.
     pub unanimous_agreement_rate: f64,
     /// Per-trial affirmative counts (`[c_1, c_2, ..., c_N]`).
@@ -216,9 +216,10 @@ pub struct ConfigConsistencyReport {
 }
 
 impl ConfigConsistencyReport {
-    /// Returns all subjects whose classification status flipped across trials (`is_flipper == true`).
-    pub fn flippers(&self) -> Vec<&SubjectConsistency> {
-        self.subjects.iter().filter(|s| s.is_flipper).collect()
+    /// Returns all subjects whose classification status flipped across trials (`is_flaky == true`),
+    /// preserving the deterministic lexicographical `(canon_path, exhibit_path)` ordering of `subjects`.
+    pub fn flaky_subjects(&self) -> Vec<&SubjectConsistency> {
+        self.subjects.iter().filter(|s| s.is_flaky).collect()
     }
 }
 

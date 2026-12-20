@@ -1,7 +1,7 @@
 # Exhibit Materialization, Overlay & Rendering
 
 **Status:** Authoritative Architectural Standard  
-**Domain Concept:** Cross-Cutting Exhibit Rendering, Workspace Patch Overlay, 1-Based Line Coordinates, Span Tiling & Strategy D Skeletons
+**Domain Concept:** Cross-Cutting Exhibit Rendering, Workspace Patch Overlay, 1-Based Line Coordinates, Span Tiling & Structural Breadcrumb Skeletons
 
 ---
 
@@ -9,7 +9,7 @@
 
 Canon Clerk evaluates filings across three exhibit-consuming stages—`admit` (micro admissibility screening), `vet` (prima facie compliance vetting), and `audit` (substantive judicial adjudication)—against unified diff patches, workspace file snapshots, static `references:`, and filing metadata planes.
 
-This document is the single authoritative specification for how exhibits are materialized, reconstructed against pre-patch workspaces, indexed with 1-based line coordinates, segmented into topological spans or Strategy D skeletons, bounded to prompt character ceilings, and rendered alongside filing metadata planes. Related contracts reside in:
+All three stages materialize exhibits from diffs or workspace snapshots, reconstruct them against pre-patch workspaces, index them with 1-based line coordinates, segment them into topological spans or structural breadcrumb skeletons, bound them to prompt character ceilings, and render them alongside filing metadata planes. Related contracts reside in:
 - **[`nodes/intake.md`](nodes/intake.md):** Tendered exhibit ingestion, `FileArtifact` parsing, `--workspace-state` flag capture, and `Caseload` `.intake` schema.
 - **[`nodes/configure.md`](nodes/configure.md):** User-level `~/.config/canon-clerk/config.json` `{ providers, defaults, nodes }` schema and runtime configuration hygiene.
 - **[`providers.md`](providers.md):** `DecisionBudgetProfile` context/batching matrices governing discriminative slice packing in `admit` and `vet`.
@@ -28,9 +28,9 @@ To eliminate **diff-keyhole blind spots** on small files and top-of-file preambl
    - **CLI Surface:** Accepted on `admit`, `vet`, and `audit` (single shared threshold across all three stages).
 2. **Unified Merge & Elision Semantics:**
    - **Small files ($\text{total\_lines} \le N$):** Head lines `1..=total_lines` merge with all diff hunks in the file, producing a complete post-patch annotated diff (`+`/`-` change markers and exact 1-based post-image line numbers preserved, zero duplicated lines).
-   - **Large files ($\text{total\_lines} > N$):** Post-image lines `1..=N` are merged with any overlapping diff hunks; when the first hunk below line `N` starts at line $M > N + 1$, a single Strategy D-style elision marker (`// ... [L<N+1>..L<M-1> elided]`, or `<!-- ... [L<N+1>..L<M-1> elided] -->` for Markdown) separates the head prefix from the remaining `@@ ... @@` hunks.
+   - **Large files ($\text{total\_lines} > N$):** Post-image lines `1..=N` are merged with any overlapping diff hunks; when the first hunk below line `N` starts at line $M > N + 1$, a single line-range elision marker (`// ... [L<N+1>..L<M-1> elided]`, or `<!-- ... [L<N+1>..L<M-1> elided] -->` for Markdown) separates the head prefix from the remaining `@@ ... @@` hunks.
    - **Minified-Line Safety Cap:** An internal character ceiling bounds the injected head-context prefix so minified single-line files never bloat prompts; once adding the next head line would exceed that ceiling, head-context injection stops (and if line `1` alone exceeds it, rendering falls back cleanly to the raw unified diff hunk).
-   - **Downstream Compatibility:** Expanded 1-based exhibit line streams feed directly into `vet` topological span tiling (§4) and `audit` Strategy D breadcrumb skeletons (§4) with exact 1-based post-image line coordinates, while each stage continues enforcing its own per-exhibit character ceiling (§5).
+   - **Downstream Compatibility:** Expanded 1-based exhibit line streams feed directly into `vet` topological span tiling (§4) and `audit` structural breadcrumb skeletons (§4) with exact 1-based post-image line coordinates, while each stage continues enforcing its own per-exhibit character ceiling (§5).
 3. **Post-Patch Reconstruction & Graceful Fallback:**
    - **No-op statuses:** `Added`, `Deleted`, binary, and patch-omitted exhibits are rendered unchanged.
    - **`--workspace-state head` (default):** Post-patch lines are read from the live workspace file on disk.
@@ -64,7 +64,7 @@ Under `--workspace-state base`, Canon Clerk never mutates the workspace on disk 
 
 ---
 
-## 4. 1-Based Line Coordinates, Span Tiling & Strategy D Skeletons
+## 4. 1-Based Line Coordinates, Span Tiling & Structural Breadcrumb Skeletons
 
 ### Unified 1-Based Exhibit Coordinate Model
 Both unified diff patches (after optional head-context expansion per §2) and full-file workspace snapshots materialize into a unified sequence of 1-based target-file exhibit lines:
@@ -79,14 +79,14 @@ Before packing discriminative `state` slices, `vet` segments each untruncated fi
 - **Unspaced-Block Fallback:** When a dense block lacks natural structural boundaries within the target window, tiling falls back to fixed-size cuts with a small multi-line overlap so boundary-straddling constructs remain visible.
 - **Lexical Span Fences & Adaptive Fallback:** When a multi-span file retains span-level localization within the active model's `DecisionBudgetProfile` ([`providers.md` §4](providers.md#4-decisionbudgetprofile--per-profile-execution-defaults)), its spans are delimited with explicit lexical span fences inside `state`; when a slice falls back to file-level vetting, lexical span fences are omitted so `state` renders clean unfenced file blocks without unused fence overhead.
 
-### Strategy D Breadcrumb Skeletons (`audit`)
-When `.vetting.cases[canon_path].contested_spans` localizes one or more hot spans for an evaluated file exhibit, `audit` renders that file as a **Strategy D breadcrumb skeleton** purely from the exhibit's 1-based line stream:
+### Structural Breadcrumb Skeletons (`audit`)
+When `.vetting.cases[canon_path].contested_spans` localizes one or more hot spans for an evaluated file exhibit, `audit` renders that file as a **structural breadcrumb skeleton** purely from the exhibit's 1-based line stream:
 - **Retained Regions:**
   1. **Hot Contested Spans:** Every line inside a localized `contested_spans` range is expanded verbatim.
   2. **Top-of-File Preamble:** Bounded top-of-file imports/headers (tiered by file kind: largest for source code, moderate for Markdown frontmatter/leads, and compact for configuration headers).
   3. **Structural Ancestor Breadcrumbs:** Enclosing code ancestor scopes (with their attached attributes, decorators, or doc comments), fence-aware Markdown heading stacks, configuration `[section]` headers, and enclosing `@@ ... @@` unified diff hunk headers.
 - **Cold-Region Elision:** Contiguous non-retained cold regions collapse into a single line-range elision marker (`// ... [L<start>..L<end> elided]`, or `<!-- ... [L<start>..L<end> elided] -->` for Markdown) while preserving exact 1-based target-file line numbers for `CodeAnnotation` anchoring.
-- **Ordering & Fallback:** Strategy D elision runs *before* enforcing `audit`'s per-exhibit character ceiling (§5). Files without entries in `contested_spans` fall back to full exhibit rendering.
+- **Ordering & Fallback:** Breadcrumb skeleton elision runs *before* enforcing `audit`'s per-exhibit character ceiling (§5). Files without entries in `contested_spans` fall back to full exhibit rendering.
 
 ---
 

@@ -46,7 +46,7 @@ pub(super) struct AuditTrialSlice {
 
 /// Plans one or more context-budgeted `AuditTrialSlice` turns for a contested case, pruning
 /// summarily vetted file exhibits when `contested_subset` identifies a proper subset of admitted files
-/// and rendering Strategy D breadcrumb skeletons for files with entries in `contested_spans`.
+/// and rendering structural breadcrumb skeletons for files with entries in `contested_spans`.
 #[allow(
     clippy::too_many_arguments,
     reason = "Internal trial slice planner combining case exhibits, optional vet-contested subset/spans, intake, discovery, and workspace"
