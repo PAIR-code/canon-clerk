@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Human-readable Markdown diagnostic renderer for consistency and flipper benchmark reports.
+//! Human-readable Markdown diagnostic renderer for consistency and flakiness benchmark reports.
 
 use super::{ConfigConsistencyReport, ConsistencyBenchReport, SubjectConsistency};
 use std::fmt::Write as _;
 
-/// Renders a [`ConsistencyBenchReport`] into Markdown overview tables and per-trial flipper rationales.
+/// Renders a [`ConsistencyBenchReport`] into Markdown overview tables and per-trial verdict-flip rationales.
 pub fn render_consistency_markdown(
     report: &ConsistencyBenchReport,
     include_stable: bool,
@@ -45,7 +45,7 @@ fn render_overview_table(out: &mut String, report: &ConsistencyBenchReport) {
     let pos_heading = report.stage.positive_heading();
     let _ = writeln!(
         out,
-        "| Config | Model | {pos_heading} Counts | Range | Flippers | Unanimous | Mean StdDev | Max StdDev | Latency min / med / mean / max (ms) | Total Tokens |"
+        "| Config | Model | {pos_heading} Counts | Range | Flaky | Unanimous | Mean StdDev | Max StdDev | Latency min / med / mean / max (ms) | Total Tokens |"
     );
     let _ = writeln!(
         out,
@@ -69,7 +69,7 @@ fn render_overview_table(out: &mut String, report: &ConsistencyBenchReport) {
             sanitize_inline(&cfg.model),
             counts_str,
             range_str,
-            cfg.flipper_count,
+            cfg.flaky_count,
             cfg.subject_count,
             unanimous_pct,
             cfg.mean_score_stdev,
@@ -92,7 +92,7 @@ fn render_config_section(out: &mut String, cfg: &ConfigConsistencyReport, includ
     );
     render_trial_table(out, cfg);
     out.push('\n');
-    render_flippers_section(out, cfg);
+    render_flaky_section(out, cfg);
 
     if include_stable {
         out.push('\n');
@@ -127,19 +127,19 @@ fn render_trial_table(out: &mut String, cfg: &ConfigConsistencyReport) {
     }
 }
 
-fn render_flippers_section(out: &mut String, cfg: &ConfigConsistencyReport) {
-    let flippers = cfg.flippers();
+fn render_flaky_section(out: &mut String, cfg: &ConfigConsistencyReport) {
+    let flaky = cfg.flaky_subjects();
     let _ = writeln!(
         out,
-        "#### Flippers (`{} / {}`)",
-        flippers.len(),
+        "#### Flaky Subjects (`{} / {}`)",
+        flaky.len(),
         cfg.subject_count
     );
 
-    if flippers.is_empty() {
+    if flaky.is_empty() {
         let _ = writeln!(
             out,
-            "\n_No flippers detected across {} trial(s) (100.0% unanimous agreement)._",
+            "\n_No flaky subjects detected across {} trial(s) (100.0% unanimous agreement)._",
             cfg.trials
         );
         return;
@@ -148,12 +148,12 @@ fn render_flippers_section(out: &mut String, cfg: &ConfigConsistencyReport) {
     out.push('\n');
     let pos_label = cfg.stage.positive_status_label();
     let neg_label = cfg.stage.negative_status_label();
-    for subj in flippers {
-        render_flipper_subject(out, subj, pos_label, neg_label);
+    for subj in flaky {
+        render_flaky_subject(out, subj, pos_label, neg_label);
     }
 }
 
-fn render_flipper_subject(
+fn render_flaky_subject(
     out: &mut String,
     subj: &SubjectConsistency,
     pos_label: &str,
@@ -190,7 +190,7 @@ fn render_flipper_subject(
 }
 
 fn render_stable_section(out: &mut String, cfg: &ConfigConsistencyReport) {
-    let stable: Vec<&SubjectConsistency> = cfg.subjects.iter().filter(|s| !s.is_flipper).collect();
+    let stable: Vec<&SubjectConsistency> = cfg.subjects.iter().filter(|s| !s.is_flaky).collect();
     let _ = writeln!(
         out,
         "#### Unanimous Subjects (`{} / {}`)\n",
@@ -263,7 +263,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn test_renders_overview_trials_and_flipper_rationales() {
+        fn test_renders_overview_trials_and_flaky_rationales() {
             let mut t1 = BTreeMap::new();
             t1.insert(
                 SubjectKey::canon(".canons/cli/flip.md"),
@@ -344,7 +344,7 @@ mod tests {
             let md = render_consistency_markdown(&report, false);
             assert!(md.contains("## Consistency Benchmark (`docket`, N = 2, 2 candidate canons)"));
             assert!(md.contains("| `batch=15,conc=4` | `google:gemini-flash-lite-latest` | `[1, 0]` | `1 (0..1)` | `1 / 2` | `50.0%` |"));
-            assert!(md.contains("#### Flippers (`1 / 2`)"));
+            assert!(md.contains("#### Flaky Subjects (`1 / 2`)"));
             assert!(md.contains("**`.canons/cli/flip.md`** — `1/2 docketed, 1/2 dismissed`"));
             assert!(md.contains(
                 "Trial 1: `docketed` (`0.8500`) — Touches CLI flag with multi-line rationale."
@@ -358,11 +358,11 @@ mod tests {
         }
     }
 
-    mod zero_flipper_and_exhibit_modes {
+    mod zero_flaky_and_exhibit_modes {
         use super::*;
 
         #[test]
-        fn test_renders_zero_flippers_notice_and_composite_exhibit_ids() {
+        fn test_renders_zero_flaky_notice_and_composite_exhibit_ids() {
             let mut t1 = BTreeMap::new();
             t1.insert(
                 SubjectKey::exhibit(".canons/cli/flags.md", "src/cli/args.rs"),
@@ -393,7 +393,7 @@ mod tests {
 
             let md = render_consistency_markdown(&report, true);
             assert!(md.contains(
-                "_No flippers detected across 1 trial(s) (100.0% unanimous agreement)._"
+                "_No flaky subjects detected across 1 trial(s) (100.0% unanimous agreement)._"
             ));
             assert!(md.contains(".canons/cli/flags.md :: src/cli/args.rs"));
         }

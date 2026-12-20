@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Multi-run consistency and flipper analysis benchmark harness (`docs/architecture/benchmarking.md`).
+//! Multi-run consistency and flakiness analysis benchmark harness (`docs/architecture/benchmarking.md`).
 
 pub mod calibration;
 pub mod calibration_cli;
@@ -384,7 +384,7 @@ mod tests {
             let idx = self.turn.fetch_add(1, Ordering::SeqCst);
             let flip_score = if idx == 2 { 0.20 } else { 0.88 };
             let scores = BTreeMap::from([
-                (".canons/cli/flipper.md".to_string(), flip_score),
+                (".canons/cli/flaky.md".to_string(), flip_score),
                 (".canons/cli/steady.md".to_string(), 0.05),
             ]);
             Ok(DecisionResponse {
@@ -406,7 +406,7 @@ mod tests {
             .with_file("src/cli/mod.rs")
             .with_canon_markdown(
                 "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI flags MUST use kebab-case.\n\nRationale: POSIX consistency.\n",
-                &ParseCanonOptions::with_source_ref(".canons/cli/flipper.md"),
+                &ParseCanonOptions::with_source_ref(".canons/cli/flaky.md"),
             )
             .with_canon_markdown(
                 "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ntags:\n  - cli\n---\nCLI errors MUST suggest remediations.\n\nRationale: Actionable recovery.\n",
@@ -444,7 +444,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn test_executes_five_docket_trials_and_captures_flippers_and_telemetry() {
+        fn test_executes_five_docket_trials_and_captures_flaky_subjects_and_telemetry() {
             let (caseload, ws) = docket_fixture();
             let provider = ScriptedDocketProvider::new();
             let clock = SteppingTelemetryClock::new(1_767_225_600_000, 125);
@@ -476,16 +476,16 @@ mod tests {
             assert_eq!(report.candidate_canon_count, 2);
             let cfg = &report.configs[0];
             assert_eq!(cfg.positive_counts, vec![1, 1, 0, 1, 1]);
-            assert_eq!(cfg.flipper_count, 1);
+            assert_eq!(cfg.flaky_count, 1);
             assert_eq!(cfg.total_tokens, 1000);
             assert_eq!(cfg.latency_median_ms, 125);
 
-            let flippers = cfg.flippers();
-            assert_eq!(flippers.len(), 1);
-            assert_eq!(flippers[0].canon_path, ".canons/cli/flipper.md");
-            assert_eq!(flippers[0].positive_count, 4);
-            assert_eq!(flippers[0].negative_count, 1);
-            assert!((flippers[0].agreement_rate - 0.8).abs() < 1e-9);
+            let flaky = cfg.flaky_subjects();
+            assert_eq!(flaky.len(), 1);
+            assert_eq!(flaky[0].canon_path, ".canons/cli/flaky.md");
+            assert_eq!(flaky[0].positive_count, 4);
+            assert_eq!(flaky[0].negative_count, 1);
+            assert!((flaky[0].agreement_rate - 0.8).abs() < 1e-9);
         }
     }
 
@@ -583,7 +583,7 @@ mod tests {
                     let turn = self.audit_flip_calls.fetch_add(1, Ordering::SeqCst);
                     let score = if turn == 1 { 0.88 } else { 0.12 };
                     json!({
-                        "compliance_summary": format!("Flipper trial {turn}."),
+                        "compliance_summary": format!("Flaky trial {turn}."),
                         "compliance_score": score,
                         "annotations": []
                     })
@@ -665,17 +665,17 @@ mod tests {
             let cfg = &report.configs[0];
             assert_eq!(cfg.subject_count, 2);
             assert_eq!(
-                cfg.flipper_count, 1,
-                "only 1D pass/fail verdict flip counts as a flipper; varying prose/spans on steady fail must produce 0 flippers"
+                cfg.flaky_count, 1,
+                "only 1D pass/fail verdict flip counts as flaky; varying prose/spans on steady fail must produce 0 flaky subjects"
             );
-            assert_eq!(cfg.flippers()[0].canon_path, ".canons/cli/flipper.md");
+            assert_eq!(cfg.flaky_subjects()[0].canon_path, ".canons/cli/flaky.md");
 
             let steady = cfg
                 .subjects
                 .iter()
                 .find(|s| s.canon_path == ".canons/cli/steady.md")
                 .expect("steady subject");
-            assert!(!steady.is_flipper);
+            assert!(!steady.is_flaky);
             assert_eq!(steady.agreement_rate, 1.0);
             assert_eq!(steady.negative_count, 3);
         }
@@ -720,7 +720,7 @@ mod tests {
                     }
                 } else {
                     self.docket_calls.fetch_add(1, Ordering::SeqCst);
-                    scores.insert(".canons/cli/flipper.md".to_string(), 0.90);
+                    scores.insert(".canons/cli/flaky.md".to_string(), 0.90);
                     scores.insert(".canons/cli/steady.md".to_string(), 0.05);
                 }
                 Ok(DecisionResponse {
@@ -738,7 +738,8 @@ mod tests {
         }
 
         #[test]
-        fn test_executes_admit_trials_against_single_prepared_docket_and_tracks_2d_flippers() {
+        fn test_executes_admit_trials_against_single_prepared_docket_and_tracks_2d_flaky_subjects()
+        {
             let (caseload, ws) = docket_fixture();
             let provider = ScriptedAdmitProvider::new();
             let report = execute_consistency_bench(
@@ -763,13 +764,13 @@ mod tests {
             assert_eq!(provider.docket_calls.load(Ordering::SeqCst), 1);
             assert_eq!(provider.admit_calls.load(Ordering::SeqCst), 3);
             let cfg = &report.configs[0];
-            assert_eq!(cfg.flipper_count, 1);
+            assert_eq!(cfg.flaky_count, 1);
             assert_eq!(
-                cfg.flippers()[0].exhibit_path.as_deref(),
+                cfg.flaky_subjects()[0].exhibit_path.as_deref(),
                 Some("src/cli/mod.rs")
             );
-            assert_eq!(cfg.flippers()[0].positive_count, 2);
-            assert_eq!(cfg.flippers()[0].negative_count, 1);
+            assert_eq!(cfg.flaky_subjects()[0].positive_count, 2);
+            assert_eq!(cfg.flaky_subjects()[0].negative_count, 1);
         }
     }
 

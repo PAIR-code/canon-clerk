@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Statistical aggregation, sample standard deviation, latency summaries, and flipper analysis.
+//! Statistical aggregation, sample standard deviation, latency summaries, and flakiness analysis.
 
 use super::extract::{ExtractedAssessment, SubjectKey};
 use super::{
@@ -113,11 +113,11 @@ pub(crate) fn analyze_config_trials(
         .map(|key| build_subject_consistency(key, stage, records))
         .collect();
 
-    let flipper_count = subjects.iter().filter(|s| s.is_flipper).count();
+    let flaky_count = subjects.iter().filter(|s| s.is_flaky).count();
     let unanimous_agreement_rate = if subject_total == 0 {
         1.0
     } else {
-        normalize_zero(((subject_total - flipper_count) as f64) / (subject_total as f64))
+        normalize_zero(((subject_total - flaky_count) as f64) / (subject_total as f64))
     };
 
     let positive_counts: Vec<usize> = trial_summaries.iter().map(|t| t.positive_count).collect();
@@ -145,7 +145,7 @@ pub(crate) fn analyze_config_trials(
         max_canons_per_call: spec.max_canons_per_call,
         max_concurrent_calls: spec.max_concurrent_calls,
         subject_count: subject_total,
-        flipper_count,
+        flaky_count,
         unanimous_agreement_rate,
         positive_counts,
         positive_count_min,
@@ -215,7 +215,7 @@ fn build_subject_consistency(
 
     let total_obs = observations.len();
     let negative_count = total_obs.saturating_sub(positive_count);
-    let is_flipper = status_counts.len() > 1 || (positive_count > 0 && negative_count > 0);
+    let is_flaky = status_counts.len() > 1 || (positive_count > 0 && negative_count > 0);
     let max_freq = status_counts.values().copied().max().unwrap_or(0);
     let agreement_rate = if total_obs == 0 {
         1.0
@@ -239,7 +239,7 @@ fn build_subject_consistency(
     SubjectConsistency {
         canon_path: key.canon_path,
         exhibit_path: key.exhibit_path,
-        is_flipper,
+        is_flaky,
         positive_count,
         negative_count,
         agreement_rate,
@@ -278,13 +278,13 @@ mod tests {
         }
     }
 
-    mod flipper_classification_and_agreement {
+    mod flaky_classification_and_agreement {
         use super::*;
 
         fn two_trial_records() -> Vec<TrialRecord> {
             let mut t1 = BTreeMap::new();
             t1.insert(
-                SubjectKey::canon(".canons/z-flipper.md"),
+                SubjectKey::canon(".canons/z-flaky.md"),
                 ExtractedAssessment {
                     status: "applicable".to_string(),
                     is_positive: true,
@@ -304,7 +304,7 @@ mod tests {
 
             let mut t2 = BTreeMap::new();
             t2.insert(
-                SubjectKey::canon(".canons/z-flipper.md"),
+                SubjectKey::canon(".canons/z-flaky.md"),
                 ExtractedAssessment {
                     status: "dismissed".to_string(),
                     is_positive: false,
@@ -349,7 +349,7 @@ mod tests {
         }
 
         #[test]
-        fn test_identifies_flipper_vs_stable_subjects_and_sorts_deterministically() {
+        fn test_identifies_flaky_vs_stable_subjects_and_sorts_deterministically() {
             let spec = ConsistencyConfigSpec {
                 label: "batch=15,conc=4".to_string(),
                 threshold: DEFAULT_APPRISE_THRESHOLD,
@@ -365,7 +365,7 @@ mod tests {
                 &records,
             );
             assert_eq!(report.subject_count, 2);
-            assert_eq!(report.flipper_count, 1);
+            assert_eq!(report.flaky_count, 1);
             assert_eq!(report.unanimous_agreement_rate, 0.5);
             assert_eq!(report.positive_counts, vec![1, 0]);
             assert_eq!(report.latency_min_ms, 1200);
@@ -373,10 +373,10 @@ mod tests {
             assert_eq!(report.latency_max_ms, 1400);
             assert_eq!(report.total_tokens, 310);
 
-            assert!(!report.subjects[0].is_flipper);
+            assert!(!report.subjects[0].is_flaky);
             assert_eq!(report.subjects[0].canon_path, ".canons/a-stable.md");
-            assert!(report.subjects[1].is_flipper);
-            assert_eq!(report.subjects[1].canon_path, ".canons/z-flipper.md");
+            assert!(report.subjects[1].is_flaky);
+            assert_eq!(report.subjects[1].canon_path, ".canons/z-flaky.md");
             assert_eq!(report.subjects[1].agreement_rate, 0.5);
         }
     }
@@ -385,7 +385,7 @@ mod tests {
         use super::*;
 
         #[test]
-        fn test_sparse_admit_exhibits_backfill_excluded_trials_as_flippers() {
+        fn test_sparse_admit_exhibits_backfill_excluded_trials_as_flaky() {
             let spec = ConsistencyConfigSpec {
                 label: "admit-default".to_string(),
                 threshold: DEFAULT_APPRISE_THRESHOLD,
@@ -428,7 +428,7 @@ mod tests {
                 &records,
             );
             assert_eq!(report.subject_count, 1);
-            assert_eq!(report.flipper_count, 1);
+            assert_eq!(report.flaky_count, 1);
             let subj = &report.subjects[0];
             assert_eq!(subj.exhibit_path.as_deref(), Some("src/cli/args.rs"));
             assert_eq!(subj.positive_count, 1);

@@ -15,7 +15,7 @@ set -e
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Executes the multi-run consistency and flipper benchmark harness for Caseload heuristic stages.
+# Executes the multi-run consistency and flakiness benchmark harness for Caseload heuristic stages.
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$REPO_ROOT"

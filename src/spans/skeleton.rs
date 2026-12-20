@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Strategy D pan-source breadcrumb skeleton builder for `audit` (`docs/architecture/nodes/audit.md` §3–§4).
+//! Structural pan-source breadcrumb skeleton builder for `audit` (`docs/architecture/nodes/audit.md` §3–§4).
 
 use super::{
     ExhibitLine, SourceKind, is_preamble_line, is_toml_section_header, leading_indent,
@@ -25,7 +25,7 @@ const MAX_MARKDOWN_PREAMBLE_LINES: usize = 30;
 const MAX_CONFIG_PREAMBLE_LINES: usize = 20;
 const MIN_ELIDED_RUN_LINES: usize = 3;
 
-/// Renders a Strategy D breadcrumb skeleton for `lines` given 1-based inclusive `hot_spans`
+/// Renders a structural breadcrumb skeleton for `lines` given 1-based inclusive `hot_spans`
 /// (`(start_line, end_line)`), preserving exact 1-based target-file line numbers and eliding cold
 /// regions with `// ... [La..Lb elided]` (`<!-- ... [La..Lb elided] -->` for Markdown).
 ///
