@@ -1,7 +1,8 @@
 ---
 trigger-policy-chain:
   - allow: ".github/**"
-  - allow: "docs/**"
+inspect:
+  - diff
 tags:
   - internal
   - repo-governance
