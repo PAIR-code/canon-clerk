@@ -6,7 +6,7 @@ inspect:
 tags:
   - canon-authoring
 ---
-Canon invariant clauses MUST express quantitative bounds conceptually rather than hardcoding numeric thresholds.
+Canon invariants, whether stated in the body or derived from the filename or heading when the body omits an invariant clause, MUST express quantitative bounds conceptually rather than hardcoding numeric thresholds.
 
 Exception: A canon invariant clause MAY specify a numeric threshold IFF the bound is mandated by an external governing standard, protocol specification, or explicit platform contract (e.g., a cryptographic key-length floor, a protocol payload limit, or a fixed forge API pagination cap).
 
