@@ -217,7 +217,7 @@ fn format_stylish_thinking_suffix(node: HeuristicNode, node_cfg: &ResolvedNodeCo
     match (node_cfg.thinking_level, node_cfg.reasoning_budget) {
         (Some(level), _) => format!(" (thinking: {level})"),
         (None, Some(budget)) => format!(" (reasoning budget: {budget} tokens)"),
-        (None, None) if node == HeuristicNode::Audit => {
+        (None, None) if node.requires_generator() => {
             format!(" (thinking: {DEFAULT_AUDIT_THINKING_LEVEL} default)")
         }
         (None, None) => String::new(),
@@ -241,7 +241,8 @@ fn render_stylish_output(
             None => {
                 writeln!(
                     stdout,
-                    "  {label:<16} : (unprovisioned — pass --audit-model <provider:model>)"
+                    "  {label:<16} : (unprovisioned — pass {} <provider:model>)",
+                    node.cli_model_flag()
                 )?;
             }
         }
@@ -349,14 +350,25 @@ mod tests {
             assert_eq!(parsed, caseload);
             assert_eq!(
                 parsed.config,
-                Some(CaseloadConfig::default().with_node(
-                    HeuristicNode::Audit,
-                    ResolvedNodeConfig::with_thinking(
-                        DEFAULT_GOOGLE_GENERATOR_MODEL,
-                        None,
-                        Some(2048)
-                    ),
-                ))
+                Some(
+                    CaseloadConfig::default()
+                        .with_node(
+                            HeuristicNode::Advise,
+                            ResolvedNodeConfig::with_thinking(
+                                DEFAULT_GOOGLE_GENERATOR_MODEL,
+                                None,
+                                Some(2048)
+                            ),
+                        )
+                        .with_node(
+                            HeuristicNode::Audit,
+                            ResolvedNodeConfig::with_thinking(
+                                DEFAULT_GOOGLE_GENERATOR_MODEL,
+                                None,
+                                Some(2048)
+                            ),
+                        )
+                )
             );
         }
 

@@ -439,7 +439,10 @@ mod tests {
                 ]
             );
             assert_eq!(probe.targets[1].model, DEFAULT_GOOGLE_GENERATOR_MODEL);
-            assert_eq!(probe.targets[1].nodes, vec![HeuristicNode::Audit]);
+            assert_eq!(
+                probe.targets[1].nodes,
+                vec![HeuristicNode::Advise, HeuristicNode::Audit]
+            );
         }
 
         #[test]

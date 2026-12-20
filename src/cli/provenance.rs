@@ -48,10 +48,12 @@ pub enum StageDisposition {
     ScreenNonEligible,
     /// `screen` executed and tripped the adversarial firewall (`adversarial`).
     ScreenAdversarial,
-    /// Downstream `apprise` skipped because upstream `screen` returned `out_of_scope` or `non_actionable`.
+    /// Downstream `apprise` / `advise` skipped because upstream `screen` returned `out_of_scope` or `non_actionable`.
     SkippedScreenNonEligible,
-    /// Downstream `apprise` halted because upstream `screen` returned `adversarial`.
+    /// Downstream `apprise` / `advise` halted because upstream `screen` returned `adversarial`.
     HaltedScreenAdversarial,
+    /// Downstream `advise` skipped because upstream `apprise` returned zero applicable canons.
+    SkippedEmptyApplicable,
 }
 
 pub(crate) fn glyph_for(disp: StageDisposition) -> &'static str {
@@ -67,7 +69,8 @@ pub(crate) fn glyph_for(disp: StageDisposition) -> &'static str {
         | StageDisposition::SkippedAllVetted
         | StageDisposition::ScreenNonEligible
         | StageDisposition::SkippedScreenNonEligible
-        | StageDisposition::HaltedScreenAdversarial => "⊘",
+        | StageDisposition::HaltedScreenAdversarial
+        | StageDisposition::SkippedEmptyApplicable => "⊘",
         StageDisposition::ValidationFailed | StageDisposition::ScreenAdversarial => "✗",
     }
 }
@@ -94,7 +97,7 @@ pub(crate) fn format_thousands(n: usize) -> String {
 }
 
 pub(crate) use crate::cli::apprisal_provenance::{
-    write_screen_provenance, write_survey_provenance,
+    write_advise_provenance, write_screen_provenance, write_survey_provenance,
 };
 
 /// Writes the `intake` provenance line for prospective statutory apprisal (`apprise`).

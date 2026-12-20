@@ -92,7 +92,7 @@ pub(super) fn ensure_stage_prefixed_threshold_flags(args: &AppriseArgs) -> Resul
     Ok(())
 }
 
-pub(super) fn resolve_apprise_threshold(
+pub(crate) fn resolve_apprise_threshold(
     flag_threshold: Option<f64>,
     env: &BTreeMap<String, String>,
     stored: Option<&StoredConfig>,
@@ -137,7 +137,7 @@ pub(super) fn resolve_apprise_threshold(
     Ok(DEFAULT_APPRISE_THRESHOLD)
 }
 
-pub(super) fn resolve_apprise_batch_size(
+pub(crate) fn resolve_apprise_batch_size(
     flag_batch_size: Option<usize>,
     env: &BTreeMap<String, String>,
     stored: Option<&StoredConfig>,
@@ -180,7 +180,7 @@ pub(super) fn resolve_apprise_batch_size(
     Ok(None)
 }
 
-pub(super) fn resolve_apprise_concurrency(
+pub(crate) fn resolve_apprise_concurrency(
     flag_concurrency: Option<usize>,
     env: &BTreeMap<String, String>,
     stored: Option<&StoredConfig>,
@@ -240,7 +240,7 @@ pub(super) fn can_fast_forward_completed_apprisal(
         && !has_provider_overrides(&args.provider)
 }
 
-pub(super) fn enforce_intent_required_guard(
+pub(crate) fn enforce_intent_required_guard(
     intake_opts: &IntakeOptions,
     incoming: Option<&Caseload>,
 ) -> Result<(), CliError> {

@@ -59,6 +59,9 @@ pub const ENV_SCREEN_MODEL: &str = "CANON_CLERK_SCREEN_MODEL";
 /// Environment variable name for overriding `apprise`'s `<provider>:<model>` specifier.
 pub const ENV_APPRISE_MODEL: &str = "CANON_CLERK_APPRISE_MODEL";
 
+/// Environment variable name for overriding `advise`'s `<provider>:<model>` specifier.
+pub const ENV_ADVISE_MODEL: &str = "CANON_CLERK_ADVISE_MODEL";
+
 /// Environment variable name for overriding `docket`'s `<provider>:<model>` specifier.
 pub const ENV_DOCKET_MODEL: &str = "CANON_CLERK_DOCKET_MODEL";
 
@@ -373,6 +376,10 @@ fn handle_unprovisioned_node(
                 Err(ConfigureError::UnprovisionedAuditModel {
                     provider: provider_slug.to_string(),
                 })
+            } else if node == HeuristicNode::Advise {
+                Err(ConfigureError::UnprovisionedAdviseModel {
+                    provider: provider_slug.to_string(),
+                })
             } else {
                 Err(ConfigureError::UnprovisionedNodeModel {
                     node,
@@ -438,7 +445,10 @@ pub fn execute_configure(
         if node == HeuristicNode::Audit && capability == ModelCapability::Discriminator {
             return Err(ConfigureError::DiscriminativeAuditUnsupported { specifier: model });
         }
-        if node != HeuristicNode::Audit && capability == ModelCapability::Generator {
+        if node == HeuristicNode::Advise && capability == ModelCapability::Discriminator {
+            return Err(ConfigureError::DiscriminativeAdviseUnsupported { specifier: model });
+        }
+        if !node.requires_generator() && capability == ModelCapability::Generator {
             return Err(ConfigureError::GenerativeScreeningUnsupported {
                 node,
                 specifier: model,

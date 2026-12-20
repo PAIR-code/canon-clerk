@@ -521,7 +521,10 @@ mod tests {
                 ]
             );
             assert_eq!(prb.targets[0].latency_ms, 88);
-            assert_eq!(prb.targets[1].nodes, vec![HeuristicNode::Audit]);
+            assert_eq!(
+                prb.targets[1].nodes,
+                vec![HeuristicNode::Advise, HeuristicNode::Audit]
+            );
             assert_eq!(prb.targets[1].latency_ms, 194);
         }
 
@@ -548,7 +551,7 @@ mod tests {
             assert!(stylish_str.contains(
                 "google:gemini-decision-2 [screen, apprise, classify, docket, admit, vet] : ok (88ms"
             ));
-            assert!(stylish_str.contains("google:gemini-4-carbon [audit] : ok (194ms"));
+            assert!(stylish_str.contains("google:gemini-4-carbon [advise, audit] : ok (194ms"));
 
             let compact_args = ProbeArgs {
                 format: ProbeFormat::Compact,
@@ -568,7 +571,8 @@ mod tests {
                 "google:gemini-decision-2\tscreen,apprise,classify,docket,admit,vet\tok\t88ms\tgemini-decision-2"
             ));
             assert!(
-                compact_str.contains("google:gemini-4-carbon\taudit\tok\t194ms\tgemini-4-carbon")
+                compact_str
+                    .contains("google:gemini-4-carbon\tadvise,audit\tok\t194ms\tgemini-4-carbon")
             );
 
             // Standalone `--provider typesafe` probes 1 deduplicated target with only TYPESAFE_API_KEY

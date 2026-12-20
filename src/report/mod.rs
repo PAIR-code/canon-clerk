@@ -146,6 +146,7 @@ mod tests {
             probe: None,
             screening: None,
             apprisal: None,
+            advisory: None,
             classification: None,
             docket: Some(CaseloadDocket {
                 cases: docket_cases,
