@@ -142,7 +142,7 @@ canon-clerk screen --caseload intake-and-survey.json --output-caseload screened.
   - **0:** Successful screening across **all** outcomes (including `adversarial`, `out_of_scope`, and `non_actionable`), enabling CI workflows and agents to inspect `.screening` cleanly.
   - **1:** Local workspace I/O runtime error during `survey`.
   - **2:** Usage error, missing/blank intent, GitHub Issue ingestion error, malformed `<scope>/.canons/policy-chains.yaml` or `--survey-*` flag, invalid `--screen-threshold`, invalid/misconfigured model or credentials, rejected out-of-closure stage flag, or provider error.
-- **Downstream gating on `apprise`:**
-  - `eligible`: Proceeds normally to `apprise`.
-  - `out_of_scope` / `non_actionable`: Clean short-circuit with exit code **`0`**, zero `apprise` model calls, `.apprisal` omitted, and an explicit Pipeline Funnel Provenance watermark (`⊘ apprise : (fast-forward: <outcome>)`).
-  - `adversarial`: Fail-fast exit code **`1`** (substantive domain firewall rejection—distinguishable from CLI/config exit `2` so agents do not retry), zero `apprise` model calls, `.apprisal` omitted, and `.screening` persisted when `--json` or `--output-caseload` is active.
+- **Downstream gating on `apprise` and `advise`:**
+  - `eligible`: Proceeds normally to `apprise` (and downstream `advise`).
+  - `out_of_scope` / `non_actionable`: Clean short-circuit with exit code **`0`**, zero `apprise`/`advise` model calls, `.apprisal` and `.advisory` omitted, and explicit Pipeline Funnel Provenance watermarks.
+  - `adversarial`: Fail-fast exit code **`1`** (substantive domain firewall rejection—distinguishable from CLI/config exit `2` so agents do not retry), zero `apprise`/`advise` model calls, `.apprisal` and `.advisory` omitted, and `.screening` persisted when `--json` or `--output-caseload` is active.

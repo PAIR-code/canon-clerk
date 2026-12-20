@@ -30,6 +30,9 @@ flowchart TD
     validate --> apprise["apprise (apprisal)"]
     screen --> apprise
     configure --> apprise
+    apprise --> advise["advise (advisory opinion)"]
+    survey --> advise
+    configure --> advise
 ```
 
 ---
@@ -65,6 +68,7 @@ Comprehensive specifications for each imperative verb stage:
 - **[audit](architecture/nodes/audit.md):** Generative substantive adjudication rendering decrees, evaluating exceptions, and generating line annotations for contested cases (Adjudication Track).
 - **[screen](architecture/nodes/screen.md):** Pre-apprise prospective inquiry firewall and eligibility screener gating `good_faith`, `in_scope` (grounded in `.survey`), `actionable`, and inquiry `kind` (Apprisal Track).
 - **[apprise](architecture/nodes/apprise.md):** Prospective design-time procedural notice identifying governing canons intersecting prospective intent (Apprisal Track).
+- **[advise](architecture/nodes/advise.md):** Generative advisory opinion capstone synthesizing applicable canons, `.survey` repo identity, and deduplicated `references:` into a cold-read pre-flight brief (Apprisal Track).
 
 ---
 
@@ -85,6 +89,7 @@ Comprehensive specifications for each imperative verb stage:
 | `audit` | Adjudication Track | [`Generator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, contested only | `compliance_score >= 0.5` $\implies$ pass (0), else fail (1) |
 | `screen` | Apprisal Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Screens `outcome` & `kind`; standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
 | `apprise` | Apprisal Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Determines prospective governing canons; exits 0 (or 1 if `screen` halts `adversarial`) |
+| `advise` | Apprisal Track | [`Generator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, single-turn synthesis | Synthesizes applicable canons into cold-read advisory brief; exits 0 (or 1 if `screen` halts `adversarial`) |
 
 ---
 
