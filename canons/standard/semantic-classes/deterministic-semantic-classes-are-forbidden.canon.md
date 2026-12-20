@@ -4,7 +4,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - semantic-class
+  - semantic-classes
 ---
 Semantic classes MUST classify whole-document semantic properties; traits reliably detectable via file paths, extensions, shebangs, or regular expressions are forbidden.
 

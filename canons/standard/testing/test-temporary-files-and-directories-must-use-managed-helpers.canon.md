@@ -6,7 +6,6 @@ inspect:
   - diff
 tags:
   - testing
-  - code-quality
 ---
 Temporary files and directories created by tests MUST be allocated via a managed helper guaranteeing unique path isolation and automatic cleanup on exit or panic, rather than raw temporary paths with manual removal.
 

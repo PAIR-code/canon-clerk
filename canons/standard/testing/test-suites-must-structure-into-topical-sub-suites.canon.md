@@ -6,7 +6,6 @@ inspect:
   - diff
 tags:
   - testing
-  - code-quality
 ---
 Test suites verifying multiple distinct functional capabilities, operational facets, or execution contexts MUST partition test cases into topical sub-suites aligned with those specific subdomains.
 

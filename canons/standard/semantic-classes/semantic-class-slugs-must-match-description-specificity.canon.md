@@ -4,7 +4,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - semantic-class
+  - semantic-classes
 ---
 Rationale: Evaluators inject the canonical `<axis>:<slug>` directly into discriminative prompts; an overly broad or mismatched slug biases the model toward false positives even when the description is narrow.
 

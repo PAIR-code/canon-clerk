@@ -4,7 +4,7 @@ trigger-policy-chain:
 inspect:
   - diff
 tags:
-  - semantic-class
+  - semantic-classes
 ---
 Semantic-class descriptions MUST employ precise, high-salience domain terminology that distinguishes the class from adjacent catalog entries.
 
