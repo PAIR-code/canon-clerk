@@ -107,7 +107,7 @@ exhibits:
     labels: [audience:ai, doc:policy]
     notes: "Repository governance rule (.canon.md) enforced by Canon Clerk; should not bleed into doc:spec."
 
-  - path: .canons/github-workflows-must-use-first-party-github-tools.canon.md
+  - path: .canons/third-party-github-apps-are-forbidden.canon.md
     labels: [audience:ai, doc:policy]
     notes: "Repository security/governance policy rule (.canon.md) enforced by Canon Clerk."
 
