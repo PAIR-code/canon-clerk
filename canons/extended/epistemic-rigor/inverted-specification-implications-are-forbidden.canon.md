@@ -9,7 +9,7 @@ inspect:
 tags:
   - epistemic-rigor
 ---
-Normative specifications, RFCs, and policies defining a one-way conditional implication or precondition MUST NOT treat its converse or inverse as established in subsequent prose or invariants.
+One-way conditional implications and preconditions in normative specifications, RFCs, and policies MUST NOT have their converse or inverse treated as established in subsequent prose or invariants.
 
 Exception: Subsequent prose MAY apply the converse or inverse IFF the document explicitly establishes biconditional equivalence between the antecedent and consequent.
 
