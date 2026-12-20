@@ -142,7 +142,7 @@ fn test_cli_verbose_diagnostic_emits_to_stderr() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("DEBUG") || stderr.contains("INFO"),
-        "diagnostics should be written to stderr per cli-must-separate-data-from-diagnostics, got: {stderr}"
+        "diagnostics should be written to stderr per cli-commands-must-separate-data-from-diagnostics, got: {stderr}"
     );
 }
 
