@@ -3,6 +3,7 @@ trigger-policy-chain:
   - deny: "**/*.canon.md"
   - allow: all
     file-type: prose
+    semantic-class: doc:spec
 inspect:
   - diff
 tags:

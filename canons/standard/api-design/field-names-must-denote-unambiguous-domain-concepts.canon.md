@@ -1,9 +1,11 @@
 ---
 trigger-policy-chain:
   - allow: all
-    file-type: programming
-  - allow: "docs/**/*.md"
-  - allow: "specs/**/*.md"
+    file-type: [programming, data]
+  - deny: "**/*.canon.md"
+  - allow: all
+    file-type: prose
+    semantic-class: [doc:spec, diataxis:reference]
 inspect:
   - diff
 tags:
