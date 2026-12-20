@@ -490,13 +490,87 @@ mod tests {
     };
     use crate::telemetry::{
         PipelineStage, RecordingTelemetrySink, SteppingTelemetryClock, TelemetryEvent,
-        TelemetrySession,
+        TelemetrySession, TelemetrySink,
     };
     use serde_json::json;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::AtomicUsize;
+    use std::sync::{Barrier, Condvar};
     use std::thread;
+
+    struct SignalingTelemetrySink {
+        inner: RecordingTelemetrySink,
+        retry_attempts: (Mutex<usize>, Condvar),
+    }
+
+    impl SignalingTelemetrySink {
+        fn new() -> Self {
+            Self {
+                inner: RecordingTelemetrySink::new(),
+                retry_attempts: (Mutex::new(0), Condvar::new()),
+            }
+        }
+
+        fn events(&self) -> Vec<TelemetryEvent> {
+            self.inner.events()
+        }
+
+        fn wait_for_retry_attempts(&self, expected: usize, timeout: Duration) {
+            let (lock, cvar) = &self.retry_attempts;
+            let guard = lock.lock().expect("lock retry_attempts");
+            let (guard, _) = cvar
+                .wait_timeout_while(guard, timeout, |count| *count < expected)
+                .expect("condvar wait");
+            assert!(
+                *guard >= expected,
+                "timed out waiting for {expected} attempt-1 ProviderRetry events (observed {})",
+                *guard
+            );
+        }
+    }
+
+    impl TelemetrySink for SignalingTelemetrySink {
+        fn emit(&self, event: &TelemetryEvent) {
+            self.inner.emit(event);
+            if matches!(
+                event,
+                TelemetryEvent::ProviderRetry {
+                    attempt: 1,
+                    reason,
+                    ..
+                } if reason.contains("429")
+            ) {
+                let (lock, cvar) = &self.retry_attempts;
+                let mut count = lock.lock().expect("lock retry_attempts");
+                *count += 1;
+                cvar.notify_all();
+            }
+        }
+    }
+
+    fn accept_until_shutdown(
+        listener: &TcpListener,
+        shutdown: &AtomicBool,
+        timeout: Duration,
+    ) -> Option<TcpStream> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if shutdown.load(Ordering::Acquire) || Instant::now() >= deadline {
+                return None;
+            }
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    let _ = stream.set_nonblocking(false);
+                    return Some(stream);
+                }
+                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => return None,
+            }
+        }
+    }
 
     fn read_http_request(stream: &mut TcpStream) -> String {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
@@ -584,25 +658,85 @@ mod tests {
         fn spawn_coalescing_429_server(
             listener: TcpListener,
             hits_ref: Arc<AtomicUsize>,
+            shutdown: Arc<AtomicBool>,
         ) -> thread::JoinHandle<Vec<u64>> {
+            listener
+                .set_nonblocking(true)
+                .expect("set nonblocking listener");
             thread::spawn(move || {
                 let start = Instant::now();
-                let mut ok_timestamps_ms = Vec::new();
-                while ok_timestamps_ms.len() < 4 {
-                    let (mut stream, _) = listener.accept().expect("accept");
+                let accept_timeout = Duration::from_secs(5);
+                // Accept both initial in-flight workers before replying 429 so neither worker
+                // can arm the origin cooldown gate before the other dispatches Attempt 1.
+                let mut initial_streams = Vec::with_capacity(2);
+                for _ in 0..2 {
+                    let Some(mut stream) =
+                        accept_until_shutdown(&listener, &shutdown, accept_timeout)
+                    else {
+                        return Vec::new();
+                    };
                     let _ = read_http_request(&mut stream);
-                    let hit = hits_ref.fetch_add(1, Ordering::SeqCst) + 1;
-                    if hit <= 2 {
-                        let err_body = r#"{"error":{"message":"Rate limit exceeded (limit: 1000000 input tokens per minute). Please retry in 0.08s."}}"#;
-                        write_http_response(&mut stream, "429 Too Many Requests", &[], err_body);
-                    } else {
-                        ok_timestamps_ms.push(start.elapsed().as_millis() as u64);
-                        let ok_body = r#"{"model":"gemini-decision-1","answers":{"q_0":{"type":"noul","noul":0.91}},"usage":{"total_input_tokens":50,"total_output_tokens":0}}"#;
-                        write_http_response(&mut stream, "200 OK", &[], ok_body);
-                    }
+                    hits_ref.fetch_add(1, Ordering::SeqCst);
+                    initial_streams.push(stream);
+                }
+                let err_body = r#"{"error":{"message":"Rate limit exceeded (limit: 1000000 input tokens per minute). Please retry in 0.20s."}}"#;
+                for mut stream in initial_streams {
+                    write_http_response(&mut stream, "429 Too Many Requests", &[], err_body);
+                }
+
+                let mut ok_timestamps_ms = Vec::with_capacity(4);
+                while let Some(mut stream) =
+                    accept_until_shutdown(&listener, &shutdown, accept_timeout)
+                {
+                    let _ = read_http_request(&mut stream);
+                    hits_ref.fetch_add(1, Ordering::SeqCst);
+                    ok_timestamps_ms.push(start.elapsed().as_millis() as u64);
+                    let ok_body = r#"{"model":"gemini-decision-1","answers":{"q_0":{"type":"noul","noul":0.91}},"usage":{"total_input_tokens":50,"total_output_tokens":0}}"#;
+                    write_http_response(&mut stream, "200 OK", &[], ok_body);
                 }
                 ok_timestamps_ms
             })
+        }
+
+        fn assert_coalesced_retry_telemetry(events: &[TelemetryEvent]) {
+            let retry_events: Vec<_> = events
+                .iter()
+                .filter(|ev| matches!(ev, TelemetryEvent::ProviderRetry { .. }))
+                .collect();
+            let http_429_retries = retry_events
+                .iter()
+                .filter(|ev| {
+                    matches!(
+                        ev,
+                        TelemetryEvent::ProviderRetry {
+                            attempt: 1,
+                            reason,
+                            ..
+                        } if reason.contains("429")
+                    )
+                })
+                .count();
+            let predispatch_waits = retry_events
+                .iter()
+                .filter(|ev| {
+                    matches!(
+                        ev,
+                        TelemetryEvent::ProviderRetry {
+                            attempt: 0,
+                            reason,
+                            ..
+                        } if reason.contains("cooldown")
+                    )
+                })
+                .count();
+            assert_eq!(
+                http_429_retries, 2,
+                "ProviderRetry telemetry must record both initial 429 retries: {retry_events:?}"
+            );
+            assert_eq!(
+                predispatch_waits, 2,
+                "ProviderRetry telemetry must record both pre-dispatch gate waits: {retry_events:?}"
+            );
         }
 
         #[test]
@@ -610,7 +744,12 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
             let addr = listener.local_addr().expect("local addr");
             let total_hits = Arc::new(AtomicUsize::new(0));
-            let server = spawn_coalescing_429_server(listener, Arc::clone(&total_hits));
+            let shutdown = Arc::new(AtomicBool::new(false));
+            let server = spawn_coalescing_429_server(
+                listener,
+                Arc::clone(&total_hits),
+                Arc::clone(&shutdown),
+            );
 
             let policy = RetryPolicy::new(2, Duration::from_secs(5))
                 .with_base_and_slot(Duration::from_millis(20), Duration::from_millis(15));
@@ -628,19 +767,23 @@ mod tests {
                 None,
             );
 
-            let sink = RecordingTelemetrySink::new();
+            let sink = SignalingTelemetrySink::new();
             let clock = SteppingTelemetryClock::new(1_767_225_600_000, 5);
             let session = TelemetrySession::new(&sink, &clock);
             let items = ["c0.md", "c1.md", "c2.md", "c3.md"];
+            let initial_overlap = Barrier::new(2);
 
             let run_start = Instant::now();
             let ordered = session
                 .run_stage(PipelineStage::Vet, |scope| {
                     let instrumented = scope.instrument_provider(&multi);
                     execute_bounded_stage_work(&items, 4, &instrumented, |idx, canon| {
-                        // Stagger arrivals slightly so workers 2 & 3 hit the pre-dispatch gate before Attempt 1!
-                        if idx >= 2 {
-                            thread::sleep(Duration::from_millis(12));
+                        // Synchronize workers 0 & 1 so both hit Attempt 1 concurrently, and hold
+                        // workers 2 & 3 until both 429 retries have armed the origin cooldown gate.
+                        if idx < 2 {
+                            initial_overlap.wait();
+                        } else {
+                            sink.wait_for_retry_attempts(2, Duration::from_secs(5));
                         }
                         let req = DecisionRequest {
                             model_specifier: "google:gemini-decision-1".to_string(),
@@ -662,6 +805,7 @@ mod tests {
                 .expect("all 4 workers must recover and succeed");
             let elapsed = run_start.elapsed();
 
+            shutdown.store(true, Ordering::Release);
             let ok_times = server.join().expect("server joined");
             assert_eq!(
                 ordered,
@@ -679,8 +823,8 @@ mod tests {
                 "workers arriving during cooldown must pause at pre-dispatch gate before Attempt 1 (2 x 429 + 4 x 200 = 6 total hits)"
             );
             assert!(
-                elapsed < Duration::from_millis(600),
-                "coalesced 80ms cooldown must not stack multiplicatively across 4 workers (elapsed: {elapsed:?})"
+                elapsed < Duration::from_millis(750),
+                "coalesced 200ms cooldown must not stack multiplicatively across 4 workers (elapsed: {elapsed:?})"
             );
             assert!(
                 ok_times.last().copied().unwrap_or(0)
@@ -688,15 +832,7 @@ mod tests {
                 "staggered slot release must spread post-cooldown dispatches: {ok_times:?}"
             );
 
-            let retry_events: Vec<_> = sink
-                .events()
-                .into_iter()
-                .filter(|ev| matches!(ev, TelemetryEvent::ProviderRetry { .. }))
-                .collect();
-            assert!(
-                retry_events.len() >= 3,
-                "ProviderRetry telemetry must record both 429 retries and pre-dispatch gate waits: {retry_events:?}"
-            );
+            assert_coalesced_retry_telemetry(&sink.events());
         }
 
         #[test]
@@ -888,13 +1024,29 @@ mod tests {
         fn test_cooperative_stage_abort_wakes_cooldown_parked_sibling_immediately() {
             let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
             let addr = listener.local_addr().expect("local addr");
+            listener
+                .set_nonblocking(true)
+                .expect("set nonblocking listener");
+            let sink = Arc::new(SignalingTelemetrySink::new());
+            let server_sink = Arc::clone(&sink);
+            let shutdown = Arc::new(AtomicBool::new(false));
+            let server_shutdown = Arc::clone(&shutdown);
 
             let server = thread::spawn(move || {
                 // Accept both already-in-flight workers before sending 429 so worker-1 is in-flight
                 // simultaneously when worker-0 enters its 3s cooldown sleep.
-                let (mut s_a, _) = listener.accept().expect("accept first");
+                let accept_timeout = Duration::from_secs(5);
+                let Some(mut s_a) =
+                    accept_until_shutdown(&listener, &server_shutdown, accept_timeout)
+                else {
+                    return;
+                };
                 let raw_a = read_http_request(&mut s_a);
-                let (mut s_b, _) = listener.accept().expect("accept second");
+                let Some(mut s_b) =
+                    accept_until_shutdown(&listener, &server_shutdown, accept_timeout)
+                else {
+                    return;
+                };
                 let raw_b = read_http_request(&mut s_b);
 
                 let (mut s_429, mut s_401) = if raw_a.contains("worker-0") {
@@ -910,7 +1062,9 @@ mod tests {
                     &[("Retry-After", "3")],
                     r#"{"error":{"message":"Please retry in 3s"}}"#,
                 );
-                thread::sleep(Duration::from_millis(15));
+                // Wait deterministically for worker-0 to arm its 3s cooldown and emit ProviderRetry
+                // before sending the abort-triggering 401 to worker-1.
+                server_sink.wait_for_retry_attempts(1, Duration::from_secs(5));
                 write_http_response(
                     &mut s_401,
                     "401 Unauthorized",
@@ -930,21 +1084,28 @@ mod tests {
                 None,
             );
 
+            let clock = SteppingTelemetryClock::new(1_767_225_600_000, 5);
+            let session = TelemetrySession::new(sink.as_ref(), &clock);
             let items = ["worker-0", "worker-1"];
             let start = Instant::now();
-            let err = execute_bounded_stage_work(&items, 2, &multi, |_idx, tag| {
-                let req = DecisionRequest {
-                    model_specifier: "google:gemini-decision-1".to_string(),
-                    state: (*tag).to_string(),
-                    questions: BTreeMap::from([("c.md".to_string(), "ok?".to_string())]),
-                    timeout: Duration::from_secs(1),
-                    call_label: Some((*tag).to_string()),
-                };
-                let resp = StructuredModelProvider::evaluate_decisions(&multi, &req)?;
-                Ok::<_, ProviderError>((resp.resolved_model, (*tag).to_string()))
-            })
-            .expect_err("stage must abort when worker-1 hits 401");
+            let err = session
+                .run_stage(PipelineStage::Vet, |scope| {
+                    let instrumented = scope.instrument_provider(&multi);
+                    execute_bounded_stage_work(&items, 2, &instrumented, |_idx, tag| {
+                        let req = DecisionRequest {
+                            model_specifier: "google:gemini-decision-1".to_string(),
+                            state: (*tag).to_string(),
+                            questions: BTreeMap::from([("c.md".to_string(), "ok?".to_string())]),
+                            timeout: Duration::from_secs(1),
+                            call_label: Some((*tag).to_string()),
+                        };
+                        let resp = instrumented.evaluate_decisions(&req)?;
+                        Ok::<_, ProviderError>((resp.resolved_model, (*tag).to_string()))
+                    })
+                })
+                .expect_err("stage must abort when worker-1 hits 401");
 
+            shutdown.store(true, Ordering::Release);
             assert!(
                 start.elapsed() < Duration::from_millis(800),
                 "notify_abort must wake worker-0 out of its 3s cooldown sleep immediately"
