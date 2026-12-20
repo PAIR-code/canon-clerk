@@ -12,56 +12,23 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Options and domain errors for the `classify` Caseload DAG stage.
+//! Domain errors for the `classify` Caseload DAG stage.
 
 use crate::caseload::{
-    DEFAULT_CLASSIFY_THRESHOLD, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL,
+    DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_LOCAL_DISCRIMINATOR_MODEL,
+    DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL,
 };
 use crate::discover::DiscoverError;
 use crate::policy::{PolicyError, WorkspaceSemanticClassRegistry};
-use crate::provider::{DEFAULT_GENERATION_TIMEOUT, ProviderError};
+use crate::provider::ProviderError;
 use std::fmt;
-use std::num::NonZeroUsize;
-use std::time::Duration;
-
-/// Default maximum concurrent per-exhibit `classify` calls on cloud profiles.
-pub const DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS: usize = 4;
+use std::path::PathBuf;
 
 /// Environment variable name for overriding `--classify-threshold`.
 pub const ENV_CLASSIFY_THRESHOLD: &str = "CANON_CLERK_CLASSIFY_THRESHOLD";
 
 /// Environment variable name for overriding `--classify-concurrency`.
 pub const ENV_CLASSIFY_CONCURRENCY: &str = "CANON_CLERK_CLASSIFY_CONCURRENCY";
-
-/// Domain input parameters for executing the `classify` pipeline stage.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ClassifyOptions {
-    /// Resolved discriminative `<provider>:<model>` specifier for `classify`.
-    pub model: String,
-    /// Semantic class decision threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_CLASSIFY_THRESHOLD`]).
-    pub threshold: f64,
-    /// Maximum concurrent per-exhibit model calls (`>= 1`).
-    pub concurrency: NonZeroUsize,
-    /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT`]).
-    pub timeout: Duration,
-    /// Optional standalone filter narrowing classification to specific canonical semantic class slugs.
-    /// Empty means all visible slugs per target (ignored in pipeline mode).
-    pub semantic_classes: Vec<String>,
-}
-
-impl Default for ClassifyOptions {
-    fn default() -> Self {
-        Self {
-            model: DEFAULT_GOOGLE_DISCRIMINATOR_MODEL.to_string(),
-            threshold: DEFAULT_CLASSIFY_THRESHOLD,
-            concurrency: NonZeroUsize::new(DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS)
-                .unwrap_or(NonZeroUsize::MIN),
-            timeout: DEFAULT_GENERATION_TIMEOUT,
-            semantic_classes: Vec::new(),
-        }
-    }
-}
 
 /// Domain errors produced during `classify` execution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,7 +39,7 @@ pub enum ClassifyError {
     UnknownSemanticClass {
         slug: String,
         suggestion: Option<String>,
-        defined_in_other_scopes: Vec<String>,
+        defined_in_other_scopes: Vec<PathBuf>,
     },
     /// Prerequisite `.intake` namespace is missing from the incoming `Caseload`.
     MissingIntake,
@@ -108,7 +75,7 @@ impl fmt::Display for ClassifyError {
                 if !defined_in_other_scopes.is_empty() {
                     let joined = defined_in_other_scopes
                         .iter()
-                        .map(|p| format!("'{p}'"))
+                        .map(|p| format!("'{}'", p.display()))
                         .collect::<Vec<_>>()
                         .join(", ");
                     write!(
@@ -166,12 +133,7 @@ pub(super) fn unknown_semantic_class_error(
 ) -> ClassifyError {
     let defined_in_other_scopes = registry
         .defining_files_for_slug(slug)
-        .map(|files| {
-            files
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect()
-        })
+        .map(<[PathBuf]>::to_vec)
         .unwrap_or_default();
     ClassifyError::UnknownSemanticClass {
         slug: slug.to_string(),

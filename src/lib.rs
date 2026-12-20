@@ -97,7 +97,7 @@ pub use caseload::{
 pub use classify::{
     ClassifyError, ClassifyOptions, DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS,
     DEFAULT_CLASSIFY_THRESHOLD, ENV_CLASSIFY_CONCURRENCY, ENV_CLASSIFY_THRESHOLD, execute_classify,
-    execute_classify_with_catalog, execute_classify_with_registry,
+    execute_classify_with_catalog,
 };
 pub use cli::{
     AdmitArgs, AdmitFormat, AdmitNodeModelArgs, AllNodeModelArgs, AppriseArgs, AppriseFormat,

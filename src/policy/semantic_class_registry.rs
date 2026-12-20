@@ -204,6 +204,9 @@ impl WorkspaceSemanticClassRegistry {
 
     /// Resolves the [`SemanticClassCatalog`] visible to canons at `scope`, walking
     /// `[scope -> parent -> ... -> root]` and falling back to the base catalog.
+    ///
+    /// When `scope` is `None` (or empty), resolves directly at the repository root
+    /// (`.canons/semantic-classes.yaml` if present, otherwise the base catalog).
     #[must_use]
     pub fn catalog_for_scope(&self, scope: Option<&Path>) -> &SemanticClassCatalog {
         let scope_cow = scope.map(|p| p.to_string_lossy());
@@ -245,19 +248,18 @@ impl WorkspaceSemanticClassRegistry {
     /// Resolves the [`SemanticClassCatalog`] visible to an exhibit at workspace-relative POSIX
     /// `exhibit_path`, walking its enclosing directory chain `[dir -> parent -> ... -> root]`.
     #[must_use]
-    pub fn catalog_for_exhibit(&self, exhibit_path: &str) -> &SemanticClassCatalog {
-        let normalized = normalize_workspace_path(exhibit_path).unwrap_or_else(|_| {
-            exhibit_path
-                .replace('\\', "/")
-                .trim_matches('/')
-                .to_string()
-        });
+    pub fn catalog_for_exhibit(&self, exhibit_path: impl AsRef<Path>) -> &SemanticClassCatalog {
+        let raw = exhibit_path.as_ref().to_string_lossy();
+        let normalized = normalize_workspace_path(&raw)
+            .unwrap_or_else(|_| raw.replace('\\', "/").trim_matches('/').to_string());
         let parent = normalized.rsplit_once('/').map(|(dir, _)| Path::new(dir));
         self.catalog_for_scope(parent)
     }
 
-    /// Returns the sorted workspace-relative `<scope>/.canons/semantic-classes.yaml` file paths
-    /// that define `slug` anywhere in the workspace (for cold-read scope-visibility diagnostics).
+    /// Returns the lexicographically sorted workspace-relative
+    /// `<scope>/.canons/semantic-classes.yaml` file paths that define `slug` anywhere in the
+    /// workspace (for cold-read scope-visibility diagnostics), or `None` if `slug` is not defined
+    /// in any discovered workspace semantic-class catalog.
     #[must_use]
     pub fn defining_files_for_slug(&self, slug: &str) -> Option<&[PathBuf]> {
         self.slug_origins.get(slug).map(Vec::as_slice)

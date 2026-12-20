@@ -111,8 +111,11 @@ pub fn lint_canon_source_with_catalog(
 }
 
 /// Pure static linter that evaluates a single Canon Markdown document in-memory against resolved
-/// [`FileTypeCatalog`] and [`SemanticClassCatalog`] instances (and optional workspace semantic-class
-/// registry for cross-scope visibility hints).
+/// [`FileTypeCatalog`] and [`SemanticClassCatalog`] instances.
+///
+/// When `semantic_registry` is `Some`, unknown `semantic-class:` diagnostics include a note
+/// identifying any non-visible workspace `<scope>/.canons/semantic-classes.yaml` file that defines
+/// the slug; when `None`, cross-scope visibility notes are omitted.
 pub fn lint_canon_source_with_catalogs(
     raw_content: &str,
     options: &ParseCanonOptions,
