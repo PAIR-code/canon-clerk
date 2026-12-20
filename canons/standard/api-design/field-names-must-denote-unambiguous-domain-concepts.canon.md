@@ -1,7 +1,7 @@
 ---
 trigger-policy-chain:
   - allow: all
-    file-type: programming
+    file-type: [programming, data]
   - deny: "**/*.canon.md"
   - allow: all
     file-type: prose
