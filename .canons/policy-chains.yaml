@@ -17,5 +17,6 @@
 canon-policy-chain:
   - allow: "extended:agent-scripts/**"
   - allow: "extended:conventional-commits/**"
+  - allow: "extended:epistemic-rigor/**"
   - allow: "extended:readme-authoring/**"
   - allow: "extended:visual-identity/**"
