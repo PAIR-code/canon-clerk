@@ -30,7 +30,7 @@ pub(crate) use exhibits::{
     extract_file_exhibit_lines, format_file_exhibit_heading, is_metadata_plane_id,
 };
 pub(crate) use reference_overlay::{
-    apply_base_diff_to_references, apply_best_effort_unified_patch,
+    UnifiedPatchInput, apply_base_diff_to_references, apply_best_effort_unified_patch,
     collect_base_reference_disk_paths, materialize_base_diff_exhibits,
 };
 pub(crate) use slice_pack::{
