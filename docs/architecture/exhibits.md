@@ -9,7 +9,7 @@
 
 Canon Clerk evaluates filings across three exhibit-consuming stages—`admit` (micro admissibility screening), `vet` (prima facie compliance vetting), and `audit` (substantive judicial adjudication)—against unified diff patches, workspace file snapshots, static `references:`, and filing metadata planes.
 
-Across all three stages, exhibits are materialized from diffs or workspace snapshots, reconstructed against pre-patch workspaces, indexed with 1-based line coordinates, segmented into topological spans or structural breadcrumb skeletons, bounded to prompt character ceilings, and rendered alongside filing metadata planes. Related contracts reside in:
+All three stages materialize exhibits from diffs or workspace snapshots, reconstruct them against pre-patch workspaces, index them with 1-based line coordinates, segment them into topological spans or structural breadcrumb skeletons, bound them to prompt character ceilings, and render them alongside filing metadata planes. Related contracts reside in:
 - **[`nodes/intake.md`](nodes/intake.md):** Tendered exhibit ingestion, `FileArtifact` parsing, `--workspace-state` flag capture, and `Caseload` `.intake` schema.
 - **[`nodes/configure.md`](nodes/configure.md):** User-level `~/.config/canon-clerk/config.json` `{ providers, defaults, nodes }` schema and runtime configuration hygiene.
 - **[`providers.md`](providers.md):** `DecisionBudgetProfile` context/batching matrices governing discriminative slice packing in `admit` and `vet`.
