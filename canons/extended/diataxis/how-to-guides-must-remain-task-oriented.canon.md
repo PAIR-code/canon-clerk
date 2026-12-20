@@ -19,3 +19,5 @@ Exception: A how-to guide MAY include a brief contextual sentence for a non-obvi
 Precedent: Diátaxis Documentation Framework (Daniele Procida, How-to Guides).
 
 Rationale: Practitioners consulting a how-to guide already know their goal; inline theory and beginner onboarding slow task execution and bury the operational sequence.
+
+Remediation: Extract conceptual background theory or beginner onboarding into smaller, dedicated explanation or tutorial documents matching their Diátaxis quadrant and link to them via hyperlink.
