@@ -3,7 +3,7 @@ trigger-policy-chain:
   - deny: "**/*.canon.md"
   - deny: all
     file-type: prose
-    semantic-class: [audience:ai, doc:adr, doc:rfc, doc:plan, doc:policy]
+    semantic-class: [audience:ai, doc:spec, doc:adr, doc:rfc, doc:plan, doc:policy]
   - allow: all
     file-type: prose
     semantic-class: audience:human
