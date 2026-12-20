@@ -6,7 +6,7 @@ trigger-policy-chain:
     semantic-class: [audience:ai, diataxis:reference, doc:spec, doc:adr, doc:rfc]
   - allow: all
     file-type: prose
-    semantic-class: [diataxis:tutorial, diataxis:how-to, diataxis:explanation, doc:index]
+    semantic-class: audience:human
 inspect:
   - diff
 tags:
