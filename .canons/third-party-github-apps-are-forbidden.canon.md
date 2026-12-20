@@ -1,11 +1,12 @@
 ---
 trigger-policy-chain:
   - allow: ".github/**"
-  - allow: "docs/**"
+inspect:
+  - diff
 tags:
   - internal
   - repo-governance
 ---
-Repository automation MUST rely exclusively on first-party GitHub Actions (`actions/*`) or native platform tools (`gh`).
+Rationale: Third-party GitHub Apps hold persistent repository-level installation permissions outside individual workflow runs and cannot be commit-SHA pinned, expanding supply-chain and token-exposure risk.
 
-Rationale: Third-party GitHub Apps and external Actions expand supply-chain attack surface and token-exposure risk across repository workflows.
+**Remediation:** Replace third-party GitHub App integrations with native GitHub Actions workflows using `GITHUB_TOKEN` or `gh`.
