@@ -7,6 +7,8 @@ inspect:
 tags:
   - shell-scripts
 ---
+When introducing or modifying state-mutating commands or prerequisite checks in a shell script, all required precondition validations MUST execute before the first state-mutating command.
+
 Exception: A shell script MAY defer a precondition check IF the checked resource is created by an earlier setup step in the same invocation.
 
 Exception: A shell script MAY omit a precondition check IF the caller passes an explicit opt-in flag that bypasses the corresponding downstream action.
