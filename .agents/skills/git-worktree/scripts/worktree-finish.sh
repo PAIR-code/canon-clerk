@@ -252,28 +252,10 @@ if [ -n "$WORKTREE_PATH" ]; then
   esac
 fi
 
-# 1. Remove worktree directory
-if [ -n "$WORKTREE_PATH" ] && [ -d "$WORKTREE_PATH" ]; then
-  if [ "$FORCE" = true ]; then
-    run_shunted_stderr worktree-remove git -C "$CONTAINER_ROOT" worktree remove --force "$WORKTREE_PATH"
-  else
-    if ! run_shunted_stderr worktree-remove git -C "$CONTAINER_ROOT" worktree remove "$WORKTREE_PATH"; then
-      echo "Error: Failed to remove worktree '${WORKTREE_PATH}'. Commit/stash changes or re-run '$0 --force ${TARGET}'." >&2
-      exit 1
-    fi
-  fi
-  WORKTREE_REMOVED=true
-fi
-
-# 2. Force delete local branch
-if [ -n "$BRANCH" ] && git rev-parse --verify --quiet "refs/heads/${BRANCH}" >/dev/null 2>&1; then
-  run_shunted_stderr branch-delete git -C "$CONTAINER_ROOT" branch -D "$BRANCH"
-  LOCAL_BRANCH_REMOVED=true
-fi
-
-# 3. Delete remote branch on origin if it exists (fail non-zero on remote error unless --offline)
+# Pre-flight: validate remote reachability and resolve remote target before mutating local state
 REMOTES="$(git -C "$CONTAINER_ROOT" remote)"
 HAS_ORIGIN=false
+REMOTE_PRESENT=false
 case "
 ${REMOTES}
 " in
@@ -296,22 +278,14 @@ if [ "$HAS_ORIGIN" = true ]; then
       set -e
       if [ "$LS_RC" -ne 0 ]; then
         flush_shunted_stderr "$ACTIVE_TMP" ls-remote
-        echo "Error: Failed to query remote branch '${REMOTE_BRANCH}' on 'origin'. Check network/SSH access and run 'git push origin --delete ${REMOTE_BRANCH}', or re-run '$0 --offline ${TARGET}' to skip remote deletion." >&2
+        echo "Error: Failed to query remote branch '${REMOTE_BRANCH}' on 'origin'. Check network/SSH access and re-run '$0 ${TARGET}', or re-run '$0 --offline ${TARGET}' to skip remote deletion." >&2
         exit "$LS_RC"
       fi
-      REMOTE_PRESENT=false
       if awk -v ref="refs/heads/${REMOTE_BRANCH}" '$2 == ref { found = 1 } END { exit (found ? 0 : 1) }' "$ACTIVE_TMP"; then
         REMOTE_PRESENT=true
       fi
       rm -f "$ACTIVE_TMP"
       ACTIVE_TMP=""
-      if [ "$REMOTE_PRESENT" = true ]; then
-        if ! run_shunted_stderr push-delete git -C "$CONTAINER_ROOT" push origin --delete "$REMOTE_BRANCH"; then
-          echo "Error: Failed to delete remote branch '${REMOTE_BRANCH}' on 'origin'. Check network/SSH access and run 'git push origin --delete ${REMOTE_BRANCH}'." >&2
-          exit 1
-        fi
-        REMOTE_BRANCH_REMOVED=true
-      fi
     fi
   elif [ "$IS_NUMERIC_TARGET" = true ]; then
     if [ "$OFFLINE" = true ]; then
@@ -341,14 +315,38 @@ if [ "$HAS_ORIGIN" = true ]; then
         fi
         REMOTE_BRANCH="$MATCHED_REMOTES"
         reject_protected_branch "$REMOTE_BRANCH"
-        if ! run_shunted_stderr push-delete git -C "$CONTAINER_ROOT" push origin --delete "$REMOTE_BRANCH"; then
-          echo "Error: Failed to delete remote branch '${REMOTE_BRANCH}' on 'origin'. Check network/SSH access and run 'git push origin --delete ${REMOTE_BRANCH}'." >&2
-          exit 1
-        fi
-        REMOTE_BRANCH_REMOVED=true
+        REMOTE_PRESENT=true
       fi
     fi
   fi
+fi
+
+# 1. Remove worktree directory
+if [ -n "$WORKTREE_PATH" ] && [ -d "$WORKTREE_PATH" ]; then
+  if [ "$FORCE" = true ]; then
+    run_shunted_stderr worktree-remove git -C "$CONTAINER_ROOT" worktree remove --force "$WORKTREE_PATH"
+  else
+    if ! run_shunted_stderr worktree-remove git -C "$CONTAINER_ROOT" worktree remove "$WORKTREE_PATH"; then
+      echo "Error: Failed to remove worktree '${WORKTREE_PATH}'. Commit/stash changes or re-run '$0 --force ${TARGET}'." >&2
+      exit 1
+    fi
+  fi
+  WORKTREE_REMOVED=true
+fi
+
+# 2. Force delete local branch
+if [ -n "$BRANCH" ] && git rev-parse --verify --quiet "refs/heads/${BRANCH}" >/dev/null 2>&1; then
+  run_shunted_stderr branch-delete git -C "$CONTAINER_ROOT" branch -D "$BRANCH"
+  LOCAL_BRANCH_REMOVED=true
+fi
+
+# 3. Delete remote branch on origin if pre-flight confirmed it exists
+if [ "$REMOTE_PRESENT" = true ]; then
+  if ! run_shunted_stderr push-delete git -C "$CONTAINER_ROOT" push origin --delete "$REMOTE_BRANCH"; then
+    echo "Error: Failed to delete remote branch '${REMOTE_BRANCH}' on 'origin'. Check network/SSH access and run 'git push origin --delete ${REMOTE_BRANCH}'." >&2
+    exit 1
+  fi
+  REMOTE_BRANCH_REMOVED=true
 fi
 
 # 4. Prune worktrees

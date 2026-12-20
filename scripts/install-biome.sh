@@ -59,14 +59,21 @@ EOF
     esac
 done
 
-mkdir -p "$INSTALL_DIR"
 BIN="$INSTALL_DIR/biome"
 
+if ! command -v sha256sum >/dev/null 2>&1; then
+    echo "FAIL: sha256sum is required to verify Biome ${BIOME_VERSION} but was not found on PATH." >&2
+    exit 1
+fi
+
+if [ ! -f "$BIN" ] && ! command -v curl >/dev/null 2>&1; then
+    echo "FAIL: curl is required to download Biome ${BIOME_VERSION} but was not found on PATH." >&2
+    exit 1
+fi
+
+mkdir -p "$INSTALL_DIR"
+
 if [ ! -f "$BIN" ]; then
-    if ! command -v curl >/dev/null 2>&1; then
-        echo "FAIL: curl is required to download Biome ${BIOME_VERSION} but was not found on PATH." >&2
-        exit 1
-    fi
     curl -fsSL "$BIOME_URL" -o "$BIN"
 fi
 

@@ -35,7 +35,7 @@ REPORT_FILE="${ARTIFACT_DIR}/report.html"
 PR_FILE="${ARTIFACT_DIR}/pr-number.txt"
 
 if [ ! -f "${REPORT_FILE}" ] || [ ! -f "${PR_FILE}" ]; then
-  echo "No report.html or pr-number.txt in ${ARTIFACT_DIR}; skipping publication."
+  echo "No report.html or pr-number.txt in ${ARTIFACT_DIR}; skipping publication." >&2
   exit 0
 fi
 
@@ -59,29 +59,51 @@ fi
 : "${GITHUB_TOKEN:?GITHUB_TOKEN must be set}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY must be set}"
 
+if [ -z "${PAGES_DIR}" ] || [ "${PAGES_DIR}" = "/" ] || [ "${PAGES_DIR}" = "." ] || [ "${PAGES_DIR}" = ".." ]; then
+  echo "Error: unsafe PAGES_DIR '${PAGES_DIR}'." >&2
+  exit 1
+fi
+
+for cmd in git base64; do
+  if ! command -v "${cmd}" >/dev/null 2>&1; then
+    echo "Error: required tool '${cmd}' was not found on PATH." >&2
+    exit 1
+  fi
+done
+
 REPORT_ABS="$(cd "${ARTIFACT_DIR}" && pwd)/report.html"
+if [ ! -f "${REPORT_ABS}" ]; then
+  echo "Error: resolved report file '${REPORT_ABS}' does not exist." >&2
+  exit 1
+fi
+
+REMOTE_URL="https://github.com/${GITHUB_REPOSITORY}.git"
+AUTH_HEADER="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\n')"
+GIT_AUTH=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}")
+
+LS_STATUS=0
+git "${GIT_AUTH[@]}" ls-remote --exit-code --heads "${REMOTE_URL}" gh-pages >/dev/null || LS_STATUS=$?
+if [ "${LS_STATUS}" -eq 0 ]; then
+  HAS_GH_PAGES=true
+elif [ "${LS_STATUS}" -eq 2 ]; then
+  HAS_GH_PAGES=false
+else
+  echo "Error: failed to query remote gh-pages branch (exit ${LS_STATUS})." >&2
+  exit "${LS_STATUS}"
+fi
 
 rm -rf "${PAGES_DIR}"
 mkdir -p "${PAGES_DIR}"
 cd "${PAGES_DIR}"
 git init --initial-branch=gh-pages
-git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+git remote add origin "${REMOTE_URL}"
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-AUTH_HEADER="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\n')"
-GIT_AUTH=(-c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}")
-
-if git "${GIT_AUTH[@]}" ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+if [ "${HAS_GH_PAGES}" = true ]; then
   git "${GIT_AUTH[@]}" fetch --depth=1 origin gh-pages
   git checkout -B gh-pages FETCH_HEAD
 else
-  LS_STATUS=0
-  git "${GIT_AUTH[@]}" ls-remote --exit-code --heads origin gh-pages >/dev/null || LS_STATUS=$?
-  if [ "${LS_STATUS}" -ne 2 ]; then
-    echo "Error: failed to query remote gh-pages branch (exit ${LS_STATUS})." >&2
-    exit "${LS_STATUS}"
-  fi
   git checkout --orphan gh-pages
 fi
 
@@ -126,7 +148,7 @@ fi
 
 git add -A .nojekyll reports
 if git diff --cached --quiet; then
-  echo "No report changes to publish for PR #${PR_NUMBER} (run ${RUN_ID})."
+  echo "No report changes to publish for PR #${PR_NUMBER} (run ${RUN_ID})." >&2
 else
   git commit -m "chore(pages): publish PR #${PR_NUMBER} run ${RUN_ID} audit report"
   git "${GIT_AUTH[@]}" push origin gh-pages
