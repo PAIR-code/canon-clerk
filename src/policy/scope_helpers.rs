@@ -14,8 +14,10 @@
 
 //! Scope and canon-realm lookup helpers shared by workspace policy evaluation.
 
+use super::PolicyFilePathKind;
 use crate::canon::{CANON_FILE_EXT, Canon, CanonSourceKind, resolve_source_info};
-use crate::discover::glob_matcher::GlobPattern;
+use crate::discover::glob_matcher::{GlobPattern, normalize_workspace_path};
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PolicyCanonSelector {
@@ -159,4 +161,59 @@ pub(super) fn is_strict_ancestor_scope(ancestor: Option<&str>, child: &str) -> b
                 && clean_child.as_bytes().get(clean_anc.len()) == Some(&b'/')
         }
     }
+}
+
+/// Classifies a workspace-relative POSIX path with respect to `<scope>/.canons/<filename>`
+/// discovery (`SPEC.md` §7.1, §7.5, §7.6).
+pub(crate) fn classify_canons_config_file_path(
+    rel_path: impl AsRef<Path>,
+    filename: &str,
+) -> PolicyFilePathKind {
+    let raw = rel_path.as_ref().to_string_lossy();
+    let Ok(normalized) = normalize_workspace_path(&raw) else {
+        return PolicyFilePathKind::Other;
+    };
+    let segments: Vec<&str> = normalized.split('/').filter(|s| !s.is_empty()).collect();
+    if segments.last().copied() != Some(filename) {
+        return PolicyFilePathKind::Other;
+    }
+
+    let Some(first_canons_idx) = segments.iter().position(|&seg| seg == ".canons") else {
+        return PolicyFilePathKind::Other;
+    };
+
+    if first_canons_idx + 2 == segments.len() {
+        let scope = if first_canons_idx == 0 {
+            None
+        } else {
+            Some(segments[..first_canons_idx].join("/"))
+        };
+        PolicyFilePathKind::Direct { scope }
+    } else {
+        PolicyFilePathKind::Nested
+    }
+}
+
+/// Returns all ignored nested `<filename>` paths inside `.canons/` subdirectories in ascending
+/// order (`SPEC.md` §7.1, §7.5, §7.6).
+pub(crate) fn detect_nested_canons_config_files<I, P>(
+    existing_files: I,
+    filename: &str,
+) -> Vec<PathBuf>
+where
+    I: IntoIterator<Item = P>,
+    P: AsRef<Path>,
+{
+    let mut nested: Vec<PathBuf> = existing_files
+        .into_iter()
+        .filter(|path| {
+            matches!(
+                classify_canons_config_file_path(path.as_ref(), filename),
+                PolicyFilePathKind::Nested
+            )
+        })
+        .map(|path| path.as_ref().to_path_buf())
+        .collect();
+    nested.sort();
+    nested
 }
