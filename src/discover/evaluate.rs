@@ -24,8 +24,9 @@ use crate::canon::{Canon, CanonScope, InspectToken};
 use crate::caseload::CaseloadIntake;
 use crate::policy::{
     CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyTarget, TriggerEvalOutcome,
-    WorkspaceFileTypeRegistry, WorkspacePolicySet, compile_path_policy_entry_with_catalog,
-    detect_nested_file_types_files, detect_nested_policy_files,
+    WorkspaceFileTypeRegistry, WorkspacePolicySet, WorkspaceSemanticClassRegistry,
+    compile_path_policy_entry_with_catalogs, detect_nested_file_types_files,
+    detect_nested_policy_files, detect_nested_semantic_classes_files,
     evaluate_trigger_policy_chain_deferred,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -42,6 +43,12 @@ pub(super) fn warn_nested_workspace_configs(existing_files: &BTreeSet<String>) {
         tracing::warn!(
             path = %nested_path.display(),
             "Ignoring nested `file-types.yaml` inside `.canons/` subdirectory; place scoped file types at `<scope>/.canons/file-types.yaml`"
+        );
+    }
+    for nested_path in detect_nested_semantic_classes_files(existing_files) {
+        tracing::warn!(
+            path = %nested_path.display(),
+            "Ignoring nested `semantic-classes.yaml` inside `.canons/` subdirectory; place scoped semantic classes at `<scope>/.canons/semantic-classes.yaml`"
         );
     }
 }
@@ -63,6 +70,7 @@ pub(super) struct DiscoverEvalContext<'a> {
     pub(super) target_file_tree: &'a BTreeSet<String>,
     pub(super) policy: Option<&'a WorkspacePolicySet>,
     pub(super) file_type_registry: &'a WorkspaceFileTypeRegistry,
+    pub(super) semantic_class_registry: &'a WorkspaceSemanticClassRegistry,
     pub(super) workspace: &'a WorkspaceSnapshot,
     pub(super) workspace_root: Option<&'a Path>,
     pub(super) content_cache: HashMap<String, Option<String>>,
@@ -205,10 +213,13 @@ fn match_canon_triggers(
     ctx: &mut DiscoverEvalContext<'_>,
 ) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
     let catalog = ctx.file_type_registry.catalog_for_canon(canon);
+    let semantic_catalog = ctx.semantic_class_registry.catalog_for_canon(canon);
     let compiled_rules: Vec<CompiledPathPolicyRule> = canon
         .trigger_policy_chain
         .iter()
-        .filter_map(|entry| compile_path_policy_entry_with_catalog(entry, catalog).ok())
+        .filter_map(|entry| {
+            compile_path_policy_entry_with_catalogs(entry, catalog, semantic_catalog).ok()
+        })
         .collect();
 
     if compiled_rules.is_empty() {

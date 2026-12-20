@@ -149,8 +149,8 @@ impl ClassifyNodeModelArgs {
 /// Command-line arguments for `canon-clerk classify`.
 #[derive(Args, Debug, Clone, Default, PartialEq)]
 #[command(
-    about = "Semantic exhibit classification: score documents against built-in semantic-class genres",
-    long_about = "Semantic Exhibit Classification stage of the Caseload DAG (Adjudication Track). Runs standalone over [intake, configure, classify] scoring the full built-in canons/semantic-classes.yaml vocabulary, or in pipeline mode when supplied an upstream --caseload with .discovery populated.",
+    about = "Semantic exhibit classification: score documents against built-in and scoped semantic-class genres",
+    long_about = "Semantic Exhibit Classification stage of the Caseload DAG (Adjudication Track). Runs standalone over [intake, configure, classify] scoring each target against the built-in canons/semantic-classes.yaml vocabulary plus any visible <scope>/.canons/semantic-classes.yaml catalogs, or in pipeline mode when supplied an upstream --caseload with .discovery populated.",
     after_help = CLASSIFY_EXAMPLES
 )]
 pub struct ClassifyArgs {
@@ -160,7 +160,7 @@ pub struct ClassifyArgs {
     #[command(flatten)]
     pub rejected_github_issue: RejectedGithubIssueArgs,
 
-    /// Optional repeatable semantic-class filter for standalone mode (e.g. `--classify-semantic-class diataxis:tutorial`; when omitted/empty, scores all canonical classes defined in `canons/semantic-classes.yaml`, and ignored in pipeline mode).
+    /// Optional repeatable semantic-class filter for standalone mode (e.g. `--classify-semantic-class diataxis:tutorial`; evaluates each requested slug on targets whose enclosing scope defines it in `canons/semantic-classes.yaml` or `<scope>/.canons/semantic-classes.yaml`, and ignored in pipeline mode).
     #[arg(
         long = "classify-semantic-class",
         value_name = "SLUG",

@@ -27,7 +27,10 @@ use crate::configure::is_discriminative_model;
 use crate::discover::{
     DiscoverError, WorkspaceSnapshot, materialize_target_files, resolve_scannable_file_content,
 };
-use crate::policy::SemanticClassCatalog;
+use crate::policy::{
+    PolicyError, SemanticClassCatalog, WorkspaceSemanticClassRegistry,
+    detect_nested_semantic_classes_files,
+};
 use crate::provider::{
     DEFAULT_GENERATION_TIMEOUT, DecisionBudgetProfile, DecisionRequest, ProviderError,
     StructuredModelProvider,
@@ -84,13 +87,16 @@ impl Default for ClassifyOptions {
 pub enum ClassifyError {
     /// Configured threshold is non-finite or outside `[0.0, 1.0]`.
     InvalidThreshold { detail: String },
-    /// Requested `--classify-semantic-class` slug is not in `canons/semantic-classes.yaml`.
+    /// Requested `--classify-semantic-class` slug is not in the visible semantic-class catalog(s).
     UnknownSemanticClass {
         slug: String,
         suggestion: Option<String>,
+        defined_in_other_scopes: Vec<String>,
     },
     /// Prerequisite `.intake` namespace is missing from the incoming `Caseload`.
     MissingIntake,
+    /// Workspace `<scope>/.canons/semantic-classes.yaml` catalog failed validation (exit code `2`).
+    Policy(PolicyError),
     /// Target file materialization failed in standalone mode.
     Discovery(DiscoverError),
     /// A generative model was configured on `classify` instead of a discriminative `Noul` model.
@@ -109,14 +115,29 @@ impl fmt::Display for ClassifyError {
                      Hint: Pass `--classify-threshold <FLOAT>` in [0.0, 1.0] (e.g. `--classify-threshold 0.50`) or set `{ENV_CLASSIFY_THRESHOLD}`."
                 )
             }
-            Self::UnknownSemanticClass { slug, suggestion } => {
+            Self::UnknownSemanticClass {
+                slug,
+                suggestion,
+                defined_in_other_scopes,
+            } => {
                 write!(f, "unknown semantic-class '{slug}'")?;
                 if let Some(s) = suggestion {
                     write!(f, ". Did you mean '{s}'?")?;
                 }
+                if !defined_in_other_scopes.is_empty() {
+                    let joined = defined_in_other_scopes
+                        .iter()
+                        .map(|p| format!("'{p}'"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    write!(
+                        f,
+                        "\n  Note: '{slug}' is defined in {joined}, which is not visible from the target scope(s)."
+                    )?;
+                }
                 write!(
                     f,
-                    "\n  Hint: Pass a canonical `<axis>:<slug>` from `canons/semantic-classes.yaml` via `--classify-semantic-class <SLUG>` (or omit it to score all built-in classes)."
+                    "\n  Hint: Pass a canonical `<axis>:<slug>` from `canons/semantic-classes.yaml` or a visible `<scope>/.canons/semantic-classes.yaml` via `--classify-semantic-class <SLUG>` (or omit it to score all visible classes)."
                 )
             }
             Self::MissingIntake => write!(
@@ -124,6 +145,7 @@ impl fmt::Display for ClassifyError {
                 "Semantic classification requires an underlying filing (`.intake` populated from target paths, diff, or `--caseload`).\n  \
                  Hint: Pass target file paths (`canon-clerk classify README.md`), pipe a diff (`--diff -`), or supply an upstream `--caseload <PATH|->` produced by `canon-clerk intake`."
             ),
+            Self::Policy(err) => write!(f, "{err}"),
             Self::Discovery(err) => write!(f, "{err}"),
             Self::UnsupportedGenerativeModel { specifier } => write!(
                 f,
@@ -150,22 +172,36 @@ impl From<DiscoverError> for ClassifyError {
     }
 }
 
-fn validate_options(
-    options: &ClassifyOptions,
-    catalog: &SemanticClassCatalog,
-) -> Result<f64, ClassifyError> {
-    let threshold = normalize_classification_score(options.threshold)
-        .map_err(|detail| ClassifyError::InvalidThreshold { detail })?;
-    for slug in &options.semantic_classes {
-        let trimmed = slug.trim();
-        if !catalog.contains(trimmed) {
-            return Err(ClassifyError::UnknownSemanticClass {
-                slug: trimmed.to_string(),
-                suggestion: catalog.suggest_slug(trimmed).map(str::to_string),
-            });
-        }
+impl From<PolicyError> for ClassifyError {
+    fn from(value: PolicyError) -> Self {
+        Self::Policy(value)
     }
-    Ok(threshold)
+}
+
+fn unknown_semantic_class_error(
+    slug: &str,
+    suggestion: Option<&str>,
+    registry: &WorkspaceSemanticClassRegistry,
+) -> ClassifyError {
+    let defined_in_other_scopes = registry
+        .defining_files_for_slug(slug)
+        .map(|files| {
+            files
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    ClassifyError::UnknownSemanticClass {
+        slug: slug.to_string(),
+        suggestion: suggestion.map(str::to_string),
+        defined_in_other_scopes,
+    }
+}
+
+fn validate_threshold(options: &ClassifyOptions) -> Result<f64, ClassifyError> {
+    normalize_classification_score(options.threshold)
+        .map_err(|detail| ClassifyError::InvalidThreshold { detail })
 }
 
 fn truncate_to_chars(text: &str, max_chars: usize) -> String {
@@ -201,15 +237,13 @@ fn build_exhibit_state(item: &ExhibitWorkItem, max_state_chars: usize) -> String
 fn build_noul_questions(
     slugs: &[String],
     catalog: &SemanticClassCatalog,
+    registry: &WorkspaceSemanticClassRegistry,
 ) -> Result<BTreeMap<String, String>, ClassifyError> {
     let mut questions = BTreeMap::new();
     for slug in slugs {
-        let def = catalog
-            .get(slug)
-            .ok_or_else(|| ClassifyError::UnknownSemanticClass {
-                slug: slug.clone(),
-                suggestion: catalog.suggest_slug(slug).map(str::to_string),
-            })?;
+        let def = catalog.get(slug).ok_or_else(|| {
+            unknown_semantic_class_error(slug, catalog.suggest_slug(slug), registry)
+        })?;
         let prompt = format!(
             "Question: Does the file in `state` clearly match `{slug}`?\n\
              - `{slug}`: {}\n\
@@ -224,7 +258,7 @@ fn build_noul_questions(
 
 fn score_missing_exhibits(
     options: &ClassifyOptions,
-    catalog: &SemanticClassCatalog,
+    registry: &WorkspaceSemanticClassRegistry,
     intake: &CaseloadIntake,
     workspace: &WorkspaceSnapshot,
     workspace_root: Option<&Path>,
@@ -265,7 +299,8 @@ fn score_missing_exhibits(
         provider,
         |_idx, item| {
             let state = build_exhibit_state(item, budget.max_state_chars);
-            let questions = build_noul_questions(&item.slugs, catalog)?;
+            let exhibit_catalog = registry.catalog_for_exhibit(&item.file_path);
+            let questions = build_noul_questions(&item.slugs, exhibit_catalog, registry)?;
             let req = DecisionRequest {
                 model_specifier: options.model.clone(),
                 state,
@@ -348,11 +383,14 @@ fn compute_missing(
 }
 
 /// Executes the `classify` stage in either pipeline mode (when `.discovery` is present) or
-/// standalone mode (when `.discovery` is absent, scoring all built-in classes or `options.semantic_classes`).
+/// standalone mode (when `.discovery` is absent, scoring all visible classes per target or
+/// `options.semantic_classes`), resolving `<scope>/.canons/semantic-classes.yaml` catalogs merged
+/// downward onto the built-in catalog (`SPEC.md` §7.6).
 ///
 /// # Errors
 ///
-/// Returns [`ClassifyError`] on invalid options, missing `.intake`, standalone target file
+/// Returns [`ClassifyError`] on invalid options, invalid workspace `semantic-classes.yaml`
+/// catalogs ([`ClassifyError::Policy`]), missing `.intake`, standalone target file
 /// discovery/materialization failures ([`ClassifyError::Discovery`]), generative model
 /// misconfiguration, or provider failures.
 pub fn execute_classify(
@@ -362,9 +400,10 @@ pub fn execute_classify(
     workspace_root: Option<&Path>,
     provider: &dyn StructuredModelProvider,
 ) -> Result<Caseload, ClassifyError> {
-    execute_classify_with_catalog(
+    let registry = WorkspaceSemanticClassRegistry::compile(&workspace.semantic_class_files)?;
+    execute_classify_with_registry(
         options,
-        SemanticClassCatalog::embedded(),
+        &registry,
         caseload,
         workspace,
         workspace_root,
@@ -372,12 +411,14 @@ pub fn execute_classify(
     )
 }
 
-/// Executes the `classify` stage against an explicit [`SemanticClassCatalog`] (enabling
-/// out-of-band calibration sweeps over candidate `semantic-classes.yaml` catalogs).
+/// Executes the `classify` stage against an explicit base [`SemanticClassCatalog`] (enabling
+/// out-of-band calibration sweeps over candidate `semantic-classes.yaml` catalogs), merging any
+/// workspace `<scope>/.canons/semantic-classes.yaml` files on top.
 ///
 /// # Errors
 ///
-/// Returns [`ClassifyError`] on invalid options, missing `.intake`, standalone target file
+/// Returns [`ClassifyError`] on invalid options, invalid workspace `semantic-classes.yaml`
+/// catalogs ([`ClassifyError::Policy`]), missing `.intake`, standalone target file
 /// discovery/materialization failures ([`ClassifyError::Discovery`]), generative model
 /// misconfiguration, or provider failures.
 pub fn execute_classify_with_catalog(
@@ -388,7 +429,36 @@ pub fn execute_classify_with_catalog(
     workspace_root: Option<&Path>,
     provider: &dyn StructuredModelProvider,
 ) -> Result<Caseload, ClassifyError> {
-    let threshold = validate_options(options, catalog)?;
+    let registry = WorkspaceSemanticClassRegistry::compile_with_base(
+        catalog.clone(),
+        &workspace.semantic_class_files,
+    )?;
+    execute_classify_with_registry(
+        options,
+        &registry,
+        caseload,
+        workspace,
+        workspace_root,
+        provider,
+    )
+}
+
+/// Executes the `classify` stage against a pre-compiled [`WorkspaceSemanticClassRegistry`].
+///
+/// # Errors
+///
+/// Returns [`ClassifyError`] on invalid options, missing `.intake`, standalone target file
+/// discovery/materialization failures ([`ClassifyError::Discovery`]), generative model
+/// misconfiguration, or provider failures.
+pub fn execute_classify_with_registry(
+    options: &ClassifyOptions,
+    registry: &WorkspaceSemanticClassRegistry,
+    caseload: Caseload,
+    workspace: &WorkspaceSnapshot,
+    workspace_root: Option<&Path>,
+    provider: &dyn StructuredModelProvider,
+) -> Result<Caseload, ClassifyError> {
+    let threshold = validate_threshold(options)?;
     let Some(intake) = caseload.intake.clone() else {
         return Err(ClassifyError::MissingIntake);
     };
@@ -408,7 +478,7 @@ pub fn execute_classify_with_catalog(
         let missing = compute_missing(&demanded, &merged_scores);
         let newly_scored = score_missing_exhibits(
             options,
-            catalog,
+            registry,
             &intake,
             workspace,
             workspace_root,
@@ -424,6 +494,7 @@ pub fn execute_classify_with_catalog(
             &discovery,
             workspace,
             workspace_root,
+            registry,
             &merged_scores,
             threshold,
         );
@@ -437,23 +508,17 @@ pub fn execute_classify_with_catalog(
         return Ok(caseload.with_classification(classification));
     }
 
-    // Standalone mode: score materialized target files across full catalog vocabulary (or filtered slugs).
-    let target_files = materialize_target_files(&intake, workspace)?;
-    let slugs: Vec<String> = if options.semantic_classes.is_empty() {
-        catalog.slugs().map(str::to_string).collect()
-    } else {
-        let dedup: BTreeSet<String> = options
-            .semantic_classes
-            .iter()
-            .map(|s| s.trim().to_string())
-            .collect();
-        dedup.into_iter().collect()
-    };
+    // Standalone mode: warn on ignored nested semantic-classes.yaml files, then score materialized
+    // target files against each target's enclosing scope catalog (or filtered slugs).
+    for nested_path in detect_nested_semantic_classes_files(&workspace.existing_files) {
+        tracing::warn!(
+            path = %nested_path.display(),
+            "Ignoring nested `semantic-classes.yaml` inside `.canons/` subdirectory; place scoped semantic classes at `<scope>/.canons/semantic-classes.yaml`"
+        );
+    }
 
-    let demanded: BTreeMap<String, Vec<String>> = target_files
-        .into_iter()
-        .map(|file| (file, slugs.clone()))
-        .collect();
+    let target_files = materialize_target_files(&intake, workspace)?;
+    let demanded = build_standalone_demanded(&target_files, &options.semantic_classes, registry)?;
     let mut merged_scores = caseload
         .classification
         .as_ref()
@@ -462,7 +527,7 @@ pub fn execute_classify_with_catalog(
     let missing = compute_missing(&demanded, &merged_scores);
     let newly_scored = score_missing_exhibits(
         options,
-        catalog,
+        registry,
         &intake,
         workspace,
         workspace_root,
@@ -474,4 +539,66 @@ pub fn execute_classify_with_catalog(
     }
 
     Ok(caseload.with_classification(CaseloadClassification::standalone(threshold, merged_scores)))
+}
+
+fn build_standalone_demanded(
+    target_files: &[String],
+    requested_slugs: &[String],
+    registry: &WorkspaceSemanticClassRegistry,
+) -> Result<BTreeMap<String, Vec<String>>, ClassifyError> {
+    if requested_slugs.is_empty() {
+        return Ok(target_files
+            .iter()
+            .map(|file| {
+                let slugs = registry
+                    .catalog_for_exhibit(file)
+                    .slugs()
+                    .map(str::to_string)
+                    .collect();
+                (file.clone(), slugs)
+            })
+            .collect());
+    }
+
+    let dedup: Vec<String> = requested_slugs
+        .iter()
+        .map(|s| s.trim().to_string())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+
+    for slug in &dedup {
+        let visible_anywhere = if target_files.is_empty() {
+            registry.catalog_for_scope(None).contains(slug)
+        } else {
+            target_files
+                .iter()
+                .any(|file| registry.catalog_for_exhibit(file).contains(slug))
+        };
+        if !visible_anywhere {
+            let suggestion = if target_files.is_empty() {
+                registry.catalog_for_scope(None).suggest_slug(slug)
+            } else {
+                target_files
+                    .iter()
+                    .find_map(|file| registry.catalog_for_exhibit(file).suggest_slug(slug))
+                    .or_else(|| registry.catalog_for_scope(None).suggest_slug(slug))
+            };
+            return Err(unknown_semantic_class_error(slug, suggestion, registry));
+        }
+    }
+
+    let mut demanded = BTreeMap::new();
+    for file in target_files {
+        let catalog = registry.catalog_for_exhibit(file);
+        let visible_slugs: Vec<String> = dedup
+            .iter()
+            .filter(|slug| catalog.contains(slug))
+            .cloned()
+            .collect();
+        if !visible_slugs.is_empty() {
+            demanded.insert(file.clone(), visible_slugs);
+        }
+    }
+    Ok(demanded)
 }

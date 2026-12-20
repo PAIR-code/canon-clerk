@@ -22,7 +22,7 @@ use crate::canon::{
 };
 use crate::caseload::{AnnotationLevel, CodeAnnotation};
 use crate::discover::GlobPattern;
-use crate::policy::FileTypeCatalog;
+use crate::policy::{FileTypeCatalog, SemanticClassCatalog, WorkspaceSemanticClassRegistry};
 use std::collections::BTreeSet;
 
 const RECOGNIZED_KEYS: &[&str] = &[
@@ -60,12 +60,18 @@ pub(crate) fn annotation_from_parse_error(path: &str, err: &CanonParseError) -> 
 }
 
 /// Evaluates all static frontmatter lint rules against an [`ExtractedFrontmatter`] AST.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Internal frontmatter linter threading source context, scoped catalogs, and output diagnostics"
+)]
 pub(crate) fn lint_frontmatter(
     path: &str,
     source_info: Option<&CanonSourceInfo>,
     scope: Option<&str>,
     extracted: &ExtractedFrontmatter,
     catalog: &FileTypeCatalog,
+    semantic_catalog: &SemanticClassCatalog,
+    semantic_registry: Option<&WorkspaceSemanticClassRegistry>,
     out: &mut Vec<CodeAnnotation>,
 ) {
     check_kebab_case_filename(path, source_info, out);
@@ -109,7 +115,15 @@ pub(crate) fn lint_frontmatter(
 
         check_entry_types(path, entry, out);
         check_id_conventions(path, source_info, entry, out);
-        check_trigger_policy_chain(path, scope, entry, catalog, out);
+        check_trigger_policy_chain(
+            path,
+            scope,
+            entry,
+            catalog,
+            semantic_catalog,
+            semantic_registry,
+            out,
+        );
         check_scope_and_globs(path, scope, entry, out);
     }
 }

@@ -28,8 +28,9 @@ pub use super::path_chain_eval::{
 pub(super) use super::path_chain_parse::parse_and_compile_catalog_entry;
 pub use super::path_chain_parse::{
     compile_path_policy_entry, compile_path_policy_entry_with_catalog,
-    parse_and_compile_path_policy_entry, parse_path_policy_entry, parse_trigger_policy_entry,
-    parse_trigger_policy_entry_syntax, parse_trigger_policy_entry_with_catalog,
+    compile_path_policy_entry_with_catalogs, parse_and_compile_path_policy_entry,
+    parse_path_policy_entry, parse_trigger_policy_entry, parse_trigger_policy_entry_syntax,
+    parse_trigger_policy_entry_with_catalog, parse_trigger_policy_entry_with_catalogs,
 };
 use crate::discover::glob_matcher::GlobPattern;
 use serde::{Deserialize, Serialize};

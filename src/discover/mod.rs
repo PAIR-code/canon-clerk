@@ -31,7 +31,9 @@ use crate::caseload::{
     ActiveExhibits, Caseload, CaseloadDiscovery, CaseloadIntake, DiscoveryMode, FileChangeStatus,
     IntakeScope,
 };
-use crate::policy::{PolicyError, WorkspaceFileTypeRegistry, WorkspacePolicySet};
+use crate::policy::{
+    PolicyError, WorkspaceFileTypeRegistry, WorkspacePolicySet, WorkspaceSemanticClassRegistry,
+};
 pub(crate) use content::{resolve_raw_file_head, resolve_scannable_file_content};
 use evaluate::{
     DiscoverEvalContext, evaluate_candidate_canon, warn_nested_workspace_configs,
@@ -189,6 +191,14 @@ fn execute_discover_with_root(
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
 
+    let semantic_class_registry =
+        WorkspaceSemanticClassRegistry::compile(&workspace.semantic_class_files)?;
+    let semantic_class_files: Vec<String> = semantic_class_registry
+        .semantic_class_files()
+        .iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+
     let parsed_inline_canons = parse_inline_canons(&options.inline_canons);
 
     let filtered_canons = filter_canons(
@@ -212,6 +222,7 @@ fn execute_discover_with_root(
             target_files,
             policy_files,
             file_type_files,
+            semantic_class_files,
         );
         return Ok(caseload.with_discovery(discovery));
     }
@@ -225,6 +236,7 @@ fn execute_discover_with_root(
         target_file_tree: &target_file_tree,
         policy: active_policy,
         file_type_registry: &file_type_registry,
+        semantic_class_registry: &semantic_class_registry,
         workspace,
         workspace_root,
         content_cache: HashMap::new(),
@@ -237,6 +249,7 @@ fn execute_discover_with_root(
         &mut eval_ctx,
         policy_files,
         file_type_files,
+        semantic_class_files,
     );
 
     Ok(caseload.with_discovery(discovery))
@@ -248,6 +261,7 @@ fn build_triggered_discovery(
     eval_ctx: &mut DiscoverEvalContext<'_>,
     policy_files: Vec<String>,
     file_type_files: Vec<String>,
+    semantic_class_files: Vec<String>,
 ) -> CaseloadDiscovery {
     let mut candidate_canons = Vec::new();
     let mut active_files_set = BTreeSet::new();
@@ -295,6 +309,7 @@ fn build_triggered_discovery(
         target_files: eval_ctx.target_files.to_vec(),
         policy_files,
         file_type_files,
+        semantic_class_files,
         candidate_canons,
         inline_canons,
         active_exhibits,
@@ -354,6 +369,7 @@ fn build_all_canons_discovery(
     target_files: Vec<String>,
     policy_files: Vec<String>,
     file_type_files: Vec<String>,
+    semantic_class_files: Vec<String>,
 ) -> CaseloadDiscovery {
     let candidate_canons: Vec<String> = filtered_canons
         .iter()
@@ -376,6 +392,7 @@ fn build_all_canons_discovery(
         target_files: target_files.clone(),
         policy_files,
         file_type_files,
+        semantic_class_files,
         candidate_canons,
         inline_canons,
         active_exhibits: ActiveExhibits {

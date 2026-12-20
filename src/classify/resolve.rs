@@ -22,8 +22,8 @@ use crate::discover::{WorkspaceSnapshot, resolve_raw_file_head, resolve_scannabl
 use crate::embedded::{find_extended_canon, find_standard_canon};
 use crate::policy::{
     CompiledPathPolicyRule, FileExhibitContentProvider, PathPolicyTarget, PolicyAction,
-    WorkspaceFileTypeRegistry, compile_path_policy_entry_with_catalog,
-    evaluate_trigger_policy_chain_with_semantic_scores,
+    WorkspaceFileTypeRegistry, WorkspaceSemanticClassRegistry,
+    compile_path_policy_entry_with_catalogs, evaluate_trigger_policy_chain_with_semantic_scores,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -112,6 +112,7 @@ struct ResolveEnv<'a> {
     workspace: &'a WorkspaceSnapshot,
     workspace_root: Option<&'a Path>,
     registry: &'a WorkspaceFileTypeRegistry,
+    semantic_registry: &'a WorkspaceSemanticClassRegistry,
     scores: &'a BTreeMap<String, BTreeMap<String, f64>>,
     threshold: f64,
 }
@@ -159,10 +160,13 @@ fn resolve_pending_canon(
     )> = canon.as_ref().map(|c| {
         let scope = c.scope.as_deref().map(|s| CanonScope(s.to_string()));
         let catalog = env.registry.catalog_for_canon(c);
+        let semantic_catalog = env.semantic_registry.catalog_for_canon(c);
         let rules = c
             .trigger_policy_chain
             .iter()
-            .filter_map(|entry| compile_path_policy_entry_with_catalog(entry, catalog).ok())
+            .filter_map(|entry| {
+                compile_path_policy_entry_with_catalogs(entry, catalog, semantic_catalog).ok()
+            })
             .collect();
         (scope, catalog, rules)
     });
@@ -231,6 +235,7 @@ pub(super) fn resolve_pipeline_projection(
     discovery: &CaseloadDiscovery,
     workspace: &WorkspaceSnapshot,
     workspace_root: Option<&Path>,
+    semantic_registry: &WorkspaceSemanticClassRegistry,
     scores: &BTreeMap<String, BTreeMap<String, f64>>,
     threshold: f64,
 ) -> ResolvedPipelineProjection {
@@ -242,6 +247,7 @@ pub(super) fn resolve_pipeline_projection(
         workspace,
         workspace_root,
         registry: &registry,
+        semantic_registry,
         scores,
         threshold,
     };

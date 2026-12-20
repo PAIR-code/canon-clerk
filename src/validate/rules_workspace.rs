@@ -118,6 +118,7 @@ pub(crate) fn check_no_non_canon_files(
         }
         if crate::policy::is_direct_policy_file_path(rel_path)
             || crate::policy::is_direct_file_types_file_path(rel_path)
+            || crate::policy::is_direct_semantic_classes_file_path(rel_path)
         {
             continue;
         }
@@ -135,7 +136,7 @@ pub(crate) fn check_no_non_canon_files(
             end_column: Some(1),
             annotation_level: AnnotationLevel::Warning,
             message: format!(
-                "Non-canon file '{rel_path}' resides under '.canons/'. Remove it or move it outside '.canons/' (only '.md' files and direct '.canons/policy-chains.yaml' or '.canons/file-types.yaml' files are permitted)."
+                "Non-canon file '{rel_path}' resides under '.canons/'. Remove it or move it outside '.canons/' (only '.md' files and direct '.canons/policy-chains.yaml', '.canons/file-types.yaml', or '.canons/semantic-classes.yaml' files are permitted)."
             ),
             title: Some("no-non-canon-files".to_string()),
         };

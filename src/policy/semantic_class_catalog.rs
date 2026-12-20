@@ -72,107 +72,215 @@ impl SemanticClassCatalog {
         &EMBEDDED_CATALOG
     }
 
-    /// Parses a YAML 1.2 `semantic-classes.yaml` catalog.
+    /// Parses a YAML 1.2 `semantic-classes.yaml` catalog (built-in catalog schema where top-level
+    /// `semantic-classes:` is required).
     ///
     /// # Errors
     ///
     /// Returns [`SemanticClassCatalogError`] if the YAML is malformed, contains unrecognized
-    /// top-level keys, declares invalid slug syntax, provides empty/non-string descriptions,
-    /// or declares aliases targeting unknown slugs.
+    /// top-level keys, declares invalid slug or alias syntax, provides empty/non-string descriptions,
+    /// declares an alias colliding with a canonical slug, or declares aliases targeting unknown slugs.
     pub fn parse(yaml: &str) -> Result<Self, SemanticClassCatalogError> {
+        let base = Self {
+            classes: BTreeMap::new(),
+            aliases: BTreeMap::new(),
+        };
+        let (merged, _) = base.extend_inner(yaml, true)?;
+        Ok(merged)
+    }
+
+    /// Merges a scoped `<scope>/.canons/semantic-classes.yaml` layer on top of `self`, returning
+    /// a new immutable [`SemanticClassCatalog`] (`SPEC.md` §7.6).
+    ///
+    /// Empty, comment-only, or alias-only files are valid. Built-in and ancestor-scope slugs and
+    /// aliases in `self` are strictly immutable and cannot be shadowed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SemanticClassCatalogError`] on malformed YAML, unrecognized top-level keys,
+    /// invalid slug or alias syntax, empty/non-string descriptions, shadowing any existing slug or
+    /// alias, local alias/slug collisions, or aliases targeting unknown slugs.
+    pub fn extend(&self, raw_yaml: &str) -> Result<Self, SemanticClassCatalogError> {
+        let (merged, _) = self.extend_inner(raw_yaml, false)?;
+        Ok(merged)
+    }
+
+    /// Merges a scoped `<scope>/.canons/semantic-classes.yaml` layer on top of `self`, returning
+    /// both the merged catalog and the sorted list of canonical slugs newly added by this layer.
+    pub(super) fn extend_with_added_slugs(
+        &self,
+        raw_yaml: &str,
+    ) -> Result<(Self, Vec<String>), SemanticClassCatalogError> {
+        self.extend_inner(raw_yaml, false)
+    }
+
+    fn extend_inner(
+        &self,
+        yaml: &str,
+        require_classes_key: bool,
+    ) -> Result<(Self, Vec<String>), SemanticClassCatalogError> {
         let raw: Value = serde_yaml::from_str(yaml).map_err(|err| SemanticClassCatalogError {
             message: format!("invalid semantic-classes.yaml YAML: {err}"),
         })?;
+        if raw.is_null() {
+            if require_classes_key {
+                return Err(SemanticClassCatalogError {
+                    message: "semantic-classes.yaml root must be a YAML mapping".to_string(),
+                });
+            }
+            return Ok((self.clone(), Vec::new()));
+        }
         let Some(root) = raw.as_mapping() else {
             return Err(SemanticClassCatalogError {
                 message: "semantic-classes.yaml root must be a YAML mapping".to_string(),
             });
         };
 
-        for key in root.keys() {
-            let Some(key_str) = key.as_str() else {
-                return Err(SemanticClassCatalogError {
-                    message: "semantic-classes.yaml top-level keys must be strings".to_string(),
-                });
-            };
-            if !matches!(key_str, "semantic-classes" | "aliases") {
-                return Err(SemanticClassCatalogError {
-                    message: format!(
-                        "unrecognized top-level key '{key_str}' in semantic-classes.yaml (allowed: 'semantic-classes', 'aliases')"
-                    ),
-                });
-            }
-        }
+        validate_top_level_keys(root)?;
+        let (classes, added_slugs) =
+            self.parse_semantic_classes_section(root, require_classes_key)?;
+        let aliases = self.parse_aliases_section(root, &classes)?;
 
-        let Some(classes_val) = root.get(Value::String("semantic-classes".to_string())) else {
-            return Err(SemanticClassCatalogError {
-                message: "semantic-classes.yaml must declare top-level 'semantic-classes:' mapping"
-                    .to_string(),
-            });
-        };
-        let Some(classes_map) = classes_val.as_mapping() else {
-            return Err(SemanticClassCatalogError {
-                message: "'semantic-classes:' must be a YAML mapping".to_string(),
-            });
-        };
+        Ok((Self { classes, aliases }, added_slugs))
+    }
 
-        let mut classes = BTreeMap::new();
-        for (k, v) in classes_map {
-            let Some(slug) = k.as_str() else {
-                return Err(SemanticClassCatalogError {
-                    message: "semantic-class slug keys must be strings".to_string(),
-                });
-            };
-            if !is_valid_semantic_class_slug(slug) {
-                return Err(SemanticClassCatalogError {
-                    message: format!(
-                        "invalid semantic-class slug '{slug}' (expected lowercase '<axis>:<slug>' using [a-z0-9-])"
-                    ),
-                });
-            }
-            let Some(description) = v.as_str().map(str::trim).filter(|s| !s.is_empty()) else {
-                return Err(SemanticClassCatalogError {
-                    message: format!(
-                        "semantic-class '{slug}' must map to a non-empty description string"
-                    ),
-                });
-            };
-            classes.insert(
-                slug.to_string(),
-                SemanticClassDefinition {
-                    slug: slug.to_string(),
-                    description: description.to_string(),
-                },
-            );
-        }
-
-        let mut aliases = BTreeMap::new();
-        if let Some(aliases_val) = root.get(Value::String("aliases".to_string())) {
-            let Some(aliases_map) = aliases_val.as_mapping() else {
-                return Err(SemanticClassCatalogError {
-                    message: "'aliases:' must be a YAML mapping".to_string(),
-                });
-            };
-            for (k, v) in aliases_map {
-                let (Some(alias), Some(target)) = (k.as_str(), v.as_str()) else {
+    fn parse_semantic_classes_section(
+        &self,
+        root: &Mapping,
+        require_classes_key: bool,
+    ) -> Result<(BTreeMap<String, SemanticClassDefinition>, Vec<String>), SemanticClassCatalogError>
+    {
+        let mut classes = self.classes.clone();
+        let mut added_slugs = Vec::new();
+        match root.get(Value::String("semantic-classes".to_string())) {
+            None => {
+                if require_classes_key {
                     return Err(SemanticClassCatalogError {
                         message:
-                            "'aliases:' entries must map string alias to string canonical slug"
+                            "semantic-classes.yaml must declare top-level 'semantic-classes:' mapping"
                                 .to_string(),
                     });
-                };
-                if !classes.contains_key(target) {
-                    return Err(SemanticClassCatalogError {
-                        message: format!(
-                            "alias '{alias}' targets unknown semantic-class '{target}'"
-                        ),
-                    });
                 }
-                aliases.insert(alias.to_string(), target.to_string());
+            }
+            Some(Value::Null) if !require_classes_key => {}
+            Some(classes_val) => {
+                let Some(classes_map) = classes_val.as_mapping() else {
+                    return Err(SemanticClassCatalogError {
+                        message: "'semantic-classes:' must be a YAML mapping".to_string(),
+                    });
+                };
+                for (k, v) in classes_map {
+                    let Some(slug) = k.as_str() else {
+                        return Err(SemanticClassCatalogError {
+                            message: "semantic-class slug keys must be strings".to_string(),
+                        });
+                    };
+                    if !is_valid_semantic_class_slug(slug) {
+                        return Err(SemanticClassCatalogError {
+                            message: format!(
+                                "invalid semantic-class slug '{slug}' (expected lowercase '<axis>:<slug>' using [a-z0-9-])"
+                            ),
+                        });
+                    }
+                    if self.classes.contains_key(slug) {
+                        return Err(SemanticClassCatalogError {
+                            message: format!(
+                                "semantic-class slug '{slug}' shadows an immutable built-in or ancestor-scope semantic-class"
+                            ),
+                        });
+                    }
+                    if self.aliases.contains_key(slug) {
+                        return Err(SemanticClassCatalogError {
+                            message: format!(
+                                "semantic-class slug '{slug}' shadows an immutable built-in or ancestor-scope alias"
+                            ),
+                        });
+                    }
+                    let Some(description) = v.as_str().map(str::trim).filter(|s| !s.is_empty())
+                    else {
+                        return Err(SemanticClassCatalogError {
+                            message: format!(
+                                "semantic-class '{slug}' must map to a non-empty description string"
+                            ),
+                        });
+                    };
+                    classes.insert(
+                        slug.to_string(),
+                        SemanticClassDefinition {
+                            slug: slug.to_string(),
+                            description: description.to_string(),
+                        },
+                    );
+                    added_slugs.push(slug.to_string());
+                }
             }
         }
+        added_slugs.sort();
+        Ok((classes, added_slugs))
+    }
 
-        Ok(Self { classes, aliases })
+    fn parse_aliases_section(
+        &self,
+        root: &Mapping,
+        classes: &BTreeMap<String, SemanticClassDefinition>,
+    ) -> Result<BTreeMap<String, String>, SemanticClassCatalogError> {
+        let mut aliases = self.aliases.clone();
+        match root.get(Value::String("aliases".to_string())) {
+            None | Some(Value::Null) => {}
+            Some(aliases_val) => {
+                let Some(aliases_map) = aliases_val.as_mapping() else {
+                    return Err(SemanticClassCatalogError {
+                        message: "'aliases:' must be a YAML mapping".to_string(),
+                    });
+                };
+                for (k, v) in aliases_map {
+                    let (Some(alias), Some(target)) = (k.as_str(), v.as_str()) else {
+                        return Err(SemanticClassCatalogError {
+                            message:
+                                "'aliases:' entries must map string alias to string canonical slug"
+                                    .to_string(),
+                        });
+                    };
+                    if !is_valid_semantic_class_alias(alias) {
+                        return Err(SemanticClassCatalogError {
+                            message: format!(
+                                "invalid semantic-class alias '{alias}' (expected lowercase '<slug>' or '<axis>:<slug>' using [a-z0-9-])"
+                            ),
+                        });
+                    }
+                    if self.classes.contains_key(alias) {
+                        return Err(SemanticClassCatalogError {
+                            message: format!(
+                                "alias '{alias}' shadows an immutable built-in or ancestor-scope semantic-class"
+                            ),
+                        });
+                    }
+                    if self.aliases.contains_key(alias) {
+                        return Err(SemanticClassCatalogError {
+                            message: format!(
+                                "alias '{alias}' shadows an immutable built-in or ancestor-scope alias"
+                            ),
+                        });
+                    }
+                    if classes.contains_key(alias) {
+                        return Err(SemanticClassCatalogError {
+                            message: format!(
+                                "alias '{alias}' collides with a canonical semantic-class slug in the same catalog"
+                            ),
+                        });
+                    }
+                    if !classes.contains_key(target) {
+                        return Err(SemanticClassCatalogError {
+                            message: format!(
+                                "alias '{alias}' targets unknown semantic-class '{target}'"
+                            ),
+                        });
+                    }
+                    aliases.insert(alias.to_string(), target.to_string());
+                }
+            }
+        }
+        Ok(aliases)
     }
 
     /// Returns `true` when `slug` is a canonical semantic class in this catalog.
@@ -249,6 +357,24 @@ impl SemanticClassCatalog {
     }
 }
 
+fn validate_top_level_keys(root: &Mapping) -> Result<(), SemanticClassCatalogError> {
+    for key in root.keys() {
+        let Some(key_str) = key.as_str() else {
+            return Err(SemanticClassCatalogError {
+                message: "semantic-classes.yaml top-level keys must be strings".to_string(),
+            });
+        };
+        if !matches!(key_str, "semantic-classes" | "aliases") {
+            return Err(SemanticClassCatalogError {
+                message: format!(
+                    "unrecognized top-level key '{key_str}' in semantic-classes.yaml (allowed: 'semantic-classes', 'aliases')"
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn is_valid_semantic_class_slug(slug: &str) -> bool {
     let Some((axis, name)) = slug.split_once(':') else {
         return false;
@@ -257,6 +383,10 @@ fn is_valid_semantic_class_slug(slug: &str) -> bool {
         return false;
     }
     is_valid_segment(axis) && is_valid_segment(name)
+}
+
+fn is_valid_semantic_class_alias(alias: &str) -> bool {
+    is_valid_segment(alias) || is_valid_semantic_class_slug(alias)
 }
 
 fn is_valid_segment(seg: &str) -> bool {
