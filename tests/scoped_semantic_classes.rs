@@ -24,11 +24,11 @@ use canon_clerk::provider::{
 };
 use canon_clerk::validate::{ValidateOptions, execute_validate};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-fn make_canon(path: &str, raw: &str) -> canon_clerk::canon::Canon {
-    let opts = ParseCanonOptions::with_source_ref(path.to_string());
+fn make_canon(path: &Path, raw: &str) -> canon_clerk::canon::Canon {
+    let opts = ParseCanonOptions::with_source_ref(path.to_string_lossy().into_owned());
     parse_canon(raw, &opts).expect("valid canon")
 }
 
@@ -95,11 +95,11 @@ impl StructuredModelProvider for RecordingDecisionProvider {
 
 fn build_sibling_runbook_workspace() -> WorkspaceSnapshot {
     let api_canon = make_canon(
-        "packages/api/.canons/ops/api-runbook.canon.md",
+        Path::new("packages/api/.canons/ops/api-runbook.canon.md"),
         "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\n    semantic-class: doc:runbook\n---\nAPI runbooks MUST include rollback commands.\n",
     );
     let web_canon = make_canon(
-        "packages/web/.canons/ops/web-runbook.canon.md",
+        Path::new("packages/web/.canons/ops/web-runbook.canon.md"),
         "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\n    semantic-class: doc:runbook\n---\nWeb runbooks MUST include CDN purge steps.\n",
     );
     WorkspaceSnapshot::new()
@@ -223,7 +223,7 @@ mod validation_and_hygiene {
     #[test]
     fn validate_enforces_scope_visibility_hint_and_directory_hygiene() {
         let root_canon = make_canon(
-            ".canons/docs/bad-scope.canon.md",
+            Path::new(".canons/docs/bad-scope.canon.md"),
             "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\n    semantic-class: doc:runbook\n---\nRunbooks MUST be current.\n",
         );
         let workspace = WorkspaceSnapshot::new()
