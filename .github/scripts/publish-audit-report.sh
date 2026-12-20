@@ -35,7 +35,7 @@ REPORT_FILE="${ARTIFACT_DIR}/report.html"
 PR_FILE="${ARTIFACT_DIR}/pr-number.txt"
 
 if [ ! -f "${REPORT_FILE}" ] || [ ! -f "${PR_FILE}" ]; then
-  echo "No report.html or pr-number.txt in ${ARTIFACT_DIR}; skipping publication."
+  echo "No report.html or pr-number.txt in ${ARTIFACT_DIR}; skipping publication." >&2
   exit 0
 fi
 
@@ -148,7 +148,7 @@ fi
 
 git add -A .nojekyll reports
 if git diff --cached --quiet; then
-  echo "No report changes to publish for PR #${PR_NUMBER} (run ${RUN_ID})."
+  echo "No report changes to publish for PR #${PR_NUMBER} (run ${RUN_ID})." >&2
 else
   git commit -m "chore(pages): publish PR #${PR_NUMBER} run ${RUN_ID} audit report"
   git "${GIT_AUTH[@]}" push origin gh-pages
