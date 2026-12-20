@@ -10,7 +10,7 @@
 
 `survey` serves as the **Repository Identity Cataloger** (Branch C: Repository Context Track) of the Canon Clerk evaluation pipeline. It deterministically gathers a bounded, workspace-rooted snapshot of **what the repository is**—its top-level documentation, manifests, and declared identity files—onto `.survey` on the cumulative `Caseload` envelope.
 
-Downstream Apprisal Track stages (such as `screen` and `advise`) consume `.survey` to ground `in_scope` screening and pre-flight advisory guidance without re-probing the local workspace checkout during `--caseload` replays or violating `intake`'s pure-in-memory invariant.
+Downstream Advisory Track stages (such as `screen` and `advise`) consume `.survey` to ground `in_scope` screening and pre-flight advisory guidance without re-probing the local workspace checkout during `--caseload` replays or violating `intake`'s pure-in-memory invariant.
 
 - **Imperative Verb:** `survey`
 - **Court Clerkship Role:** Repository identity survey and bounded contextualization (Branch C).
@@ -41,7 +41,7 @@ flowchart LR
 - **Direct Prerequisites:** None (Root node of Branch C: Repository Context Track).
 - **Transitive Prerequisites:** None (Independent of `intake`, `.canon.md` rule packs, `discover`, `validate`, and `configure`).
 - **Standalone Closure:** `{survey}` — supports naked invocation (`canon-clerk survey`) without `--intent`, diffs, or a `.canons/` directory (including greenfield repositories).
-- **Adjudication Track Isolation:** Completely pruned from the [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track), the other [Feeder Branches](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track), and the [Diagnostic Leaf](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track). Consumed on the [Apprisal Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track).
+- **Adjudication Track Isolation:** Completely pruned from the [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), the other [Feeder Branches](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), and the [Diagnostic Leaf](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track). Consumed on the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track).
 - **Reusable Across Filings:** Because repository identity changes per commit/branch rather than per issue or PR, `canon-clerk survey --json` can be cached once and supplied to multiple downstream runs via `--caseload`.
 
 ---
@@ -129,7 +129,7 @@ canon-clerk survey --caseload survey-caseload.json --json
 - `-v` / `--verbose`, `--log-file <PATH>`: Global logging and out-of-band JSONL telemetry (`StageStart` / `StageFinish` with `stage: "survey"` and `PipelineFinish` with `total_tokens: 0`).
 
 ### Stage-Prefixed Flag Scoping
-`--survey-context`, `--no-survey-context`, `--survey-max-file-chars`, and `--survey-max-total-chars` are accepted strictly on closures containing `survey` (Branch C and the [Apprisal Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track)) and rejected with **exit code `2`** on all out-of-closure commands (the other [Feeder Branches, Diagnostic Leaf, and Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track)).
+`--survey-context`, `--no-survey-context`, `--survey-max-file-chars`, and `--survey-max-total-chars` are accepted strictly on closures containing `survey` (Branch C and the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)) and rejected with **exit code `2`** on all out-of-closure commands (the other [Feeder Branches, Diagnostic Leaf, and Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)).
 
 ### Pipeline Funnel Provenance Watermarks
 - Executed with matched files: `✓ survey    : 4 context files (3,820 chars)`

@@ -8,7 +8,7 @@
 
 ## 1. Domain Concept & Role (`core`)
 
-`screen` serves as the **Prospective Inquiry Intake Firewall & Eligibility Screener** on the [Apprisal Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track). Positioned upstream of `apprise`, it evaluates an incoming prospective design inquiry (`.intake.intent`) grounded in bounded repository identity context (`.survey`) in a single parallel discriminative forward pass (`Discriminator` / `Noul`, zero output tokens).
+`screen` serves as the **Prospective Inquiry Intake Firewall & Eligibility Screener** on the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track). Positioned upstream of `apprise`, it evaluates an incoming prospective design inquiry (`.intake.intent`) grounded in bounded repository identity context (`.survey`) in a single parallel discriminative forward pass (`Discriminator` / `Noul`, zero output tokens).
 
 In the court clerkship taxonomy, `screen` acts as the **Intake Desk Screening Clerk** examining whether a prospective filing is a good-faith, in-scope, actionable request—and categorizing what kind of inquiry it is—before the court convenes statutory apprisal (`apprise`) or downstream advisory synthesis.
 
@@ -49,8 +49,8 @@ flowchart LR
   - `survey` (Branch C: `.survey` bounded repository-identity context for `in_scope` grounding).
   - `configure` (Branch B: resolved `screen` node model binding in `caseload.config.nodes.screen`, strictly requiring a `Discriminator` model, and verified provider credentials).
 - **Standalone Closure (`{intake, survey, configure, screen}`):** Zero dependency on `.canons/`, `discover`, or `validate`, enabling standalone issue triage and prompt-injection firewalling even in greenfield repositories without a `.canons/` directory.
-- **Converged Apprisal Track Closure:** Runs upstream of `apprise` within the [Apprisal Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) closure ([`../scheduling.md` §2](../scheduling.md#2-transitive-closure-isolation--pruning-matrix)), preserving the [Guarded / Lazy Scheduling Invariant](../scheduling.md#3-the-guarded--lazy-scheduling-invariant) so local `discover` (0 candidates) and `validate` (malformed canons) still short-circuit before `survey`, JIT `configure`, and `screen`.
-- **Adjudication Track & Diagnostic Isolation:** Pruned from all [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) closures; diagnostic leaf `probe` is never scheduled.
+- **Converged Advisory Track Closure:** Runs upstream of `apprise` within the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) closure ([`../scheduling.md` §2](../scheduling.md#2-transitive-closure-isolation--pruning-matrix)), preserving the [Guarded / Lazy Scheduling Invariant](../scheduling.md#3-the-guarded--lazy-scheduling-invariant) so local `discover` (0 candidates) and `validate` (malformed canons) still short-circuit before `survey`, JIT `configure`, and `screen`.
+- **Adjudication Track & Diagnostic Isolation:** Pruned from all [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) closures; diagnostic leaf `probe` is never scheduled.
 
 ---
 

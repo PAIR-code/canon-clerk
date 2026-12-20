@@ -26,7 +26,7 @@ $$
 \text{Branch B (Environment Track):}\quad & \text{configure} \quad (\longrightarrow \text{probe}) \\
 \text{Branch C (Repository Context Track):}\quad & \text{survey} \\
 \text{Adjudication Track:}\quad & \{\text{validate}, \text{configure}\} \longrightarrow (\text{classify} \longrightarrow)\; \text{docket} \longrightarrow \text{admit} \longrightarrow \text{vet} \longrightarrow \text{audit} \\
-\text{Apprisal Track:}\quad & \{\text{intake}, \text{survey}, \text{configure}\} \longrightarrow \text{screen}; \quad \{\text{validate}, \text{survey}, \text{configure}\} \longrightarrow \text{screen} \longrightarrow \text{apprise} \longrightarrow \text{advise}
+\text{Advisory Track:}\quad & \{\text{intake}, \text{survey}, \text{configure}\} \longrightarrow \text{screen}; \quad \{\text{validate}, \text{survey}, \text{configure}\} \longrightarrow \text{screen} \longrightarrow \text{apprise} \longrightarrow \text{advise}
 \end{aligned}
 $$
 
@@ -36,7 +36,7 @@ Alongside the DAG stage verbs, Canon Clerk exposes read-only **projection comman
 
 ---
 
-## 2. DAG Topology: Feeder Branches $\to$ Adjudication Track & Apprisal Track
+## 2. DAG Topology: Feeder Branches $\to$ Adjudication Track & Advisory Track
 
 The DAG consists of independent **Feeder Branches**—where Branch A and Branch B converge at `docket` (for dispute adjudication) and `apprise` (for prospective statutory notice), while Branch C (`survey`) operates as an independent repository-context feeder—followed by the **Adjudication Track**, with an auxiliary diagnostic leaf for provider health:
 
@@ -50,7 +50,7 @@ The DAG consists of independent **Feeder Branches**—where Branch A and Branch 
    An auxiliary termination node depending strictly on `configure`. Concurrently probes deduplicated configured model targets for live reachability and roundtrip latency without triggering an evaluation run.
 5. **The Adjudication Track (`docket` $\longrightarrow$ `admit` $\longrightarrow$ `vet` $\longrightarrow$ `audit`):**  
    Converges at `docket` (requiring both validated candidate canons and active node configuration) as a heuristic cascade, followed by exhibit admissibility screening (`admit`), prima facie compliance vetting on the papers (`vet`), and isolated generative adjudication of contested cases (`audit`).
-6. **The Apprisal Track (`screen` $\longrightarrow$ `apprise` $\longrightarrow$ `advise`):**  
+6. **The Advisory Track (`screen` $\longrightarrow$ `apprise` $\longrightarrow$ `advise`):**  
    `screen` converges `{intake, survey, configure}` as a fast prospective inquiry firewall and eligibility screener (`good_faith`, `in_scope`, `actionable`, and `kind`), feeds upstream into `apprise` (alongside validated candidate canons from Branch A) to evaluate prospective design intent before implementation, and culminates in the generative capstone `advise` (*Advisory Opinion*) that synthesizes applicable canons, `.survey` repo identity, and deduplicated `references:` into a concise pre-flight brief—completely bypassing diff parsing, `docket`, `admit`, `vet`, and `audit`.
 
 ```mermaid
@@ -69,7 +69,7 @@ flowchart TD
         S4 -.-> S4_Probe["probe<br/>(Live deduplicated endpoint connectivity & latency check)"]
     end
 
-    subgraph ApprisalTrack ["The Apprisal Track (Design-Time · Inquiry Firewall, Statutory Notice & Advisory Capstone)"]
+    subgraph AdvisoryTrack ["The Advisory Track (Design-Time · Inquiry Firewall, Statutory Notice & Advisory Capstone)"]
         S_Screen["screen<br/>(Inquiry Firewall: Good-Faith, Scope, Actionability & Kind)"] --> S_Apprise["apprise<br/>(Statutory Notice: Candidate canons → Applicable Canons)"]
         S_Apprise --> S_Advise["advise<br/>(Advisory Opinion: Applicable Canons → Cold-Read Brief)"]
     end
@@ -204,9 +204,9 @@ All heuristic metrics share an identical polarity convention: **a higher score r
 | `survey` | Branch C (Repository Context Track) | Deterministic | 0 tokens, local | Bounded `.survey` payload via `survey-context-chain:` / defaults; exits 0 (including 0 matches) |
 | `probe` | Diagnostic Leaf | Network probe | 0 tokens, single-shot ping | Deduplicated targets reachable; fails fast (code 2) on failure |
 | `classify` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens (lazy; 0 calls when unreferenced) | Multi-label `scores >= --classify-threshold` (symmetric default); exits 0 if all canons pruned |
-| `screen` | Apprisal Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Screens `outcome` & `kind` against `--screen-threshold`; standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
-| `apprise` | Apprisal Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `apprisal_score >= --apprise-threshold`; exits 0 if candidates empty or non-eligible |
-| `advise` | Apprisal Track | [`Generator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, single-turn synthesis | Synthesizes applicable canons into `.advisory`; exits 0 (empty-applicable or non-eligible short-circuit) or 1 (`screen` `adversarial`) |
+| `screen` | Advisory Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Screens `outcome` & `kind` against `--screen-threshold`; standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
+| `apprise` | Advisory Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `apprisal_score >= --apprise-threshold`; exits 0 if candidates empty or non-eligible |
+| `advise` | Advisory Track | [`Generator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, single-turn synthesis | Synthesizes applicable canons into `.advisory`; exits 0 (empty-applicable or non-eligible short-circuit) or 1 (`screen` `adversarial`) |
 | `docket` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `colorability_score >= --docket-threshold`; exits 0 if docket empty |
 | `admit` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `admissibility_score >= --admit-threshold`; exits 0 if no exhibits |
 | `vet` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Construct absent, direct compliance (`>= --vet-threshold` & no exception claim), or verified declared `Exception` $\implies$ vetted (0), else contested (1) |
@@ -291,9 +291,9 @@ Each pipeline stage owns a dedicated, non-overlapping field on the cumulative `C
 | `.config` | `configure` | Branch B (Environment Track) | Resolved default `provider` slug and per-node `<provider>:<model>` + optional thinking bindings | [`nodes/configure.md`](nodes/configure.md#caseload-delta) |
 | `.survey` | `survey` | Branch C (Repository Context Track) | Bounded repository-identity context files, character ceilings, policy provenance, and omissions | [`nodes/survey.md`](nodes/survey.md#caseload-delta) |
 | `.probe` | `probe` | Diagnostic Leaf | Deduplicated target endpoint reachability, bound nodes, roundtrip latency (ms), and resolved models | [`nodes/probe.md`](nodes/probe.md#caseload-delta) |
-| `.screening` | `screen` | Apprisal Track | Prospective inquiry eligibility `outcome`, categorical `kind`, `survey_grounded`, and per-dimension `scores` | [`nodes/screen.md`](nodes/screen.md#caseload-delta) |
-| `.apprisal` | `apprise` | Apprisal Track | Prospective statutory jurisdiction assessments (`apprisal_score`, `apprisal_summary`) | [`nodes/apprise.md`](nodes/apprise.md#caseload-delta) |
-| `.advisory` | `advise` | Apprisal Track | Generative pre-flight advisory brief (`risks`, `omissions`, `guidance`, `provenance`) | [`nodes/advise.md`](nodes/advise.md#caseload-delta) |
+| `.screening` | `screen` | Advisory Track | Prospective inquiry eligibility `outcome`, categorical `kind`, `survey_grounded`, and per-dimension `scores` | [`nodes/screen.md`](nodes/screen.md#caseload-delta) |
+| `.apprisal` | `apprise` | Advisory Track | Prospective statutory jurisdiction assessments (`apprisal_score`, `apprisal_summary`) | [`nodes/apprise.md`](nodes/apprise.md#caseload-delta) |
+| `.advisory` | `advise` | Advisory Track | Generative pre-flight advisory brief (`risks`, `omissions`, `guidance`, `provenance`) | [`nodes/advise.md`](nodes/advise.md#caseload-delta) |
 | `.docket` | `docket` | Adjudication Track | Macro triage colorability assessments and list of opened active cases | [`nodes/docket.md`](nodes/docket.md#caseload-delta) |
 | `.evidence` | `admit` | Adjudication Track | Micro triage evidence admissibility: admitted file exhibits per active case | [`nodes/admit.md`](nodes/admit.md#caseload-delta) |
 | `.vetting` | `vet` | Adjudication Track | Prima facie compliance vetting assessments (`vetted_cases`, `contested_cases`) | [`nodes/vet.md`](nodes/vet.md#caseload-delta) |

@@ -53,7 +53,7 @@ pub const ENV_BENCH_OUTPUT_JSON: &str = "CANON_CLERK_BENCH_OUTPUT_JSON";
 )]
 #[serde(rename_all = "snake_case")]
 pub enum BenchmarkStage {
-    /// Apprisal Track: Prospective statutory applicability screening (`apprise`).
+    /// Advisory Track: Prospective statutory applicability screening (`apprise`).
     Apprise,
     /// Cascade Spine: Macro subject-matter jurisdiction screening (`docket`).
     Docket,

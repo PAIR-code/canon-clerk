@@ -29,8 +29,8 @@ flowchart LR
     Params --> Config
 
     Config --> Docket["docket<br/><i>(Adjudication Track)</i><br/><code>.docket</code>"]
-    Config --> Screen["screen<br/><i>(Apprisal Track)</i><br/><code>.screening</code>"]
-    Config --> Apprise["apprise<br/><i>(Apprisal Track)</i><br/><code>.apprisal</code>"]
+    Config --> Screen["screen<br/><i>(Advisory Track)</i><br/><code>.screening</code>"]
+    Config --> Apprise["apprise<br/><i>(Advisory Track)</i><br/><code>.apprisal</code>"]
     Config -. "diagnostic probe" .-> Probe["probe<br/><i>(Diagnostic Leaf)</i><br/><code>.probe</code>"]
     Config -. "standalone CLI" .-> ConfigReport["Resolved Configuration<br/><i>(Terminus Happy Path, Exit 0)</i>"]
     Config -. "missing key / invalid flags" .-> Error["Configuration Error<br/><i>(Exit 2, Abort)</i>"]
@@ -54,7 +54,7 @@ flowchart LR
 `configure` populates the `.config` namespace on the cumulative `Caseload` envelope with resolved provider and per-node runtime bindings:
 
 - **Default Provider (`provider`):** Canonical slug of the resolved active default provider (`"google"`, `"typesafe"`, `"local"`, or a custom profile slug declared under `providers.<slug>` in `config.json`).
-- **Resolved Heuristic Node Bindings (`nodes`):** Deterministic map ordered by canonical heuristic DAG stage progression ([`../overview.md` §2](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track)) across the heuristic nodes resolved for the active closure. Each node entry records:
+- **Resolved Heuristic Node Bindings (`nodes`):** Deterministic map ordered by canonical heuristic DAG stage progression ([`../overview.md` §2](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)) across the heuristic nodes resolved for the active closure. Each node entry records:
   - **Model Specifier (`model`):** Canonical `<provider>:<model>` identifier bound to that node (for example, `"google:gemini-decision-2"`, `"typesafe:jev-latest"`, `"local:kev-4b"`, or `"google:gemini-4-carbon"`).
   - **Thinking Level (`thinking_level`):** Optional qualitative reasoning effort tier (`"minimal"`, `"low"`, `"medium"`, `"high"`) resolved for a `Generator`-bound node (mutually exclusive with `reasoning_budget`; omitted when unset or when the node binds to a `Discriminator` model).
   - **Reasoning Budget (`reasoning_budget`):** Optional non-negative integer token ceiling resolved for a `Generator`-bound node (mutually exclusive with `thinking_level`; omitted when unset or when the node binds to a `Discriminator` model).
@@ -75,7 +75,7 @@ flowchart LR
    Resolves the active default provider profile, per-profile API keys, and normalized `baseUrl` endpoints along the deterministic specificity cascades and built-in/custom profile matrix in [`../providers.md` §3 & §5](../providers.md#3-built-in--custom-provider-profiles).
 
 2. **4-Level Node Model Specificity Cascade (Per Heuristic Node `<node>`):**  
-   Each heuristic DAG node ([`../overview.md` §2](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track)) resolves its `<provider>:<model>` binding independently along a 4-level specificity cascade:
+   Each heuristic DAG node ([`../overview.md` §2](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)) resolves its `<provider>:<model>` binding independently along a 4-level specificity cascade:
    - **Level 1 — Stage CLI Flag:** `--<node>-model` (scoped to the active subcommand's closure per [`../scheduling.md` §4](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract); all heuristic node overrides accepted on standalone `configure` and `probe`).
    - **Level 2 — Stage Environment Variable:** `CANON_CLERK_<NODE>_MODEL`.
    - **Level 3 — User Configuration File Node Pin:** `nodes.<node>.model` in `~/.config/canon-clerk/config.json`.

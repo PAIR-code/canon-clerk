@@ -27,7 +27,7 @@ use crate::cli::provenance::{
 };
 use std::io::Write;
 
-/// Named-field stage thresholds across the Apprisal Track (`screen` and `apprise`).
+/// Named-field stage thresholds across the Advisory Track (`screen` and `apprise`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct AppriseThresholds {
     pub screen: f64,

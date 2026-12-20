@@ -8,7 +8,7 @@
 
 ## 1. Domain Concept & Role (`core`)
 
-`advise` is the **Generative Advisory Capstone** on the [Apprisal Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track). Positioned directly downstream of `apprise`, it transforms the surviving `"applicable"` canons from discriminative statutory notice—together with `.intake.intent`, `.screening.kind`, bounded repository identity from `.survey`, and the deduplicated union of canon `references:`—into a concise, self-contained, risk-prioritized pre-flight brief populated onto `.advisory`.
+`advise` is the **Generative Advisory Capstone** on the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track). Positioned directly downstream of `apprise`, it transforms the surviving `"applicable"` canons from discriminative statutory notice—together with `.intake.intent`, `.screening.kind`, bounded repository identity from `.survey`, and the deduplicated union of canon `references:`—into a concise, self-contained, risk-prioritized pre-flight brief populated onto `.advisory`.
 
 In the court clerkship taxonomy, `advise` represents the court issuing a prospective **Advisory Opinion** (*Consilium Praevium*): while `apprise` acts as the fast discriminative notice sieve determining *which* statutes claim jurisdiction, `advise` synthesizes *what those statutes mean in practice* for the specific planned work so frontier AI coding agents and human contributors can cold-read a single structured brief without opening dozens of canon files.
 
@@ -24,8 +24,8 @@ In the court clerkship taxonomy, `advise` represents the court issuing a prospec
 ```mermaid
 flowchart LR
     subgraph Inputs["Inputs"]
-        Apprise["apprise (Apprisal Track)<br/><code>.apprisal</code>"]
-        Screen["screen (Apprisal Track)<br/><code>.screening</code>"]
+        Apprise["apprise (Advisory Track)<br/><code>.apprisal</code>"]
+        Screen["screen (Advisory Track)<br/><code>.screening</code>"]
         Survey["survey (Branch C)<br/><code>.survey</code>"]
         Config["configure (Branch B)<br/><code>.config.nodes.advise</code>"]
         Params["Stage Flags<br/><i>(--advise-model, --thinking-level, --reasoning-budget,<br/>--apprise-*, --screen-*, --survey-*,<br/>--intent, --github-issue, --provider)</i>"]
@@ -49,15 +49,15 @@ flowchart LR
 ```
 
 - **Direct Prerequisites:**
-  - `apprise` (Apprisal Track: `.apprisal` statutory applicability assessments).
-  - `screen` (Apprisal Track: `.screening` inquiry firewall outcome and categorical `kind`).
+  - `apprise` (Advisory Track: `.apprisal` statutory applicability assessments).
+  - `screen` (Advisory Track: `.screening` inquiry firewall outcome and categorical `kind`).
   - `survey` (Branch C: `.survey` bounded repository-identity context).
   - `configure` (Branch B: resolved `Generator` binding in `caseload.config.nodes.advise`, optional reasoning controls, and verified provider credentials across executed closure nodes, evaluated JIT only when heuristic evaluation is required).
 - **Transitive Prerequisites:** `intake`, `discover`, `validate`.
 - **Upstream `screen` Gating Inheritance:** Inherits the inquiry firewall contract from [`screen.md`](screen.md): `.screening.outcome == "adversarial"` halts with exit code `1` before any `apprise` or `advise` model call, and `"out_of_scope"` / `"non_actionable"` short-circuits cleanly with exit code `0` (in both cases omitting `.apprisal` and `.advisory`).
 - **Intent-Required Guard & Default `--all-canons` Scope:** Inherits `apprise`'s Intent-Required Guard and default `--all-canons` discovery scope from [`apprise.md`](apprise.md).
 - **Generative `advise` Model Requirement:** Strictly requires a `Generator` model ([`../providers.md` §2–§3](../providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities)). Configuring a `Discriminator` model on `advise` or invoking `advise` on a discriminator-only profile (`typesafe`, `local`, or custom `systemone`) without pinning `--advise-model` / `CANON_CLERK_ADVISE_MODEL` / `nodes.advise.model` fails fast in `configure` with exit code `2` (unless short-circuited upstream by zero candidates, non-eligible screening, or zero applicable canons on a pre-populated `--caseload`).
-- **Pruned from Execution:** Diagnostic leaf `probe` and the entire [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track).
+- **Pruned from Execution:** Diagnostic leaf `probe` and the entire [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track).
 
 ---
 
@@ -140,11 +140,11 @@ canon-clerk advise --intent "Add custom policy chain" --provider typesafe --advi
 
 ### CLI Flags & Environment
 - **Filing & Scope Controls:** Accepts all `apprise` filing/scope flags (`TARGETS` / `-`, `--intent <TEXT>`, `--github-issue [<NUMBER>]`, `--github-repo <OWNER/REPO>`, shared [`intake.md` §5](intake.md#5-driving-adapter-cli) filing source flags, and shared [`discover.md` §5](discover.md#5-driving-adapter-cli) canon selection controls with default `--all-canons`).
-- **Transitive Apprisal Track Controls:** Accepts `--survey-*` / `--no-survey-context` ([`survey.md` §5](survey.md#5-driving-adapter-cli)), `--screen-model`, `--screen-threshold` ([`screen.md` §5](screen.md#5-driving-adapter-cli)), and `--apprise-model`, `--apprise-threshold`, `--apprise-batch-size`, `--apprise-concurrency` ([`apprise.md` §5](apprise.md#5-driving-adapter-cli)).
+- **Transitive Advisory Track Controls:** Accepts `--survey-*` / `--no-survey-context` ([`survey.md` §5](survey.md#5-driving-adapter-cli)), `--screen-model`, `--screen-threshold` ([`screen.md` §5](screen.md#5-driving-adapter-cli)), and `--apprise-model`, `--apprise-threshold`, `--apprise-batch-size`, `--apprise-concurrency` ([`apprise.md` §5](apprise.md#5-driving-adapter-cli)).
 - **`advise` Stage Controls:**
   - `--advise-model <PROVIDER:MODEL>` (`CANON_CLERK_ADVISE_MODEL`; config key: `nodes.advise.model`): Canonical `Generator` model override.
   - Intentionally defines **no** `--advise-threshold`, `--advise-batch-size`, or `--advise-concurrency` knobs (single-turn non-blocking synthesis).
-- **Stage-Prefixed Flag Scoping:** Rejects unqualified generic flags and out-of-closure [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--apprisal-track) stage-prefixed flags with exit code `2` per [`../scheduling.md` §4](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract).
+- **Stage-Prefixed Flag Scoping:** Rejects unqualified generic flags and out-of-closure [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stage-prefixed flags with exit code `2` per [`../scheduling.md` §4](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract).
 - **Shared Provider, Credential, Endpoint, Thinking & Transport Controls:** Accepts shared provider/credential/endpoint/thinking overrides per [`../providers.md` §5](../providers.md#5-shared-provider-credential-endpoint--thinking-controls) and `--timeout`, `--max-retries`, `--max-backoff-ms` per [`../transport.md` §6](../transport.md#6-out-of-band-telemetry--cli-transport-controls).
 - **Output & Caseload I/O:** `--format <stylish|markdown|json>` (default: `stylish`; no `compact` TSV format), `--json`, `--caseload <PATH|->`, `--output-caseload <PATH>`, `-v`/`--verbose`, `--log-file <PATH>`.
 

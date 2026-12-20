@@ -7,7 +7,7 @@ Canon Clerk addresses the asymmetric cognitive tax placed on maintainers by AI c
 Key architectural concepts:
 - **Dual Pillars:** The project encompasses both the **Canon Standard** (an open specification for declarative, natural-language architectural invariants) and the **Clerk Runner** (the CI review gate and CLI engine that executes multi-stage LLM evaluation).
 - **Core Platform:** Canon Clerk is an automated review engine and specification platform, not a shell utility or script collection; helper scripts in `.agents/skills/` are auxiliary automation tools for AI coding assistants.
-- **Caseload Pipeline:** Audits execute across the Caseload DAG: Branch A filing (`intake` → `discover` → `validate`), Branch B environment (`configure`), Branch C repository context (`survey`), the Adjudication Track (`classify` → `docket` → `admit` → `vet` → `audit`), the Apprisal Track (`screen` → `apprise` → `advise`), and diagnostic `probe`.
+- **Caseload Pipeline:** Audits execute across the Caseload DAG: Branch A filing (`intake` → `discover` → `validate`), Branch B environment (`configure`), Branch C repository context (`survey`), the Adjudication Track (`classify` → `docket` → `admit` → `vet` → `audit`), the Advisory Track (`screen` → `apprise` → `advise`), and diagnostic `probe`.
 
 ## The Canon Standard
 

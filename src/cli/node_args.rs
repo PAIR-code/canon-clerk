@@ -123,7 +123,7 @@ impl AllNodeModelArgs {
     }
 }
 
-pub use crate::cli::apprisal_node_args::{
+pub use crate::cli::advisory_node_args::{
     AdviseNodeModelArgs, AppriseNodeModelArgs, ScreenNodeModelArgs,
 };
 
