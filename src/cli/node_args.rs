@@ -40,7 +40,7 @@ pub struct AllNodeModelArgs {
     )]
     pub apprise_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for `advise` (env: `CANON_CLERK_ADVISE_MODEL`).
+    /// Canonical `<provider>:<model>` override for `advise` (when omitted, falls back to `CANON_CLERK_ADVISE_MODEL`, `nodes.advise.model`, then the active provider's default generator).
     #[arg(
         long = "advise-model",
         value_name = "PROVIDER:MODEL",

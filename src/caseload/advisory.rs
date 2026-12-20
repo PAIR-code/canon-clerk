@@ -133,7 +133,7 @@ impl CaseloadAdvisory {
         }
     }
 
-    /// Returns `true` when zero applicable canons entered advisory synthesis.
+    /// Returns `true` when zero applicable canons entered advisory synthesis, and `false` otherwise.
     pub fn is_empty_applicable(&self) -> bool {
         self.provenance.applicable_canons.is_empty()
     }

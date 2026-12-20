@@ -128,7 +128,7 @@ impl HeuristicNode {
         }
     }
 
-    /// Returns `true` when this node strictly requires a `Generator` model (`advise`, `audit`).
+    /// Returns `true` when this node strictly requires a `Generator` model (`advise`, `audit`), and `false` for `Discriminator` nodes.
     pub const fn requires_generator(self) -> bool {
         matches!(self, Self::Advise | Self::Audit)
     }

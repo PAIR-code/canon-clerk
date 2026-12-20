@@ -108,6 +108,13 @@ impl From<ProviderError> for AdviseError {
 
 /// Executes the pure `advise` generative capstone stage and populates `.advisory` on `caseload`
 /// (`docs/architecture/nodes/advise.md` §3–§4).
+///
+/// # Errors
+///
+/// Returns [`AdviseError::MissingIntake`] when `.intake` is absent, [`AdviseError::MissingIntent`]
+/// when `.intake.intent` is missing or blank, [`AdviseError::ValidationFailed`] when
+/// `.validation.has_errors` is `true`, [`AdviseError::MissingApprisal`] when `.apprisal` is absent,
+/// or [`AdviseError::Provider`] when the structured generator fails or emits an unknown `canon_path`.
 pub fn execute_advise(
     options: &AdviseOptions,
     caseload: Caseload,
@@ -320,129 +327,139 @@ mod tests {
             })
     }
 
-    #[test]
-    fn test_empty_applicable_short_circuits_with_zero_generator_calls() {
-        let caseload = base_caseload(&[]);
-        let provider = RecordingGenerator::succeeding(json!({}));
-        let out = execute_advise(
-            &AdviseOptions::default(),
-            caseload,
-            &WorkspaceSnapshot::new(),
-            &provider,
-        )
-        .expect("empty applicable must succeed");
+    mod short_circuits_and_grounding {
+        use super::*;
 
-        assert!(provider.captured().is_empty());
-        let adv = out.advisory.expect(".advisory attached");
-        assert!(adv.is_empty_applicable());
-        assert_eq!(adv.inquiry_kind, Some(InquiryKind::ChangeProposal));
-        assert_eq!(adv.provenance.survey_files, vec!["Cargo.toml".to_string()]);
+        #[test]
+        fn test_empty_applicable_short_circuits_with_zero_generator_calls() {
+            let caseload = base_caseload(&[]);
+            let provider = RecordingGenerator::succeeding(json!({}));
+            let out = execute_advise(
+                &AdviseOptions::default(),
+                caseload,
+                &WorkspaceSnapshot::new(),
+                &provider,
+            )
+            .expect("empty applicable must succeed");
+
+            assert!(provider.captured().is_empty());
+            let adv = out.advisory.expect(".advisory attached");
+            assert!(adv.is_empty_applicable());
+            assert_eq!(adv.inquiry_kind, Some(InquiryKind::ChangeProposal));
+            assert_eq!(adv.provenance.survey_files, vec!["Cargo.toml".to_string()]);
+        }
+
+        #[test]
+        fn test_injects_survey_statutes_and_deduplicated_references_without_duplicating_survey() {
+            let canon_a = "---\nreferences:\n  - \"Cargo.toml\"\n  - \"SPEC.md\"\n---\nPre-v1 refactors MUST omit backwards-compatibility shims.\n\nException: Explicit deprecation window approved.\n\nRemediation: Delete legacy shims directly.\n";
+            let canon_b =
+                "---\nreferences:\n  - \"SPEC.md\"\n---\nCLI flags MUST use kebab-case.\n";
+            let workspace = WorkspaceSnapshot::new()
+                .with_file_content("Cargo.toml", "[package]\nversion = \"0.9.0\"\n")
+                .with_file_content("SPEC.md", "# Canon Clerk Spec\nAuthoritative spec text.\n")
+                .with_canon_markdown(
+                    canon_a,
+                    &ParseCanonOptions::with_source_ref(".canons/pre-v1.canon.md"),
+                )
+                .with_canon_markdown(
+                    canon_b,
+                    &ParseCanonOptions::with_source_ref(".canons/cli-kebab.canon.md"),
+                );
+
+            let caseload =
+                base_caseload(&[".canons/pre-v1.canon.md", ".canons/cli-kebab.canon.md"]);
+            let provider = RecordingGenerator::succeeding(json!({
+                "summary": "Pre-flight advisory for adding --format markdown.",
+                "risks": [{
+                    "title": "Avoid legacy format aliases",
+                    "detail": "Since Cargo.toml is 0.9.0, omit backwards-compatibility shims.",
+                    "canon_paths": [".canons/pre-v1.canon.md"]
+                }],
+                "omissions": [{
+                    "title": "Update architecture spec",
+                    "detail": "Document --format markdown in docs/architecture/nodes/advise.md.",
+                    "artifact_paths": ["docs/architecture/nodes/advise.md"],
+                    "canon_paths": [".canons/cli-kebab.canon.md"]
+                }],
+                "guidance": [{
+                    "theme": "CLI Conventions",
+                    "items": [{
+                        "guidance": "Use kebab-case for all new flags.",
+                        "canon_paths": [".canons/cli-kebab.canon.md"]
+                    }]
+                }],
+                "suppressed_baseline_canons": []
+            }));
+
+            let out = execute_advise(&AdviseOptions::default(), caseload, &workspace, &provider)
+                .expect("advise should succeed");
+
+            let reqs = provider.captured();
+            assert_eq!(reqs.len(), 1);
+            assert_eq!(reqs[0].thinking_level, Some(ThinkingLevel::Low));
+            assert!(reqs[0].user_prompt.contains("version = \"0.9.0\""));
+            assert!(reqs[0].user_prompt.contains("Authoritative spec text."));
+            assert!(
+                reqs[0]
+                    .user_prompt
+                    .contains("Delete legacy shims directly.")
+            );
+            assert!(
+                reqs[0]
+                    .user_prompt
+                    .contains("Explicit deprecation window approved.")
+            );
+            // SPEC.md should appear once in grounded references; Cargo.toml was already in .survey.
+            assert_eq!(
+                reqs[0]
+                    .user_prompt
+                    .matches("### Reference: `SPEC.md`")
+                    .count(),
+                1
+            );
+            assert!(!reqs[0].user_prompt.contains("### Reference: `Cargo.toml`"));
+
+            let adv = out.advisory.expect(".advisory populated");
+            assert_eq!(
+                adv.provenance.grounded_references,
+                vec!["SPEC.md".to_string()]
+            );
+            assert_eq!(
+                adv.provenance.cited_canons,
+                vec![
+                    ".canons/cli-kebab.canon.md".to_string(),
+                    ".canons/pre-v1.canon.md".to_string()
+                ]
+            );
+        }
     }
 
-    #[test]
-    fn test_injects_survey_statutes_and_deduplicated_references_without_duplicating_survey() {
-        let canon_a = "---\nreferences:\n  - \"Cargo.toml\"\n  - \"SPEC.md\"\n---\nPre-v1 refactors MUST omit backwards-compatibility shims.\n\nException: Explicit deprecation window approved.\n\nRemediation: Delete legacy shims directly.\n";
-        let canon_b = "---\nreferences:\n  - \"SPEC.md\"\n---\nCLI flags MUST use kebab-case.\n";
-        let workspace = WorkspaceSnapshot::new()
-            .with_file_content("Cargo.toml", "[package]\nversion = \"0.9.0\"\n")
-            .with_file_content("SPEC.md", "# Canon Clerk Spec\nAuthoritative spec text.\n")
-            .with_canon_markdown(
-                canon_a,
-                &ParseCanonOptions::with_source_ref(".canons/pre-v1.canon.md"),
-            )
-            .with_canon_markdown(
-                canon_b,
+    mod schema_validation {
+        use super::*;
+
+        #[test]
+        fn test_rejects_unknown_or_dismissed_canon_path_in_response() {
+            let workspace = WorkspaceSnapshot::new().with_canon_markdown(
+                "---\ntags: [cli]\n---\nCLI flags MUST use kebab-case.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli-kebab.canon.md"),
             );
+            let caseload = base_caseload(&[".canons/cli-kebab.canon.md"]);
+            let provider = RecordingGenerator::succeeding(json!({
+                "summary": "Brief.",
+                "risks": [{
+                    "title": "Hallucinated citation",
+                    "detail": "Cites a dismissed canon.",
+                    "canon_paths": [".canons/dismissed.canon.md"]
+                }],
+                "omissions": [],
+                "guidance": [],
+                "suppressed_baseline_canons": []
+            }));
 
-        let caseload = base_caseload(&[".canons/pre-v1.canon.md", ".canons/cli-kebab.canon.md"]);
-        let provider = RecordingGenerator::succeeding(json!({
-            "summary": "Pre-flight advisory for adding --format markdown.",
-            "risks": [{
-                "title": "Avoid legacy format aliases",
-                "detail": "Since Cargo.toml is 0.9.0, omit backwards-compatibility shims.",
-                "canon_paths": [".canons/pre-v1.canon.md"]
-            }],
-            "omissions": [{
-                "title": "Update architecture spec",
-                "detail": "Document --format markdown in docs/architecture/nodes/advise.md.",
-                "artifact_paths": ["docs/architecture/nodes/advise.md"],
-                "canon_paths": [".canons/cli-kebab.canon.md"]
-            }],
-            "guidance": [{
-                "theme": "CLI Conventions",
-                "items": [{
-                    "guidance": "Use kebab-case for all new flags.",
-                    "canon_paths": [".canons/cli-kebab.canon.md"]
-                }]
-            }],
-            "suppressed_baseline_canons": []
-        }));
-
-        let out = execute_advise(&AdviseOptions::default(), caseload, &workspace, &provider)
-            .expect("advise should succeed");
-
-        let reqs = provider.captured();
-        assert_eq!(reqs.len(), 1);
-        assert_eq!(reqs[0].thinking_level, Some(ThinkingLevel::Low));
-        assert!(reqs[0].user_prompt.contains("version = \"0.9.0\""));
-        assert!(reqs[0].user_prompt.contains("Authoritative spec text."));
-        assert!(
-            reqs[0]
-                .user_prompt
-                .contains("Delete legacy shims directly.")
-        );
-        assert!(
-            reqs[0]
-                .user_prompt
-                .contains("Explicit deprecation window approved.")
-        );
-        // SPEC.md should appear once in grounded references; Cargo.toml was already in .survey.
-        assert_eq!(
-            reqs[0]
-                .user_prompt
-                .matches("### Reference: `SPEC.md`")
-                .count(),
-            1
-        );
-        assert!(!reqs[0].user_prompt.contains("### Reference: `Cargo.toml`"));
-
-        let adv = out.advisory.expect(".advisory populated");
-        assert_eq!(
-            adv.provenance.grounded_references,
-            vec!["SPEC.md".to_string()]
-        );
-        assert_eq!(
-            adv.provenance.cited_canons,
-            vec![
-                ".canons/cli-kebab.canon.md".to_string(),
-                ".canons/pre-v1.canon.md".to_string()
-            ]
-        );
-    }
-
-    #[test]
-    fn test_rejects_unknown_or_dismissed_canon_path_in_response() {
-        let workspace = WorkspaceSnapshot::new().with_canon_markdown(
-            "---\ntags: [cli]\n---\nCLI flags MUST use kebab-case.\n",
-            &ParseCanonOptions::with_source_ref(".canons/cli-kebab.canon.md"),
-        );
-        let caseload = base_caseload(&[".canons/cli-kebab.canon.md"]);
-        let provider = RecordingGenerator::succeeding(json!({
-            "summary": "Brief.",
-            "risks": [{
-                "title": "Hallucinated citation",
-                "detail": "Cites a dismissed canon.",
-                "canon_paths": [".canons/dismissed.canon.md"]
-            }],
-            "omissions": [],
-            "guidance": [],
-            "suppressed_baseline_canons": []
-        }));
-
-        let err = execute_advise(&AdviseOptions::default(), caseload, &workspace, &provider)
-            .expect_err("must reject dismissed/unknown canon_path");
-        assert!(matches!(err, AdviseError::Provider(_)));
-        assert!(err.to_string().contains(".canons/dismissed.canon.md"));
+            let err = execute_advise(&AdviseOptions::default(), caseload, &workspace, &provider)
+                .expect_err("must reject dismissed/unknown canon_path");
+            assert!(matches!(err, AdviseError::Provider(_)));
+            assert!(err.to_string().contains(".canons/dismissed.canon.md"));
+        }
     }
 }

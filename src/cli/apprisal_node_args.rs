@@ -138,7 +138,7 @@ impl AppriseNodeModelArgs {
     /// # Errors
     ///
     /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag
-    /// (`--classify-model`, `--docket-model`, `--admit-model`, `--vet-model`, or `--audit-model`) is supplied.
+    /// (`--advise-model`, `--classify-model`, `--docket-model`, `--admit-model`, `--vet-model`, or `--audit-model`) is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
             ("--advise-model", &self.rejected_advise_model),
@@ -170,7 +170,7 @@ impl AppriseNodeModelArgs {
 /// Closure-scoped `[screen, apprise, advise]` model argument group for `canon-clerk advise`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct AdviseNodeModelArgs {
-    /// Canonical `<provider>:<model>` override for upstream `screen` (fallback env: `CANON_CLERK_SCREEN_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `screen` (when omitted, falls back to `CANON_CLERK_SCREEN_MODEL`, `nodes.screen.model`, then the active provider's default discriminator).
     #[arg(
         long = "screen-model",
         value_name = "PROVIDER:MODEL",
@@ -179,7 +179,7 @@ pub struct AdviseNodeModelArgs {
     )]
     pub screen_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for upstream `apprise` (fallback env: `CANON_CLERK_APPRISE_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `apprise` (when omitted, falls back to `CANON_CLERK_APPRISE_MODEL`, `nodes.apprise.model`, then the active provider's default discriminator).
     #[arg(
         long = "apprise-model",
         value_name = "PROVIDER:MODEL",
@@ -188,7 +188,7 @@ pub struct AdviseNodeModelArgs {
     )]
     pub apprise_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for `advise` (fallback env: `CANON_CLERK_ADVISE_MODEL`).
+    /// Canonical `<provider>:<model>` override for `advise` (when omitted, falls back to `CANON_CLERK_ADVISE_MODEL`, `nodes.advise.model`, then the active provider's default generator).
     #[arg(
         long = "advise-model",
         value_name = "PROVIDER:MODEL",
@@ -197,25 +197,30 @@ pub struct AdviseNodeModelArgs {
     )]
     pub advise_model: Option<String>,
 
-    /// Hidden out-of-closure capture for `--classify-model`.
+    /// Hidden out-of-closure capture for `--classify-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "classify-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_classify_model: Option<String>,
-    /// Hidden out-of-closure capture for `--docket-model`.
+    /// Hidden out-of-closure capture for `--docket-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "docket-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_docket_model: Option<String>,
-    /// Hidden out-of-closure capture for `--admit-model`.
+    /// Hidden out-of-closure capture for `--admit-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "admit-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_admit_model: Option<String>,
-    /// Hidden out-of-closure capture for `--vet-model`.
+    /// Hidden out-of-closure capture for `--vet-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "vet-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_vet_model: Option<String>,
-    /// Hidden out-of-closure capture for `--audit-model`.
+    /// Hidden out-of-closure capture for `--audit-model` (no-op when omitted; fails with exit `2` when supplied).
     #[arg(long = "audit-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_audit_model: Option<String>,
 }
 
 impl AdviseNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag
+    /// (`--classify-model`, `--docket-model`, `--admit-model`, `--vet-model`, or `--audit-model`) is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
             ("--classify-model", &self.rejected_classify_model),
@@ -238,7 +243,7 @@ impl AdviseNodeModelArgs {
         Ok(map)
     }
 
-    /// Returns `true` when any closure `--<node>-model` flag was explicitly supplied.
+    /// Returns `true` when any closure `--<node>-model` flag was explicitly supplied, and `false` otherwise.
     pub fn has_overrides(&self) -> bool {
         self.screen_model.is_some() || self.apprise_model.is_some() || self.advise_model.is_some()
     }
