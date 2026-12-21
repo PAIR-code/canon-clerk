@@ -128,14 +128,14 @@ fn append_applicable_canons_section(
         applicable.len()
     );
     for (canon_path, assessment) in applicable {
-        if let (Some(conflict), Some(omission), Some(baseline)) = (
+        if let (Some(conflict), Some(omission), Some(constraint)) = (
             assessment.direct_conflict_score,
             assessment.latent_omission_score,
-            assessment.ambient_baseline_score,
+            assessment.design_constraint_score,
         ) {
             let _ = writeln!(
                 out,
-                "### Canon: `{canon_path}` (apprisal_score: {:.2}, direct_conflict: {conflict:.2}, latent_omission: {omission:.2}, ambient_baseline: {baseline:.2})",
+                "### Canon: `{canon_path}` (apprisal_score: {:.2}, direct_conflict: {conflict:.2}, latent_omission: {omission:.2}, design_constraint: {constraint:.2})",
                 assessment.apprisal_score
             );
         } else {
