@@ -35,7 +35,7 @@ const MIN_SURVEY_SNIPPET_CHARS: usize = 128;
 
 const DIRECT_CONFLICT_SUFFIX: &str = "::direct_conflict";
 const LATENT_OMISSION_SUFFIX: &str = "::latent_omission";
-const AMBIENT_BASELINE_SUFFIX: &str = "::ambient_baseline";
+const DESIGN_CONSTRAINT_SUFFIX: &str = "::design_constraint";
 
 const DIRECT_CONFLICT_QUERY: &str = "\
 Question: Does the prospective design intent as stated in `state` directly contradict, violate, \
@@ -55,20 +55,24 @@ account for.\n\
 - Answer NO when the intent already accounts for it, or when the canon is merely a generic \
 coding/PR/commit/testing hygiene rule.";
 
-const AMBIENT_BASELINE_QUERY: &str = "\
-Question: Would this canon apply generically to the vast majority of similar issues or pull \
-requests in this repository as routine ambient hygiene (non-specific to this issue's distinctive \
-design)?\n\
-- Answer YES for universal PR/commit/git-workflow rules, general code-comment style, generic \
-unit-testing expectations, or routine formatting/hygiene rules that apply to almost any change.\n\
-- Answer NO for canons governing specific architectural invariants, contracts, subsystems, \
-security/secret boundaries, or domain behaviors uniquely implicated by this issue.";
+const DESIGN_CONSTRAINT_QUERY: &str = "\
+Question: Does this canon impose a substantive upfront design constraint on the proposal in \
+`state` (such as an architectural or I/O boundary, dependency or runtime prohibition, \
+interface or CLI contract, or security or trust boundary) that should shape planning because \
+ignoring it would be costly to rework later, as opposed to routine ambient hygiene \
+satisfiable during coding or PR review?\n\
+- Answer YES when this canon restricts the architecture, dependencies, runtime boundaries, \
+interfaces, schemas, or security posture of the planned work and should be designed around \
+upfront.\n\
+- Answer NO when this canon is a routine ambient hygiene rule (universal PR/commit/git \
+workflow, general comment style, formatting, or generic unit-testing hygiene) that does not \
+constrain the upfront design.";
 
 pub(super) const fn default_salience_thresholds() -> SalienceThresholds {
     SalienceThresholds {
         direct_conflict: DEFAULT_SALIENCE_THRESHOLD,
         latent_omission: DEFAULT_SALIENCE_THRESHOLD,
-        ambient_baseline: DEFAULT_SALIENCE_THRESHOLD,
+        design_constraint: DEFAULT_SALIENCE_THRESHOLD,
     }
 }
 
@@ -80,7 +84,7 @@ fn fold_salience_status(
     if has_references
         || scores.direct_conflict >= thresholds.direct_conflict
         || scores.latent_omission >= thresholds.latent_omission
-        || scores.ambient_baseline < thresholds.ambient_baseline
+        || scores.design_constraint >= thresholds.design_constraint
     {
         SalienceStatus::Salient
     } else {
@@ -94,12 +98,12 @@ struct RenderedSalienceCanon {
     has_references: bool,
     direct_conflict_q: String,
     latent_omission_q: String,
-    ambient_baseline_q: String,
+    design_constraint_q: String,
 }
 
 impl RenderedSalienceCanon {
     fn total_chars(&self) -> usize {
-        self.direct_conflict_q.len() + self.latent_omission_q.len() + self.ambient_baseline_q.len()
+        self.direct_conflict_q.len() + self.latent_omission_q.len() + self.design_constraint_q.len()
     }
 }
 
@@ -210,7 +214,7 @@ fn prepare_salience_batches(
             has_references: !canon.references.is_empty(),
             direct_conflict_q: format!("{base}{DIRECT_CONFLICT_QUERY}"),
             latent_omission_q: format!("{base}{LATENT_OMISSION_QUERY}"),
-            ambient_baseline_q: format!("{base}{AMBIENT_BASELINE_QUERY}"),
+            design_constraint_q: format!("{base}{DESIGN_CONSTRAINT_QUERY}"),
         });
     }
 
@@ -243,8 +247,8 @@ fn prepare_salience_batches(
                 item.latent_omission_q,
             );
             questions.insert(
-                format!("{}{AMBIENT_BASELINE_SUFFIX}", item.canon_ref),
-                item.ambient_baseline_q,
+                format!("{}{DESIGN_CONSTRAINT_SUFFIX}", item.canon_ref),
+                item.design_constraint_q,
             );
             batch_meta.push((item.canon_ref, item.has_references));
         }
@@ -280,11 +284,11 @@ fn apply_salience_outcomes(
                     ""
                 };
                 let tag = format!(
-                    " [{}: conflict={:.2}, omission={:.2}, baseline={:.2}{ref_note}]",
+                    " [{}: conflict={:.2}, omission={:.2}, design_constraint={:.2}{ref_note}]",
                     outcome.status.as_str(),
                     outcome.scores.direct_conflict,
                     outcome.scores.latent_omission,
-                    outcome.scores.ambient_baseline,
+                    outcome.scores.design_constraint,
                 );
                 assessment.apprisal_summary.push_str(&tag);
                 *assessment = assessment
@@ -347,7 +351,7 @@ pub(super) fn execute_pass2_salience(
 enum SalienceDimension {
     DirectConflict,
     LatentOmission,
-    AmbientBaseline,
+    DesignConstraint,
 }
 
 impl SalienceDimension {
@@ -355,7 +359,7 @@ impl SalienceDimension {
         match self {
             Self::DirectConflict => DIRECT_CONFLICT_SUFFIX,
             Self::LatentOmission => LATENT_OMISSION_SUFFIX,
-            Self::AmbientBaseline => AMBIENT_BASELINE_SUFFIX,
+            Self::DesignConstraint => DESIGN_CONSTRAINT_SUFFIX,
         }
     }
 }
@@ -409,24 +413,24 @@ fn fold_salience_batch(
                 model_specifier,
             },
         )?;
-        let ambient_baseline = read_dimension_score(
+        let design_constraint = read_dimension_score(
             response,
             &DimensionScoreLookup {
                 canon_ref,
-                dimension: SalienceDimension::AmbientBaseline,
+                dimension: SalienceDimension::DesignConstraint,
                 model_specifier,
             },
         )?;
         let scores = SalienceScores {
             direct_conflict,
             latent_omission,
-            ambient_baseline,
+            design_constraint,
         };
         let status = fold_salience_status(scores, *has_references, thresholds);
         let would_be_baseline_without_refs = *has_references
             && direct_conflict < thresholds.direct_conflict
             && latent_omission < thresholds.latent_omission
-            && ambient_baseline >= thresholds.ambient_baseline;
+            && design_constraint < thresholds.design_constraint;
         out.insert(
             canon_ref.clone(),
             SalienceCanonOutcome {
@@ -513,8 +517,8 @@ mod tests {
                     &ParseCanonOptions::with_source_ref(".canons/omission.md"),
                 )
                 .with_canon_markdown(
-                    "---\ntags: [arch]\n---\nNon-ambient canon invariant.\n",
-                    &ParseCanonOptions::with_source_ref(".canons/specific.md"),
+                    "---\ntags: [arch]\n---\nUpfront design constraint invariant.\n",
+                    &ParseCanonOptions::with_source_ref(".canons/constraint.md"),
                 )
                 .with_canon_markdown(
                     "---\ntags: [comments]\n---\nAmbient hygiene invariant.\n",
@@ -528,19 +532,19 @@ mod tests {
             let scores = BTreeMap::from([
                 (".canons/conflict.md::direct_conflict".to_string(), 0.72),
                 (".canons/conflict.md::latent_omission".to_string(), 0.10),
-                (".canons/conflict.md::ambient_baseline".to_string(), 0.90),
+                (".canons/conflict.md::design_constraint".to_string(), 0.10),
                 (".canons/omission.md::direct_conflict".to_string(), 0.08),
                 (".canons/omission.md::latent_omission".to_string(), 0.65),
-                (".canons/omission.md::ambient_baseline".to_string(), 0.88),
-                (".canons/specific.md::direct_conflict".to_string(), 0.12),
-                (".canons/specific.md::latent_omission".to_string(), 0.14),
-                (".canons/specific.md::ambient_baseline".to_string(), 0.22),
+                (".canons/omission.md::design_constraint".to_string(), 0.12),
+                (".canons/constraint.md::direct_conflict".to_string(), 0.12),
+                (".canons/constraint.md::latent_omission".to_string(), 0.14),
+                (".canons/constraint.md::design_constraint".to_string(), 0.78),
                 (".canons/baseline.md::direct_conflict".to_string(), 0.05),
                 (".canons/baseline.md::latent_omission".to_string(), 0.09),
-                (".canons/baseline.md::ambient_baseline".to_string(), 0.94),
+                (".canons/baseline.md::design_constraint".to_string(), 0.06),
                 (".canons/with-refs.md::direct_conflict".to_string(), 0.02),
                 (".canons/with-refs.md::latent_omission".to_string(), 0.03),
-                (".canons/with-refs.md::ambient_baseline".to_string(), 0.98),
+                (".canons/with-refs.md::design_constraint".to_string(), 0.04),
             ]);
             let provider = ScriptedSalienceProvider::new(scores);
 
@@ -554,8 +558,8 @@ mod tests {
                     candidate_canons: vec![
                         ".canons/baseline.md".to_string(),
                         ".canons/conflict.md".to_string(),
+                        ".canons/constraint.md".to_string(),
                         ".canons/omission.md".to_string(),
-                        ".canons/specific.md".to_string(),
                         ".canons/with-refs.md".to_string(),
                     ],
                     ..CaseloadDiscovery::default()
@@ -578,7 +582,7 @@ mod tests {
                 Some(SalienceStatus::Salient)
             );
             assert_eq!(
-                apprisal.assessments[".canons/specific.md"].salience_status,
+                apprisal.assessments[".canons/constraint.md"].salience_status,
                 Some(SalienceStatus::Salient)
             );
             assert_eq!(

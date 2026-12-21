@@ -19,6 +19,7 @@ canon-policy-chain:
   - allow: "extended:conventional-commits/**"
   - allow: "extended:diataxis/**"
   - allow: "extended:epistemic-rigor/**"
+  - allow: "extended:prompt-engineering/**"
   - allow: "extended:readme-authoring/**"
   - allow: "extended:technical-prose/**"
   - allow: "extended:visual-identity/**"

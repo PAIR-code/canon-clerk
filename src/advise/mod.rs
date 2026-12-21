@@ -506,7 +506,7 @@ mod tests {
                         SalienceScores {
                             direct_conflict: 0.85,
                             latent_omission: 0.40,
-                            ambient_baseline: 0.15,
+                            design_constraint: 0.85,
                         },
                     ),
             );
@@ -518,7 +518,7 @@ mod tests {
                         SalienceScores {
                             direct_conflict: 0.10,
                             latent_omission: 0.55,
-                            ambient_baseline: 0.30,
+                            design_constraint: 0.70,
                         },
                     ),
             );
@@ -530,7 +530,7 @@ mod tests {
                         SalienceScores {
                             direct_conflict: 0.05,
                             latent_omission: 0.08,
-                            ambient_baseline: 0.94,
+                            design_constraint: 0.06,
                         },
                     ),
             );
@@ -543,7 +543,7 @@ mod tests {
                 .with_salience_thresholds(SalienceThresholds {
                     direct_conflict: 0.5,
                     latent_omission: 0.5,
-                    ambient_baseline: 0.5,
+                    design_constraint: 0.5,
                 }),
             );
             (workspace, caseload)
@@ -619,7 +619,7 @@ mod tests {
                         SalienceScores {
                             direct_conflict: 0.05,
                             latent_omission: 0.05,
-                            ambient_baseline: 0.95,
+                            design_constraint: 0.05,
                         },
                     ),
             );
@@ -631,7 +631,7 @@ mod tests {
                         SalienceScores {
                             direct_conflict: 0.04,
                             latent_omission: 0.06,
-                            ambient_baseline: 0.92,
+                            design_constraint: 0.08,
                         },
                     ),
             );
@@ -644,7 +644,7 @@ mod tests {
                 .with_salience_thresholds(SalienceThresholds {
                     direct_conflict: 0.5,
                     latent_omission: 0.5,
-                    ambient_baseline: 0.5,
+                    design_constraint: 0.5,
                 }),
             );
 

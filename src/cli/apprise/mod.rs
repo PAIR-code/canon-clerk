@@ -553,6 +553,7 @@ mod tests {
                             "actionable" => 0.90,
                             "change_proposal" => 0.91,
                             "bug_report" | "question" => 0.08,
+                            k if k.ends_with("::design_constraint") => 0.85,
                             _ => 0.05,
                         };
                         scores.entry(key.clone()).or_insert(default_score);

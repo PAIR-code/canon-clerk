@@ -73,8 +73,8 @@ pub struct SalienceScores {
     pub direct_conflict: f64,
     /// Probability in `[0.0, 1.0]` that carrying out the intent as written omits a required artifact or safeguard.
     pub latent_omission: f64,
-    /// Probability in `[0.0, 1.0]` that this canon is a universal ambient-hygiene baseline rule.
-    pub ambient_baseline: f64,
+    /// Probability in `[0.0, 1.0]` that this canon imposes a substantive upfront design constraint on the proposal.
+    pub design_constraint: f64,
 }
 
 /// Named Pass-2 tripartite salience thresholds in `[0.0, 1.0]` applied during `apprise`.
@@ -84,8 +84,8 @@ pub struct SalienceThresholds {
     pub direct_conflict: f64,
     /// Minimum `latent_omission` score in `[0.0, 1.0]` that classifies an applicable canon as `"salient"`.
     pub latent_omission: f64,
-    /// Upper bound on `ambient_baseline` score in `[0.0, 1.0]` below which an applicable canon classifies as `"salient"`.
-    pub ambient_baseline: f64,
+    /// Minimum `design_constraint` score in `[0.0, 1.0]` that classifies an applicable canon as `"salient"`.
+    pub design_constraint: f64,
 }
 
 /// Validates that a heuristic score is finite and within `[0.0, 1.0]`, normalizing `-0.0` to `0.0`.
@@ -180,14 +180,14 @@ pub struct CanonApprisalAssessment {
         deserialize_with = "deserialize_optional_unit_score"
     )]
     pub latent_omission_score: Option<f64>,
-    /// Optional Pass-2 `ambient_baseline` score in `[0.0, 1.0]`.
+    /// Optional Pass-2 `design_constraint` score in `[0.0, 1.0]`.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         serialize_with = "serialize_optional_unit_score",
         deserialize_with = "deserialize_optional_unit_score"
     )]
-    pub ambient_baseline_score: Option<f64>,
+    pub design_constraint_score: Option<f64>,
 }
 
 impl CanonApprisalAssessment {
@@ -204,7 +204,7 @@ impl CanonApprisalAssessment {
             salience_status: None,
             direct_conflict_score: None,
             latent_omission_score: None,
-            ambient_baseline_score: None,
+            design_constraint_score: None,
         }
     }
 
@@ -227,10 +227,10 @@ impl CanonApprisalAssessment {
         } else {
             scores.latent_omission
         });
-        self.ambient_baseline_score = Some(if scores.ambient_baseline == 0.0 {
+        self.design_constraint_score = Some(if scores.design_constraint == 0.0 {
             0.0
         } else {
-            scores.ambient_baseline
+            scores.design_constraint
         });
         self
     }
@@ -247,8 +247,8 @@ impl PartialEq for CanonApprisalAssessment {
                 == other.direct_conflict_score.map(canonical_score_bits)
             && self.latent_omission_score.map(canonical_score_bits)
                 == other.latent_omission_score.map(canonical_score_bits)
-            && self.ambient_baseline_score.map(canonical_score_bits)
-                == other.ambient_baseline_score.map(canonical_score_bits)
+            && self.design_constraint_score.map(canonical_score_bits)
+                == other.design_constraint_score.map(canonical_score_bits)
     }
 }
 
@@ -284,14 +284,14 @@ pub struct CaseloadApprisal {
         deserialize_with = "deserialize_optional_unit_score"
     )]
     pub latent_omission_threshold: Option<f64>,
-    /// Optional Pass-2 `ambient_baseline` salience threshold in `[0.0, 1.0]`.
+    /// Optional Pass-2 `design_constraint` salience threshold in `[0.0, 1.0]`.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         serialize_with = "serialize_optional_unit_score",
         deserialize_with = "deserialize_optional_unit_score"
     )]
-    pub ambient_baseline_threshold: Option<f64>,
+    pub design_constraint_threshold: Option<f64>,
 }
 
 impl PartialEq for CaseloadApprisal {
@@ -303,8 +303,8 @@ impl PartialEq for CaseloadApprisal {
                 == other.direct_conflict_threshold.map(canonical_score_bits)
             && self.latent_omission_threshold.map(canonical_score_bits)
                 == other.latent_omission_threshold.map(canonical_score_bits)
-            && self.ambient_baseline_threshold.map(canonical_score_bits)
-                == other.ambient_baseline_threshold.map(canonical_score_bits)
+            && self.design_constraint_threshold.map(canonical_score_bits)
+                == other.design_constraint_threshold.map(canonical_score_bits)
     }
 }
 
@@ -333,10 +333,10 @@ impl CaseloadApprisal {
         } else {
             thresholds.latent_omission
         });
-        self.ambient_baseline_threshold = Some(if thresholds.ambient_baseline == 0.0 {
+        self.design_constraint_threshold = Some(if thresholds.design_constraint == 0.0 {
             0.0
         } else {
-            thresholds.ambient_baseline
+            thresholds.design_constraint
         });
         self
     }
@@ -345,7 +345,7 @@ impl CaseloadApprisal {
     pub fn has_salience_triage(&self) -> bool {
         self.direct_conflict_threshold.is_some()
             || self.latent_omission_threshold.is_some()
-            || self.ambient_baseline_threshold.is_some()
+            || self.design_constraint_threshold.is_some()
             || self
                 .assessments
                 .values()
@@ -487,7 +487,7 @@ mod tests {
                         SalienceScores {
                             direct_conflict: 0.85,
                             latent_omission: 0.70,
-                            ambient_baseline: 0.15,
+                            design_constraint: 0.80,
                         },
                     ),
             );
@@ -499,7 +499,7 @@ mod tests {
                         SalienceScores {
                             direct_conflict: 0.05,
                             latent_omission: 0.08,
-                            ambient_baseline: 0.96,
+                            design_constraint: 0.04,
                         },
                     ),
             );
@@ -516,7 +516,7 @@ mod tests {
             .with_salience_thresholds(SalienceThresholds {
                 direct_conflict: 0.5,
                 latent_omission: 0.5,
-                ambient_baseline: 0.5,
+                design_constraint: 0.5,
             });
 
             assert!(apprisal.has_salience_triage());

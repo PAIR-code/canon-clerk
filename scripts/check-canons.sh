@@ -57,6 +57,7 @@ conventional-commits
 diataxis
 epistemic-rigor
 openspec
+prompt-engineering
 readme-authoring
 technical-prose
 visual-identity

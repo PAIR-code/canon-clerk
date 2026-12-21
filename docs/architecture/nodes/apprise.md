@@ -14,10 +14,10 @@ In the court clerkship taxonomy, `apprise` represents the court exercising its *
 
 - **Imperative Verb:** `apprise`
 - **Court Clerkship Role:** Statutory apprisal, procedural notice, jurisdictional applicability determination, and tripartite Pass-2 salience triage.
-- **Metric Pair & Pass-2 Salience Signals:** `apprisal_score` (number [0.0, 1.0]) and `apprisal_summary` (string rationale justifying prospective jurisdiction and salience posture), plus optional Pass-2 tripartite salience scores on applicable canons (`direct_conflict_score`, `latent_omission_score`, `ambient_baseline_score` in `[0.0, 1.0]`) folded deterministically into `salience_status` (`"salient"` vs. `"baseline"`).
+- **Metric Pair & Pass-2 Salience Signals:** `apprisal_score` (number [0.0, 1.0]) and `apprisal_summary` (string rationale justifying prospective jurisdiction and salience posture), plus optional Pass-2 tripartite salience scores on applicable canons (`direct_conflict_score`, `latent_omission_score`, `design_constraint_score` in `[0.0, 1.0]`) folded deterministically into `salience_status` (`"salient"` vs. `"baseline"`).
 - **Core Questions:**
   - *Pass 1 (Jurisdiction):* *"Given this prospective design intent and target scope, does this canon have a colorable claim of jurisdiction over the planned work?"*
-  - *Pass 2 (Salience Triage):* *"Among applicable canons grounded in repository identity (`.survey`), does the intent directly contradict this canon, omit a required artifact/safeguard, or is this canon merely an ambient baseline rule?"*
+  - *Pass 2 (Salience Triage):* *"Among applicable canons grounded in repository identity (`.survey`), does the intent directly contradict this canon, omit a required artifact/safeguard, or does this canon impose a substantive upfront design constraint on the proposal?"*
 
 ---
 
@@ -78,8 +78,8 @@ flowchart LR
     - `salience_status`: deterministically derived `"salient"` or `"baseline"`.
     - `direct_conflict_score`: continuous `[0.0, 1.0]` probability that the intent as stated directly contradicts or violates the canon.
     - `latent_omission_score`: continuous `[0.0, 1.0]` probability that carrying out the planned work strictly as written would overlook a required companion artifact, safeguard, or contract mandated by the canon.
-    - `ambient_baseline_score`: continuous `[0.0, 1.0]` probability that the canon is a universal, non-specific hygiene rule applying generically to the vast majority of similar issues.
-- **Effective Thresholds (`apprisal_threshold`, `direct_conflict_threshold`, `latent_omission_threshold`, `ambient_baseline_threshold`):** Optional normalized `[0.0, 1.0]` decision thresholds applied during Pass-1 jurisdiction (`--apprise-threshold`) and Pass-2 tripartite salience folding, persisted so offline consumers and counterfactual calibration sweeps can reproduce every gate (omitted on legacy caseloads or when Pass 2 did not run).
+    - `design_constraint_score`: continuous `[0.0, 1.0]` probability that the canon imposes a substantive upfront design constraint on this proposal (architectural/I/O boundary, dependency/runtime prohibition, interface/CLI contract, or security/trust boundary) that should shape planning because ignoring it would be costly to rework later, as opposed to routine ambient hygiene.
+- **Effective Thresholds (`apprisal_threshold`, `direct_conflict_threshold`, `latent_omission_threshold`, `design_constraint_threshold`):** Optional normalized `[0.0, 1.0]` decision thresholds applied during Pass-1 jurisdiction (`--apprise-threshold`) and Pass-2 tripartite salience folding, persisted so offline consumers and counterfactual calibration sweeps can reproduce every gate (omitted on legacy caseloads or when Pass 2 did not run).
 
 ### Data Plane & Domain Short-Circuit Invariants
 1. **Deterministic Status Derivation:** The `apprise` model emits only `apprisal_summary` and `apprisal_score`; the domain engine deterministically evaluates the score against `--apprise-threshold` to assign `apprisal_status` (`"applicable"` vs. `"dismissed"`).
@@ -104,11 +104,11 @@ flowchart LR
    When one or more canons survive Pass 1 as `"applicable"`, `apprise` executes a second zero-output-token discriminative pass strictly over the `"applicable"` canons—grounded in `.intake.intent`, target scope, and bounded `.survey.files` (truncated to respect the active model's `DecisionBudgetProfile` state ceiling, and degrading cleanly to intent + scope when `.survey` is absent or empty)—evaluating three orthogonal binary `Noul` hypotheses per canon across `DecisionBudgetProfile`-bounded concurrent batches:
    1. **`direct_conflict`:** Does the intent as stated directly contradict or violate this canon?
    2. **`latent_omission`:** If an implementer carried out the planned work strictly as written, would they overlook a required companion artifact, safeguard, or contract mandated by this canon that is not explicitly addressed in the intent?
-   3. **`ambient_baseline`:** Would this canon apply generically to the vast majority of similar issues (universal, non-specific hygiene)?
+   3. **`design_constraint`:** Does this canon impose a substantive upfront design constraint on this proposal (architectural/I/O boundary, dependency/runtime prohibition, interface/CLI contract, or security/trust boundary) that should shape planning because ignoring it would be costly to rework later, as opposed to routine ambient hygiene?
    - **Deterministic Salience Folding & `references:` Blind-Spot Guard:** Each `"applicable"` canon classifies as `salience_status: "salient"` iff **any** of the following hold (and `"baseline"` otherwise):
      1. `direct_conflict_score >= direct_conflict_threshold`, **or**
      2. `latent_omission_score >= latent_omission_threshold`, **or**
-     3. `ambient_baseline_score < ambient_baseline_threshold`, **or**
+     3. `design_constraint_score >= design_constraint_threshold`, **or**
      4. The canon declares one or more frontmatter `references:` paths (unconditional cross-file blind-spot guard so contradictions grounded in `SPEC.md`, `Cargo.toml`, or `README.md` are never dropped before `advise` reads their `references:`).
    - All Pass-2 per-canon scores and `salience_status` fold deterministically into `.apprisal.assessments` regardless of batch completion order, and multi-pass token accounting sums into `StageFinish`.
 5. **Token Economy & Batch Scaling:** Both Pass 1 and Pass 2 execute as discriminative forward passes with zero output tokens per batch, scaling across large candidate canon sets via concurrent batches while pruning universal ambient baselines upstream of generative `advise`.

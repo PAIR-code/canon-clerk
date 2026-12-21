@@ -460,7 +460,7 @@ mod tests {
                         SalienceScores {
                             direct_conflict: 0.85,
                             latent_omission: 0.20,
-                            ambient_baseline: 0.15,
+                            design_constraint: 0.85,
                         },
                     ),
                 ),
@@ -476,7 +476,7 @@ mod tests {
                         SalienceScores {
                             direct_conflict: 0.05,
                             latent_omission: 0.08,
-                            ambient_baseline: 0.94,
+                            design_constraint: 0.06,
                         },
                     ),
                 ),
@@ -490,7 +490,7 @@ mod tests {
                 .with_salience_thresholds(SalienceThresholds {
                     direct_conflict: 0.50,
                     latent_omission: 0.50,
-                    ambient_baseline: 0.50,
+                    design_constraint: 0.50,
                 }),
             );
             let wm = pre_populated_watermarks(AppriseThresholds {
