@@ -87,21 +87,14 @@ impl BoundedLoopbackServer {
                     .expect("set read timeout");
                 let req = read_http_request(&mut stream);
                 captured_ref.lock().expect("lock").push(req);
-                if let Some(resp) = resp_iter.next() {
-                    write_http_response(
-                        &mut stream,
-                        resp.status,
-                        resp.link_header.as_deref(),
-                        &resp.body,
-                    );
-                } else {
-                    write_http_response(
-                        &mut stream,
+                let resp = resp_iter.next().unwrap_or_else(|| {
+                    mock_resp(
                         "500 Internal Server Error",
                         None,
                         r#"{"message":"unexpected extra request"}"#,
-                    );
-                }
+                    )
+                });
+                write_http_response(&mut stream, &resp);
             }
         });
 
@@ -169,20 +162,19 @@ fn read_http_request(stream: &mut TcpStream) -> CapturedRequest {
     }
 }
 
-fn write_http_response(
-    stream: &mut TcpStream,
-    status: &str,
-    link_header: Option<&str>,
-    body: &str,
-) {
-    let link_line = link_header
+fn write_http_response(stream: &mut TcpStream, resp: &MockResponse) {
+    let link_line = resp
+        .link_header
+        .as_deref()
         .map(|val| format!("Link: {val}\r\n"))
         .unwrap_or_default();
-    let resp = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{link_line}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
+    let raw = format!(
+        "HTTP/1.1 {}\r\nContent-Type: application/json\r\n{link_line}Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+        resp.status,
+        resp.body.len(),
+        resp.body
     );
-    stream.write_all(resp.as_bytes()).expect("write response");
+    stream.write_all(raw.as_bytes()).expect("write response");
     stream.flush().expect("flush response");
 }
 
