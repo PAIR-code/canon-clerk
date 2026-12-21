@@ -20,7 +20,6 @@ pub mod apprise;
 pub mod audit;
 pub mod bench;
 pub mod canon;
-pub mod caseload;
 pub mod classify;
 pub mod cli;
 mod concurrency;
@@ -29,7 +28,6 @@ pub mod discover;
 pub mod docket;
 pub mod embedded;
 pub mod github;
-pub mod intake;
 pub mod policy;
 pub mod probe;
 pub mod provider;
@@ -40,6 +38,8 @@ pub mod survey;
 pub mod telemetry;
 pub mod validate;
 pub mod vet;
+
+pub use canon_clerk_core::{caseload, intake};
 
 pub use admit::{
     AdmitError, AdmitOptions, DEFAULT_ADMIT_MAX_CONCURRENT_CALLS, DEFAULT_ADMIT_THRESHOLD,

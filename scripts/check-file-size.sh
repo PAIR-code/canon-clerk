@@ -26,7 +26,7 @@ CHECKED=0
 if command -v git >/dev/null 2>&1 && [ -e "$REPO_ROOT/.git" ]; then
     RS_FILES="$(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard '*.rs' 2>/dev/null || true)"
 else
-    RS_FILES="$(find "$REPO_ROOT/src" "$REPO_ROOT/tests" -name '*.rs' 2>/dev/null || true)"
+    RS_FILES="$(find "$REPO_ROOT/src" "$REPO_ROOT/crates" "$REPO_ROOT/tests" -name '*.rs' 2>/dev/null || true)"
 fi
 
 if [ -z "$RS_FILES" ]; then

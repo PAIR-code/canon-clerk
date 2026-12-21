@@ -92,6 +92,9 @@ case "${RUSTC_WRAPPER:-}" in
             echo "      rather than clearing RUSTC_WRAPPER, so shared cross-worktree build caching is preserved." >&2
             exit 1
         fi
+        if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+            export CARGO_INCREMENTAL=0
+        fi
         ;;
 esac
 
@@ -119,15 +122,15 @@ else
 fi
 
 echo "=== 6/9: Checking Code Formatting ==="
-cargo fmt --check
+cargo fmt --all --check
 
 echo "=== 7/9: Running Clippy Lints ==="
-cargo clippy --all-targets --all-features -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 echo "=== 8/9: Running Test Suite (CI-env & credential canary) ==="
 # Canary: inject GITHUB_ACTIONS=true and a bogus GEMINI_API_KEY so any test leaking
 # ambient CI flags or provider credentials fails deterministically in both local and CI runs.
-GITHUB_ACTIONS=true GEMINI_API_KEY=canary-unisolated-test-key cargo test
+GITHUB_ACTIONS=true GEMINI_API_KEY=canary-unisolated-test-key cargo test --workspace
 
 echo "=== 9/9: Validating Repository Canons ==="
 cargo run --locked -- validate --all-canons --max-warnings 0
