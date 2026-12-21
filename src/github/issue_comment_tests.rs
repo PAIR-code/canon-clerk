@@ -23,19 +23,23 @@ use std::thread;
 use std::time::Duration;
 
 #[derive(Debug, Clone)]
-struct CapturedRequest {
-    request_line: String,
-    headers: String,
-    body: Option<Value>,
+pub(crate) struct CapturedRequest {
+    pub(crate) request_line: String,
+    pub(crate) headers: String,
+    pub(crate) body: Option<Value>,
 }
 
-struct MockResponse {
+pub(crate) struct MockResponse {
+    pub(crate) status: &'static str,
+    pub(crate) link_header: Option<String>,
+    pub(crate) body: String,
+}
+
+pub(crate) fn mock_resp(
     status: &'static str,
-    link_header: Option<String>,
-    body: String,
-}
-
-fn mock_resp(status: &'static str, link: Option<String>, body: impl Into<String>) -> MockResponse {
+    link: Option<String>,
+    body: impl Into<String>,
+) -> MockResponse {
     MockResponse {
         status,
         link_header: link,
@@ -49,19 +53,21 @@ fn next_link(addr: SocketAddr, page: usize) -> Option<String> {
     ))
 }
 
-struct BoundedLoopbackServer {
-    addr: SocketAddr,
+/// Minimal zero-dependency loopback HTTP responder shared across GitHub issue comment tests
+/// (avoiding external HTTP mock dev-dependencies in Cargo.lock).
+pub(crate) struct BoundedLoopbackServer {
+    pub(crate) addr: SocketAddr,
     captured: Arc<Mutex<Vec<CapturedRequest>>>,
     shutdown: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
 }
 
 impl BoundedLoopbackServer {
-    fn spawn(responses: Vec<MockResponse>) -> Self {
+    pub(crate) fn spawn(responses: Vec<MockResponse>) -> Self {
         Self::spawn_with(|_| responses)
     }
 
-    fn spawn_with<F: FnOnce(SocketAddr) -> Vec<MockResponse>>(build: F) -> Self {
+    pub(crate) fn spawn_with<F: FnOnce(SocketAddr) -> Vec<MockResponse>>(build: F) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         let addr = listener.local_addr().expect("local addr");
         let responses = build(addr);
@@ -114,13 +120,11 @@ impl BoundedLoopbackServer {
             let _ = handle.join();
         }
     }
-
-    fn finish(mut self) -> Vec<CapturedRequest> {
+    pub(crate) fn finish(mut self) -> Vec<CapturedRequest> {
         self.stop_server();
         self.captured.lock().expect("lock").clone()
     }
 }
-
 impl Drop for BoundedLoopbackServer {
     fn drop(&mut self) {
         self.stop_server();

@@ -20,6 +20,7 @@ use crate::caseload::{
 use crate::cli::advise::{AdviseArgs, run_advise_with_snapshot_and_provider};
 use crate::cli::{Cli, Commands};
 use crate::discover::WorkspaceSnapshot;
+use crate::github::issue_comment::tests::{BoundedLoopbackServer, mock_resp};
 use crate::github::{
     ENV_GITHUB_API_URL, ENV_GITHUB_REPOSITORY, ENV_GITHUB_RUN_ID, ENV_GITHUB_SERVER_URL,
     ENV_GITHUB_TOKEN, GITHUB_ADVISORY_COMMENT_MARKER,
@@ -29,15 +30,8 @@ use crate::provider::{
     StructuredModelProvider,
 };
 use clap::{CommandFactory, Parser};
-use serde_json::Value;
-use std::io::{BufRead, BufReader, Cursor, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::Duration;
-
-type RecordedRequests = Arc<Mutex<Vec<(String, Option<Value>)>>>;
+use std::io::Cursor;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct CountingPanicProvider {
     calls: AtomicUsize,
@@ -67,101 +61,6 @@ impl StructuredModelProvider for CountingPanicProvider {
         self.calls.fetch_add(1, Ordering::Relaxed);
         panic!("model provider should not be called in this test")
     }
-}
-
-struct LoopbackMock {
-    addr: SocketAddr,
-    requests: RecordedRequests,
-    shutdown: Arc<AtomicBool>,
-    handle: Option<thread::JoinHandle<()>>,
-}
-
-impl LoopbackMock {
-    fn spawn(responses: Vec<(&'static str, String)>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-        let addr = listener.local_addr().expect("addr");
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let reqs_ref = Arc::clone(&requests);
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let shutdown_ref = Arc::clone(&shutdown);
-
-        let handle = thread::spawn(move || {
-            let mut iter = responses.into_iter();
-            while let Ok((mut stream, _)) = listener.accept() {
-                if shutdown_ref.load(Ordering::Acquire) {
-                    break;
-                }
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .expect("set read timeout");
-                let (line, body) = read_req(&mut stream);
-                reqs_ref.lock().expect("lock").push((line, body));
-                let (status, resp_body) = iter.next().unwrap_or((
-                    "500 Internal Server Error",
-                    r#"{"message":"unexpected request"}"#.to_string(),
-                ));
-                let raw = format!(
-                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp_body}",
-                    resp_body.len()
-                );
-                stream.write_all(raw.as_bytes()).expect("write");
-                stream.flush().expect("flush");
-            }
-        });
-
-        Self {
-            addr,
-            requests,
-            shutdown,
-            handle: Some(handle),
-        }
-    }
-
-    fn stop_server(&mut self) {
-        self.shutdown.store(true, Ordering::Release);
-        let _ = TcpStream::connect(self.addr);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-    }
-
-    fn finish(mut self) -> Vec<(String, Option<Value>)> {
-        self.stop_server();
-        self.requests.lock().expect("lock").clone()
-    }
-}
-
-impl Drop for LoopbackMock {
-    fn drop(&mut self) {
-        self.stop_server();
-    }
-}
-
-fn read_req(stream: &mut TcpStream) -> (String, Option<Value>) {
-    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-    let mut line = String::new();
-    reader.read_line(&mut line).expect("read line");
-    let mut len = 0usize;
-    loop {
-        let mut h = String::new();
-        reader.read_line(&mut h).expect("read header");
-        if h == "\r\n" || h == "\n" || h.is_empty() {
-            break;
-        }
-        if let Some((k, v)) = h.split_once(':')
-            && k.trim().eq_ignore_ascii_case("content-length")
-        {
-            len = v.trim().parse().unwrap_or(0);
-        }
-    }
-    let body = if len > 0 {
-        let mut buf = vec![0u8; len];
-        reader.read_exact(&mut buf).expect("read body");
-        Some(serde_json::from_slice(&buf).expect("parse json"))
-    } else {
-        None
-    };
-    (line.trim().to_string(), body)
 }
 
 fn parse_advise_args(argv: &[&str]) -> AdviseArgs {
@@ -252,12 +151,12 @@ mod replay_and_forensics {
 
     #[test]
     fn test_advise_caseload_replay_publishes_with_zero_intake_get_and_zero_llm_spend() {
-        let mock = LoopbackMock::spawn(vec![
-            ("200 OK", "[]".to_string()),
-            (
+        let mock = BoundedLoopbackServer::spawn(vec![
+            mock_resp("200 OK", None, "[]"),
+            mock_resp(
                 "201 Created",
-                r#"{"id":901,"html_url":"https://github.com/PAIR-code/canon-clerk/issues/399#issuecomment-901"}"#
-                    .to_string(),
+                None,
+                r#"{"id":901,"html_url":"https://github.com/PAIR-code/canon-clerk/issues/399#issuecomment-901"}"#,
             ),
         ]);
 
@@ -314,14 +213,14 @@ mod replay_and_forensics {
         assert_eq!(provider.calls.load(Ordering::Relaxed), 0);
         assert_eq!(reqs.len(), 2);
         assert_eq!(
-            reqs[0].0,
+            reqs[0].request_line,
             "GET /repos/PAIR-code/canon-clerk/issues/399/comments?per_page=100 HTTP/1.1"
         );
         assert_eq!(
-            reqs[1].0,
+            reqs[1].request_line,
             "POST /repos/PAIR-code/canon-clerk/issues/399/comments HTTP/1.1"
         );
-        let posted = reqs[1].1.as_ref().unwrap()["body"].as_str().unwrap();
+        let posted = reqs[1].body.as_ref().unwrap()["body"].as_str().unwrap();
         assert!(posted.starts_with(GITHUB_ADVISORY_COMMENT_MARKER));
         assert!(posted.contains("Preserve idempotency"));
         assert!(posted.contains("/actions/runs/112233/job/7788"));
@@ -329,9 +228,10 @@ mod replay_and_forensics {
 
     #[test]
     fn test_advise_flushes_output_caseload_before_github_api_error() {
-        let mock = LoopbackMock::spawn(vec![(
+        let mock = BoundedLoopbackServer::spawn(vec![mock_resp(
             "500 Internal Server Error",
-            r#"{"message":"GitHub outage"}"#.to_string(),
+            None,
+            r#"{"message":"GitHub outage"}"#,
         )]);
 
         let dir = tempfile::tempdir().expect("tempdir");

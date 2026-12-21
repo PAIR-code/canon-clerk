@@ -208,16 +208,17 @@ pub fn resolve_github_issue_comment_target(
         .trim_end_matches('/')
         .to_string();
 
-    let run_url = resolve_actions_run_url(&owner, &repo, check_run_id, env);
+    let issue = GithubIssueTarget {
+        api_base_url,
+        owner,
+        repo,
+        issue_number,
+        token: token.to_string(),
+    };
+    let run_url = resolve_actions_run_url(&issue, check_run_id, env);
 
     Ok(GithubIssueCommentTarget {
-        issue: GithubIssueTarget {
-            api_base_url,
-            owner,
-            repo,
-            issue_number,
-            token: token.to_string(),
-        },
+        issue,
         max_pages,
         run_url,
     })
@@ -243,8 +244,7 @@ fn resolve_comment_max_pages(
 
 /// Resolves an optional GitHub Actions job-log or workflow-run URL from standard Actions env vars.
 fn resolve_actions_run_url(
-    owner: &str,
-    repo: &str,
+    issue: &GithubIssueTarget,
     check_run_id: Option<NonZeroU64>,
     env: &BTreeMap<String, String>,
 ) -> Option<Url> {
@@ -260,6 +260,7 @@ fn resolve_actions_run_url(
         return None;
     }
 
+    let (owner, repo) = (&issue.owner, &issue.repo);
     let raw = match check_run_id {
         Some(job_id) => format!("{server_url}/{owner}/{repo}/actions/runs/{run_id}/job/{job_id}"),
         None => format!("{server_url}/{owner}/{repo}/actions/runs/{run_id}"),
@@ -308,15 +309,14 @@ fn format_bounded_sticky_comment(content: &str, run_url: Option<&Url>, max_chars
     let notice_chars = COMMENT_TRUNCATION_NOTICE.chars().count();
 
     if max_chars >= prefix_chars + notice_chars + footer_chars {
-        let content_budget = max_chars - prefix_chars - notice_chars - footer_chars;
-        let truncated_content: String = content.chars().take(content_budget).collect();
-        return format!("{prefix}{truncated_content}{COMMENT_TRUNCATION_NOTICE}{footer}");
+        let budget = max_chars - prefix_chars - notice_chars - footer_chars;
+        let truncated: String = content.chars().take(budget).collect();
+        return format!("{prefix}{truncated}{COMMENT_TRUNCATION_NOTICE}{footer}");
     }
-
     if max_chars >= prefix_chars + notice_chars {
-        let content_budget = max_chars - prefix_chars - notice_chars;
-        let truncated_content: String = content.chars().take(content_budget).collect();
-        return format!("{prefix}{truncated_content}{COMMENT_TRUNCATION_NOTICE}");
+        let budget = max_chars - prefix_chars - notice_chars;
+        let truncated: String = content.chars().take(budget).collect();
+        return format!("{prefix}{truncated}{COMMENT_TRUNCATION_NOTICE}");
     }
 
     full.chars().take(max_chars).collect()
@@ -498,4 +498,4 @@ impl IssueCommentPublisher for GithubChecksClient {
 
 #[cfg(test)]
 #[path = "issue_comment_tests.rs"]
-mod tests;
+pub(crate) mod tests;
