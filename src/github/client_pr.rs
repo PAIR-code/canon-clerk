@@ -17,11 +17,13 @@
 use super::client::{GITHUB_API_ACCEPT, GITHUB_API_DIFF_ACCEPT, extract_github_error_message};
 use super::linked_issues::parse_github_issue_json;
 use super::{
-    GithubChecksClient, GithubChecksError, GithubPullRequestFetcher, GithubPullRequestMetadata,
-    GithubPullRequestTarget,
+    ENV_CANON_CLERK_GITHUB_CHECK_RUN_ID, GithubChecksClient, GithubChecksError,
+    GithubPullRequestFetcher, GithubPullRequestMetadata, GithubPullRequestTarget, env_non_empty,
 };
 use crate::caseload::{CommitMessageContext, LinkedIssueContext};
 use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 
 #[derive(Deserialize)]
 struct PullRequestApiResponse {
@@ -145,4 +147,28 @@ impl GithubPullRequestFetcher for GithubChecksClient {
             self.send_get_with_link(url, &target.token, GITHUB_API_ACCEPT)
         })
     }
+}
+
+pub(super) fn resolve_check_run_id(
+    check_run_id_flag: Option<&str>,
+    env: &BTreeMap<String, String>,
+) -> Result<Option<NonZeroU64>, GithubChecksError> {
+    if let Some(raw) = check_run_id_flag {
+        return parse_github_check_run_id(raw, "`--github-check-run-id`").map(Some);
+    }
+
+    let Some(raw) = env_non_empty(env, ENV_CANON_CLERK_GITHUB_CHECK_RUN_ID) else {
+        return Ok(None);
+    };
+    parse_github_check_run_id(raw, "`CANON_CLERK_GITHUB_CHECK_RUN_ID`").map(Some)
+}
+
+fn parse_github_check_run_id(raw: &str, source: &str) -> Result<NonZeroU64, GithubChecksError> {
+    let trimmed = raw.trim();
+    trimmed.parse::<NonZeroU64>().map_err(|_| {
+        GithubChecksError::Config(format!(
+            "Invalid GitHub Check Run ID `{trimmed}` for {source}: expected a positive integer (>= 1).\n  \
+             Hint: Pass `--github-check-run-id <ID>` (e.g., `${{{{ job.check_run_id }}}}` in GitHub Actions) or omit the flag to create a new Check Run."
+        ))
+    })
 }

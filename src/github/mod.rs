@@ -420,7 +420,7 @@ pub fn resolve_github_check_target_with_options(
         })?;
     let (owner, repo) = parse_github_repository(raw_repo)?;
 
-    let check_run_id = resolve_check_run_id(check_run_id_flag, env)?;
+    let check_run_id = client_pr::resolve_check_run_id(check_run_id_flag, env)?;
 
     let head_sha = if check_run_id.is_some() {
         resolve_head_sha(head_sha_flag, fallback_pr_head_sha, env).unwrap_or_default()
@@ -440,30 +440,6 @@ pub fn resolve_github_check_target_with_options(
         head_sha,
         check_run_id,
         token: token.to_string(),
-    })
-}
-
-pub(super) fn resolve_check_run_id(
-    check_run_id_flag: Option<&str>,
-    env: &BTreeMap<String, String>,
-) -> Result<Option<NonZeroU64>, GithubChecksError> {
-    if let Some(raw) = check_run_id_flag {
-        return parse_github_check_run_id(raw, "`--github-check-run-id`").map(Some);
-    }
-
-    let Some(raw) = env_non_empty(env, ENV_CANON_CLERK_GITHUB_CHECK_RUN_ID) else {
-        return Ok(None);
-    };
-    parse_github_check_run_id(raw, "`CANON_CLERK_GITHUB_CHECK_RUN_ID`").map(Some)
-}
-
-fn parse_github_check_run_id(raw: &str, source: &str) -> Result<NonZeroU64, GithubChecksError> {
-    let trimmed = raw.trim();
-    trimmed.parse::<NonZeroU64>().map_err(|_| {
-        GithubChecksError::Config(format!(
-            "Invalid GitHub Check Run ID `{trimmed}` for {source}: expected a positive integer (>= 1).\n  \
-             Hint: Pass `--github-check-run-id <ID>` (e.g., `${{{{ job.check_run_id }}}}` in GitHub Actions) or omit the flag to create a new Check Run."
-        ))
     })
 }
 

@@ -15,12 +15,13 @@
 //! Idempotent, replaceable GitHub Issue advisory comment publication (`docs/architecture/github.md` §8).
 
 use super::client::{GITHUB_API_ACCEPT, extract_github_error_message};
+use super::client_pr::resolve_check_run_id;
 use super::commits::parse_next_link_header;
 use super::issue_inquiry::parse_issue_context_from_event_path;
 use super::{
     DEFAULT_GITHUB_API_URL, ENV_GH_TOKEN, ENV_GITHUB_API_URL, ENV_GITHUB_REPOSITORY,
     ENV_GITHUB_TOKEN, GITHUB_CHECKS_MAX_OUTPUT_CHARS, GithubChecksClient, GithubChecksError,
-    GithubIssueTarget, env_non_empty, parse_github_repository, resolve_check_run_id,
+    GithubIssueTarget, env_non_empty, parse_github_repository,
 };
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
@@ -190,8 +191,9 @@ pub fn resolve_github_issue_comment_target(
 
     let check_run_id = resolve_check_run_id(check_run_id_flag, env)?;
 
-    let max_pages = max_pages_flag
-        .unwrap_or_else(|| NonZeroUsize::new(DEFAULT_GITHUB_COMMENT_MAX_PAGES).expect("non-zero"));
+    let max_pages = max_pages_flag.unwrap_or(
+        const { NonZeroUsize::MIN.saturating_add(DEFAULT_GITHUB_COMMENT_MAX_PAGES - 1) },
+    );
 
     let api_base_url = env_non_empty(env, ENV_GITHUB_API_URL)
         .unwrap_or(DEFAULT_GITHUB_API_URL)

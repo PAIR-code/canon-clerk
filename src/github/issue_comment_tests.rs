@@ -44,11 +44,16 @@ struct BoundedLoopbackServer {
 
 impl BoundedLoopbackServer {
     fn spawn(responses: Vec<MockResponse>) -> Self {
+        Self::spawn_with(|_| responses)
+    }
+
+    fn spawn_with<F: FnOnce(SocketAddr) -> Vec<MockResponse>>(build: F) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         listener
             .set_nonblocking(true)
             .expect("configure non-blocking accept");
         let addr = listener.local_addr().expect("local addr");
+        let responses = build(addr);
         let captured = Arc::new(Mutex::new(Vec::<CapturedRequest>::new()));
         let captured_ref = Arc::clone(&captured);
         let shutdown = Arc::new(AtomicBool::new(false));
@@ -335,80 +340,40 @@ fn test_loopback_initial_post_when_no_sticky_comment_exists() {
 
 #[test]
 fn test_loopback_paginated_lookup_stops_early_and_patches_in_place() {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind probe");
-    let _ = listener;
-    // Build responses dynamically after knowing the server address via a two-page setup:
-    let server = BoundedLoopbackServer::spawn(vec![]);
-    let _ = server.finish();
-
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-    listener.set_nonblocking(true).expect("non-blocking");
-    let addr = listener.local_addr().expect("addr");
-    let captured = Arc::new(Mutex::new(Vec::<CapturedRequest>::new()));
-    let captured_ref = Arc::clone(&captured);
-    let shutdown = Arc::new(AtomicBool::new(false));
-    let shutdown_ref = Arc::clone(&shutdown);
-
-    let handle = thread::spawn(move || {
-        let mut idx = 0usize;
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !shutdown_ref.load(Ordering::Relaxed) && Instant::now() < deadline {
-            match listener.accept() {
-                Ok((mut stream, _)) => {
-                    stream.set_nonblocking(false).expect("blocking");
-                    let req = read_http_request(&mut stream);
-                    captured_ref.lock().expect("lock").push(req);
-                    match idx {
-                        0 => write_http_response(
-                            &mut stream,
-                            "200 OK",
-                            Some(&format!(
-                                "<http://{addr}/repos/PAIR-code/canon-clerk/issues/399/comments?per_page=100&page=2>; rel=\"next\""
-                            )),
-                            r#"[{"id":11,"body":"First page comment"}]"#,
-                        ),
-                        1 => write_http_response(
-                            &mut stream,
-                            "200 OK",
-                            Some(&format!(
-                                "<http://{addr}/repos/PAIR-code/canon-clerk/issues/399/comments?per_page=100&page=3>; rel=\"next\""
-                            )),
-                            &format!(
-                                r#"[{{"id":22,"body":"{GITHUB_ADVISORY_COMMENT_MARKER}\n\nOld brief"}}]"#
-                            ),
-                        ),
-                        2 => write_http_response(
-                            &mut stream,
-                            "200 OK",
-                            None,
-                            r#"{"id":22,"html_url":"https://github.com/PAIR-code/canon-clerk/issues/399#issuecomment-22"}"#,
-                        ),
-                        _ => write_http_response(
-                            &mut stream,
-                            "500 Internal Server Error",
-                            None,
-                            "{}",
-                        ),
-                    }
-                    idx += 1;
-                }
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(5));
-                }
-                Err(_) => break,
-            }
-        }
+    let server = BoundedLoopbackServer::spawn_with(|addr| {
+        vec![
+            MockResponse {
+                status: "200 OK",
+                link_header: Some(format!(
+                    "<http://{addr}/repos/PAIR-code/canon-clerk/issues/399/comments?per_page=100&page=2>; rel=\"next\""
+                )),
+                body: r#"[{"id":11,"body":"First page comment"}]"#.to_string(),
+            },
+            MockResponse {
+                status: "200 OK",
+                link_header: Some(format!(
+                    "<http://{addr}/repos/PAIR-code/canon-clerk/issues/399/comments?per_page=100&page=3>; rel=\"next\""
+                )),
+                body: format!(
+                    r#"[{{"id":22,"body":"{GITHUB_ADVISORY_COMMENT_MARKER}\n\nOld brief"}}]"#
+                ),
+            },
+            MockResponse {
+                status: "200 OK",
+                link_header: None,
+                body: r#"{"id":22,"html_url":"https://github.com/PAIR-code/canon-clerk/issues/399#issuecomment-22"}"#
+                    .to_string(),
+            },
+        ]
     });
 
-    let target = sample_target(addr, 5, None);
+    let target = sample_target(server.addr, 5, None);
     let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
     let published = client
         .publish_issue_comment(&target, &IssueCommentAction::Upsert("Updated brief".into()))
         .expect("patch comment");
 
-    shutdown.store(true, Ordering::Relaxed);
-    handle.join().expect("server joined");
-    let reqs = captured.lock().expect("lock").clone();
+    let reqs = server.finish();
 
     assert_eq!(published.outcome, IssueCommentOutcome::Updated);
     assert_eq!(published.comment_id, Some(22));

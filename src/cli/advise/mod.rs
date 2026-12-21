@@ -20,10 +20,9 @@ mod render;
 mod short_circuit;
 mod stages;
 
-use crate::caseload::{Caseload, ScreeningOutcome};
+use crate::caseload::Caseload;
 use crate::cli::CliError;
 use crate::cli::apprise::guards::enforce_intent_required_guard;
-use crate::cli::apprise::render::AppriseThresholds;
 use crate::cli::apprise::stages::{resolve_apprise_discover, resolve_apprise_intake};
 use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, GithubIssueArgs, ProviderConfigArgs,
@@ -31,7 +30,6 @@ use crate::cli::args::{
 };
 use crate::cli::closure::{ClosureBackend, materialize_closure_snapshot, resolve_closure_validate};
 use crate::cli::node_args::{AdviseNodeModelArgs, RejectedUnqualifiedTuningArgs};
-use crate::cli::provenance::StageDisposition;
 use crate::cli::survey::SurveyPolicyArgs;
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
@@ -42,10 +40,11 @@ use github_comment::{
 };
 use guards::{can_fast_forward_completed_advisory, validate_advise_preflight};
 use render::{
-    AdviseWatermarks, finish_zero_candidate_advisory, handle_validation_failure,
-    pre_populated_watermarks, render_advise_output,
+    finish_zero_candidate_advisory, handle_validation_failure, pre_populated_watermarks,
+    render_advise_output,
 };
-use stages::{AdviseJitOutcome, execute_jit_apprisal_and_advise};
+use short_circuit::finalize_advise_jit_outcome;
+use stages::execute_jit_apprisal_and_advise;
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{Read, Write};
@@ -413,109 +412,6 @@ fn run_advise_core(
     )
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Internal finalizer threading CLI args, JIT outcome, watermarks, thresholds, comment target, and stdout"
-)]
-fn finalize_advise_jit_outcome(
-    args: &AdviseArgs,
-    jit: AdviseJitOutcome,
-    intake_disp: StageDisposition,
-    discover_disp: StageDisposition,
-    validate_disp: StageDisposition,
-    total_workspace_canons: Option<usize>,
-    thresholds: AppriseThresholds,
-    comment_target: Option<&crate::github::GithubIssueCommentTarget>,
-    stdout: &mut dyn Write,
-) -> Result<Caseload, CliError> {
-    match jit {
-        AdviseJitOutcome::Completed {
-            caseload,
-            survey_disp,
-            configure_disp,
-            screen_disp,
-            apprise_disp,
-            advise_disp,
-        } => {
-            args.io.write_output_caseload(&caseload)?;
-            let wm = AdviseWatermarks {
-                intake: intake_disp,
-                discover: discover_disp,
-                validate: validate_disp,
-                survey: survey_disp,
-                configure: configure_disp,
-                screen: screen_disp,
-                apprise: apprise_disp,
-                advise: advise_disp,
-                total_workspace_canons,
-                thresholds,
-            };
-            render_advise_output(args, &caseload, &wm, stdout)?;
-            publish_github_issue_comment_if_enabled(args, &caseload, comment_target)?;
-            Ok(caseload)
-        }
-        AdviseJitOutcome::ShortCircuitedNonEligible {
-            caseload,
-            survey_disp,
-            configure_disp,
-            screen_disp,
-        } => {
-            args.io.write_output_caseload(&caseload)?;
-            let wm = AdviseWatermarks {
-                intake: intake_disp,
-                discover: discover_disp,
-                validate: validate_disp,
-                survey: survey_disp,
-                configure: configure_disp,
-                screen: screen_disp,
-                apprise: StageDisposition::SkippedScreenNonEligible,
-                advise: StageDisposition::SkippedScreenNonEligible,
-                total_workspace_canons,
-                thresholds,
-            };
-            render_advise_output(args, &caseload, &wm, stdout)?;
-            publish_github_issue_comment_if_enabled(args, &caseload, comment_target)?;
-            Ok(caseload)
-        }
-        AdviseJitOutcome::HaltedAdversarial {
-            caseload,
-            survey_disp,
-            configure_disp,
-            screen_disp,
-        } => {
-            args.io.write_output_caseload(&caseload)?;
-            let wm = AdviseWatermarks {
-                intake: intake_disp,
-                discover: discover_disp,
-                validate: validate_disp,
-                survey: survey_disp,
-                configure: configure_disp,
-                screen: screen_disp,
-                apprise: StageDisposition::HaltedScreenAdversarial,
-                advise: StageDisposition::HaltedScreenAdversarial,
-                total_workspace_canons,
-                thresholds,
-            };
-            render_advise_output(args, &caseload, &wm, stdout)?;
-            let good_faith = caseload
-                .screening
-                .as_ref()
-                .map_or(0.0, |s| s.scores.good_faith);
-            let outcome_str = caseload
-                .screening
-                .as_ref()
-                .map_or(ScreeningOutcome::Adversarial.as_str(), |s| {
-                    s.outcome.as_str()
-                });
-            Err(CliError::runtime(format!(
-                "Prospective inquiry screened as `{outcome_str}` (good_faith {good_faith:.2} < {:.2}); halting `advise` before downstream evaluation.\n  \
-                 Hint: Run `canon-clerk screen --json` to inspect `.screening` scores, revise the inquiry if it was flagged in error, or adjust `--screen-threshold <FLOAT>` (`CANON_CLERK_SCREEN_THRESHOLD`).",
-                thresholds.screen
-            )))
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -524,7 +420,8 @@ mod tests {
         ApprisalStatus, CanonApprisalAssessment, CaseloadAdvisory, CaseloadApprisal,
         CaseloadConfig, CaseloadDiscovery, CaseloadIntake, CaseloadScreening, CaseloadSurvey,
         CaseloadValidation, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
-        DiscoveryMode, HeuristicNode, InquiryKind, ResolvedNodeConfig, ScreeningScores, SurveyFile,
+        DiscoveryMode, HeuristicNode, InquiryKind, ResolvedNodeConfig, ScreeningOutcome,
+        ScreeningScores, SurveyFile,
     };
     use crate::cli::{Cli, Commands};
     use crate::configure::{ENV_GEMINI_API_KEY, ENV_TYPESAFE_API_KEY};

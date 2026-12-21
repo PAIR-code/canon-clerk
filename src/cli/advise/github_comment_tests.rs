@@ -67,9 +67,11 @@ impl StructuredModelProvider for CountingPanicProvider {
     }
 }
 
+type RecordedRequests = Arc<Mutex<Vec<(String, Option<Value>)>>>;
+
 struct LoopbackMock {
     addr: SocketAddr,
-    requests: Arc<Mutex<Vec<(String, Option<Value>)>>>,
+    requests: RecordedRequests,
     shutdown: Arc<AtomicBool>,
     handle: Option<thread::JoinHandle<()>>,
 }
