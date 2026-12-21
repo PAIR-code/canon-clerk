@@ -233,7 +233,10 @@ fn write_stylish_advisory_brief(
 }
 
 /// Emits pure, cold-read-ready GitHub Flavored Markdown with zero ANSI chrome.
-fn render_markdown_output(caseload: &Caseload, stdout: &mut dyn Write) -> std::io::Result<()> {
+pub(super) fn render_markdown_output(
+    caseload: &Caseload,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
     let Some(advisory) = caseload.advisory.as_ref() else {
         if let Some(scr) = caseload.screening.as_ref() {
             writeln!(stdout, "## Canon Clerk Advisory\n")?;

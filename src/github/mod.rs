@@ -17,6 +17,7 @@
 mod client;
 mod client_pr;
 mod commits;
+mod issue_comment;
 mod issue_inquiry;
 mod linked_issues;
 mod pull_request;
@@ -30,6 +31,13 @@ use std::num::NonZeroU64;
 use std::path::Path;
 
 pub use client::GithubChecksClient;
+pub use issue_comment::{
+    DEFAULT_GITHUB_COMMENT_MAX_PAGES, ENV_GITHUB_RUN_ID, ENV_GITHUB_SERVER_URL,
+    GITHUB_ADVISORY_COMMENT_MARKER, GithubIssueCommentTarget, IssueCommentAction,
+    IssueCommentOutcome, IssueCommentPublisher, PublishedIssueComment,
+    format_advisory_issue_comment_body, format_cleared_issue_comment_body,
+    resolve_github_issue_comment_target,
+};
 pub use issue_inquiry::{
     GithubIssueFetcher, GithubIssueInquiry, GithubIssueTarget, resolve_github_issue_inquiry,
 };
@@ -435,7 +443,7 @@ pub fn resolve_github_check_target_with_options(
     })
 }
 
-fn resolve_check_run_id(
+pub(super) fn resolve_check_run_id(
     check_run_id_flag: Option<&str>,
     env: &BTreeMap<String, String>,
 ) -> Result<Option<NonZeroU64>, GithubChecksError> {

@@ -14,6 +14,7 @@
 
 //! CLI driving adapter for the `canon-clerk advise` subcommand (`docs/architecture/nodes/advise.md` §5).
 
+mod github_comment;
 mod guards;
 mod render;
 mod short_circuit;
@@ -36,6 +37,9 @@ use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
 use clap::{Args, ValueEnum};
+use github_comment::{
+    GithubIssueCommentArgs, publish_github_issue_comment_if_enabled, resolve_advise_comment_target,
+};
 use guards::{can_fast_forward_completed_advisory, validate_advise_preflight};
 use render::{
     AdviseWatermarks, finish_zero_candidate_advisory, handle_validation_failure,
@@ -53,6 +57,12 @@ Examples:
 
   # Emit pure cold-read Markdown for AI coding agents or GitHub Issue comment publishing:
   canon-clerk advise --github-issue 398 --format markdown
+
+  # Publish or update a replaceable sticky GitHub Issue advisory comment:
+  canon-clerk advise --github-issue --publish-github-issue-comment --output-caseload advise-caseload.json
+
+  # Zero-spend replay of a saved Caseload directly to a GitHub Issue comment:
+  canon-clerk advise --caseload advise-caseload.json --github-issue 398 --publish-github-issue-comment
 
   # Narrow prospective advisory to specific target paths:
   canon-clerk advise --intent \"Refactor provider cooldown gating\" src/provider
@@ -181,6 +191,9 @@ pub struct AdviseArgs {
 
     #[command(flatten)]
     pub io: CaseloadIoArgs,
+
+    #[command(flatten)]
+    pub github_comment: GithubIssueCommentArgs,
 }
 
 impl Eq for AdviseArgs {}
@@ -292,11 +305,20 @@ fn run_advise_core(
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
     let (stored_config, thresholds) = validate_advise_preflight(args, env)?;
+    let comment_target = resolve_advise_comment_target(args, env)?;
 
     let incoming = args.io.read_caseload(stdin)?;
+    let intake_github_issue = if args.github_comment.publish_github_issue_comment
+        && args.filing.github_pr.is_none()
+        && incoming.as_ref().is_some_and(|c| c.intake.is_some())
+    {
+        None
+    } else {
+        args.github_issue.github_issue
+    };
     let intake_opts = args
         .filing
-        .resolve_intake_options_with_issue_and_env(args.github_issue.github_issue, stdin, env)?
+        .resolve_intake_options_with_issue_and_env(intake_github_issue, stdin, env)?
         .intake;
 
     if can_fast_forward_completed_advisory(args, &intake_opts, incoming.as_ref())
@@ -306,6 +328,7 @@ fn run_advise_core(
         args.io.write_output_caseload(&completed)?;
         let wm = pre_populated_watermarks(thresholds);
         render_advise_output(args, &completed, &wm, stdout)?;
+        publish_github_issue_comment_if_enabled(args, &completed, comment_target.as_ref())?;
         return Ok(completed);
     }
 
@@ -333,14 +356,16 @@ fn run_advise_core(
         .is_some_and(|d| d.candidate_canons.is_empty())
     {
         telemetry.finish_pipeline();
-        return finish_zero_candidate_advisory(
+        let enriched = finish_zero_candidate_advisory(
             args,
             caseload_after_discover,
             intake_disp,
             total_workspace_canons,
             thresholds,
             stdout,
-        );
+        )?;
+        publish_github_issue_comment_if_enabled(args, &enriched, comment_target.as_ref())?;
+        return Ok(enriched);
     }
 
     let (caseload_after_validate, validate_disp) =
@@ -383,13 +408,14 @@ fn run_advise_core(
         validate_disp,
         total_workspace_canons,
         thresholds,
+        comment_target.as_ref(),
         stdout,
     )
 }
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "Internal finalizer threading CLI args, JIT outcome, watermarks, thresholds, and stdout"
+    reason = "Internal finalizer threading CLI args, JIT outcome, watermarks, thresholds, comment target, and stdout"
 )]
 fn finalize_advise_jit_outcome(
     args: &AdviseArgs,
@@ -399,6 +425,7 @@ fn finalize_advise_jit_outcome(
     validate_disp: StageDisposition,
     total_workspace_canons: Option<usize>,
     thresholds: AppriseThresholds,
+    comment_target: Option<&crate::github::GithubIssueCommentTarget>,
     stdout: &mut dyn Write,
 ) -> Result<Caseload, CliError> {
     match jit {
@@ -424,6 +451,7 @@ fn finalize_advise_jit_outcome(
                 thresholds,
             };
             render_advise_output(args, &caseload, &wm, stdout)?;
+            publish_github_issue_comment_if_enabled(args, &caseload, comment_target)?;
             Ok(caseload)
         }
         AdviseJitOutcome::ShortCircuitedNonEligible {
@@ -446,6 +474,7 @@ fn finalize_advise_jit_outcome(
                 thresholds,
             };
             render_advise_output(args, &caseload, &wm, stdout)?;
+            publish_github_issue_comment_if_enabled(args, &caseload, comment_target)?;
             Ok(caseload)
         }
         AdviseJitOutcome::HaltedAdversarial {

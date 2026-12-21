@@ -259,7 +259,7 @@ fn parse_issue_event_json(event_json: &str) -> Result<GithubIssueInquiry, Github
 }
 
 /// Reads and parses GitHub Issue context from `$GITHUB_EVENT_PATH` with zero API calls.
-fn parse_issue_context_from_event_path(
+pub(super) fn parse_issue_context_from_event_path(
     env: &BTreeMap<String, String>,
 ) -> Result<GithubIssueInquiry, GithubChecksError> {
     let event_path = env_non_empty(env, ENV_GITHUB_EVENT_PATH).ok_or_else(|| {

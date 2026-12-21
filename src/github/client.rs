@@ -95,7 +95,7 @@ impl GithubChecksClient {
         }
     }
 
-    fn send_json<T: Serialize>(
+    pub(super) fn send_json<T: Serialize>(
         &self,
         method: Method,
         url: &str,
