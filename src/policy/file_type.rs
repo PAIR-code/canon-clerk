@@ -240,6 +240,39 @@ file-types:
             assert!(cat.subsumes("all-rust", "rust"));
             assert!(!cat.subsumes("non-generated-rust", "rust"));
         }
+
+        #[test]
+        fn test_misplaced_modifier_prefixes_rejected_in_file_types_yaml() {
+            let misplaced_ft = "file-types:\n  custom:\n    - allow: \"file-type:rust\"\n";
+            let err = FileTypeCatalog::parse(misplaced_ft).expect_err("must reject file-type:");
+            let msg = err.to_string();
+            assert!(
+                msg.contains("use `allow: all` with sibling `file-type: rust` instead"),
+                "unexpected message: {msg}"
+            );
+
+            let misplaced_re = "file-types:\n  custom:\n    - deny: \"match-re:^//\"\n";
+            let err = FileTypeCatalog::parse(misplaced_re).expect_err("must reject match-re:");
+            let msg = err.to_string();
+            assert!(
+                msg.contains("use `deny: all` with sibling `match-regex: ^//` instead"),
+                "unexpected message: {msg}"
+            );
+
+            let misplaced_sem =
+                "file-types:\n  custom:\n    - allow: \"semantic-class:doc:readme\"\n";
+            let err =
+                FileTypeCatalog::parse(misplaced_sem).expect_err("must reject semantic-class:");
+            let msg = err.to_string();
+            assert!(
+                msg.contains("forbidden in `file-types.yaml` catalogs"),
+                "unexpected message: {msg}"
+            );
+            assert!(
+                !msg.contains("with sibling `semantic-class:"),
+                "must not suggest forbidden sibling semantic-class in file-types.yaml: {msg}"
+            );
+        }
     }
 
     mod subsumption {

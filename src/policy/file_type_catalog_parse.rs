@@ -17,15 +17,52 @@
 
 use super::file_type_catalog::{FileTypeCatalog, FileTypeCatalogError, ScopedFileTypeChain};
 use super::path_chain::{
-    CompiledPathPolicyRule, PathPolicySelector, PolicyAction, parse_and_compile_catalog_entry,
+    CompiledPathPolicyRule, PathPolicyEntryError, PathPolicySelector, PolicyAction,
+    parse_and_compile_catalog_entry,
 };
 use serde_yaml::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum VisitState {
     Visiting,
     Visited,
+}
+
+pub(super) fn format_invalid_rule_error(
+    f: &mut fmt::Formatter<'_>,
+    slug: &str,
+    index: usize,
+    error: &PathPolicyEntryError,
+) -> fmt::Result {
+    match error {
+        PathPolicyEntryError::MisplacedModifierPrefix {
+            action,
+            pattern,
+            modifier,
+            value,
+        } => {
+            if *modifier == "semantic-class" {
+                write!(
+                    f,
+                    "invalid rule #{index} in file-type `{slug}`: selector `{pattern}` embeds a `semantic-class:` modifier prefix, which is forbidden in `file-types.yaml` catalogs (see SPEC.md §4.2.3); use a path glob or `all` with deterministic modifiers only"
+                )
+            } else {
+                let example_val = if value.is_empty() {
+                    "<value>"
+                } else {
+                    value.as_str()
+                };
+                let action_str = action.as_str();
+                write!(
+                    f,
+                    "invalid rule #{index} in file-type `{slug}`: selector `{pattern}` embeds a modifier prefix inside `{action_str}:`; use `{action_str}: all` with sibling `{modifier}: {example_val}` instead (see SPEC.md §4.2.3)"
+                )
+            }
+        }
+        other => write!(f, "invalid rule #{index} in file-type `{slug}`: {other:?}"),
+    }
 }
 
 pub(super) fn parse_file_type_chains(

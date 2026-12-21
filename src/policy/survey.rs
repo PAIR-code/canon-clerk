@@ -112,6 +112,12 @@ fn parse_survey_context_rule(
                 "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` selector `{pattern}` must not contain directory traversal (`../`)."
             ),
         ),
+        PathPolicyEntryError::MisplacedModifierPrefix { pattern, .. } => invalid_policy(
+            path,
+            format!(
+                "`{SURVEY_CONTEXT_CHAIN_KEY}[{idx}]` selector `{pattern}` embeds a modifier prefix, but `{SURVEY_CONTEXT_CHAIN_KEY}` accepts path globs or `all` only and does not support modifier keys."
+            ),
+        ),
         PathPolicyEntryError::InvalidGlob { pattern, message } => invalid_policy(
             path,
             format!(
@@ -141,4 +147,25 @@ fn parse_survey_context_rule(
             ),
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_misplaced_modifier_prefix_without_suggesting_sibling_modifiers() {
+        let yaml: Value = serde_yaml::from_str("- allow: \"file-type:rust\"\n").expect("yaml");
+        let err = parse_survey_context_chain(".canons/policy-chains.yaml", Some(&yaml))
+            .expect_err("must reject misplaced modifier prefix");
+        let msg = err.to_string();
+        assert!(
+            msg.contains("accepts path globs or `all` only and does not support modifier keys"),
+            "unexpected error: {msg}"
+        );
+        assert!(
+            !msg.contains("sibling"),
+            "must not suggest sibling modifiers in survey-context-chain: {msg}"
+        );
+    }
 }

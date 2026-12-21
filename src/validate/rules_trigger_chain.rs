@@ -243,6 +243,11 @@ fn map_entry_error(
     semantic_registry: Option<&WorkspaceSemanticClassRegistry>,
     err: PathPolicyEntryError,
 ) -> (&'static str, String) {
+    let scope_rule = if scope.is_some() {
+        "scope-containment"
+    } else {
+        "valid-trigger-policy-chain"
+    };
     match err {
         PathPolicyEntryError::NotMapping => (
             "valid-trigger-policy-chain",
@@ -275,32 +280,23 @@ fn map_entry_error(
             "valid-trigger-policy-chain",
             "'trigger-policy-chain' entry selector must not be empty.".to_string(),
         ),
-        PathPolicyEntryError::LeadingSlash(pat) => {
-            let rule = if scope.is_some() {
-                "scope-containment"
-            } else {
-                "valid-trigger-policy-chain"
-            };
-            (
-                rule,
-                format!(
-                    "Pattern '{pat}' in 'trigger-policy-chain' must be relative to its scope (leading '/' is forbidden)."
-                ),
-            )
-        }
-        PathPolicyEntryError::DirectoryTraversal(pat) => {
-            let rule = if scope.is_some() {
-                "scope-containment"
-            } else {
-                "valid-trigger-policy-chain"
-            };
-            (
-                rule,
-                format!(
-                    "Pattern '{pat}' in 'trigger-policy-chain' must not contain directory traversal ('../')."
-                ),
-            )
-        }
+        PathPolicyEntryError::LeadingSlash(pat) => (
+            scope_rule,
+            format!(
+                "Pattern '{pat}' in 'trigger-policy-chain' must be relative to its scope (leading '/' is forbidden)."
+            ),
+        ),
+        PathPolicyEntryError::DirectoryTraversal(pat) => (
+            scope_rule,
+            format!(
+                "Pattern '{pat}' in 'trigger-policy-chain' must not contain directory traversal ('../')."
+            ),
+        ),
+        err @ PathPolicyEntryError::MisplacedModifierPrefix { .. } => (
+            "valid-trigger-policy-chain",
+            err.format_misplaced_modifier_trigger_hint()
+                .unwrap_or_default(),
+        ),
         PathPolicyEntryError::InvalidGlob { pattern, message } => (
             "glob-syntax",
             format!("Invalid glob pattern '{pattern}' in 'trigger-policy-chain': {message}."),
@@ -508,24 +504,27 @@ mod tests {
             .collect()
     }
 
-    #[test]
-    fn test_leading_unqualified_catch_all_warns_redundant_default_only() {
-        for pat in ["all", "\"**\"", "\"**/*\""] {
-            let raw = format!(
-                "---\ntrigger-policy-chain:\n  - allow: {pat}\n---\nItems MUST stay clean.\n"
-            );
-            let titles = warning_titles(&raw);
-            assert_eq!(
-                titles,
-                vec!["no-redundant-default-trigger-chain"],
-                "pattern={pat}"
-            );
-        }
-    }
+    mod catch_all_and_occlusion {
+        use super::*;
 
-    #[test]
-    fn test_qualified_catch_all_not_redundant_and_checks_all_sentinel() {
-        let bare_glob = "\
+        #[test]
+        fn test_leading_unqualified_catch_all_warns_redundant_default_only() {
+            for pat in ["all", "\"**\"", "\"**/*\""] {
+                let raw = format!(
+                    "---\ntrigger-policy-chain:\n  - allow: {pat}\n---\nItems MUST stay clean.\n"
+                );
+                let titles = warning_titles(&raw);
+                assert_eq!(
+                    titles,
+                    vec!["no-redundant-default-trigger-chain"],
+                    "pattern={pat}"
+                );
+            }
+        }
+
+        #[test]
+        fn test_qualified_catch_all_not_redundant_and_checks_all_sentinel() {
+            let bare_glob = "\
 ---
 trigger-policy-chain:
   - allow: \"**\"
@@ -533,9 +532,9 @@ trigger-policy-chain:
 ---
 Code MUST avoid eval.
 ";
-        assert_eq!(warning_titles(bare_glob), vec!["prefer-all-sentinel"]);
+            assert_eq!(warning_titles(bare_glob), vec!["prefer-all-sentinel"]);
 
-        let canonical_all = "\
+            let canonical_all = "\
 ---
 trigger-policy-chain:
   - allow: all
@@ -543,12 +542,12 @@ trigger-policy-chain:
 ---
 Code MUST avoid eval.
 ";
-        assert!(warning_titles(canonical_all).is_empty());
-    }
+            assert!(warning_titles(canonical_all).is_empty());
+        }
 
-    #[test]
-    fn test_trailing_catch_all_after_deny_prefers_all_sentinel() {
-        let bare_glob = "\
+        #[test]
+        fn test_trailing_catch_all_after_deny_prefers_all_sentinel() {
+            let bare_glob = "\
 ---
 trigger-policy-chain:
   - deny: \"vendor/**\"
@@ -556,9 +555,9 @@ trigger-policy-chain:
 ---
 Code MUST stay clean.
 ";
-        assert_eq!(warning_titles(bare_glob), vec!["prefer-all-sentinel"]);
+            assert_eq!(warning_titles(bare_glob), vec!["prefer-all-sentinel"]);
 
-        let canonical_all = "\
+            let canonical_all = "\
 ---
 trigger-policy-chain:
   - deny: \"vendor/**\"
@@ -566,12 +565,12 @@ trigger-policy-chain:
 ---
 Code MUST stay clean.
 ";
-        assert!(warning_titles(canonical_all).is_empty());
-    }
+            assert!(warning_titles(canonical_all).is_empty());
+        }
 
-    #[test]
-    fn test_file_type_validation_suggestions_and_occlusion() {
-        let unknown_alias = "\
+        #[test]
+        fn test_file_type_validation_suggestions_and_occlusion() {
+            let unknown_alias = "\
 ---
 trigger-policy-chain:
   - allow: all
@@ -579,17 +578,17 @@ trigger-policy-chain:
 ---
 Code MUST stay clean.
 ";
-        let opts = ParseCanonOptions::with_source_ref(".canons/items-must-hold.canon.md");
-        let diags = lint_canon_source(unknown_alias, &opts).diagnostics;
-        assert_eq!(diags.len(), 1);
-        assert_eq!(
-            diags[0].title.as_deref(),
-            Some("valid-trigger-policy-chain")
-        );
-        assert!(diags[0].message.contains("Did you mean 'typescript'?"));
+            let opts = ParseCanonOptions::with_source_ref(".canons/items-must-hold.canon.md");
+            let diags = lint_canon_source(unknown_alias, &opts).diagnostics;
+            assert_eq!(diags.len(), 1);
+            assert_eq!(
+                diags[0].title.as_deref(),
+                Some("valid-trigger-policy-chain")
+            );
+            assert!(diags[0].message.contains("Did you mean 'typescript'?"));
 
-        // Qualified catch-all with file-type is NOT redundant
-        let valid_ft = "\
+            // Qualified catch-all with file-type is NOT redundant
+            let valid_ft = "\
 ---
 trigger-policy-chain:
   - allow: all
@@ -597,10 +596,10 @@ trigger-policy-chain:
 ---
 Code MUST stay clean.
 ";
-        assert!(warning_titles(valid_ft).is_empty());
+            assert!(warning_titles(valid_ft).is_empty());
 
-        // Tag hierarchy occlusion: programming before go
-        let occluded_tag = "\
+            // Tag hierarchy occlusion: programming before go
+            let occluded_tag = "\
 ---
 trigger-policy-chain:
   - allow: all
@@ -611,10 +610,10 @@ trigger-policy-chain:
 ---
 Code MUST stay clean.
 ";
-        assert_eq!(warning_titles(occluded_tag), vec!["no-subsumed-globs"]);
+            assert_eq!(warning_titles(occluded_tag), vec!["no-subsumed-globs"]);
 
-        // Extension-glob occlusion: programming before **/*.rs
-        let occluded_glob = "\
+            // Extension-glob occlusion: programming before **/*.rs
+            let occluded_glob = "\
 ---
 trigger-policy-chain:
   - allow: all
@@ -623,10 +622,10 @@ trigger-policy-chain:
 ---
 Code MUST stay clean.
 ";
-        assert_eq!(warning_titles(occluded_glob), vec!["no-subsumed-globs"]);
+            assert_eq!(warning_titles(occluded_glob), vec!["no-subsumed-globs"]);
 
-        // Ordered correctly (go + match-str before programming + match-str) has zero warnings
-        let ordered_ok = "\
+            // Ordered correctly (go + match-str before programming + match-str) has zero warnings
+            let ordered_ok = "\
 ---
 trigger-policy-chain:
   - allow: all
@@ -638,6 +637,79 @@ trigger-policy-chain:
 ---
 Code MUST stay clean.
 ";
-        assert!(warning_titles(ordered_ok).is_empty());
+            assert!(warning_titles(ordered_ok).is_empty());
+        }
+    }
+
+    mod misplaced_modifier_prefixes {
+        use super::*;
+
+        #[test]
+        fn test_misplaced_modifier_prefixes_rejected_with_remediation_hints() {
+            let cases = [
+                (
+                    "allow",
+                    "file-type:rust",
+                    "Use 'allow: all' with sibling 'file-type: rust' instead",
+                ),
+                (
+                    "deny",
+                    "File-Type: rust",
+                    "Use 'deny: all' with sibling 'file-type: rust' instead",
+                ),
+                (
+                    "allow",
+                    "semantic-class:doc:readme",
+                    "Use 'allow: all' with sibling 'semantic-class: doc:readme' instead",
+                ),
+                (
+                    "allow",
+                    "content-class:text",
+                    "Use 'allow: all' with sibling 'content-class: text' instead",
+                ),
+                (
+                    "deny",
+                    "match-str:@generated",
+                    "Use 'deny: all' with sibling 'match-str: @generated' instead",
+                ),
+                (
+                    "allow",
+                    "match-regex:^#!/",
+                    "Use 'allow: all' with sibling 'match-regex: ^#!/' instead",
+                ),
+                (
+                    "deny",
+                    "match-re:^TODO",
+                    "Use 'deny: all' with sibling 'match-regex: ^TODO' instead",
+                ),
+                (
+                    "allow",
+                    "match-shebang:python",
+                    "Use 'allow: all' with sibling 'match-shebang: python' instead",
+                ),
+            ];
+
+            let opts = ParseCanonOptions::with_source_ref(".canons/items-must-hold.canon.md");
+            for (action, selector, expected_hint) in cases {
+                let raw = format!(
+                    "---\ntrigger-policy-chain:\n  - {action}: \"{selector}\"\n---\nCode MUST stay clean.\n"
+                );
+                let diags = lint_canon_source(&raw, &opts).diagnostics;
+                assert_eq!(diags.len(), 1, "expected 1 error for {action}: {selector}");
+                assert_eq!(
+                    diags[0].annotation_level,
+                    crate::caseload::AnnotationLevel::Failure
+                );
+                assert_eq!(
+                    diags[0].title.as_deref(),
+                    Some("valid-trigger-policy-chain")
+                );
+                assert!(
+                    diags[0].message.contains(expected_hint),
+                    "unexpected message for {action}: {selector}: {}",
+                    diags[0].message
+                );
+            }
+        }
     }
 }

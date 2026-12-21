@@ -17,8 +17,8 @@
 
 use super::file_type::levenshtein;
 use super::file_type_catalog_parse::{
-    build_extension_index, detect_cycles, infer_direct_subsumption, parse_aliases,
-    parse_file_type_chains, validate_file_type_refs,
+    build_extension_index, detect_cycles, format_invalid_rule_error, infer_direct_subsumption,
+    parse_aliases, parse_file_type_chains, validate_file_type_refs,
 };
 use super::path_chain::{CompiledPathPolicyRule, PathPolicyEntryError};
 use serde_yaml::Value;
@@ -99,7 +99,7 @@ impl fmt::Display for FileTypeCatalogError {
             Self::InvalidSchema(msg) => write!(f, "invalid file-types catalog schema: {msg}"),
             Self::InvalidSlug(slug) => write!(f, "invalid file-type slug `{slug}`"),
             Self::InvalidRule { slug, index, error } => {
-                write!(f, "invalid rule #{index} in file-type `{slug}`: {error:?}")
+                format_invalid_rule_error(f, slug, *index, error)
             }
             Self::UnknownFileTypeRef { slug, target } => {
                 write!(

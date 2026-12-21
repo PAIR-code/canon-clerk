@@ -236,11 +236,12 @@ fn parse_entry_impl(
 ///
 /// # Errors
 ///
-/// Returns [`PathPolicyEntryError`] if `entry.pattern` is empty (`EmptyPattern`), starts
-/// with a leading `/` (`LeadingSlash`), contains a `..` traversal segment
-/// (`DirectoryTraversal`), fails glob compilation (`InvalidGlob`), contains an empty or
-/// unknown `file-type:` or `semantic-class:` slug, contains an invalid `match-shebang:` modifier,
-/// or contains an empty or syntactically invalid content matcher.
+/// Returns [`PathPolicyEntryError`] if `entry.pattern` is empty (`EmptyPattern`), embeds a
+/// misplaced modifier prefix (`MisplacedModifierPrefix`), starts with a leading `/`
+/// (`LeadingSlash`), contains a `..` traversal segment (`DirectoryTraversal`), fails glob
+/// compilation (`InvalidGlob`), contains an empty or unknown `file-type:` or `semantic-class:`
+/// slug, contains an invalid `match-shebang:` modifier, or contains an empty or syntactically
+/// invalid content matcher.
 pub fn compile_path_policy_entry(
     entry: &PathPolicyEntry,
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
@@ -293,6 +294,14 @@ fn compile_entry_impl(
     let selector = if trimmed == "all" {
         PathPolicySelector::All
     } else {
+        if let Some((modifier, value)) = detect_misplaced_modifier_prefix(trimmed) {
+            return Err(PathPolicyEntryError::MisplacedModifierPrefix {
+                action: entry.action,
+                pattern: trimmed.to_string(),
+                modifier,
+                value,
+            });
+        }
         let posix = trimmed.replace('\\', "/");
         if posix.starts_with('/') {
             return Err(PathPolicyEntryError::LeadingSlash(trimmed.to_string()));
@@ -348,6 +357,27 @@ fn compile_entry_impl(
     })
 }
 
+const MISPLACED_MODIFIER_PREFIXES: &[(&str, &str)] = &[
+    ("file-type:", "file-type"),
+    ("semantic-class:", "semantic-class"),
+    ("content-class:", "content-class"),
+    ("match-str:", "match-str"),
+    ("match-regex:", "match-regex"),
+    ("match-re:", "match-regex"),
+    ("match-shebang:", "match-shebang"),
+];
+
+fn detect_misplaced_modifier_prefix(pattern: &str) -> Option<(&'static str, String)> {
+    let lower = pattern.to_ascii_lowercase();
+    for &(prefix, canonical_modifier) in MISPLACED_MODIFIER_PREFIXES {
+        if lower.starts_with(prefix) {
+            let value = pattern[prefix.len()..].trim().to_string();
+            return Some((canonical_modifier, value));
+        }
+    }
+    None
+}
+
 /// Parses and compiles a raw YAML path-only policy chain entry in one step.
 ///
 /// # Errors
@@ -360,4 +390,60 @@ pub fn parse_and_compile_path_policy_entry(
 ) -> Result<CompiledPathPolicyRule, PathPolicyEntryError> {
     let entry = parse_path_policy_entry(item)?;
     compile_path_policy_entry(&entry)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_all_misplaced_modifier_prefixes_case_insensitively() {
+        let cases = [
+            ("allow", "file-type:rust", "file-type", "rust"),
+            ("deny", "File-Type: rust", "file-type", "rust"),
+            (
+                "allow",
+                "semantic-class:doc:readme",
+                "semantic-class",
+                "doc:readme",
+            ),
+            ("allow", "content-class:text", "content-class", "text"),
+            ("deny", "match-str://", "match-str", "//"),
+            ("allow", "match-regex:^fn\\s+", "match-regex", "^fn\\s+"),
+            ("deny", "match-re:^TODO", "match-regex", "^TODO"),
+            ("allow", "match-shebang:python", "match-shebang", "python"),
+            ("allow", "file-type:", "file-type", ""),
+        ];
+
+        for (action_key, pattern, expected_modifier, expected_value) in cases {
+            let expected_action = if action_key == "allow" {
+                PolicyAction::Allow
+            } else {
+                PolicyAction::Deny
+            };
+            let yaml: Value =
+                serde_yaml::from_str(&format!("{action_key}: '{pattern}'\n")).expect("yaml");
+            assert_eq!(
+                parse_trigger_policy_entry(&yaml),
+                Err(PathPolicyEntryError::MisplacedModifierPrefix {
+                    action: expected_action,
+                    pattern: pattern.to_string(),
+                    modifier: expected_modifier,
+                    value: expected_value.to_string(),
+                }),
+                "failed for {action_key}: {pattern}"
+            );
+        }
+    }
+
+    #[test]
+    fn allows_normal_paths_containing_modifier_words_without_prefix_colon() {
+        for pattern in ["src/file-type.rs", "file-type/rust.rs", "docs/match-re.md"] {
+            let yaml: Value = serde_yaml::from_str(&format!("allow: \"{pattern}\"\n")).expect("y");
+            assert!(
+                parse_trigger_policy_entry(&yaml).is_ok(),
+                "normal path {pattern} should be accepted"
+            );
+        }
+    }
 }

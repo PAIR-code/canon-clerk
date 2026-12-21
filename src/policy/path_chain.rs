@@ -266,6 +266,17 @@ pub enum PathPolicyEntryError {
     LeadingSlash(String),
     /// Pattern contains a `..` directory traversal segment.
     DirectoryTraversal(String),
+    /// Action selector pattern embeds a modifier key prefix (e.g., `allow: "file-type:rust"`).
+    MisplacedModifierPrefix {
+        /// Action polarity (`allow` or `deny`) declared on the entry.
+        action: PolicyAction,
+        /// Raw selector pattern string authored in YAML.
+        pattern: String,
+        /// Canonical sibling modifier key name (e.g., `"file-type"`, `"match-regex"`).
+        modifier: &'static str,
+        /// Trimmed value extracted after the colon prefix.
+        value: String,
+    },
     /// Pattern failed glob compilation.
     InvalidGlob {
         /// Raw pattern string.
@@ -334,6 +345,32 @@ pub enum PathPolicyEntryError {
     UnsatisfiableBinarySemanticClass,
     /// `semantic-class:` is prohibited inside `file-types.yaml` catalogs.
     SemanticClassForbiddenInFileTypes,
+}
+
+impl PathPolicyEntryError {
+    /// Formats a remediation message for [`Self::MisplacedModifierPrefix`] inside a
+    /// `trigger-policy-chain` action selector (`SPEC.md` §4.2.3), returning `None` for other
+    /// error variants.
+    pub(crate) fn format_misplaced_modifier_trigger_hint(&self) -> Option<String> {
+        let Self::MisplacedModifierPrefix {
+            action,
+            pattern,
+            modifier,
+            value,
+        } = self
+        else {
+            return None;
+        };
+        let example_val = if value.is_empty() {
+            "<value>"
+        } else {
+            value.as_str()
+        };
+        let action_str = action.as_str();
+        Some(format!(
+            "Pattern '{pattern}' in 'trigger-policy-chain' embeds a modifier prefix inside '{action_str}:'. Use '{action_str}: all' with sibling '{modifier}: {example_val}' instead (SPEC.md §4.2.3)."
+        ))
+    }
 }
 
 #[cfg(test)]
