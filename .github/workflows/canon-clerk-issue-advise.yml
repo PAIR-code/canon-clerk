@@ -23,9 +23,9 @@ jobs:
       issues: write
     # Auto-run for trusted maintainers; require explicit maintainer opt-in via
     # `canon-clerk: advise` for external issues; skip natively whenever
-    # `canon-clerk: skip` is applied; ignore unrelated triage label churn.
+    # `canon-clerk: no-advise` is applied; ignore unrelated triage label churn.
     if: >-
-      !contains(github.event.issue.labels.*.name, 'canon-clerk: skip') &&
+      !contains(github.event.issue.labels.*.name, 'canon-clerk: no-advise') &&
       (github.event.action != 'labeled' || github.event.label.name == 'canon-clerk: advise') &&
       (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) ||
       contains(github.event.issue.labels.*.name, 'canon-clerk: advise'))

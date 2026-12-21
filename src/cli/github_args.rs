@@ -327,14 +327,14 @@ pub struct GithubCheckArgs {
     )]
     pub github_check_name: Option<String>,
 
-    /// Pull request label that bypasses audit evaluation and publishes a `skipped` Check Run (bare flag defaults to `"canon-clerk: skip"`; fallback env: `CANON_CLERK_GITHUB_BYPASS_LABEL`).
+    /// Pull request label that bypasses audit evaluation and publishes a `skipped` Check Run (bare flag defaults to `"canon-clerk: no-audit"`; fallback env: `CANON_CLERK_GITHUB_BYPASS_LABEL`).
     #[arg(
         long = "github-bypass-label",
         value_name = "LABEL",
         num_args = 0..=1,
         default_missing_value = DEFAULT_GITHUB_BYPASS_LABEL,
         help_heading = "GitHub Checks Publication",
-        help = "PR label that bypasses audit and publishes a skipped Check Run (bare flag defaults to 'canon-clerk: skip'; fallback env: CANON_CLERK_GITHUB_BYPASS_LABEL)"
+        help = "PR label that bypasses audit and publishes a skipped Check Run (bare flag defaults to 'canon-clerk: no-audit'; fallback env: CANON_CLERK_GITHUB_BYPASS_LABEL)"
     )]
     pub github_bypass_label: Option<String>,
 

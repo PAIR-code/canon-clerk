@@ -32,9 +32,9 @@ jobs:
       checks: write
     # Auto-run for trusted maintainers (including triangular fork PRs);
     # require explicit maintainer opt-in via `canon-clerk: audit` for external PRs;
-    # skip natively (grey Skipped status) whenever `canon-clerk: skip` is applied.
+    # skip natively (grey Skipped status) whenever `canon-clerk: no-audit` is applied.
     if: >-
-      !contains(github.event.pull_request.labels.*.name, 'canon-clerk: skip') &&
+      !contains(github.event.pull_request.labels.*.name, 'canon-clerk: no-audit') &&
       (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association) ||
       contains(github.event.pull_request.labels.*.name, 'canon-clerk: audit'))
     steps:

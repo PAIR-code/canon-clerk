@@ -23,13 +23,37 @@ Runs automatically on every pull request (including external forks) with zero re
 - **Execution Policy:**
   - Runs automatically for repository maintainers (`OWNER`, `MEMBER`, `COLLABORATOR`), including triangular fork PRs.
   - Runs on external contributor PRs when a maintainer applies the `canon-clerk: audit` label.
-  - Skips natively (grey `Skipped` status) when the `canon-clerk: skip` label is applied.
+  - Skips natively (grey `Skipped` status) when the `canon-clerk: no-audit` label is applied.
 
 ## 3. Interactive HTML Report Publishing (`workflow_run`)
 
 - **Check Name:** `Publish Audit Report`
 - **Workflow:** [`.github/workflows/publish-audit-report.yml`](../.github/workflows/publish-audit-report.yml)
 - **Behavior:** Triggers after `Canon Clerk` completes, downloads `report.html` from the forensics artifact without elevating `pull_request_target` permissions, publishes an immutable snapshot to `reports/pr-<number>/<run-id>/index.html` on `gh-pages` (with a latest redirect at `reports/pr-<number>/index.html`), and prunes older per-run snapshots to retain the most recent 200.
+
+## 4. Live Issue Advisory (`issues`)
+
+- **Job Name:** `Canon Clerk Issue Advisory / Canon Clerk Advise`
+- **Workflow:** [`.github/workflows/canon-clerk-issue-advise.yml`](../.github/workflows/canon-clerk-issue-advise.yml)
+- **Trust Boundary:** Checks out and builds the trusted default branch, then invokes `canon-clerk advise --github-issue --publish-github-issue-comment --output-caseload advise-caseload.json --log-file telemetry.jsonl` with least-privilege `permissions: { contents: read, issues: write }` and job-level per-issue concurrency (`cancel-in-progress: true`).
+- **Outputs:**
+  - Idempotent, replaceable sticky Markdown advisory comment (`<!-- canon-clerk-advisory -->`) on the issue with a direct job-log provenance footer.
+  - Forensics artifacts (`advise-caseload.json`, `telemetry.jsonl`).
+- **Execution Policy:**
+  - Runs automatically on `opened`, `edited`, and `reopened` for repository maintainers (`OWNER`, `MEMBER`, `COLLABORATOR`).
+  - Runs on external contributor issues (or manually re-triggers) when a maintainer applies the `canon-clerk: advise` label; unrelated triage label churn is ignored.
+  - Skips natively when the `canon-clerk: no-advise` label is applied.
+
+## 5. Automation Label Taxonomy
+
+Canon Clerk's GitHub workflows use a symmetric 4-label `canon-clerk: (no-)(audit|advise)` taxonomy defined in [`.github/labels.yml`](../.github/labels.yml):
+
+| Label | Surface | Effect |
+| :--- | :--- | :--- |
+| `canon-clerk: audit` | Pull Request | Opts in an external contributor PR to `Canon Clerk Audit`. |
+| `canon-clerk: no-audit` | Pull Request | Skips `Canon Clerk Audit` natively (also the default for bare `--github-bypass-label`). |
+| `canon-clerk: advise` | Issue | Opts in an external contributor issue (or manually re-triggers) `Canon Clerk Issue Advisory`. |
+| `canon-clerk: no-advise` | Issue | Skips `Canon Clerk Issue Advisory` natively. |
 
 ## Related Documentation
 
