@@ -14,15 +14,15 @@
 
 //! CLI driving adapter for the `canon-clerk advise` subcommand (`docs/architecture/nodes/advise.md` §5).
 
+mod github_comment;
 mod guards;
 mod render;
 mod short_circuit;
 mod stages;
 
-use crate::caseload::{Caseload, ScreeningOutcome};
+use crate::caseload::Caseload;
 use crate::cli::CliError;
 use crate::cli::apprise::guards::enforce_intent_required_guard;
-use crate::cli::apprise::render::AppriseThresholds;
 use crate::cli::apprise::stages::{resolve_apprise_discover, resolve_apprise_intake};
 use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, GithubIssueArgs, ProviderConfigArgs,
@@ -30,18 +30,21 @@ use crate::cli::args::{
 };
 use crate::cli::closure::{ClosureBackend, materialize_closure_snapshot, resolve_closure_validate};
 use crate::cli::node_args::{AdviseNodeModelArgs, RejectedUnqualifiedTuningArgs};
-use crate::cli::provenance::StageDisposition;
 use crate::cli::survey::SurveyPolicyArgs;
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
 use clap::{Args, ValueEnum};
+use github_comment::{
+    GithubIssueCommentArgs, publish_github_issue_comment_if_enabled, resolve_advise_comment_target,
+};
 use guards::{can_fast_forward_completed_advisory, validate_advise_preflight};
 use render::{
-    AdviseWatermarks, finish_zero_candidate_advisory, handle_validation_failure,
-    pre_populated_watermarks, render_advise_output,
+    finish_zero_candidate_advisory, handle_validation_failure, pre_populated_watermarks,
+    render_advise_output,
 };
-use stages::{AdviseJitOutcome, execute_jit_apprisal_and_advise};
+use short_circuit::finalize_advise_jit_outcome;
+use stages::execute_jit_apprisal_and_advise;
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{Read, Write};
@@ -53,6 +56,12 @@ Examples:
 
   # Emit pure cold-read Markdown for AI coding agents or GitHub Issue comment publishing:
   canon-clerk advise --github-issue 398 --format markdown
+
+  # Publish or update a replaceable sticky GitHub Issue advisory comment:
+  canon-clerk advise --github-issue --publish-github-issue-comment --output-caseload advise-caseload.json
+
+  # Zero-spend replay of a saved Caseload directly to a GitHub Issue comment:
+  canon-clerk advise --caseload advise-caseload.json --github-issue 398 --publish-github-issue-comment
 
   # Narrow prospective advisory to specific target paths:
   canon-clerk advise --intent \"Refactor provider cooldown gating\" src/provider
@@ -181,6 +190,9 @@ pub struct AdviseArgs {
 
     #[command(flatten)]
     pub io: CaseloadIoArgs,
+
+    #[command(flatten)]
+    pub github_comment: GithubIssueCommentArgs,
 }
 
 impl Eq for AdviseArgs {}
@@ -283,6 +295,26 @@ pub fn run_advise(
     run_advise_live_with_telemetry(args, stdin, stdout, &TelemetrySession::noop())
 }
 
+fn resolve_advise_intake_opts(
+    args: &AdviseArgs,
+    incoming: Option<&Caseload>,
+    stdin: &mut dyn Read,
+    env: &BTreeMap<String, String>,
+) -> Result<crate::intake::IntakeOptions, CliError> {
+    let intake_github_issue = if args.github_comment.publish_github_issue_comment
+        && args.filing.github_pr.is_none()
+        && incoming.is_some_and(|c| c.intake.is_some())
+    {
+        None
+    } else {
+        args.github_issue.github_issue
+    };
+    Ok(args
+        .filing
+        .resolve_intake_options_with_issue_and_env(intake_github_issue, stdin, env)?
+        .intake)
+}
+
 fn run_advise_core(
     args: &AdviseArgs,
     stdin: &mut dyn Read,
@@ -292,12 +324,15 @@ fn run_advise_core(
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
     let (stored_config, thresholds) = validate_advise_preflight(args, env)?;
+    let comment_target = resolve_advise_comment_target(
+        &args.github_comment,
+        args.filing.github_repo.as_deref(),
+        args.github_issue.github_issue.flatten(),
+        env,
+    )?;
 
     let incoming = args.io.read_caseload(stdin)?;
-    let intake_opts = args
-        .filing
-        .resolve_intake_options_with_issue_and_env(args.github_issue.github_issue, stdin, env)?
-        .intake;
+    let intake_opts = resolve_advise_intake_opts(args, incoming.as_ref(), stdin, env)?;
 
     if can_fast_forward_completed_advisory(args, &intake_opts, incoming.as_ref())
         && let Some(completed) = incoming
@@ -306,6 +341,11 @@ fn run_advise_core(
         args.io.write_output_caseload(&completed)?;
         let wm = pre_populated_watermarks(thresholds);
         render_advise_output(args, &completed, &wm, stdout)?;
+        publish_github_issue_comment_if_enabled(
+            args.io.output_caseload.as_deref(),
+            &completed,
+            comment_target.as_ref(),
+        )?;
         return Ok(completed);
     }
 
@@ -333,14 +373,20 @@ fn run_advise_core(
         .is_some_and(|d| d.candidate_canons.is_empty())
     {
         telemetry.finish_pipeline();
-        return finish_zero_candidate_advisory(
+        let enriched = finish_zero_candidate_advisory(
             args,
             caseload_after_discover,
             intake_disp,
             total_workspace_canons,
             thresholds,
             stdout,
-        );
+        )?;
+        publish_github_issue_comment_if_enabled(
+            args.io.output_caseload.as_deref(),
+            &enriched,
+            comment_target.as_ref(),
+        )?;
+        return Ok(enriched);
     }
 
     let (caseload_after_validate, validate_disp) =
@@ -383,108 +429,9 @@ fn run_advise_core(
         validate_disp,
         total_workspace_canons,
         thresholds,
+        comment_target.as_ref(),
         stdout,
     )
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Internal finalizer threading CLI args, JIT outcome, watermarks, thresholds, and stdout"
-)]
-fn finalize_advise_jit_outcome(
-    args: &AdviseArgs,
-    jit: AdviseJitOutcome,
-    intake_disp: StageDisposition,
-    discover_disp: StageDisposition,
-    validate_disp: StageDisposition,
-    total_workspace_canons: Option<usize>,
-    thresholds: AppriseThresholds,
-    stdout: &mut dyn Write,
-) -> Result<Caseload, CliError> {
-    match jit {
-        AdviseJitOutcome::Completed {
-            caseload,
-            survey_disp,
-            configure_disp,
-            screen_disp,
-            apprise_disp,
-            advise_disp,
-        } => {
-            args.io.write_output_caseload(&caseload)?;
-            let wm = AdviseWatermarks {
-                intake: intake_disp,
-                discover: discover_disp,
-                validate: validate_disp,
-                survey: survey_disp,
-                configure: configure_disp,
-                screen: screen_disp,
-                apprise: apprise_disp,
-                advise: advise_disp,
-                total_workspace_canons,
-                thresholds,
-            };
-            render_advise_output(args, &caseload, &wm, stdout)?;
-            Ok(caseload)
-        }
-        AdviseJitOutcome::ShortCircuitedNonEligible {
-            caseload,
-            survey_disp,
-            configure_disp,
-            screen_disp,
-        } => {
-            args.io.write_output_caseload(&caseload)?;
-            let wm = AdviseWatermarks {
-                intake: intake_disp,
-                discover: discover_disp,
-                validate: validate_disp,
-                survey: survey_disp,
-                configure: configure_disp,
-                screen: screen_disp,
-                apprise: StageDisposition::SkippedScreenNonEligible,
-                advise: StageDisposition::SkippedScreenNonEligible,
-                total_workspace_canons,
-                thresholds,
-            };
-            render_advise_output(args, &caseload, &wm, stdout)?;
-            Ok(caseload)
-        }
-        AdviseJitOutcome::HaltedAdversarial {
-            caseload,
-            survey_disp,
-            configure_disp,
-            screen_disp,
-        } => {
-            args.io.write_output_caseload(&caseload)?;
-            let wm = AdviseWatermarks {
-                intake: intake_disp,
-                discover: discover_disp,
-                validate: validate_disp,
-                survey: survey_disp,
-                configure: configure_disp,
-                screen: screen_disp,
-                apprise: StageDisposition::HaltedScreenAdversarial,
-                advise: StageDisposition::HaltedScreenAdversarial,
-                total_workspace_canons,
-                thresholds,
-            };
-            render_advise_output(args, &caseload, &wm, stdout)?;
-            let good_faith = caseload
-                .screening
-                .as_ref()
-                .map_or(0.0, |s| s.scores.good_faith);
-            let outcome_str = caseload
-                .screening
-                .as_ref()
-                .map_or(ScreeningOutcome::Adversarial.as_str(), |s| {
-                    s.outcome.as_str()
-                });
-            Err(CliError::runtime(format!(
-                "Prospective inquiry screened as `{outcome_str}` (good_faith {good_faith:.2} < {:.2}); halting `advise` before downstream evaluation.\n  \
-                 Hint: Run `canon-clerk screen --json` to inspect `.screening` scores, revise the inquiry if it was flagged in error, or adjust `--screen-threshold <FLOAT>` (`CANON_CLERK_SCREEN_THRESHOLD`).",
-                thresholds.screen
-            )))
-        }
-    }
 }
 
 #[cfg(test)]
@@ -495,7 +442,8 @@ mod tests {
         ApprisalStatus, CanonApprisalAssessment, CaseloadAdvisory, CaseloadApprisal,
         CaseloadConfig, CaseloadDiscovery, CaseloadIntake, CaseloadScreening, CaseloadSurvey,
         CaseloadValidation, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
-        DiscoveryMode, HeuristicNode, InquiryKind, ResolvedNodeConfig, ScreeningScores, SurveyFile,
+        DiscoveryMode, HeuristicNode, InquiryKind, ResolvedNodeConfig, ScreeningOutcome,
+        ScreeningScores, SurveyFile,
     };
     use crate::cli::{Cli, Commands};
     use crate::configure::{ENV_GEMINI_API_KEY, ENV_TYPESAFE_API_KEY};
