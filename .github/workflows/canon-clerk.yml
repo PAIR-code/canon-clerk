@@ -25,6 +25,8 @@ jobs:
   audit:
     name: "Canon Clerk Audit"
     runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: 0
     permissions:
       contents: read
       issues: read
@@ -45,6 +47,18 @@ jobs:
 
       - name: Set up Rust toolchain
         run: rustup show active-toolchain --verbose
+
+      - name: Cache Cargo dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
 
       - name: Build Canon Clerk from trusted base
         run: cargo build --locked
