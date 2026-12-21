@@ -1,0 +1,60 @@
+name: "Canon Clerk Issue Advisory"
+
+on:
+  issues:
+    types:
+      - opened
+      - edited
+      - reopened
+      - labeled
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  advise:
+    name: "Canon Clerk Advise"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    # Auto-run for trusted maintainers; require explicit maintainer opt-in via
+    # `canon-clerk: advise` for external issues; skip natively whenever
+    # `canon-clerk: skip` is applied; ignore unrelated triage label churn.
+    if: >-
+      !contains(github.event.issue.labels.*.name, 'canon-clerk: skip') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'canon-clerk: advise') &&
+      (contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) ||
+      contains(github.event.issue.labels.*.name, 'canon-clerk: advise'))
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Rust toolchain
+        run: rustup show active-toolchain --verbose
+
+      - name: Build Canon Clerk from trusted default branch
+        run: cargo build --locked
+
+      - name: Synthesize and publish GitHub Issue advisory comment
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CANON_CLERK_GITHUB_CHECK_RUN_ID: ${{ job.check_run_id }}
+        run: ./target/debug/canon-clerk advise --github-issue --publish-github-issue-comment --verbose --output-caseload advise-caseload.json --log-file telemetry.jsonl
+
+      - name: Upload advisory forensics artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canon-clerk-issue-advise-caseload
+          path: |
+            advise-caseload.json
+            telemetry.jsonl
+          if-no-files-found: ignore
