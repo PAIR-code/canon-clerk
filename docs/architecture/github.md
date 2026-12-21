@@ -1,7 +1,7 @@
-# GitHub Platform Adapter: PR & Issue Ingestion & Checks Publication
+# GitHub Platform Adapter: PR & Issue Ingestion, Checks & Comment Publication
 
 **Status:** Authoritative Architectural Standard  
-**Domain Concept:** Stage-Agnostic Pull Request & Issue Inquiry Ingestion, Outbound Checks Publication, Target Context Resolution & CI Forensics Durability
+**Domain Concept:** Stage-Agnostic Pull Request & Issue Inquiry Ingestion, Outbound Checks & Sticky Issue Comment Publication, Target Context Resolution & CI Forensics Durability
 
 ---
 
@@ -16,23 +16,24 @@ flowchart LR
     subgraph Stages ["Caseload Evaluation Stages"]
         Intake["intake<br/>(Pure In-Memory Filing)"]
         Audit["audit<br/>(Verdict, Static Validation &amp; Skip)"]
+        Advise["advise<br/>(Advisory Opinion &amp; Short-Circuits)"]
     end
 
     subgraph CliBoundary ["CLI Driving Adapter"]
-        PrFlags["PR Filing Flags<br/>(--github-pr [&lt;NUMBER&gt;],<br/>--github-repo, --linked-issue,<br/>--commit-message, --commit-messages-file)"]
-        CheckFlags["GitHub Check Flags<br/>(--publish-github-check,<br/>--github-check-run-id &lt;ID&gt;,<br/>--github-head-sha, --github-check-name,<br/>--github-bypass-label [&lt;LABEL&gt;],<br/>--report-url &lt;URL&gt;)"]
+        PrFlags["PR &amp; Issue Filing Flags<br/>(--github-pr [&lt;NUMBER&gt;], --github-issue [&lt;NUMBER&gt;],<br/>--github-repo, --linked-issue,<br/>--commit-message, --commit-messages-file)"]
+        CheckFlags["GitHub Publication Flags<br/>(--publish-github-check, --publish-github-issue-comment,<br/>--github-check-run-id &lt;ID&gt;, --github-comment-max-pages,<br/>--github-head-sha, --github-check-name,<br/>--github-bypass-label [&lt;LABEL&gt;], --report-url &lt;URL&gt;)"]
         Forensics["Forensics Flush<br/>(--output-caseload)"]
     end
 
     subgraph GithubAdapter ["Driven GitHub Adapter"]
-        Context["Context &amp; Credential Resolver<br/>(GITHUB_TOKEN / GH_TOKEN,<br/>GITHUB_REPOSITORY, GITHUB_EVENT_PATH,<br/>GITHUB_EVENT_NAME, GITHUB_SHA, GITHUB_API_URL)"]
+        Context["Context &amp; Credential Resolver<br/>(GITHUB_TOKEN / GH_TOKEN,<br/>GITHUB_REPOSITORY, GITHUB_EVENT_PATH,<br/>GITHUB_EVENT_NAME, GITHUB_SHA, GITHUB_API_URL,<br/>GITHUB_SERVER_URL, GITHUB_RUN_ID)"]
         PrFetcher["Pull Request, Commit &amp; Issue Fetcher<br/>(Event Payload Parser, PR Metadata JSON,<br/>Unified Diff, Paginated Commits &amp; Linked Issues)"]
-        Publisher["Stage-Agnostic Check Run Publisher<br/>(Annotation Sanitizer, 65,535-Char Guards,<br/>POST or In-Place PATCH 50-Annotation Batching)"]
+        Publisher["Stage-Agnostic Publisher<br/>(Check Runs: 50-Annotation Batching;<br/>Issue Comments: Sticky Marker Lookup &amp; PATCH/POST;<br/>65,535-Char Guards)"]
     end
 
     subgraph GitHub ["GitHub REST API"]
         Pulls["Pulls &amp; Issues API<br/>(/repos/{owner}/{repo}/pulls/{number},<br/>/pulls/{number}/commits,<br/>/repos/{owner}/{repo}/issues/{number})"]
-        Checks["Checks API<br/>(/repos/{owner}/{repo}/check-runs)"]
+        Checks["Checks &amp; Comments API<br/>(/repos/{owner}/{repo}/check-runs,<br/>/repos/{owner}/{repo}/issues/{number}/comments,<br/>/repos/{owner}/{repo}/issues/comments/{id})"]
     end
 
     PrFlags --> Context
@@ -40,6 +41,7 @@ flowchart LR
     Context --> PrFetcher --> Pulls
     PrFetcher --> Intake
     Audit --> Forensics --> Publisher --> Checks
+    Advise --> Forensics
     Context --> Publisher
 ```
 
@@ -47,19 +49,21 @@ flowchart LR
 
 ## 2. Target Context Resolution & Pre-Flight Fail-Fast
 
-GitHub PR ingestion (`--github-pr [<NUMBER>]`), GitHub Issue inquiry ingestion (`--github-issue [<NUMBER>]`), and GitHub Checks publication (`--publish-github-check`) are strictly **opt-in** and never fire implicitly—even when `GITHUB_ACTIONS=true`.
+GitHub PR ingestion (`--github-pr [<NUMBER>]`), GitHub Issue inquiry ingestion (`--github-issue [<NUMBER>]`), GitHub Checks publication (`--publish-github-check`), and GitHub Issue advisory comment publication (`--publish-github-issue-comment`) are strictly **opt-in** CLI flags and never fire implicitly—even when `GITHUB_ACTIONS=true` (neither publication flag has a boolean environment variable override).
 
 When any of these options is enabled, Canon Clerk resolves and validates the required GitHub context **up front before any model spend occurs**, failing fast with exit code `2` and an actionable remediation `Hint:` if any required input is missing or malformed. Target resolution executes independently of Branch B `configure` so that zero-candidate short-circuits, static validation failures, credential-skip exits (`--on-missing-credentials skip`), and offline `--caseload` replays all validate and publish consistently.
 
 | Parameter | Resolution Precedence | Validation & Security Constraints |
 | :--- | :--- | :--- |
-| **Auth Token** | `GITHUB_TOKEN` $\to$ `GH_TOKEN` | Read strictly from environment variables; **never** accepted as a CLI flag and redacted from debug/diagnostic output. Requires `pull-requests: read` for PR ingestion, `issues: read` for numbered `--github-issue <NUMBER>` or linked-issue fetching on private/restricted repos, and `checks: write` for Check Run publication. Not required for bare `--github-issue` (zero-API-read from `$GITHUB_EVENT_PATH`). |
-| **Repository** | `--github-repo <OWNER/REPO>` $\to$ `GITHUB_REPOSITORY` | Shared across filing ingestion (`FilingSourceArgs`) and Check Run publication without flag collisions. Must be a valid `<owner>/<repo>` slug (two non-empty path segments, no whitespace or traversal). Not required for bare `--github-issue`. |
+| **Auth Token** | `GITHUB_TOKEN` $\to$ `GH_TOKEN` | Read strictly from environment variables; **never** accepted as a CLI flag and redacted from debug/diagnostic output. Requires `pull-requests: read` for PR ingestion, `issues: read` for numbered `--github-issue <NUMBER>` or linked-issue fetching on private/restricted repos, `checks: write` for Check Run publication, and `issues: write` for Issue Comment publication (`--publish-github-issue-comment`). Not required for bare `--github-issue` alone (zero-API-read from `$GITHUB_EVENT_PATH`). |
+| **Repository** | `--github-repo <OWNER/REPO>` $\to$ `GITHUB_REPOSITORY` | Shared across filing ingestion (`FilingSourceArgs`), Check Run publication, and Issue Comment publication without flag collisions. Must be a valid `<owner>/<repo>` slug (two non-empty path segments, no whitespace or traversal). Not required for bare `--github-issue` alone. |
 | **Pull Request Number** | `--github-pr <NUMBER>` $\to$ `pull_request.number` in `GITHUB_EVENT_PATH` | Required when `--github-pr` is active; must be a positive integer (`>= 1`). |
-| **Issue Number** | `--github-issue <NUMBER>` $\to$ `issue.number` in `GITHUB_EVENT_PATH` | Required when `--github-issue` is active (scoped to `intake` and the [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)); must be a positive integer (`>= 1`). |
+| **Issue Number** | `--github-issue <NUMBER>` $\to$ `issue.number` in `GITHUB_EVENT_PATH` | Required when `--github-issue` or `--publish-github-issue-comment` is active (scoped to `intake` and the [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)); must be a positive integer (`>= 1`). |
 | **Head Commit SHA** | `--github-head-sha <SHA>` $\to$ `pull_request.head.sha` in `GITHUB_EVENT_PATH` $\to$ fetched PR API `head.sha` (when `--github-pr` is active) $\to$ `GITHUB_SHA` | Required for standalone `POST` Check Run creation; optional when `--github-check-run-id` is set (since the existing Check Run is already bound to its commit). Preferring `pull_request.head.sha` over `GITHUB_SHA` ensures triangular fork PRs running under `pull_request_target` annotate the pull request's head commit rather than the base branch; falling back to the fetched PR API `head.sha` enables `--github-pr <NUMBER> --publish-github-check` outside GitHub Actions. |
-| **Check Run ID** | `--github-check-run-id <ID>` $\to$ `CANON_CLERK_GITHUB_CHECK_RUN_ID` | Strictly opt-in (omitted when unset). Must be a positive integer (`>= 1`). When set alongside `--publish-github-check`, updates an existing Check Run in place via `PATCH /repos/{owner}/{repo}/check-runs/{id}` (e.g., `${{ job.check_run_id }}` inside GitHub Actions) instead of creating a second Check Run via `POST`, binding annotations deterministically to the enclosing job's `check_suite`. |
+| **Check Run ID** | `--github-check-run-id <ID>` $\to$ `CANON_CLERK_GITHUB_CHECK_RUN_ID` | Strictly opt-in (omitted when unset). Must be a positive integer (`>= 1`). When set alongside `--publish-github-check`, updates an existing Check Run in place via `PATCH /repos/{owner}/{repo}/check-runs/{id}` (e.g., `${{ job.check_run_id }}` inside GitHub Actions) instead of creating a second Check Run via `POST`, binding annotations deterministically to the enclosing job's `check_suite`. When set alongside `--publish-github-issue-comment` in GitHub Actions, upgrades the comment provenance footer link from the workflow run URL to the direct job log URL (`/actions/runs/<run_id>/job/<check_run_id>`). |
+| **Comment Lookup Max Pages** | `--github-comment-max-pages <N>` $\to$ `10` | Applies to `--publish-github-issue-comment` sticky-marker lookup. Must be a positive integer (`>= 1`); defaults to `10` pages (`100` comments/page, up to 1,000 comments). |
 | **API Base URL** | `GITHUB_API_URL` $\to$ `https://api.github.com` | Supports GitHub Enterprise Server deployments and hermetic loopback mock servers. |
+| **Workflow Run Provenance URL** | `GITHUB_SERVER_URL` + `GITHUB_REPOSITORY` + `GITHUB_RUN_ID` (+ optional `Check Run ID`) | Read from standard GitHub Actions environment variables at the CLI boundary when `--publish-github-issue-comment` is active; constructs `<server>/<owner>/<repo>/actions/runs/<run_id>/job/<check_run_id>` when a valid Check Run ID is supplied, falling back to `<server>/<owner>/<repo>/actions/runs/<run_id>` when omitted, or omitted entirely on local runs outside Actions. |
 | **Check Run Name** | `--github-check-name <NAME>` $\to$ `"Canon Clerk Audit"` | Used as the Check Run `name` for standalone `POST` creation and as the `output.title` prefix in both `POST` and in-place `PATCH` modes. |
 | **Bypass Label** | `--github-bypass-label [<LABEL>]` $\to$ `CANON_CLERK_GITHUB_BYPASS_LABEL` | Strictly opt-in (disabled when omitted); bare `--github-bypass-label` defaults to `"canon-clerk: skip"`. Must be non-empty when explicitly passed; matched case-insensitively against `pull_request.labels[].name`. |
 | **Interactive Report URL** | `--report-url <URL>` $\to$ `CANON_CLERK_REPORT_URL` | Strictly opt-in (omitted when unset). Applies to both Check Run publication and `$GITHUB_STEP_SUMMARY` (even when `--publish-github-check` is inactive). Validated up front before model spend: must be a non-empty `http://` or `https://` URL with no whitespace (rejecting empty, whitespace-containing, or non-HTTP(S) schemes such as `javascript:` with exit code `2` and an actionable `Hint:`). |
@@ -156,3 +160,35 @@ For `intake` and the [Advisory Track](overview.md#2-dag-topology-feeder-branches
    - **Exposed only on `intake` and [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stages:** `--github-issue` appears in CLI `--help` strictly on `intake` and Advisory Track subcommands.
    - **Self-Correcting Rejection Elsewhere:** Passing `--github-issue` on [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stages fails fast with exit code `2` and a `Hint:` pointing to `--linked-issue <PATH|->` for PR/diff audits (or `canon-clerk apprise --github-issue` for prospective issue screening). Passing `--github-issue` on `discover` or `validate` fails fast with exit code `2` and a `Hint:` pointing to `canon-clerk apprise --github-issue` or piping `canon-clerk intake --github-issue ... --json | canon-clerk <stage> --caseload -`.
    - **Mutually Exclusive with `--github-pr`:** Passing both `--github-issue` and `--github-pr` fails fast with exit code `2`. Composes cleanly with positional `TARGETS`, `--canon`, and `apprise`'s default `--all-canons` fallback.
+
+---
+
+## 8. GitHub Issue Advisory Comment Publication (`--publish-github-issue-comment`)
+
+Because GitHub Issues have no commit SHA or Check Run surface, `advise` supports opt-in publication of its Markdown advisory brief as an **idempotent, replaceable sticky comment** via `--publish-github-issue-comment`. Like `--publish-github-check`, publication is strictly opt-in (no boolean environment variable override), validates all target and credential inputs up front before any model spend (exit code `2` with an actionable `Hint:`), and executes over Canon Clerk's persistent background HTTP reactor (`transport.md` §2) with explicit dependency injection from the CLI boundary.
+
+1. **Sticky Marker & Bounded RFC 8288 Lookup:**
+   - Every published advisory comment embeds a deterministic hidden HTML marker (`<!-- canon-clerk-advisory -->`) at the top of the Markdown body.
+   - Before writing, the outbound client scans existing issue comments incrementally via `GET /repos/{owner}/{repo}/issues/{number}/comments?per_page=100` (`Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`, `User-Agent: canon-clerk/<version>`, `Authorization: Bearer <token>`), following RFC 8288 `Link: rel="next"` pagination and terminating early on the first comment whose body contains `<!-- canon-clerk-advisory -->`. Matching strictly by body substring ensures seamless idempotency across both GitHub Actions `GITHUB_TOKEN` runs and local `GH_TOKEN` replays.
+   - Pagination is bounded by `--github-comment-max-pages <N>` (positive integer `>= 1`, default `10` pages / 1,000 comments). If the page cap is reached without locating the marker, the client stops scanning and emits a diagnostic warning to `stderr` rather than looping unboundedly.
+   - If a matching sticky comment is found, the client updates it in place via `PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}`. If none is found (and publication is not suppressed), it creates a new comment via `POST /repos/{owner}/{repo}/issues/{number}/comments`.
+2. **Job / Workflow Run Provenance Footer:**
+   - When `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY`, and `GITHUB_RUN_ID` are present in the environment (validated at the CLI boundary), Canon Clerk appends a compact footer linking directly to the run/job logs:
+     - With `--github-check-run-id <ID>` or `CANON_CLERK_GITHUB_CHECK_RUN_ID` set (e.g., `${{ job.check_run_id }}` inside GitHub Actions): `<server>/<owner>/<repo>/actions/runs/<run_id>/job/<check_run_id>`.
+     - Without a Check Run ID: `<server>/<owner>/<repo>/actions/runs/<run_id>`.
+     - Outside GitHub Actions (when those environment variables are absent): the footer link is omitted.
+   - The provenance footer is included on both active advisory comments and cleared sticky-comment updates so curious viewers can jump directly from the comment to the logs that produced it.
+3. **65,535-Character Output Guard:**
+   - Outbound comment bodies strictly honor GitHub's 65,535-character Issues comment ceiling (`GITHUB_CHECKS_MAX_OUTPUT_CHARS`), truncating safely at valid Unicode scalar boundaries with an explicit truncation notice while preserving the leading sticky marker.
+4. **Short-Circuit, `screen` / Salience & Failure Semantics:**
+   - **Hard Halts (Exit `1`):** On `screen` `adversarial` halts or candidate canon static validation failures (`validation.has_errors`), publication is skipped completely (neither creating nor overwriting any comment).
+   - **Non-Applicable / Cleared Outcomes (Exit `0`):** On `screen` `out_of_scope` / `non_actionable` short-circuits (`.advisory` omitted), zero candidates (`0 candidates`), zero applicable canons (`0 applicable`), or Pass-2 all-baseline short-circuits (`0 salient`, `>= 1 applicable`):
+     - If no existing sticky comment is present on the issue, Canon Clerk skips creation (0 `POST` requests) so quiet issues remain uncluttered.
+     - If an existing sticky comment is already present (e.g., after an issue edit narrowed or invalidated earlier advice), Canon Clerk updates it in place via `PATCH` with a concise neutral status note that retains `<!-- canon-clerk-advisory -->` and the job/run provenance footer when available (avoiding GitHub's HTTP `422` empty-body rejection and keeping the comment replaceable on subsequent edits).
+5. **Forensics-First Durability & Zero-Spend Replay:**
+   - `--output-caseload <PATH>` is always flushed to disk **before** issuing any GitHub Comments API request. On transient HTTP or transport errors, the CLI exits with code `2` and prints an actionable replay hint referencing the saved Caseload artifact.
+   - Replaying `canon-clerk advise --caseload <PATH> --github-issue <NUMBER> --publish-github-issue-comment` publishes directly from a pre-populated Caseload with zero LLM spend and without issuing a redundant `GET /repos/{owner}/{repo}/issues/{number}` intake request when `.intake` is already populated.
+6. **Workflow-Level Spend & Triage Gating (`on: issues`):**
+   - Adopting repositories SHOULD run `advise --github-issue --publish-github-issue-comment` from a native GitHub Actions `on: issues` workflow (`types: [opened, edited, reopened, labeled]`) with least-privilege `permissions: { contents: read, issues: write }` and per-issue `concurrency` (`cancel-in-progress: true`).
+   - Spend and triage gating is an adapter/workflow concern handled in the GitHub Actions job `if:` condition (matching `canon-clerk.yml` rather than runtime label checks in the binary): skip natively when `canon-clerk: skip` is present, gate `labeled` events specifically to `github.event.label.name == 'canon-clerk: advise'` to avoid redundant runs on routine triage labels, and restrict execution to trusted collaborators (`author_association` in `OWNER`/`MEMBER`/`COLLABORATOR`) or explicit opt-in via `canon-clerk: advise`.
+   - Workflows MUST pass untrusted event values strictly through `env:` (never interpolated directly into `run:` shell strings) and forward `CANON_CLERK_GITHUB_CHECK_RUN_ID: ${{ job.check_run_id }}` for direct job-log provenance links.

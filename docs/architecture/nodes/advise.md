@@ -28,7 +28,7 @@ flowchart LR
         Screen["screen (Advisory Track)<br/><code>.screening</code>"]
         Survey["survey (Branch C)<br/><code>.survey</code>"]
         Config["configure (Branch B)<br/><code>.config.nodes.advise</code>"]
-        Params["Stage Flags<br/><i>(--advise-model, --thinking-level, --reasoning-budget,<br/>--apprise-*, --screen-*, --survey-*,<br/>--intent, --github-issue, --provider)</i>"]
+        Params["Stage Flags<br/><i>(--advise-model, --thinking-level, --reasoning-budget,<br/>--apprise-*, --screen-*, --survey-*,<br/>--intent, --github-issue, --publish-github-issue-comment,<br/>--provider)</i>"]
     end
 
     Apprise --> Advise["advise<br/><b>(Current Node)</b><br/><code>.advisory</code>"]
@@ -138,7 +138,13 @@ canon-clerk advise --caseload apprise-caseload.json --format markdown
 # 5. Archive cumulative Caseload JSON alongside terminal output:
 canon-clerk advise --github-issue --format markdown --output-caseload advise-caseload.json
 
-# 6. Hybrid provider setup (TypeSafe discriminator sieve + Gemini generator capstone):
+# 6. Publish or update a replaceable sticky GitHub Issue advisory comment:
+canon-clerk advise --github-issue --publish-github-issue-comment --output-caseload advise-caseload.json
+
+# 7. Zero-spend replay of a saved Caseload directly to a GitHub Issue comment:
+canon-clerk advise --caseload advise-caseload.json --github-issue 398 --publish-github-issue-comment
+
+# 8. Hybrid provider setup (TypeSafe discriminator sieve + Gemini generator capstone):
 canon-clerk advise --intent "Add custom policy chain" --provider typesafe --advise-model google:gemini-4-carbon
 ```
 
@@ -151,6 +157,10 @@ canon-clerk advise --intent "Add custom policy chain" --provider typesafe --advi
 - **Stage-Prefixed Flag Scoping:** Rejects unqualified generic flags and out-of-closure [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stage-prefixed flags with exit code `2` per [`../scheduling.md` §4](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract).
 - **Shared Provider, Credential, Endpoint, Thinking & Transport Controls:** Accepts shared provider/credential/endpoint/thinking overrides per [`../providers.md` §5](../providers.md#5-shared-provider-credential-endpoint--thinking-controls) and `--timeout`, `--max-retries`, `--max-backoff-ms` per [`../transport.md` §6](../transport.md#6-out-of-band-telemetry--cli-transport-controls).
 - **Output & Caseload I/O:** `--format <stylish|markdown|json>` (default: `stylish`; no `compact` TSV format), `--json`, `--caseload <PATH|->`, `--output-caseload <PATH>`, `-v`/`--verbose`, `--log-file <PATH>`.
+- **GitHub Publication Options (`../github.md` §8):**
+  - `--publish-github-issue-comment`: Strictly opt-in CLI flag (no boolean env var) that publishes the advisory brief (or clears a stale sticky comment on short-circuit outcomes) as an idempotent replaceable GitHub Issue comment carrying the `<!-- canon-clerk-advisory -->` marker and optional GitHub Actions job/run provenance footer.
+  - `--github-comment-max-pages <N>`: Positive integer (`>= 1`, default `10`) bounding RFC 8288 `Link: rel="next"` comment pages scanned when searching for an existing sticky comment.
+  - `--github-check-run-id <ID>` (`CANON_CLERK_GITHUB_CHECK_RUN_ID`): Optional positive integer (`>= 1`, e.g., `${{ job.check_run_id }}`) upgrading the GitHub Actions comment provenance footer from the workflow run URL to the direct job log URL.
 
 ### CLI Output Modes
 - **`stylish` (Default):** Renders the **Pipeline Funnel Provenance Receipt** followed by the structured human-readable Advisory Opinion brief (Summary, Direct Risks, Latent Omissions, Grouped Domain Guidance, and compact Provenance).
@@ -167,4 +177,4 @@ canon-clerk advise --intent "Add custom policy chain" --provider typesafe --advi
 ### CLI Exit Codes
 - **0:** Successful advisory synthesis (non-blocking prospective advisory), empty-applicable short-circuit (empty `.advisory`), zero-candidate short-circuit, or upstream `screen` `out_of_scope` / `non_actionable` short-circuit (`.advisory` omitted).
 - **1:** Candidate canon static validation failure (`validation.has_errors` is `true`, evaluated before checking credentials), upstream `screen` `adversarial` firewall halt (`.advisory` omitted), or local workspace I/O runtime error.
-- **2:** Usage error, missing/blank intent, invalid or out-of-closure flags, unprovisioned or `Discriminator` `--advise-model`, missing API credentials, GitHub Issue ingestion error, or model provider error (including malformed structured output or unknown `canon_path`).
+- **2:** Usage error, missing/blank intent, invalid or out-of-closure flags, unprovisioned or `Discriminator` `--advise-model`, missing API credentials, GitHub Issue ingestion or comment publication error (including missing publication credentials/issue context), or model provider error (including malformed structured output or unknown `canon_path`).
