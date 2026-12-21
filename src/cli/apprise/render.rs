@@ -376,75 +376,85 @@ pub(super) fn handle_validation_failure(
 }
 
 #[cfg(test)]
-mod sort_tests {
+mod tests {
     use super::*;
-    use crate::caseload::CanonApprisalAssessment;
+    use crate::caseload::{CanonApprisalAssessment, SalienceScores, SalienceThresholds};
     use std::collections::BTreeMap;
 
-    fn assert_in_order(haystack: &str, needles: &[&str]) {
-        let mut cursor = 0usize;
-        for needle in needles {
-            let rel = haystack[cursor..]
-                .find(needle)
-                .unwrap_or_else(|| panic!("Expected '{needle}' after {cursor} in:\n{haystack}"));
-            cursor += rel + needle.len();
+    mod sort_order {
+        use super::*;
+
+        fn assert_in_order(haystack: &str, needles: &[&str]) {
+            let mut cursor = 0usize;
+            for needle in needles {
+                let rel = haystack[cursor..].find(needle).unwrap_or_else(|| {
+                    panic!("Expected '{needle}' after {cursor} in:\n{haystack}")
+                });
+                cursor += rel + needle.len();
+            }
+        }
+
+        #[test]
+        fn test_apprise_render_sort_orders_stylish_and_compact() {
+            let assessments = BTreeMap::from([
+                (
+                    "a-low.canon.md".to_string(),
+                    CanonApprisalAssessment::new("low", 0.60, ApprisalStatus::Applicable),
+                ),
+                (
+                    "b-high.canon.md".to_string(),
+                    CanonApprisalAssessment::new("high", 0.92, ApprisalStatus::Applicable),
+                ),
+            ]);
+            let caseload = Caseload::default().with_apprisal(
+                CaseloadApprisal {
+                    assessments,
+                    ..CaseloadApprisal::default()
+                }
+                .with_threshold(0.50),
+            );
+            let wm = pre_populated_watermarks(AppriseThresholds {
+                screen: 0.50,
+                apprise: 0.50,
+            });
+
+            let mut desc = Vec::new();
+            let desc_args = AppriseArgs {
+                sort: SortOrder::ScoreDesc,
+                ..Default::default()
+            };
+            render_apprise_output(&desc_args, &caseload, &wm, &mut desc).expect("render stylish");
+            assert_in_order(
+                std::str::from_utf8(&desc).expect("utf8"),
+                &["b-high.canon.md", "a-low.canon.md"],
+            );
+
+            let mut asc = Vec::new();
+            let asc_args = AppriseArgs {
+                format: AppriseFormat::Compact,
+                sort: SortOrder::ScoreAsc,
+                ..Default::default()
+            };
+            render_apprise_output(&asc_args, &caseload, &wm, &mut asc).expect("render compact");
+            let lines: Vec<&str> = std::str::from_utf8(&asc).expect("utf8").lines().collect();
+            assert!(lines[0].starts_with("a-low.canon.md\t"));
+            assert!(lines[1].starts_with("b-high.canon.md\t"));
         }
     }
 
-    #[test]
-    fn test_apprise_render_sort_orders_stylish_and_compact() {
-        let assessments = BTreeMap::from([
-            (
-                "a-low.canon.md".to_string(),
-                CanonApprisalAssessment::new("low", 0.60, ApprisalStatus::Applicable),
-            ),
-            (
-                "b-high.canon.md".to_string(),
-                CanonApprisalAssessment::new("high", 0.92, ApprisalStatus::Applicable),
-            ),
-        ]);
-        let caseload = Caseload::default().with_apprisal(
-            CaseloadApprisal {
-                assessments,
-                ..CaseloadApprisal::default()
-            }
-            .with_threshold(0.50),
-        );
-        let wm = pre_populated_watermarks(AppriseThresholds {
-            screen: 0.50,
-            apprise: 0.50,
-        });
+    mod baseline_collapsing {
+        use super::*;
 
-        let mut desc = Vec::new();
-        let desc_args = AppriseArgs {
-            sort: SortOrder::ScoreDesc,
-            ..Default::default()
-        };
-        render_apprise_output(&desc_args, &caseload, &wm, &mut desc).expect("render stylish");
-        assert_in_order(
-            std::str::from_utf8(&desc).expect("utf8"),
-            &["b-high.canon.md", "a-low.canon.md"],
-        );
-
-        let mut asc = Vec::new();
-        let asc_args = AppriseArgs {
-            format: AppriseFormat::Compact,
-            sort: SortOrder::ScoreAsc,
-            ..Default::default()
-        };
-        render_apprise_output(&asc_args, &caseload, &wm, &mut asc).expect("render compact");
-        let lines: Vec<&str> = std::str::from_utf8(&asc).expect("utf8").lines().collect();
-        assert!(lines[0].starts_with("a-low.canon.md\t"));
-        assert!(lines[1].starts_with("b-high.canon.md\t"));
-    }
-
-    #[test]
-    fn test_apprise_render_collapses_baseline_by_default_and_expands_under_verbose() {
-        use crate::caseload::{SalienceScores, SalienceThresholds};
-        let assessments = BTreeMap::from([
-            (
-                "a-salient.canon.md".to_string(),
-                CanonApprisalAssessment::new("Salient notice", 0.94, ApprisalStatus::Applicable)
+        #[test]
+        fn test_apprise_render_collapses_baseline_by_default_and_expands_under_verbose() {
+            let assessments = BTreeMap::from([
+                (
+                    "a-salient.canon.md".to_string(),
+                    CanonApprisalAssessment::new(
+                        "Salient notice",
+                        0.94,
+                        ApprisalStatus::Applicable,
+                    )
                     .with_salience(
                         SalienceStatus::Salient,
                         SalienceScores {
@@ -453,10 +463,14 @@ mod sort_tests {
                             ambient_baseline: 0.15,
                         },
                     ),
-            ),
-            (
-                "b-baseline.canon.md".to_string(),
-                CanonApprisalAssessment::new("Baseline notice", 0.91, ApprisalStatus::Applicable)
+                ),
+                (
+                    "b-baseline.canon.md".to_string(),
+                    CanonApprisalAssessment::new(
+                        "Baseline notice",
+                        0.91,
+                        ApprisalStatus::Applicable,
+                    )
                     .with_salience(
                         SalienceStatus::Baseline,
                         SalienceScores {
@@ -465,43 +479,44 @@ mod sort_tests {
                             ambient_baseline: 0.94,
                         },
                     ),
-            ),
-        ]);
-        let caseload = Caseload::default().with_apprisal(
-            CaseloadApprisal {
-                assessments,
-                ..CaseloadApprisal::default()
-            }
-            .with_threshold(0.50)
-            .with_salience_thresholds(SalienceThresholds {
-                direct_conflict: 0.50,
-                latent_omission: 0.50,
-                ambient_baseline: 0.50,
-            }),
-        );
-        let wm = pre_populated_watermarks(AppriseThresholds {
-            screen: 0.50,
-            apprise: 0.50,
-        });
+                ),
+            ]);
+            let caseload = Caseload::default().with_apprisal(
+                CaseloadApprisal {
+                    assessments,
+                    ..CaseloadApprisal::default()
+                }
+                .with_threshold(0.50)
+                .with_salience_thresholds(SalienceThresholds {
+                    direct_conflict: 0.50,
+                    latent_omission: 0.50,
+                    ambient_baseline: 0.50,
+                }),
+            );
+            let wm = pre_populated_watermarks(AppriseThresholds {
+                screen: 0.50,
+                apprise: 0.50,
+            });
 
-        let mut normal = Vec::new();
-        render_apprise_output(&AppriseArgs::default(), &caseload, &wm, &mut normal)
-            .expect("render default stylish");
-        let normal_str = std::str::from_utf8(&normal).expect("utf8");
-        assert!(normal_str.contains("a-salient.canon.md [salient]"));
-        assert!(!normal_str.contains("b-baseline.canon.md"));
-        assert!(normal_str.contains("1 baseline canon(s) collapsed; pass `-v` to expand"));
+            let mut normal = Vec::new();
+            render_apprise_output(&AppriseArgs::default(), &caseload, &wm, &mut normal)
+                .expect("render default stylish");
+            let normal_str = std::str::from_utf8(&normal).expect("utf8");
+            assert!(normal_str.contains("a-salient.canon.md [salient]"));
+            assert!(!normal_str.contains("b-baseline.canon.md"));
+            assert!(normal_str.contains("1 baseline canon(s) collapsed; pass `-v` to expand"));
 
-        let mut verbose = Vec::new();
-        let verbose_args = AppriseArgs {
-            verbose: true,
-            ..Default::default()
-        };
-        render_apprise_output(&verbose_args, &caseload, &wm, &mut verbose)
-            .expect("render verbose stylish");
-        let verbose_str = std::str::from_utf8(&verbose).expect("utf8");
-        assert!(verbose_str.contains("a-salient.canon.md [salient]"));
-        assert!(verbose_str.contains("b-baseline.canon.md [baseline]"));
-        assert!(!verbose_str.contains("collapsed"));
+            let mut verbose = Vec::new();
+            let verbose_args = AppriseArgs {
+                verbose: true,
+                ..Default::default()
+            };
+            render_apprise_output(&verbose_args, &caseload, &wm, &mut verbose)
+                .expect("render verbose stylish");
+            let verbose_str = std::str::from_utf8(&verbose).expect("utf8");
+            assert!(verbose_str.contains("a-salient.canon.md [salient]"));
+            assert!(verbose_str.contains("b-baseline.canon.md [baseline]"));
+            assert!(!verbose_str.contains("collapsed"));
+        }
     }
 }
