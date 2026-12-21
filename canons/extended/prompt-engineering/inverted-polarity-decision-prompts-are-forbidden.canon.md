@@ -15,5 +15,3 @@ Exception: A static binary classification or decision-model prompt MAY query the
 Precedent: Google Gemini Prompt Design Strategies (affirmative instruction framing); OpenAI Prompt Engineering Guide; Psychometric Item-Wording Polarity Calibration (Schriesheim & Hill, 1981).
 
 Rationale: Inverted-polarity classification prompts force the model to reason over an open-ended negative reference class, compressing probability mass near the decision boundary and introducing polarity inconsistency alongside affirmative sibling axes.
-
-**Remediation:** Rewrite the prompt question to ask affirmatively about the target classification signal, align its threshold comparison to `>=`, and update the corresponding score and threshold field names to reflect the affirmative construct.
