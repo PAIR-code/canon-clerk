@@ -348,19 +348,28 @@ pub enum PathPolicyEntryError {
 }
 
 impl PathPolicyEntryError {
-    /// Formats a remediation message for a misplaced modifier prefix inside a `trigger-policy-chain`
-    /// action selector (`SPEC.md` §4.2.3).
-    pub(crate) fn format_misplaced_modifier_trigger_hint(
-        action: PolicyAction,
-        pattern: &str,
-        modifier: &str,
-        value: &str,
-    ) -> String {
-        let example_val = if value.is_empty() { "<value>" } else { value };
+    /// Formats a remediation message for [`Self::MisplacedModifierPrefix`] inside a
+    /// `trigger-policy-chain` action selector (`SPEC.md` §4.2.3), returning `None` for other
+    /// error variants.
+    pub(crate) fn format_misplaced_modifier_trigger_hint(&self) -> Option<String> {
+        let Self::MisplacedModifierPrefix {
+            action,
+            pattern,
+            modifier,
+            value,
+        } = self
+        else {
+            return None;
+        };
+        let example_val = if value.is_empty() {
+            "<value>"
+        } else {
+            value.as_str()
+        };
         let action_str = action.as_str();
-        format!(
+        Some(format!(
             "Pattern '{pattern}' in 'trigger-policy-chain' embeds a modifier prefix inside '{action_str}:'. Use '{action_str}: all' with sibling '{modifier}: {example_val}' instead (SPEC.md §4.2.3)."
-        )
+        ))
     }
 }
 

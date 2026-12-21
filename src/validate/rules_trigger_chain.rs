@@ -292,16 +292,10 @@ fn map_entry_error(
                 "Pattern '{pat}' in 'trigger-policy-chain' must not contain directory traversal ('../')."
             ),
         ),
-        PathPolicyEntryError::MisplacedModifierPrefix {
-            action,
-            pattern,
-            modifier,
-            value,
-        } => (
+        err @ PathPolicyEntryError::MisplacedModifierPrefix { .. } => (
             "valid-trigger-policy-chain",
-            PathPolicyEntryError::format_misplaced_modifier_trigger_hint(
-                action, &pattern, modifier, &value,
-            ),
+            err.format_misplaced_modifier_trigger_hint()
+                .unwrap_or_default(),
         ),
         PathPolicyEntryError::InvalidGlob { pattern, message } => (
             "glob-syntax",
