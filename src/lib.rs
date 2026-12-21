@@ -92,11 +92,12 @@ pub use caseload::{
     DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode, ExhibitAssessment, ExhibitChunkAssessment,
     ExhibitVettingScores, FileArtifact, FileChangeStatus, HeuristicNode, InquiryKind, IntakeScope,
     LOCAL_PROVIDER, LinkedIssueContext, PatchOmissionReason, ProbeStatus, ProbeTargetResult,
-    ResolvedNodeConfig, ScreeningOutcome, ScreeningScores, SurveyFile, SurveyOmissionReason,
-    TYPESAFE_PROVIDER, ThinkingLevel, ValidationOutcome, ValidationResult, ValidationSubjectKind,
-    VerdictStatus, VettingStatus, WorkspaceState, canonicalize_contested_spans,
-    normalize_admissibility_score, normalize_colorability_score, normalize_compliance_score,
-    normalize_screening_score, normalize_unit_score, normalize_vetting_score, sort_annotations,
+    ResolvedNodeConfig, SalienceStatus, ScreeningOutcome, ScreeningScores, SurveyFile,
+    SurveyOmissionReason, TYPESAFE_PROVIDER, ThinkingLevel, ValidationOutcome, ValidationResult,
+    ValidationSubjectKind, VerdictStatus, VettingStatus, WorkspaceState,
+    canonicalize_contested_spans, normalize_admissibility_score, normalize_colorability_score,
+    normalize_compliance_score, normalize_screening_score, normalize_unit_score,
+    normalize_vetting_score, sort_annotations,
 };
 pub use classify::{
     ClassifyError, ClassifyOptions, DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS,

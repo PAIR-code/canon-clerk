@@ -266,15 +266,11 @@ mod tests {
             let mut apprisal_map = BTreeMap::new();
             apprisal_map.insert(
                 ".canons/cli/rule.md".to_string(),
-                CanonApprisalAssessment {
-                    apprisal_summary: "Governs CLI flags.".to_string(),
-                    apprisal_score: 0.9,
-                    apprisal_status: ApprisalStatus::Applicable,
-                },
+                CanonApprisalAssessment::new("Governs CLI flags.", 0.9, ApprisalStatus::Applicable),
             );
             let apprise_caseload = Caseload::new().with_apprisal(CaseloadApprisal {
                 assessments: apprisal_map,
-                threshold: None,
+                ..CaseloadApprisal::default()
             });
             let extracted_apprise = extract_stage_assessments(
                 BenchmarkStage::Apprise,

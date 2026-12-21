@@ -189,6 +189,10 @@ pub struct AppriseArgs {
 
     #[command(flatten)]
     pub io: CaseloadIoArgs,
+
+    /// Propagated top-level `-v` / `--verbose` flag (`CANON_CLERK_VERBOSE`).
+    #[arg(skip)]
+    pub verbose: bool,
 }
 
 impl Eq for AppriseArgs {}
@@ -935,7 +939,7 @@ mod tests {
             let discovery = caseload.discovery.as_ref().expect("discovery populated");
             assert_eq!(discovery.mode, DiscoveryMode::AllCanons);
             assert_eq!(discovery.candidate_canons.len(), 2);
-            assert_eq!(provider.call_count(), 2);
+            assert_eq!(provider.call_count(), 3);
 
             let stylish_text = String::from_utf8(stylish_out).expect("utf8");
             assert!(
@@ -1062,13 +1066,7 @@ mod tests {
             assert_eq!(provider.call_count(), 0);
             assert!(caseload.validation.is_none(), "validate must be skipped");
             assert!(caseload.config.is_none(), "configure must be skipped");
-            assert_eq!(
-                caseload.apprisal,
-                Some(CaseloadApprisal {
-                    assessments: BTreeMap::new(),
-                    threshold: None,
-                })
-            );
+            assert_eq!(caseload.apprisal, Some(CaseloadApprisal::default()));
 
             let rendered = String::from_utf8(stdout).expect("utf8");
             assert!(rendered.contains("Pipeline Provenance:"));
@@ -1172,15 +1170,15 @@ mod tests {
             assert!(stylish_text.contains("✓ discover"));
             assert!(stylish_text.contains("✓ validate"));
             assert!(stylish_text.contains("✓ configure"));
-            assert!(
-                stylish_text
-                    .contains("✓ apprise   : 1 canon(s) applicable (1 dismissed, threshold 0.60)")
-            );
-            assert!(stylish_text.contains("Statutory Apprisal (1 applicable, 1 dismissed):"));
-            assert!(
-                stylish_text
-                    .contains(".canons/auth/auth-caches-must-define-ttl-window.md [score: 0.93]")
-            );
+            assert!(stylish_text.contains(
+                "✓ apprise   : 1 canon(s) applicable (1 salient, 0 baseline, 1 dismissed, threshold 0.60)"
+            ));
+            assert!(stylish_text.contains(
+                "Statutory Apprisal (1 applicable: 1 salient, 0 baseline; 1 dismissed):"
+            ));
+            assert!(stylish_text.contains(
+                ".canons/auth/auth-caches-must-define-ttl-window.md [salient] [score: 0.93]"
+            ));
             assert!(!stylish_text.contains("cli-flags-must-use-positive-polarity.md [score:"));
 
             // 2. Compact format (`<canon>\t<status>\t<score>\t<summary>`)
@@ -1246,11 +1244,7 @@ mod tests {
             let mut assessments = BTreeMap::new();
             assessments.insert(
                 ".canons/auth/auth-caches-must-define-ttl-window.md".to_string(),
-                CanonApprisalAssessment {
-                    apprisal_summary: "Cached upstream.".to_string(),
-                    apprisal_score: 0.88,
-                    apprisal_status: ApprisalStatus::Applicable,
-                },
+                CanonApprisalAssessment::new("Cached upstream.", 0.88, ApprisalStatus::Applicable),
             );
             let completed_upstream = Caseload::new()
                 .with_intake(CaseloadIntake {
@@ -1267,7 +1261,7 @@ mod tests {
                 .with_config(CaseloadConfig::default())
                 .with_apprisal(CaseloadApprisal {
                     assessments,
-                    threshold: None,
+                    ..CaseloadApprisal::default()
                 });
             let raw_completed =
                 serde_json::to_vec(&completed_upstream).expect("serialize upstream");
@@ -1457,8 +1451,10 @@ mod tests {
                     "start:apprise",
                     "call:apprise:320",
                     "progress:apprise:1/1",
-                    "finish:apprise:320",
-                    "pipeline:640",
+                    "call:apprise:320",
+                    "progress:apprise:1/1",
+                    "finish:apprise:640",
+                    "pipeline:960",
                 ]
             );
         }
@@ -1567,8 +1563,10 @@ mod tests {
                     "start:apprise",
                     "call:apprise:320",
                     "progress:apprise:1/1",
-                    "finish:apprise:320",
-                    "pipeline:320",
+                    "call:apprise:320",
+                    "progress:apprise:1/1",
+                    "finish:apprise:640",
+                    "pipeline:640",
                 ]
             );
         }
@@ -1725,11 +1723,11 @@ mod tests {
             .expect("default gemini-decision-1 apprise on 60 canons");
             assert_eq!(
                 *probe.dec_batch_sizes.lock().expect("lock"),
-                vec![5, 60],
-                "default google:gemini-decision-1 must run 5-noul screen then pack 60 canons into a single 256-noul apprise pass"
+                vec![5, 60, 180],
+                "default google:gemini-decision-1 must run 5-noul screen, 60-noul Pass-1 apprise, and 180-noul Pass-2 salience in single 256-noul passes"
             );
 
-            // 3. Explicit typesafe:jev-latest preserves its 48-noul batch profile (48 + 12)
+            // 3. Explicit typesafe:jev-latest preserves its 48-noul batch profile (Pass 1: 48+12; Pass 2: 3*16=48 x3 + 3*12=36)
             probe.dec_batch_sizes.lock().expect("lock").clear();
             let mut jev_env = unpinned_google_env;
             jev_env.insert(ENV_TYPESAFE_API_KEY.to_string(), "test-jev-key".to_string());
@@ -1754,8 +1752,8 @@ mod tests {
             probe.dec_batch_sizes.lock().expect("lock").sort_unstable();
             assert_eq!(
                 *probe.dec_batch_sizes.lock().expect("lock"),
-                vec![5, 12, 48],
-                "discriminative Jev must preserve its 48-noul batch ceiling across 60 canons (after 5-noul screen)"
+                vec![5, 12, 36, 48, 48, 48, 48],
+                "discriminative Jev must preserve its 48-noul batch ceiling across Pass 1 and Pass 2 (after 5-noul screen)"
             );
         }
     }

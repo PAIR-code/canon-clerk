@@ -133,6 +133,37 @@ impl CaseloadAdvisory {
         }
     }
 
+    /// Constructs an empty `.advisory` record for all-baseline Pass-2 short-circuits
+    /// (`0` salient canons, `>= 1` applicable canons suppressed as ambient baseline).
+    pub fn all_baseline(
+        inquiry_kind: Option<InquiryKind>,
+        mut survey_files: Vec<String>,
+        mut baseline_canons: Vec<String>,
+    ) -> Self {
+        survey_files.sort();
+        survey_files.dedup();
+        baseline_canons.sort();
+        baseline_canons.dedup();
+        let count = baseline_canons.len();
+        Self {
+            summary: format!(
+                "All {count} applicable canon(s) classified as routine ambient baseline; no salient pre-flight risks or omissions detected."
+            ),
+            inquiry_kind,
+            risks: Vec::new(),
+            omissions: Vec::new(),
+            guidance: Vec::new(),
+            suppressed_baseline_canons: baseline_canons.clone(),
+            provenance: AdvisoryProvenance {
+                applicable_canons: baseline_canons,
+                cited_canons: Vec::new(),
+                survey_files,
+                grounded_references: Vec::new(),
+                omitted_references: Vec::new(),
+            },
+        }
+    }
+
     /// Returns `true` when zero applicable canons entered advisory synthesis, and `false` otherwise.
     pub fn is_empty_applicable(&self) -> bool {
         self.provenance.applicable_canons.is_empty()

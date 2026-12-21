@@ -16,6 +16,7 @@
 
 mod guards;
 mod render;
+mod short_circuit;
 mod stages;
 
 use crate::caseload::{Caseload, ScreeningOutcome};
@@ -882,11 +883,7 @@ mod tests {
             let mut assessments = BTreeMap::new();
             assessments.insert(
                 ".canons/a.md".to_string(),
-                CanonApprisalAssessment {
-                    apprisal_summary: "Applicable".to_string(),
-                    apprisal_score: 0.9,
-                    apprisal_status: ApprisalStatus::Applicable,
-                },
+                CanonApprisalAssessment::new("Applicable", 0.9, ApprisalStatus::Applicable),
             );
             let mut survey_files = BTreeMap::new();
             survey_files.insert(
@@ -936,6 +933,7 @@ mod tests {
                 .with_apprisal(CaseloadApprisal {
                     threshold: Some(0.5),
                     assessments,
+                    ..CaseloadApprisal::default()
                 })
                 .with_advisory(CaseloadAdvisory::empty(
                     Some(InquiryKind::ChangeProposal),

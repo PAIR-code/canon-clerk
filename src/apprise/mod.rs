@@ -15,6 +15,12 @@
 //! Core domain execution engine for the `apprise` Caseload DAG stage (`docs/architecture/nodes/apprise.md`).
 
 mod decision;
+mod salience;
+
+pub use salience::{
+    DEFAULT_AMBIENT_BASELINE_THRESHOLD, DEFAULT_DIRECT_CONFLICT_THRESHOLD,
+    DEFAULT_LATENT_OMISSION_THRESHOLD, SalienceThresholds,
+};
 
 use crate::caseload::{
     Caseload, CaseloadApprisal, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
@@ -396,10 +402,7 @@ mod tests {
         assert!(provider.recorded_requests().is_empty());
         assert_eq!(
             enriched.apprisal,
-            Some(CaseloadApprisal {
-                assessments: BTreeMap::new(),
-                threshold: Some(DEFAULT_APPRISE_THRESHOLD),
-            })
+            Some(CaseloadApprisal::default().with_threshold(DEFAULT_APPRISE_THRESHOLD))
         );
     }
 

@@ -528,18 +528,26 @@ mod tests {
 
         fn evaluate_decisions(
             &self,
-            _request: &crate::provider::DecisionRequest,
+            request: &crate::provider::DecisionRequest,
         ) -> Result<crate::provider::DecisionResponse, ProviderError> {
-            let call_idx = self.calls.fetch_add(1, Ordering::SeqCst);
-            let flip_score = if call_idx.is_multiple_of(2) {
-                0.85
+            let scores = if request.questions.keys().any(|k| k.contains("::")) {
+                request
+                    .questions
+                    .keys()
+                    .map(|k| (k.clone(), 0.75))
+                    .collect()
             } else {
-                0.15
+                let call_idx = self.calls.fetch_add(1, Ordering::SeqCst);
+                let flip_score = if call_idx.is_multiple_of(2) {
+                    0.85
+                } else {
+                    0.15
+                };
+                BTreeMap::from([
+                    (".canons/cli/flaky.md".to_string(), flip_score),
+                    (".canons/cli/stable.md".to_string(), 0.95),
+                ])
             };
-            let scores = BTreeMap::from([
-                (".canons/cli/flaky.md".to_string(), flip_score),
-                (".canons/cli/stable.md".to_string(), 0.95),
-            ]);
             Ok(crate::provider::DecisionResponse {
                 scores,
                 resolved_model: "gemini-decision-1".to_string(),

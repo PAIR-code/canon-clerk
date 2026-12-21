@@ -14,6 +14,7 @@
 
 //! Discriminative `Noul` batch screening for `apprise` (`google:gemini-decision-*`, `typesafe:jev-*`).
 
+use super::salience::{Pass2SalienceContext, SalienceThresholds, execute_pass2_salience};
 use super::{AppriseError, AppriseOptions, DEFAULT_APPRISE_MAX_CONCURRENT_CALLS};
 use crate::canon::Canon;
 use crate::caseload::{
@@ -37,7 +38,10 @@ jurisdiction over the planned design intent and target scope in `state`?\n\
 layer, workflow, or documentation requirement governed by this canon (even if the design already complies).\n\
 - Answer NO ONLY when the canon's specific domain construct is absent from and orthogonal to the planned work.";
 
-fn build_apprise_intent_prefix(intake: &CaseloadIntake, discovery: &CaseloadDiscovery) -> String {
+pub(super) fn build_apprise_intent_prefix(
+    intake: &CaseloadIntake,
+    discovery: &CaseloadDiscovery,
+) -> String {
     let mut out = String::new();
     let intent = intake.intent.as_deref().unwrap_or_default().trim();
 
@@ -73,7 +77,12 @@ fn append_scope_section(out: &mut String, intake: &CaseloadIntake, discovery: &C
     out.push('\n');
 }
 
-fn append_canon_section(out: &mut String, canon_ref: &str, canon: &Canon, matched: &[String]) {
+pub(super) fn append_canon_section(
+    out: &mut String,
+    canon_ref: &str,
+    canon: &Canon,
+    matched: &[String],
+) {
     let _ = writeln!(out, "### Canon: `{canon_ref}`");
     let _ = writeln!(out, "- ID: `{}`", canon.id);
     let _ = writeln!(out, "- Title: {}", canon.title);
@@ -191,7 +200,7 @@ pub(super) fn execute_apprise_decisions(
     let concurrency_limit = options.max_concurrent_calls.unwrap_or_else(|| {
         default_concurrency_for_model(&apprise_model, DEFAULT_APPRISE_MAX_CONCURRENT_CALLS)
     });
-    let assessments = run_apprise_decision_batches(
+    let mut assessments = run_apprise_decision_batches(
         &prepared,
         concurrency_limit,
         threshold,
@@ -200,13 +209,31 @@ pub(super) fn execute_apprise_decisions(
         provider,
     )?;
 
-    Ok(caseload.with_apprisal(
-        CaseloadApprisal {
-            assessments,
-            threshold: None,
-        }
-        .with_threshold(threshold),
-    ))
+    let salience_thresholds = SalienceThresholds::default();
+    let pass2_ctx = Pass2SalienceContext {
+        intake,
+        discovery,
+        survey: caseload.survey.as_ref(),
+        workspace,
+        concurrency_limit,
+        thresholds: salience_thresholds,
+    };
+    let ran_pass2 = execute_pass2_salience(options, &pass2_ctx, &mut assessments, provider)?;
+
+    let mut apprisal = CaseloadApprisal {
+        assessments,
+        ..CaseloadApprisal::default()
+    }
+    .with_threshold(threshold);
+    if ran_pass2 {
+        apprisal = apprisal.with_salience_thresholds(
+            salience_thresholds.direct_conflict,
+            salience_thresholds.latent_omission,
+            salience_thresholds.ambient_baseline,
+        );
+    }
+
+    Ok(caseload.with_apprisal(apprisal))
 }
 
 type BatchResult = Result<BTreeMap<String, CanonApprisalAssessment>, AppriseError>;
@@ -292,11 +319,7 @@ fn fold_apprise_decisions(
         };
         assessments.insert(
             canon_ref.clone(),
-            CanonApprisalAssessment {
-                apprisal_summary,
-                apprisal_score,
-                apprisal_status,
-            },
+            CanonApprisalAssessment::new(apprisal_summary, apprisal_score, apprisal_status),
         );
     }
     Ok(assessments)

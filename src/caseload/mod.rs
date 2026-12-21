@@ -35,7 +35,7 @@ pub use advisory::{
     AdvisoryRisk, CaseloadAdvisory,
 };
 pub use apprisal::{
-    ApprisalStatus, CanonApprisalAssessment, CaseloadApprisal, normalize_unit_score,
+    ApprisalStatus, CanonApprisalAssessment, CaseloadApprisal, SalienceStatus, normalize_unit_score,
 };
 pub use classification::{
     CaseloadClassification, DEFAULT_CLASSIFY_THRESHOLD, normalize_classification_score,
