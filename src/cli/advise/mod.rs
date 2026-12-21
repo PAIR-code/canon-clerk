@@ -930,11 +930,13 @@ mod tests {
                         question: 0.05,
                     },
                 })
-                .with_apprisal(CaseloadApprisal {
-                    threshold: Some(0.5),
-                    assessments,
-                    ..CaseloadApprisal::default()
-                })
+                .with_apprisal(
+                    CaseloadApprisal {
+                        assessments,
+                        ..CaseloadApprisal::default()
+                    }
+                    .with_threshold(0.5),
+                )
                 .with_advisory(CaseloadAdvisory::empty(
                     Some(InquiryKind::ChangeProposal),
                     vec!["README.md".to_string()],

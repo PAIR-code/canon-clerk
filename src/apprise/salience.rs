@@ -113,11 +113,7 @@ fn truncate_on_char_boundary(text: &str, max_bytes: usize) -> (&str, bool) {
     if text.len() <= max_bytes {
         return (text, false);
     }
-    let mut end = max_bytes;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    (&text[..end], true)
+    (&text[..text.floor_char_boundary(max_bytes)], true)
 }
 
 /// Builds the Pass-2 shared `state` context from `.intake.intent`, scope, and `.survey.files`,
@@ -347,23 +343,44 @@ pub(super) fn execute_pass2_salience(
     Ok(true)
 }
 
+#[derive(Clone, Copy)]
+enum SalienceDimension {
+    DirectConflict,
+    LatentOmission,
+    AmbientBaseline,
+}
+
+impl SalienceDimension {
+    const fn suffix(self) -> &'static str {
+        match self {
+            Self::DirectConflict => DIRECT_CONFLICT_SUFFIX,
+            Self::LatentOmission => LATENT_OMISSION_SUFFIX,
+            Self::AmbientBaseline => AMBIENT_BASELINE_SUFFIX,
+        }
+    }
+}
+
+struct DimensionScoreLookup<'a> {
+    canon_ref: &'a str,
+    dimension: SalienceDimension,
+    model_specifier: &'a str,
+}
+
 fn read_dimension_score(
     response: &DecisionResponse,
-    canon_ref: &str,
-    suffix: &str,
-    model_specifier: &str,
+    lookup: &DimensionScoreLookup<'_>,
 ) -> Result<f64, ProviderError> {
-    let key = format!("{canon_ref}{suffix}");
+    let key = format!("{}{}", lookup.canon_ref, lookup.dimension.suffix());
     let raw = response
         .scores
         .get(&key)
         .copied()
         .ok_or_else(|| ProviderError::SchemaDecode {
-            model_specifier: model_specifier.to_string(),
+            model_specifier: lookup.model_specifier.to_string(),
             message: format!("missing Pass-2 salience decision score for `{key}`"),
         })?;
     normalize_unit_score(raw).map_err(|detail| ProviderError::SchemaDecode {
-        model_specifier: model_specifier.to_string(),
+        model_specifier: lookup.model_specifier.to_string(),
         message: format!("invalid Pass-2 salience score for `{key}`: {detail}"),
     })
 }
@@ -376,15 +393,29 @@ fn fold_salience_batch(
 ) -> Result<BTreeMap<String, SalienceCanonOutcome>, ProviderError> {
     let mut out = BTreeMap::new();
     for (canon_ref, has_references) in batch_meta {
-        let direct_conflict =
-            read_dimension_score(response, canon_ref, DIRECT_CONFLICT_SUFFIX, model_specifier)?;
-        let latent_omission =
-            read_dimension_score(response, canon_ref, LATENT_OMISSION_SUFFIX, model_specifier)?;
+        let direct_conflict = read_dimension_score(
+            response,
+            &DimensionScoreLookup {
+                canon_ref,
+                dimension: SalienceDimension::DirectConflict,
+                model_specifier,
+            },
+        )?;
+        let latent_omission = read_dimension_score(
+            response,
+            &DimensionScoreLookup {
+                canon_ref,
+                dimension: SalienceDimension::LatentOmission,
+                model_specifier,
+            },
+        )?;
         let ambient_baseline = read_dimension_score(
             response,
-            canon_ref,
-            AMBIENT_BASELINE_SUFFIX,
-            model_specifier,
+            &DimensionScoreLookup {
+                canon_ref,
+                dimension: SalienceDimension::AmbientBaseline,
+                model_specifier,
+            },
         )?;
         let scores = SalienceScores {
             direct_conflict,

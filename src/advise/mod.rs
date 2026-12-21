@@ -338,11 +338,13 @@ mod tests {
                     question: 0.06,
                 },
             })
-            .with_apprisal(CaseloadApprisal {
-                threshold: Some(0.5),
-                assessments,
-                ..CaseloadApprisal::default()
-            })
+            .with_apprisal(
+                CaseloadApprisal {
+                    assessments,
+                    ..CaseloadApprisal::default()
+                }
+                .with_threshold(0.5),
+            )
     }
 
     mod short_circuits_and_grounding {

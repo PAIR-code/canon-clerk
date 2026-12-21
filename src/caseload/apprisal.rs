@@ -260,14 +260,14 @@ pub struct CaseloadApprisal {
     /// Deterministic per-canon apprisal assessments keyed by candidate canon identifier.
     #[serde(default)]
     pub assessments: BTreeMap<String, CanonApprisalAssessment>,
-    /// Optional effective Pass-1 decision threshold in `[0.0, 1.0]` applied during `apprise`.
+    /// Optional effective Pass-1 jurisdiction decision threshold in `[0.0, 1.0]` applied during `apprise`.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         serialize_with = "serialize_optional_unit_score",
         deserialize_with = "deserialize_optional_unit_score"
     )]
-    pub threshold: Option<f64>,
+    pub apprisal_threshold: Option<f64>,
     /// Optional Pass-2 `direct_conflict` salience threshold in `[0.0, 1.0]`.
     #[serde(
         default,
@@ -297,7 +297,8 @@ pub struct CaseloadApprisal {
 impl PartialEq for CaseloadApprisal {
     fn eq(&self, other: &Self) -> bool {
         self.assessments == other.assessments
-            && self.threshold.map(canonical_score_bits) == other.threshold.map(canonical_score_bits)
+            && self.apprisal_threshold.map(canonical_score_bits)
+                == other.apprisal_threshold.map(canonical_score_bits)
             && self.direct_conflict_threshold.map(canonical_score_bits)
                 == other.direct_conflict_threshold.map(canonical_score_bits)
             && self.latent_omission_threshold.map(canonical_score_bits)
@@ -310,11 +311,11 @@ impl PartialEq for CaseloadApprisal {
 impl Eq for CaseloadApprisal {}
 
 impl CaseloadApprisal {
-    /// Attaches the effective Pass-1 decision threshold applied during `apprise`.
+    /// Attaches the effective Pass-1 jurisdiction decision threshold applied during `apprise`.
     ///
     /// `threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
     pub fn with_threshold(mut self, threshold: f64) -> Self {
-        self.threshold = Some(if threshold == 0.0 { 0.0 } else { threshold });
+        self.apprisal_threshold = Some(if threshold == 0.0 { 0.0 } else { threshold });
         self
     }
 

@@ -79,7 +79,7 @@ flowchart LR
     - `direct_conflict_score`: continuous `[0.0, 1.0]` probability that the intent as stated directly contradicts or violates the canon.
     - `latent_omission_score`: continuous `[0.0, 1.0]` probability that carrying out the planned work strictly as written would overlook a required companion artifact, safeguard, or contract mandated by the canon.
     - `ambient_baseline_score`: continuous `[0.0, 1.0]` probability that the canon is a universal, non-specific hygiene rule applying generically to the vast majority of similar issues.
-- **Effective Thresholds (`threshold`, `direct_conflict_threshold`, `latent_omission_threshold`, `ambient_baseline_threshold`):** Optional normalized `[0.0, 1.0]` decision thresholds applied during Pass-1 jurisdiction (`--apprise-threshold`) and Pass-2 tripartite salience folding, persisted so offline consumers and counterfactual calibration sweeps can reproduce every gate (omitted on legacy caseloads or when Pass 2 did not run).
+- **Effective Thresholds (`apprisal_threshold`, `direct_conflict_threshold`, `latent_omission_threshold`, `ambient_baseline_threshold`):** Optional normalized `[0.0, 1.0]` decision thresholds applied during Pass-1 jurisdiction (`--apprise-threshold`) and Pass-2 tripartite salience folding, persisted so offline consumers and counterfactual calibration sweeps can reproduce every gate (omitted on legacy caseloads or when Pass 2 did not run).
 
 ### Data Plane & Domain Short-Circuit Invariants
 1. **Deterministic Status Derivation:** The `apprise` model emits only `apprisal_summary` and `apprisal_score`; the domain engine deterministically evaluates the score against `--apprise-threshold` to assign `apprisal_status` (`"applicable"` vs. `"dismissed"`).
