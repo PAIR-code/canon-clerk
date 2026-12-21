@@ -66,6 +66,28 @@ impl SalienceStatus {
     }
 }
 
+/// Named Pass-2 tripartite salience scores in `[0.0, 1.0]` for an applicable canon.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SalienceScores {
+    /// Probability in `[0.0, 1.0]` that the intent as stated directly contradicts this canon.
+    pub direct_conflict: f64,
+    /// Probability in `[0.0, 1.0]` that carrying out the intent as written omits a required artifact or safeguard.
+    pub latent_omission: f64,
+    /// Probability in `[0.0, 1.0]` that this canon is a universal ambient-hygiene baseline rule.
+    pub ambient_baseline: f64,
+}
+
+/// Named Pass-2 tripartite salience thresholds in `[0.0, 1.0]` applied during `apprise`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SalienceThresholds {
+    /// Minimum `direct_conflict` score in `[0.0, 1.0]` that classifies an applicable canon as `"salient"`.
+    pub direct_conflict: f64,
+    /// Minimum `latent_omission` score in `[0.0, 1.0]` that classifies an applicable canon as `"salient"`.
+    pub latent_omission: f64,
+    /// Upper bound on `ambient_baseline` score in `[0.0, 1.0]` below which an applicable canon classifies as `"salient"`.
+    pub ambient_baseline: f64,
+}
+
 /// Validates that a heuristic score is finite and within `[0.0, 1.0]`, normalizing `-0.0` to `0.0`.
 pub fn normalize_unit_score(score: f64) -> Result<f64, String> {
     if !score.is_finite() {
@@ -187,28 +209,28 @@ impl CanonApprisalAssessment {
     }
 
     /// Attaches Pass-2 tripartite salience classification and scores.
+    ///
+    /// Every field on `scores` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
     pub fn with_salience(
         mut self,
         salience_status: SalienceStatus,
-        direct_conflict_score: f64,
-        latent_omission_score: f64,
-        ambient_baseline_score: f64,
+        scores: SalienceScores,
     ) -> Self {
         self.salience_status = Some(salience_status);
-        self.direct_conflict_score = Some(if direct_conflict_score == 0.0 {
+        self.direct_conflict_score = Some(if scores.direct_conflict == 0.0 {
             0.0
         } else {
-            direct_conflict_score
+            scores.direct_conflict
         });
-        self.latent_omission_score = Some(if latent_omission_score == 0.0 {
+        self.latent_omission_score = Some(if scores.latent_omission == 0.0 {
             0.0
         } else {
-            latent_omission_score
+            scores.latent_omission
         });
-        self.ambient_baseline_score = Some(if ambient_baseline_score == 0.0 {
+        self.ambient_baseline_score = Some(if scores.ambient_baseline == 0.0 {
             0.0
         } else {
-            ambient_baseline_score
+            scores.ambient_baseline
         });
         self
     }
@@ -297,31 +319,28 @@ impl CaseloadApprisal {
     }
 
     /// Attaches the effective Pass-2 tripartite salience thresholds applied during `apprise`.
-    pub fn with_salience_thresholds(
-        mut self,
-        direct_conflict: f64,
-        latent_omission: f64,
-        ambient_baseline: f64,
-    ) -> Self {
-        self.direct_conflict_threshold = Some(if direct_conflict == 0.0 {
+    ///
+    /// Every field on `thresholds` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_salience_thresholds(mut self, thresholds: SalienceThresholds) -> Self {
+        self.direct_conflict_threshold = Some(if thresholds.direct_conflict == 0.0 {
             0.0
         } else {
-            direct_conflict
+            thresholds.direct_conflict
         });
-        self.latent_omission_threshold = Some(if latent_omission == 0.0 {
+        self.latent_omission_threshold = Some(if thresholds.latent_omission == 0.0 {
             0.0
         } else {
-            latent_omission
+            thresholds.latent_omission
         });
-        self.ambient_baseline_threshold = Some(if ambient_baseline == 0.0 {
+        self.ambient_baseline_threshold = Some(if thresholds.ambient_baseline == 0.0 {
             0.0
         } else {
-            ambient_baseline
+            thresholds.ambient_baseline
         });
         self
     }
 
-    /// Returns `true` when Pass-2 salience triage metadata is present on this apprisal.
+    /// Returns `true` when Pass-2 salience triage metadata is present on this apprisal, and `false` otherwise.
     pub fn has_salience_triage(&self) -> bool {
         self.direct_conflict_threshold.is_some()
             || self.latent_omission_threshold.is_some()
@@ -462,12 +481,26 @@ mod tests {
             assessments.insert(
                 ".canons/salient.md".to_string(),
                 CanonApprisalAssessment::new("Salient canon.", 0.94, ApprisalStatus::Applicable)
-                    .with_salience(SalienceStatus::Salient, 0.85, 0.70, 0.15),
+                    .with_salience(
+                        SalienceStatus::Salient,
+                        SalienceScores {
+                            direct_conflict: 0.85,
+                            latent_omission: 0.70,
+                            ambient_baseline: 0.15,
+                        },
+                    ),
             );
             assessments.insert(
                 ".canons/baseline.md".to_string(),
                 CanonApprisalAssessment::new("Baseline canon.", 0.88, ApprisalStatus::Applicable)
-                    .with_salience(SalienceStatus::Baseline, 0.05, 0.08, 0.96),
+                    .with_salience(
+                        SalienceStatus::Baseline,
+                        SalienceScores {
+                            direct_conflict: 0.05,
+                            latent_omission: 0.08,
+                            ambient_baseline: 0.96,
+                        },
+                    ),
             );
             assessments.insert(
                 ".canons/dismissed.md".to_string(),
@@ -479,7 +512,11 @@ mod tests {
                 ..CaseloadApprisal::default()
             }
             .with_threshold(0.5)
-            .with_salience_thresholds(0.5, 0.5, 0.5);
+            .with_salience_thresholds(SalienceThresholds {
+                direct_conflict: 0.5,
+                latent_omission: 0.5,
+                ambient_baseline: 0.5,
+            });
 
             assert!(apprisal.has_salience_triage());
             assert_eq!(apprisal.applicable_count(), 2);

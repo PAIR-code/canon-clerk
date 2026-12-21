@@ -17,11 +17,6 @@
 mod decision;
 mod salience;
 
-pub use salience::{
-    DEFAULT_AMBIENT_BASELINE_THRESHOLD, DEFAULT_DIRECT_CONFLICT_THRESHOLD,
-    DEFAULT_LATENT_OMISSION_THRESHOLD, SalienceThresholds,
-};
-
 use crate::caseload::{
     Caseload, CaseloadApprisal, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
     DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, normalize_unit_score,

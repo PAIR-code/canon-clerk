@@ -226,7 +226,7 @@ mod tests {
     use crate::canon::ParseCanonOptions;
     use crate::caseload::{
         CaseloadApprisal, CaseloadIntake, CaseloadScreening, CaseloadSurvey, InquiryKind,
-        ScreeningOutcome, ScreeningScores, SurveyFile,
+        SalienceScores, SalienceThresholds, ScreeningOutcome, ScreeningScores, SurveyFile,
     };
     use crate::provider::{DecisionRequest, DecisionResponse, GenerationResponse, TokenUsage};
     use serde_json::json;
@@ -480,8 +480,7 @@ mod tests {
             assert!(err.to_string().contains(".canons/dismissed.canon.md"));
         }
 
-        #[test]
-        fn test_salient_only_projection_merges_pass2_baselines_and_rejects_baseline_citations() {
+        fn salient_and_baseline_fixture() -> (WorkspaceSnapshot, Caseload) {
             let workspace = WorkspaceSnapshot::new()
                 .with_canon_markdown(
                     "---\ntags: [cli]\n---\nCLI flags MUST use kebab-case.\n",
@@ -500,28 +499,57 @@ mod tests {
             assessments.insert(
                 ".canons/salient.canon.md".to_string(),
                 CanonApprisalAssessment::new("Salient.", 0.95, ApprisalStatus::Applicable)
-                    .with_salience(SalienceStatus::Salient, 0.85, 0.40, 0.15),
+                    .with_salience(
+                        SalienceStatus::Salient,
+                        SalienceScores {
+                            direct_conflict: 0.85,
+                            latent_omission: 0.40,
+                            ambient_baseline: 0.15,
+                        },
+                    ),
             );
             assessments.insert(
                 ".canons/extra-salient.canon.md".to_string(),
                 CanonApprisalAssessment::new("Extra salient.", 0.88, ApprisalStatus::Applicable)
-                    .with_salience(SalienceStatus::Salient, 0.10, 0.55, 0.30),
+                    .with_salience(
+                        SalienceStatus::Salient,
+                        SalienceScores {
+                            direct_conflict: 0.10,
+                            latent_omission: 0.55,
+                            ambient_baseline: 0.30,
+                        },
+                    ),
             );
             assessments.insert(
                 ".canons/baseline.canon.md".to_string(),
                 CanonApprisalAssessment::new("Baseline.", 0.90, ApprisalStatus::Applicable)
-                    .with_salience(SalienceStatus::Baseline, 0.05, 0.08, 0.94),
+                    .with_salience(
+                        SalienceStatus::Baseline,
+                        SalienceScores {
+                            direct_conflict: 0.05,
+                            latent_omission: 0.08,
+                            ambient_baseline: 0.94,
+                        },
+                    ),
             );
-            let mut caseload = base_caseload(&[]);
-            caseload = caseload.with_apprisal(
+            let caseload = base_caseload(&[]).with_apprisal(
                 CaseloadApprisal {
                     assessments,
                     ..CaseloadApprisal::default()
                 }
                 .with_threshold(0.5)
-                .with_salience_thresholds(0.5, 0.5, 0.5),
+                .with_salience_thresholds(SalienceThresholds {
+                    direct_conflict: 0.5,
+                    latent_omission: 0.5,
+                    ambient_baseline: 0.5,
+                }),
             );
+            (workspace, caseload)
+        }
 
+        #[test]
+        fn test_salient_only_projection_merges_pass2_baselines() {
+            let (workspace, caseload) = salient_and_baseline_fixture();
             let provider = RecordingGenerator::succeeding(json!({
                 "summary": "One salient CLI risk.",
                 "risks": [{
@@ -534,22 +562,15 @@ mod tests {
                 "suppressed_baseline_canons": [".canons/extra-salient.canon.md"]
             }));
 
-            let out = execute_advise(
-                &AdviseOptions::default(),
-                caseload.clone(),
-                &workspace,
-                &provider,
-            )
-            .expect("salient-only advise succeeds");
+            let out = execute_advise(&AdviseOptions::default(), caseload, &workspace, &provider)
+                .expect("salient-only advise succeeds");
 
-            // Prompt injects only salient canons + their Pass-2 scores, omitting baseline canons.
             let reqs = provider.captured();
             assert_eq!(reqs.len(), 1);
             assert!(reqs[0].user_prompt.contains(".canons/salient.canon.md"));
             assert!(reqs[0].user_prompt.contains("direct_conflict: 0.85"));
             assert!(!reqs[0].user_prompt.contains(".canons/baseline.canon.md"));
 
-            // Provenance retains all 3 applicable canons, and suppressed merges Pass-2 + generator.
             let adv = out.advisory.expect("advisory populated");
             assert_eq!(adv.provenance.applicable_canons.len(), 3);
             assert_eq!(
@@ -559,8 +580,11 @@ mod tests {
                     ".canons/extra-salient.canon.md".to_string()
                 ]
             );
+        }
 
-            // Citing a Pass-2 baseline canon in `risks` is rejected as unprojected.
+        #[test]
+        fn test_rejects_unprojected_pass2_baseline_canon_in_risks() {
+            let (workspace, caseload) = salient_and_baseline_fixture();
             let bad_provider = RecordingGenerator::succeeding(json!({
                 "summary": "Bad.",
                 "risks": [{
@@ -588,12 +612,26 @@ mod tests {
             assessments.insert(
                 ".canons/baseline-a.canon.md".to_string(),
                 CanonApprisalAssessment::new("Baseline A.", 0.90, ApprisalStatus::Applicable)
-                    .with_salience(SalienceStatus::Baseline, 0.05, 0.05, 0.95),
+                    .with_salience(
+                        SalienceStatus::Baseline,
+                        SalienceScores {
+                            direct_conflict: 0.05,
+                            latent_omission: 0.05,
+                            ambient_baseline: 0.95,
+                        },
+                    ),
             );
             assessments.insert(
                 ".canons/baseline-b.canon.md".to_string(),
                 CanonApprisalAssessment::new("Baseline B.", 0.85, ApprisalStatus::Applicable)
-                    .with_salience(SalienceStatus::Baseline, 0.04, 0.06, 0.92),
+                    .with_salience(
+                        SalienceStatus::Baseline,
+                        SalienceScores {
+                            direct_conflict: 0.04,
+                            latent_omission: 0.06,
+                            ambient_baseline: 0.92,
+                        },
+                    ),
             );
             let caseload = base_caseload(&[]).with_apprisal(
                 CaseloadApprisal {
@@ -601,7 +639,11 @@ mod tests {
                     ..CaseloadApprisal::default()
                 }
                 .with_threshold(0.5)
-                .with_salience_thresholds(0.5, 0.5, 0.5),
+                .with_salience_thresholds(SalienceThresholds {
+                    direct_conflict: 0.5,
+                    latent_omission: 0.5,
+                    ambient_baseline: 0.5,
+                }),
             );
 
             let provider = RecordingGenerator::succeeding(json!({}));

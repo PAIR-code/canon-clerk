@@ -440,16 +440,31 @@ mod sort_tests {
 
     #[test]
     fn test_apprise_render_collapses_baseline_by_default_and_expands_under_verbose() {
+        use crate::caseload::{SalienceScores, SalienceThresholds};
         let assessments = BTreeMap::from([
             (
                 "a-salient.canon.md".to_string(),
                 CanonApprisalAssessment::new("Salient notice", 0.94, ApprisalStatus::Applicable)
-                    .with_salience(SalienceStatus::Salient, 0.85, 0.20, 0.15),
+                    .with_salience(
+                        SalienceStatus::Salient,
+                        SalienceScores {
+                            direct_conflict: 0.85,
+                            latent_omission: 0.20,
+                            ambient_baseline: 0.15,
+                        },
+                    ),
             ),
             (
                 "b-baseline.canon.md".to_string(),
                 CanonApprisalAssessment::new("Baseline notice", 0.91, ApprisalStatus::Applicable)
-                    .with_salience(SalienceStatus::Baseline, 0.05, 0.08, 0.94),
+                    .with_salience(
+                        SalienceStatus::Baseline,
+                        SalienceScores {
+                            direct_conflict: 0.05,
+                            latent_omission: 0.08,
+                            ambient_baseline: 0.94,
+                        },
+                    ),
             ),
         ]);
         let caseload = Caseload::default().with_apprisal(
@@ -458,7 +473,11 @@ mod sort_tests {
                 ..CaseloadApprisal::default()
             }
             .with_threshold(0.50)
-            .with_salience_thresholds(0.50, 0.50, 0.50),
+            .with_salience_thresholds(SalienceThresholds {
+                direct_conflict: 0.50,
+                latent_omission: 0.50,
+                ambient_baseline: 0.50,
+            }),
         );
         let wm = pre_populated_watermarks(AppriseThresholds {
             screen: 0.50,

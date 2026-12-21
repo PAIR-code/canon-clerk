@@ -18,7 +18,7 @@ use super::decision::{append_canon_section, build_apprise_intent_prefix};
 use super::{AppriseError, AppriseOptions};
 use crate::caseload::{
     ApprisalStatus, CanonApprisalAssessment, CaseloadDiscovery, CaseloadIntake, CaseloadSurvey,
-    SalienceStatus, normalize_unit_score,
+    SalienceScores, SalienceStatus, SalienceThresholds, normalize_unit_score,
 };
 use crate::concurrency::execute_bounded_stage_work;
 use crate::discover::WorkspaceSnapshot;
@@ -29,15 +29,7 @@ use crate::provider::{
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-/// Default Pass-2 `direct_conflict` salience threshold (`docs/architecture/nodes/apprise.md` §4).
-pub const DEFAULT_DIRECT_CONFLICT_THRESHOLD: f64 = 0.5;
-
-/// Default Pass-2 `latent_omission` salience threshold (`docs/architecture/nodes/apprise.md` §4).
-pub const DEFAULT_LATENT_OMISSION_THRESHOLD: f64 = 0.5;
-
-/// Default Pass-2 `ambient_baseline` salience threshold (`docs/architecture/nodes/apprise.md` §4).
-pub const DEFAULT_AMBIENT_BASELINE_THRESHOLD: f64 = 0.5;
-
+const DEFAULT_SALIENCE_THRESHOLD: f64 = 0.5;
 const SALIENCE_NOULS_PER_CANON: usize = 3;
 const MIN_SURVEY_SNIPPET_CHARS: usize = 128;
 
@@ -72,37 +64,23 @@ unit-testing expectations, or routine formatting/hygiene rules that apply to alm
 - Answer NO for canons governing specific architectural invariants, contracts, subsystems, \
 security/secret boundaries, or domain behaviors uniquely implicated by this issue.";
 
-/// Normalized `[0.0, 1.0]` thresholds governing Pass-2 tripartite salience folding.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct SalienceThresholds {
-    pub direct_conflict: f64,
-    pub latent_omission: f64,
-    pub ambient_baseline: f64,
-}
-
-impl Default for SalienceThresholds {
-    fn default() -> Self {
-        Self {
-            direct_conflict: DEFAULT_DIRECT_CONFLICT_THRESHOLD,
-            latent_omission: DEFAULT_LATENT_OMISSION_THRESHOLD,
-            ambient_baseline: DEFAULT_AMBIENT_BASELINE_THRESHOLD,
-        }
+pub(super) const fn default_salience_thresholds() -> SalienceThresholds {
+    SalienceThresholds {
+        direct_conflict: DEFAULT_SALIENCE_THRESHOLD,
+        latent_omission: DEFAULT_SALIENCE_THRESHOLD,
+        ambient_baseline: DEFAULT_SALIENCE_THRESHOLD,
     }
 }
 
-/// Deterministically folds Pass-2 tripartite `Noul` scores and the `references:` blind-spot guard
-/// into a [`SalienceStatus`].
-pub(crate) fn fold_salience_status(
-    direct_conflict: f64,
-    latent_omission: f64,
-    ambient_baseline: f64,
+fn fold_salience_status(
+    scores: SalienceScores,
     has_references: bool,
     thresholds: SalienceThresholds,
 ) -> SalienceStatus {
     if has_references
-        || direct_conflict >= thresholds.direct_conflict
-        || latent_omission >= thresholds.latent_omission
-        || ambient_baseline < thresholds.ambient_baseline
+        || scores.direct_conflict >= thresholds.direct_conflict
+        || scores.latent_omission >= thresholds.latent_omission
+        || scores.ambient_baseline < thresholds.ambient_baseline
     {
         SalienceStatus::Salient
     } else {
@@ -127,9 +105,7 @@ impl RenderedSalienceCanon {
 
 struct SalienceCanonOutcome {
     status: SalienceStatus,
-    direct_conflict: f64,
-    latent_omission: f64,
-    ambient_baseline: f64,
+    scores: SalienceScores,
     preserved_by_references: bool,
 }
 
@@ -310,17 +286,14 @@ fn apply_salience_outcomes(
                 let tag = format!(
                     " [{}: conflict={:.2}, omission={:.2}, baseline={:.2}{ref_note}]",
                     outcome.status.as_str(),
-                    outcome.direct_conflict,
-                    outcome.latent_omission,
-                    outcome.ambient_baseline,
+                    outcome.scores.direct_conflict,
+                    outcome.scores.latent_omission,
+                    outcome.scores.ambient_baseline,
                 );
                 assessment.apprisal_summary.push_str(&tag);
-                *assessment = assessment.clone().with_salience(
-                    outcome.status,
-                    outcome.direct_conflict,
-                    outcome.latent_omission,
-                    outcome.ambient_baseline,
-                );
+                *assessment = assessment
+                    .clone()
+                    .with_salience(outcome.status, outcome.scores);
             }
         }
     }
@@ -413,13 +386,12 @@ fn fold_salience_batch(
             AMBIENT_BASELINE_SUFFIX,
             model_specifier,
         )?;
-        let status = fold_salience_status(
+        let scores = SalienceScores {
             direct_conflict,
             latent_omission,
             ambient_baseline,
-            *has_references,
-            thresholds,
-        );
+        };
+        let status = fold_salience_status(scores, *has_references, thresholds);
         let would_be_baseline_without_refs = *has_references
             && direct_conflict < thresholds.direct_conflict
             && latent_omission < thresholds.latent_omission
@@ -428,9 +400,7 @@ fn fold_salience_batch(
             canon_ref.clone(),
             SalienceCanonOutcome {
                 status,
-                direct_conflict,
-                latent_omission,
-                ambient_baseline,
+                scores,
                 preserved_by_references: would_be_baseline_without_refs,
             },
         );
@@ -441,107 +411,221 @@ fn fold_salience_batch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::caseload::{DiscoveryMode, SurveyFile};
+    use crate::apprise::execute_apprise;
+    use crate::canon::ParseCanonOptions;
+    use crate::caseload::{
+        Caseload, CaseloadValidation, DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DiscoveryMode, SurveyFile,
+    };
+    use crate::provider::{GenerationRequest, GenerationResponse, TokenUsage};
+    use std::sync::Mutex;
 
-    #[test]
-    fn test_fold_salience_status_truth_table() {
-        let t = SalienceThresholds::default();
-
-        // Pure ambient baseline with no conflict, no omission, no references -> Baseline.
-        assert_eq!(
-            fold_salience_status(0.10, 0.15, 0.92, false, t),
-            SalienceStatus::Baseline
-        );
-
-        // Direct conflict triggers Salient even when ambient_baseline is high.
-        assert_eq!(
-            fold_salience_status(0.65, 0.10, 0.90, false, t),
-            SalienceStatus::Salient
-        );
-
-        // Latent omission triggers Salient even when ambient_baseline is high.
-        assert_eq!(
-            fold_salience_status(0.05, 0.55, 0.88, false, t),
-            SalienceStatus::Salient
-        );
-
-        // Non-ambient canon (ambient_baseline < threshold) triggers Salient.
-        assert_eq!(
-            fold_salience_status(0.10, 0.10, 0.25, false, t),
-            SalienceStatus::Salient
-        );
-
-        // Boundary conditions: >= for conflict/omission, < for ambient_baseline.
-        assert_eq!(
-            fold_salience_status(0.50, 0.0, 0.99, false, t),
-            SalienceStatus::Salient
-        );
-        assert_eq!(
-            fold_salience_status(0.0, 0.50, 0.99, false, t),
-            SalienceStatus::Salient
-        );
-        assert_eq!(
-            fold_salience_status(0.0, 0.0, 0.50, false, t),
-            SalienceStatus::Baseline
-        );
-
-        // Unconditional `references:` blind-spot guard preserves Salient.
-        assert_eq!(
-            fold_salience_status(0.01, 0.01, 0.99, true, t),
-            SalienceStatus::Salient
-        );
+    struct ScriptedSalienceProvider {
+        requests: Mutex<Vec<DecisionRequest>>,
+        scores: BTreeMap<String, f64>,
     }
 
-    #[test]
-    fn test_build_salience_state_grounds_survey_and_respects_budget() {
-        let intake = CaseloadIntake {
-            intent: Some("Add new Pass-2 salience triage to apprise".to_string()),
-            ..CaseloadIntake::default()
-        };
-        let discovery = CaseloadDiscovery {
-            mode: DiscoveryMode::AllCanons,
-            ..CaseloadDiscovery::default()
-        };
+    impl ScriptedSalienceProvider {
+        fn new(scores: BTreeMap<String, f64>) -> Self {
+            Self {
+                requests: Mutex::new(Vec::new()),
+                scores,
+            }
+        }
 
-        // Absent survey degrades cleanly to intent + scope.
-        let without_survey = build_salience_state(&intake, &discovery, None, 10_000);
-        assert!(without_survey.contains("Add new Pass-2 salience triage"));
-        assert!(!without_survey.contains("Repository Identity Context"));
+        fn recorded_requests(&self) -> Vec<DecisionRequest> {
+            self.requests.lock().expect("lock requests").clone()
+        }
+    }
 
-        // Populated survey injects files and respects tight budget cap.
-        let mut files = BTreeMap::new();
-        files.insert(
-            "AGENTS.md".to_string(),
-            SurveyFile {
-                content: "A".repeat(400),
-                chars: 400,
-                original_chars: 400,
-                truncated: false,
-            },
-        );
-        files.insert(
-            "Cargo.toml".to_string(),
-            SurveyFile {
-                content: "version = \"0.9.0\"\n".to_string(),
-                chars: 18,
-                original_chars: 18,
-                truncated: false,
-            },
-        );
-        let survey = CaseloadSurvey {
-            files,
-            ..CaseloadSurvey::default()
-        };
+    impl StructuredModelProvider for ScriptedSalienceProvider {
+        fn generate_structured(
+            &self,
+            _request: &GenerationRequest,
+        ) -> Result<GenerationResponse, ProviderError> {
+            unreachable!("apprise must not call generate_structured")
+        }
 
-        let generous = build_salience_state(&intake, &discovery, Some(&survey), 10_000);
-        assert!(generous.contains("Repository Identity Context"));
-        assert!(generous.contains("### Survey File: `AGENTS.md`"));
-        assert!(generous.contains("### Survey File: `Cargo.toml`"));
+        fn evaluate_decisions(
+            &self,
+            request: &DecisionRequest,
+        ) -> Result<DecisionResponse, ProviderError> {
+            self.requests
+                .lock()
+                .expect("lock requests")
+                .push(request.clone());
+            let mut out = BTreeMap::new();
+            for key in request.questions.keys() {
+                let score = self.scores.get(key).copied().unwrap_or(0.9);
+                out.insert(key.clone(), score);
+            }
+            Ok(DecisionResponse {
+                scores: out,
+                resolved_model: "gemini-decision-2".to_string(),
+                latency: std::time::Duration::from_millis(25),
+                usage: TokenUsage::default(),
+            })
+        }
+    }
 
-        let tight_budget = without_survey.len() + 300;
-        let bounded = build_salience_state(&intake, &discovery, Some(&survey), tight_budget);
-        assert!(bounded.contains("AGENTS.md"));
-        assert!(bounded.contains("truncated for discriminative state budget"));
-        assert!(!bounded.contains("Cargo.toml"));
+    mod salience_triage {
+        use super::*;
+
+        #[test]
+        fn test_execute_apprise_partitions_salient_baseline_and_preserves_references() {
+            let ws = WorkspaceSnapshot::new()
+                .with_canon_markdown(
+                    "---\ntags: [cli]\n---\nConflict canon invariant.\n",
+                    &ParseCanonOptions::with_source_ref(".canons/conflict.md"),
+                )
+                .with_canon_markdown(
+                    "---\ntags: [docs]\n---\nOmission canon invariant.\n",
+                    &ParseCanonOptions::with_source_ref(".canons/omission.md"),
+                )
+                .with_canon_markdown(
+                    "---\ntags: [arch]\n---\nNon-ambient canon invariant.\n",
+                    &ParseCanonOptions::with_source_ref(".canons/specific.md"),
+                )
+                .with_canon_markdown(
+                    "---\ntags: [comments]\n---\nAmbient hygiene invariant.\n",
+                    &ParseCanonOptions::with_source_ref(".canons/baseline.md"),
+                )
+                .with_canon_markdown(
+                    "---\nreferences:\n  - SPEC.md\n---\nReferenced alignment invariant.\n",
+                    &ParseCanonOptions::with_source_ref(".canons/with-refs.md"),
+                );
+
+            let scores = BTreeMap::from([
+                (".canons/conflict.md::direct_conflict".to_string(), 0.72),
+                (".canons/conflict.md::latent_omission".to_string(), 0.10),
+                (".canons/conflict.md::ambient_baseline".to_string(), 0.90),
+                (".canons/omission.md::direct_conflict".to_string(), 0.08),
+                (".canons/omission.md::latent_omission".to_string(), 0.65),
+                (".canons/omission.md::ambient_baseline".to_string(), 0.88),
+                (".canons/specific.md::direct_conflict".to_string(), 0.12),
+                (".canons/specific.md::latent_omission".to_string(), 0.14),
+                (".canons/specific.md::ambient_baseline".to_string(), 0.22),
+                (".canons/baseline.md::direct_conflict".to_string(), 0.05),
+                (".canons/baseline.md::latent_omission".to_string(), 0.09),
+                (".canons/baseline.md::ambient_baseline".to_string(), 0.94),
+                (".canons/with-refs.md::direct_conflict".to_string(), 0.02),
+                (".canons/with-refs.md::latent_omission".to_string(), 0.03),
+                (".canons/with-refs.md::ambient_baseline".to_string(), 0.98),
+            ]);
+            let provider = ScriptedSalienceProvider::new(scores);
+
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    intent: Some("Add new CLI flag".to_string()),
+                    ..CaseloadIntake::default()
+                })
+                .with_discovery(CaseloadDiscovery {
+                    mode: DiscoveryMode::AllCanons,
+                    candidate_canons: vec![
+                        ".canons/baseline.md".to_string(),
+                        ".canons/conflict.md".to_string(),
+                        ".canons/omission.md".to_string(),
+                        ".canons/specific.md".to_string(),
+                        ".canons/with-refs.md".to_string(),
+                    ],
+                    ..CaseloadDiscovery::default()
+                })
+                .with_validation(CaseloadValidation::default());
+
+            let out = execute_apprise(&AppriseOptions::default(), caseload, &ws, &provider)
+                .expect("two-pass apprise");
+            let apprisal = out.apprisal.expect("apprisal populated");
+
+            assert!(apprisal.has_salience_triage());
+            assert_eq!(apprisal.salient_count(), 4);
+            assert_eq!(apprisal.baseline_count(), 1);
+            assert_eq!(
+                apprisal.assessments[".canons/conflict.md"].salience_status,
+                Some(SalienceStatus::Salient)
+            );
+            assert_eq!(
+                apprisal.assessments[".canons/omission.md"].salience_status,
+                Some(SalienceStatus::Salient)
+            );
+            assert_eq!(
+                apprisal.assessments[".canons/specific.md"].salience_status,
+                Some(SalienceStatus::Salient)
+            );
+            assert_eq!(
+                apprisal.assessments[".canons/with-refs.md"].salience_status,
+                Some(SalienceStatus::Salient)
+            );
+            assert_eq!(
+                apprisal.assessments[".canons/baseline.md"].salience_status,
+                Some(SalienceStatus::Baseline)
+            );
+        }
+    }
+
+    mod survey_grounding {
+        use super::*;
+
+        #[test]
+        fn test_pass2_grounds_survey_files_and_truncates_within_local_state_budget() {
+            let ws = WorkspaceSnapshot::new().with_canon_markdown(
+                "---\ntags: [cli]\n---\nCLI invariant.\n",
+                &ParseCanonOptions::with_source_ref(".canons/cli.md"),
+            );
+            let oversized_len = DecisionBudgetProfile::for_model(DEFAULT_LOCAL_DISCRIMINATOR_MODEL)
+                .max_state_chars
+                + 4_000;
+            let mut files = BTreeMap::new();
+            files.insert(
+                "AGENTS.md".to_string(),
+                SurveyFile {
+                    content: "A".repeat(oversized_len),
+                    chars: oversized_len,
+                    original_chars: oversized_len,
+                    truncated: false,
+                },
+            );
+            files.insert(
+                "Cargo.toml".to_string(),
+                SurveyFile {
+                    content: "version = \"0.9.0\"\n".to_string(),
+                    chars: 18,
+                    original_chars: 18,
+                    truncated: false,
+                },
+            );
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    intent: Some("Add Pass-2 salience".to_string()),
+                    ..CaseloadIntake::default()
+                })
+                .with_discovery(CaseloadDiscovery {
+                    mode: DiscoveryMode::AllCanons,
+                    candidate_canons: vec![".canons/cli.md".to_string()],
+                    ..CaseloadDiscovery::default()
+                })
+                .with_survey(CaseloadSurvey {
+                    files,
+                    ..CaseloadSurvey::default()
+                })
+                .with_validation(CaseloadValidation::default());
+
+            let provider = ScriptedSalienceProvider::new(BTreeMap::new());
+            let opts = AppriseOptions {
+                model: DEFAULT_LOCAL_DISCRIMINATOR_MODEL.to_string(),
+                ..AppriseOptions::default()
+            };
+            let _ = execute_apprise(&opts, caseload, &ws, &provider)
+                .expect("local-budget pass2 apprise");
+
+            let reqs = provider.recorded_requests();
+            assert_eq!(reqs.len(), 2);
+            assert!(!reqs[0].state.contains("Repository Identity Context"));
+            assert!(reqs[1].state.contains("Repository Identity Context"));
+            assert!(reqs[1].state.contains("AGENTS.md"));
+            assert!(
+                reqs[1]
+                    .state
+                    .contains("truncated for discriminative state budget")
+            );
+        }
     }
 }

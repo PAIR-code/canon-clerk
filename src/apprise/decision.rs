@@ -14,7 +14,7 @@
 
 //! Discriminative `Noul` batch screening for `apprise` (`google:gemini-decision-*`, `typesafe:jev-*`).
 
-use super::salience::{Pass2SalienceContext, SalienceThresholds, execute_pass2_salience};
+use super::salience::{Pass2SalienceContext, default_salience_thresholds, execute_pass2_salience};
 use super::{AppriseError, AppriseOptions, DEFAULT_APPRISE_MAX_CONCURRENT_CALLS};
 use crate::canon::Canon;
 use crate::caseload::{
@@ -209,7 +209,7 @@ pub(super) fn execute_apprise_decisions(
         provider,
     )?;
 
-    let salience_thresholds = SalienceThresholds::default();
+    let salience_thresholds = default_salience_thresholds();
     let pass2_ctx = Pass2SalienceContext {
         intake,
         discovery,
@@ -226,11 +226,7 @@ pub(super) fn execute_apprise_decisions(
     }
     .with_threshold(threshold);
     if ran_pass2 {
-        apprisal = apprisal.with_salience_thresholds(
-            salience_thresholds.direct_conflict,
-            salience_thresholds.latent_omission,
-            salience_thresholds.ambient_baseline,
-        );
+        apprisal = apprisal.with_salience_thresholds(salience_thresholds);
     }
 
     Ok(caseload.with_apprisal(apprisal))
