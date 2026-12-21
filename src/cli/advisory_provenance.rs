@@ -143,6 +143,13 @@ pub(crate) fn write_advise_provenance(
                 "  ⊘ advise    : 0 applicable canons (fast-forward: empty advisory)"
             )
         }
+        StageDisposition::SkippedAllBaseline => {
+            let baseline = advisory.map_or(0, |a| a.suppressed_baseline_canons.len());
+            writeln!(
+                stdout,
+                "  ⊘ advise    : 0 salient canons ({baseline} baseline suppressed; fast-forward: empty advisory)"
+            )
+        }
         _ => {
             let glyph = glyph_for(disp);
             let suffix = fast_forward_suffix(disp);

@@ -16,13 +16,15 @@
 
 use super::AdviseArgs;
 use super::guards::{invalidate_overridden_namespaces, required_closure_nodes};
+use super::short_circuit::{
+    check_post_apprise_short_circuit, check_pre_populated_short_circuits, check_screen_gate,
+    hydrate_applicable_references,
+};
 use crate::advise::{AdviseOptions, execute_advise};
 use crate::apprise::{AppriseOptions, execute_apprise};
-use crate::audit::resolve_canon_reference_paths;
 use crate::caseload::{
-    ApprisalStatus, Caseload, CaseloadAdvisory, CaseloadConfig, CaseloadSurvey,
-    DEFAULT_ADVISE_THINKING_LEVEL, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-    DEFAULT_GOOGLE_GENERATOR_MODEL, HeuristicNode, ScreeningOutcome,
+    Caseload, CaseloadConfig, CaseloadSurvey, DEFAULT_ADVISE_THINKING_LEVEL,
+    DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL, HeuristicNode,
 };
 use crate::cli::CliError;
 use crate::cli::apprise::guards::{resolve_apprise_batch_size, resolve_apprise_concurrency};
@@ -40,7 +42,7 @@ use crate::provider::StructuredModelProvider;
 use crate::screen::{ScreenOptions, execute_screen};
 use crate::survey::execute_survey_on_disk;
 use crate::telemetry::{PipelineStage, TelemetrySession};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// Terminal outcome of the JIT `[survey, configure, screen, apprise, advise]` tail.
 pub(super) enum AdviseJitOutcome {
@@ -170,18 +172,14 @@ pub(super) fn execute_jit_apprisal_and_advise(
         telemetry,
     )?;
 
-    if apprised
-        .apprisal
-        .as_ref()
-        .is_some_and(|a| a.applicable_count() == 0)
-    {
-        return Ok(build_empty_applicable_outcome(
-            apprised,
-            survey_disp,
-            configure_disp,
-            screen_disp,
-            apprise_disp,
-        ));
+    if let Some(early) = check_post_apprise_short_circuit(
+        &apprised,
+        survey_disp,
+        configure_disp,
+        screen_disp,
+        apprise_disp,
+    ) {
+        return Ok(early);
     }
 
     hydrate_applicable_references(&apprised, snapshot, backend);
@@ -217,112 +215,6 @@ fn resolve_jit_tuning(
     let max_concurrent = resolve_apprise_concurrency(args.apprise_concurrency, env, stored)?;
     let retry_policy = args.transport.resolve_retry_policy(env, stored)?;
     Ok((max_canons, max_concurrent, retry_policy))
-}
-
-fn check_pre_populated_short_circuits(
-    caseload: &Caseload,
-    survey_disp: StageDisposition,
-) -> Option<AdviseJitOutcome> {
-    if let Some(gated) = check_screen_gate(
-        caseload,
-        survey_disp,
-        StageDisposition::PrePopulated,
-        StageDisposition::PrePopulated,
-    ) {
-        return Some(gated);
-    }
-    if caseload
-        .apprisal
-        .as_ref()
-        .is_some_and(|a| a.applicable_count() == 0)
-    {
-        return Some(build_empty_applicable_outcome(
-            caseload.clone(),
-            survey_disp,
-            StageDisposition::PrePopulated,
-            StageDisposition::PrePopulated,
-            StageDisposition::PrePopulated,
-        ));
-    }
-    None
-}
-
-fn check_screen_gate(
-    caseload: &Caseload,
-    survey_disp: StageDisposition,
-    configure_disp: StageDisposition,
-    screen_disp: StageDisposition,
-) -> Option<AdviseJitOutcome> {
-    let scr = caseload.screening.as_ref()?;
-    match scr.outcome {
-        ScreeningOutcome::Adversarial => Some(AdviseJitOutcome::HaltedAdversarial {
-            caseload: caseload.clone(),
-            survey_disp,
-            configure_disp,
-            screen_disp,
-        }),
-        ScreeningOutcome::OutOfScope | ScreeningOutcome::NonActionable => {
-            Some(AdviseJitOutcome::ShortCircuitedNonEligible {
-                caseload: caseload.clone(),
-                survey_disp,
-                configure_disp,
-                screen_disp,
-            })
-        }
-        ScreeningOutcome::Eligible => None,
-    }
-}
-
-fn build_empty_applicable_outcome(
-    caseload: Caseload,
-    survey_disp: StageDisposition,
-    configure_disp: StageDisposition,
-    screen_disp: StageDisposition,
-    apprise_disp: StageDisposition,
-) -> AdviseJitOutcome {
-    let inquiry_kind = caseload.screening.as_ref().map(|s| s.kind);
-    let survey_files = caseload
-        .survey
-        .as_ref()
-        .map(|s| s.files.keys().cloned().collect())
-        .unwrap_or_default();
-    let enriched = caseload.with_advisory(CaseloadAdvisory::empty(inquiry_kind, survey_files));
-    AdviseJitOutcome::Completed {
-        caseload: enriched,
-        survey_disp,
-        configure_disp,
-        screen_disp,
-        apprise_disp,
-        advise_disp: StageDisposition::SkippedEmptyApplicable,
-    }
-}
-
-fn hydrate_applicable_references(
-    caseload: &Caseload,
-    snapshot: &mut WorkspaceSnapshot,
-    backend: &ClosureBackend<'_>,
-) {
-    let ClosureBackend::LiveDisk { workspace_root } = backend else {
-        return;
-    };
-    let Some(apprisal) = caseload.apprisal.as_ref() else {
-        return;
-    };
-    let mut ref_paths = BTreeSet::new();
-    for (canon_ref, assessment) in &apprisal.assessments {
-        if assessment.apprisal_status != ApprisalStatus::Applicable {
-            continue;
-        }
-        if let Some(canon) = snapshot.canons.get(canon_ref) {
-            for ref_path in resolve_canon_reference_paths(canon, snapshot) {
-                ref_paths.insert(ref_path);
-            }
-        }
-    }
-    if !ref_paths.is_empty() {
-        let collected: Vec<String> = ref_paths.into_iter().collect();
-        snapshot.populate_file_contents_from_disk(workspace_root, &collected);
-    }
 }
 
 #[allow(

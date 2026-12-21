@@ -128,11 +128,23 @@ fn append_applicable_canons_section(
         applicable.len()
     );
     for (canon_path, assessment) in applicable {
-        let _ = writeln!(
-            out,
-            "### Canon: `{canon_path}` (apprisal_score: {:.2})",
-            assessment.apprisal_score
-        );
+        if let (Some(conflict), Some(omission), Some(baseline)) = (
+            assessment.direct_conflict_score,
+            assessment.latent_omission_score,
+            assessment.ambient_baseline_score,
+        ) {
+            let _ = writeln!(
+                out,
+                "### Canon: `{canon_path}` (apprisal_score: {:.2}, direct_conflict: {conflict:.2}, latent_omission: {omission:.2}, ambient_baseline: {baseline:.2})",
+                assessment.apprisal_score
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "### Canon: `{canon_path}` (apprisal_score: {:.2})",
+                assessment.apprisal_score
+            );
+        }
         if let Some(canon) = workspace.canons.get(*canon_path) {
             append_canon_details(out, canon);
         } else if !assessment.apprisal_summary.trim().is_empty() {

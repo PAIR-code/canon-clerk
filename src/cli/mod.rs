@@ -249,6 +249,7 @@ impl Commands {
     pub(crate) const fn apply_global_verbose(&mut self, verbose: bool) {
         match self {
             Self::Validate(args) => args.verbose |= verbose,
+            Self::Apprise(args) => args.verbose |= verbose,
             Self::Vet(args) => args.verbose |= verbose,
             Self::Audit(args) => args.verbose |= verbose,
             Self::Intake(_)
@@ -257,7 +258,6 @@ impl Commands {
             | Self::Survey(_)
             | Self::Probe(_)
             | Self::Screen(_)
-            | Self::Apprise(_)
             | Self::Advise(_)
             | Self::Classify(_)
             | Self::Docket(_)

@@ -54,6 +54,8 @@ pub enum StageDisposition {
     HaltedScreenAdversarial,
     /// Downstream `advise` skipped because upstream `apprise` returned zero applicable canons.
     SkippedEmptyApplicable,
+    /// Downstream `advise` short-circuited because Pass-2 salience classified all applicable canons as `"baseline"`.
+    SkippedAllBaseline,
 }
 
 pub(crate) fn glyph_for(disp: StageDisposition) -> &'static str {
@@ -70,7 +72,8 @@ pub(crate) fn glyph_for(disp: StageDisposition) -> &'static str {
         | StageDisposition::ScreenNonEligible
         | StageDisposition::SkippedScreenNonEligible
         | StageDisposition::HaltedScreenAdversarial
-        | StageDisposition::SkippedEmptyApplicable => "⊘",
+        | StageDisposition::SkippedEmptyApplicable
+        | StageDisposition::SkippedAllBaseline => "⊘",
         StageDisposition::ValidationFailed | StageDisposition::ScreenAdversarial => "✗",
     }
 }

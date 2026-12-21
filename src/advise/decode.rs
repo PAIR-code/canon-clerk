@@ -293,10 +293,17 @@ impl DecodeContext<'_> {
 }
 
 /// Decodes and validates a structured `advise` response payload, rejecting any `canon_path`
-/// outside `applicable_canons` and deterministically computing [`AdvisoryProvenance`].
+/// outside `projected_canons`, merging `pass2_baseline_canons` into `suppressed_baseline_canons`,
+/// and deterministically computing [`AdvisoryProvenance`] against `applicable_canons`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Decoder threads projected/applicable/baseline canon sets alongside provenance metadata"
+)]
 pub(super) fn decode_advisory(
     payload: &Value,
+    projected_canons: &BTreeSet<String>,
     applicable_canons: &BTreeSet<String>,
+    pass2_baseline_canons: &BTreeSet<String>,
     inquiry_kind: Option<InquiryKind>,
     mut survey_files: Vec<String>,
     mut grounded_references: Vec<String>,
@@ -304,7 +311,7 @@ pub(super) fn decode_advisory(
     model_specifier: &str,
 ) -> Result<CaseloadAdvisory, ProviderError> {
     let ctx = DecodeContext {
-        applicable: applicable_canons,
+        applicable: projected_canons,
         model_specifier,
     };
     let obj = payload
@@ -323,17 +330,18 @@ pub(super) fn decode_advisory(
     let risks = ctx.decode_risks(obj, &mut cited)?;
     let omissions = ctx.decode_omissions(obj, &mut cited)?;
     let guidance = ctx.decode_guidance(obj, &mut cited)?;
-    let suppressed_baseline_canons = if obj.contains_key("suppressed_baseline_canons") {
-        ctx.decode_canon_path_array(
+    let mut suppressed: BTreeSet<String> = pass2_baseline_canons.iter().cloned().collect();
+    if obj.contains_key("suppressed_baseline_canons") {
+        let generator_suppressed = ctx.decode_canon_path_array(
             obj,
             FieldLocator {
                 container: "advisory",
                 field: "suppressed_baseline_canons",
             },
-        )?
-    } else {
-        Vec::new()
-    };
+        )?;
+        suppressed.extend(generator_suppressed);
+    }
+    let suppressed_baseline_canons: Vec<String> = suppressed.into_iter().collect();
 
     survey_files.sort();
     survey_files.dedup();

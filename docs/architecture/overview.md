@@ -70,8 +70,8 @@ flowchart TD
     end
 
     subgraph AdvisoryTrack ["The Advisory Track (Design-Time · Inquiry Firewall, Statutory Notice & Advisory Capstone)"]
-        S_Screen["screen<br/>(Inquiry Firewall: Good-Faith, Scope, Actionability & Kind)"] --> S_Apprise["apprise<br/>(Statutory Notice: Candidate canons → Applicable Canons)"]
-        S_Apprise --> S_Advise["advise<br/>(Advisory Opinion: Applicable Canons → Cold-Read Brief)"]
+        S_Screen["screen<br/>(Inquiry Firewall: Good-Faith, Scope, Actionability & Kind)"] --> S_Apprise["apprise<br/>(Two-Pass Statutory Notice: Candidate → Applicable → Salient vs. Baseline)"]
+        S_Apprise --> S_Advise["advise<br/>(Advisory Opinion: Salient Canons → Cold-Read Brief)"]
     end
 
     subgraph AdjudicationTrack ["The Adjudication Track (AI-Driven · Positive Polarity)"]
@@ -165,7 +165,7 @@ Grounding AI evaluation in the cognitive and procedural division of labor of a c
 
 | Node / Imperative Verb | Core Concept | Metric Pair | Question Answered | Gate / Verdict Threshold |
 | :--- | :--- | :--- | :--- | :--- |
-| **`apprise`** | **Statutory Apprisal** *(Procedural Notice)* | `apprisal_score`<br/>`apprisal_summary` | *"Given this prospective design intent and target scope, does this canon have a colorable claim of jurisdiction over the planned work?"* | `score >= --apprise-threshold` $\implies$ Marked **Applicable** |
+| **`apprise`** | **Statutory Apprisal** *(Procedural Notice & Salience Triage)* | `apprisal_score`<br/>`apprisal_summary`<br/>`salience_status` | *"Pass 1: Does this canon claim jurisdiction? Pass 2: Among applicable canons grounded in `.survey`, is it salient (`direct_conflict`, `latent_omission`, non-`ambient_baseline`, or declares `references:`) vs. routine `baseline`?"* | `score >= --apprise-threshold` $\implies$ **Applicable**; Pass-2 triage partitions **Salient** vs. **Baseline** |
 | **`docket`** | **Colorability** *(Subject-Matter Jurisdiction)* | `colorability_score`<br/>`colorability_summary` | *"Does this candidate canon have a colorable claim of jurisdiction over this PR as a whole?"* | `score >= --docket-threshold` $\implies$ Opened as an **Active Case** |
 | **`admit`** | **Admissibility** *(Relevance of Evidence)* | `admissibility_score`<br/>`admissibility_summary` | *"For an active Case, is this specific file/diff hunk admissible as relevant evidence?"* | `score >= --admit-threshold` $\implies$ Admitted as an **Exhibit** |
 | **`vet`** | **Prima Facie Vetting** *(Uncontested Compliance)* | `vetting_score`<br/>`vetting_summary` | *"Given the admitted exhibits and governing statute, is the governed construct absent, does the filing directly comply on its face, or does it objectively satisfy a declared `Exception` clause?"* | Construct absent, direct compliance (`>= --vet-threshold` & no exception claim), or verified declared `Exception` $\implies$ **Vetted** (`vetted`)<br/>otherwise $\implies$ **Contested** (`contested`) |
@@ -205,8 +205,8 @@ All heuristic metrics share an identical polarity convention: **a higher score r
 | `probe` | Diagnostic Leaf | Network probe | 0 tokens, single-shot ping | Deduplicated targets reachable; fails fast (code 2) on failure |
 | `classify` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens (lazy; 0 calls when unreferenced) | Multi-label `scores >= --classify-threshold` (symmetric default); exits 0 if all canons pruned |
 | `screen` | Advisory Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Screens `outcome` & `kind` against `--screen-threshold`; standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
-| `apprise` | Advisory Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `apprisal_score >= --apprise-threshold`; exits 0 if candidates empty or non-eligible |
-| `advise` | Advisory Track | [`Generator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, single-turn synthesis | Synthesizes applicable canons into `.advisory`; exits 0 (empty-applicable or non-eligible short-circuit) or 1 (`screen` `adversarial`) |
+| `apprise` | Advisory Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens (2-pass) | Pass 1: `apprisal_score >= --apprise-threshold`; Pass 2: tripartite salience (`salient` vs. `baseline`); exits 0 if candidates empty or non-eligible |
+| `advise` | Advisory Track | [`Generator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, single-turn synthesis | Synthesizes salient canons into `.advisory` (folding baseline canons with 0 tokens); exits 0 (empty-applicable, all-baseline, or non-eligible short-circuit) or 1 (`screen` `adversarial`) |
 | `docket` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `colorability_score >= --docket-threshold`; exits 0 if docket empty |
 | `admit` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `admissibility_score >= --admit-threshold`; exits 0 if no exhibits |
 | `vet` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Construct absent, direct compliance (`>= --vet-threshold` & no exception claim), or verified declared `Exception` $\implies$ vetted (0), else contested (1) |
@@ -292,7 +292,7 @@ Each pipeline stage owns a dedicated, non-overlapping field on the cumulative `C
 | `.survey` | `survey` | Branch C (Repository Context Track) | Bounded repository-identity context files, character ceilings, policy provenance, and omissions | [`nodes/survey.md`](nodes/survey.md#caseload-delta) |
 | `.probe` | `probe` | Diagnostic Leaf | Deduplicated target endpoint reachability, bound nodes, roundtrip latency (ms), and resolved models | [`nodes/probe.md`](nodes/probe.md#caseload-delta) |
 | `.screening` | `screen` | Advisory Track | Prospective inquiry eligibility `outcome`, categorical `kind`, `survey_grounded`, and per-dimension `scores` | [`nodes/screen.md`](nodes/screen.md#caseload-delta) |
-| `.apprisal` | `apprise` | Advisory Track | Prospective statutory jurisdiction assessments (`apprisal_score`, `apprisal_summary`) | [`nodes/apprise.md`](nodes/apprise.md#caseload-delta) |
+| `.apprisal` | `apprise` | Advisory Track | Prospective statutory jurisdiction assessments (`apprisal_score`, `apprisal_summary`) and Pass-2 tripartite salience triage (`salience_status`, per-dimension scores) | [`nodes/apprise.md`](nodes/apprise.md#caseload-delta) |
 | `.advisory` | `advise` | Advisory Track | Generative pre-flight advisory brief (`risks`, `omissions`, `guidance`, `provenance`) | [`nodes/advise.md`](nodes/advise.md#caseload-delta) |
 | `.docket` | `docket` | Adjudication Track | Macro triage colorability assessments and list of opened active cases | [`nodes/docket.md`](nodes/docket.md#caseload-delta) |
 | `.evidence` | `admit` | Adjudication Track | Micro triage evidence admissibility: admitted file exhibits per active case | [`nodes/admit.md`](nodes/admit.md#caseload-delta) |

@@ -19,7 +19,7 @@ mod prompt;
 
 use crate::caseload::{
     ApprisalStatus, CanonApprisalAssessment, Caseload, CaseloadAdvisory,
-    DEFAULT_ADVISE_THINKING_LEVEL, DEFAULT_GOOGLE_GENERATOR_MODEL, ThinkingLevel,
+    DEFAULT_ADVISE_THINKING_LEVEL, DEFAULT_GOOGLE_GENERATOR_MODEL, SalienceStatus, ThinkingLevel,
 };
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::{
@@ -155,13 +155,33 @@ pub fn execute_advise(
 
     let applicable_set: BTreeSet<String> = applicable.iter().map(|(p, _)| (*p).clone()).collect();
 
+    let mut projected: Vec<(&String, &CanonApprisalAssessment)> = Vec::new();
+    let mut pass2_baseline_set: BTreeSet<String> = BTreeSet::new();
+    for &(canon_path, assessment) in &applicable {
+        if assessment.salience_status == Some(SalienceStatus::Baseline) {
+            pass2_baseline_set.insert(canon_path.clone());
+        } else {
+            projected.push((canon_path, assessment));
+        }
+    }
+
+    if projected.is_empty() {
+        return Ok(caseload.with_advisory(CaseloadAdvisory::all_baseline(
+            inquiry_kind,
+            survey_files,
+            pass2_baseline_set.into_iter().collect(),
+        )));
+    }
+
+    let projected_set: BTreeSet<String> = projected.iter().map(|(p, _)| (*p).clone()).collect();
+
     let bundle = build_advise_prompt(
         intent,
         intake,
         caseload.discovery.as_ref(),
         caseload.survey.as_ref(),
         inquiry_kind,
-        &applicable,
+        &projected,
         workspace,
     );
 
@@ -187,7 +207,9 @@ pub fn execute_advise(
 
     let advisory = decode_advisory(
         &response.payload,
+        &projected_set,
         &applicable_set,
+        &pass2_baseline_set,
         inquiry_kind,
         survey_files,
         bundle.grounded_references,
@@ -204,7 +226,7 @@ mod tests {
     use crate::canon::ParseCanonOptions;
     use crate::caseload::{
         CaseloadApprisal, CaseloadIntake, CaseloadScreening, CaseloadSurvey, InquiryKind,
-        ScreeningOutcome, ScreeningScores, SurveyFile,
+        SalienceScores, SalienceThresholds, ScreeningOutcome, ScreeningScores, SurveyFile,
     };
     use crate::provider::{DecisionRequest, DecisionResponse, GenerationResponse, TokenUsage};
     use serde_json::json;
@@ -268,20 +290,16 @@ mod tests {
         for path in applicable_paths {
             assessments.insert(
                 (*path).to_string(),
-                CanonApprisalAssessment {
-                    apprisal_summary: "Applicable to planned work.".to_string(),
-                    apprisal_score: 0.92,
-                    apprisal_status: ApprisalStatus::Applicable,
-                },
+                CanonApprisalAssessment::new(
+                    "Applicable to planned work.",
+                    0.92,
+                    ApprisalStatus::Applicable,
+                ),
             );
         }
         assessments.insert(
             ".canons/dismissed.canon.md".to_string(),
-            CanonApprisalAssessment {
-                apprisal_summary: "Unrelated.".to_string(),
-                apprisal_score: 0.08,
-                apprisal_status: ApprisalStatus::Dismissed,
-            },
+            CanonApprisalAssessment::new("Unrelated.", 0.08, ApprisalStatus::Dismissed),
         );
         let mut survey_files = BTreeMap::new();
         survey_files.insert(
@@ -320,10 +338,13 @@ mod tests {
                     question: 0.06,
                 },
             })
-            .with_apprisal(CaseloadApprisal {
-                threshold: Some(0.5),
-                assessments,
-            })
+            .with_apprisal(
+                CaseloadApprisal {
+                    assessments,
+                    ..CaseloadApprisal::default()
+                }
+                .with_threshold(0.5),
+            )
     }
 
     mod short_circuits_and_grounding {
@@ -459,6 +480,202 @@ mod tests {
                 .expect_err("must reject dismissed/unknown canon_path");
             assert!(matches!(err, AdviseError::Provider(_)));
             assert!(err.to_string().contains(".canons/dismissed.canon.md"));
+        }
+
+        fn salient_and_baseline_fixture() -> (WorkspaceSnapshot, Caseload) {
+            let workspace = WorkspaceSnapshot::new()
+                .with_canon_markdown(
+                    "---\ntags: [cli]\n---\nCLI flags MUST use kebab-case.\n",
+                    &ParseCanonOptions::with_source_ref(".canons/salient.canon.md"),
+                )
+                .with_canon_markdown(
+                    "---\ntags: [comments]\n---\nAvoid obvious comments.\n",
+                    &ParseCanonOptions::with_source_ref(".canons/baseline.canon.md"),
+                )
+                .with_canon_markdown(
+                    "---\ntags: [docs]\n---\nKeep docs concise.\n",
+                    &ParseCanonOptions::with_source_ref(".canons/extra-salient.canon.md"),
+                );
+
+            let mut assessments = BTreeMap::new();
+            assessments.insert(
+                ".canons/salient.canon.md".to_string(),
+                CanonApprisalAssessment::new("Salient.", 0.95, ApprisalStatus::Applicable)
+                    .with_salience(
+                        SalienceStatus::Salient,
+                        SalienceScores {
+                            direct_conflict: 0.85,
+                            latent_omission: 0.40,
+                            ambient_baseline: 0.15,
+                        },
+                    ),
+            );
+            assessments.insert(
+                ".canons/extra-salient.canon.md".to_string(),
+                CanonApprisalAssessment::new("Extra salient.", 0.88, ApprisalStatus::Applicable)
+                    .with_salience(
+                        SalienceStatus::Salient,
+                        SalienceScores {
+                            direct_conflict: 0.10,
+                            latent_omission: 0.55,
+                            ambient_baseline: 0.30,
+                        },
+                    ),
+            );
+            assessments.insert(
+                ".canons/baseline.canon.md".to_string(),
+                CanonApprisalAssessment::new("Baseline.", 0.90, ApprisalStatus::Applicable)
+                    .with_salience(
+                        SalienceStatus::Baseline,
+                        SalienceScores {
+                            direct_conflict: 0.05,
+                            latent_omission: 0.08,
+                            ambient_baseline: 0.94,
+                        },
+                    ),
+            );
+            let caseload = base_caseload(&[]).with_apprisal(
+                CaseloadApprisal {
+                    assessments,
+                    ..CaseloadApprisal::default()
+                }
+                .with_threshold(0.5)
+                .with_salience_thresholds(SalienceThresholds {
+                    direct_conflict: 0.5,
+                    latent_omission: 0.5,
+                    ambient_baseline: 0.5,
+                }),
+            );
+            (workspace, caseload)
+        }
+
+        #[test]
+        fn test_salient_only_projection_merges_pass2_baselines() {
+            let (workspace, caseload) = salient_and_baseline_fixture();
+            let provider = RecordingGenerator::succeeding(json!({
+                "summary": "One salient CLI risk.",
+                "risks": [{
+                    "title": "Kebab-case flag",
+                    "detail": "Use kebab-case.",
+                    "canon_paths": [".canons/salient.canon.md"]
+                }],
+                "omissions": [],
+                "guidance": [],
+                "suppressed_baseline_canons": [".canons/extra-salient.canon.md"]
+            }));
+
+            let out = execute_advise(&AdviseOptions::default(), caseload, &workspace, &provider)
+                .expect("salient-only advise succeeds");
+
+            let reqs = provider.captured();
+            assert_eq!(reqs.len(), 1);
+            assert!(reqs[0].user_prompt.contains(".canons/salient.canon.md"));
+            assert!(reqs[0].user_prompt.contains("direct_conflict: 0.85"));
+            assert!(!reqs[0].user_prompt.contains(".canons/baseline.canon.md"));
+
+            let adv = out.advisory.expect("advisory populated");
+            assert_eq!(adv.provenance.applicable_canons.len(), 3);
+            assert_eq!(
+                adv.suppressed_baseline_canons,
+                vec![
+                    ".canons/baseline.canon.md".to_string(),
+                    ".canons/extra-salient.canon.md".to_string()
+                ]
+            );
+        }
+
+        #[test]
+        fn test_rejects_unprojected_pass2_baseline_canon_in_risks() {
+            let (workspace, caseload) = salient_and_baseline_fixture();
+            let bad_provider = RecordingGenerator::succeeding(json!({
+                "summary": "Bad.",
+                "risks": [{
+                    "title": "Unprojected baseline",
+                    "detail": "Should be rejected.",
+                    "canon_paths": [".canons/baseline.canon.md"]
+                }],
+                "omissions": [],
+                "guidance": [],
+                "suppressed_baseline_canons": []
+            }));
+            let err = execute_advise(
+                &AdviseOptions::default(),
+                caseload,
+                &workspace,
+                &bad_provider,
+            )
+            .expect_err("must reject unprojected Pass-2 baseline canon");
+            assert!(matches!(err, AdviseError::Provider(_)));
+        }
+
+        #[test]
+        fn test_all_baseline_short_circuits_with_zero_generator_calls() {
+            let mut assessments = BTreeMap::new();
+            assessments.insert(
+                ".canons/baseline-a.canon.md".to_string(),
+                CanonApprisalAssessment::new("Baseline A.", 0.90, ApprisalStatus::Applicable)
+                    .with_salience(
+                        SalienceStatus::Baseline,
+                        SalienceScores {
+                            direct_conflict: 0.05,
+                            latent_omission: 0.05,
+                            ambient_baseline: 0.95,
+                        },
+                    ),
+            );
+            assessments.insert(
+                ".canons/baseline-b.canon.md".to_string(),
+                CanonApprisalAssessment::new("Baseline B.", 0.85, ApprisalStatus::Applicable)
+                    .with_salience(
+                        SalienceStatus::Baseline,
+                        SalienceScores {
+                            direct_conflict: 0.04,
+                            latent_omission: 0.06,
+                            ambient_baseline: 0.92,
+                        },
+                    ),
+            );
+            let caseload = base_caseload(&[]).with_apprisal(
+                CaseloadApprisal {
+                    assessments,
+                    ..CaseloadApprisal::default()
+                }
+                .with_threshold(0.5)
+                .with_salience_thresholds(SalienceThresholds {
+                    direct_conflict: 0.5,
+                    latent_omission: 0.5,
+                    ambient_baseline: 0.5,
+                }),
+            );
+
+            let provider = RecordingGenerator::succeeding(json!({}));
+            let out = execute_advise(
+                &AdviseOptions::default(),
+                caseload,
+                &WorkspaceSnapshot::new(),
+                &provider,
+            )
+            .expect("all-baseline short-circuits cleanly");
+
+            assert!(
+                provider.captured().is_empty(),
+                "zero generator calls on all-baseline short-circuit"
+            );
+            let adv = out.advisory.expect("advisory populated");
+            assert!(adv.risks.is_empty());
+            assert!(adv.omissions.is_empty());
+            assert!(adv.guidance.is_empty());
+            assert_eq!(
+                adv.suppressed_baseline_canons,
+                vec![
+                    ".canons/baseline-a.canon.md".to_string(),
+                    ".canons/baseline-b.canon.md".to_string()
+                ]
+            );
+            assert_eq!(
+                adv.provenance.applicable_canons,
+                adv.suppressed_baseline_canons
+            );
         }
     }
 }

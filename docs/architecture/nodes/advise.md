@@ -8,7 +8,7 @@
 
 ## 1. Domain Concept & Role (`core`)
 
-`advise` is the **Generative Advisory Capstone** on the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track). Positioned directly downstream of `apprise`, it transforms the surviving `"applicable"` canons from discriminative statutory notice—together with `.intake.intent`, `.screening.kind`, bounded repository identity from `.survey`, and the deduplicated union of canon `references:`—into a concise, self-contained, risk-prioritized pre-flight brief populated onto `.advisory`.
+`advise` is the **Generative Advisory Capstone** on the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track). Positioned directly downstream of `apprise`, it transforms the surviving `"salient"` applicable canons from discriminative two-pass statutory notice (falling back to all `"applicable"` canons on legacy caseloads lacking Pass-2 salience fields)—together with `.intake.intent`, `.screening.kind`, bounded repository identity from `.survey`, and the deduplicated union of projected canon `references:`—into a concise, self-contained, risk-prioritized pre-flight brief populated onto `.advisory`, while deterministically folding Pass-2 `"baseline"` canons into `.advisory.suppressed_baseline_canons` with zero `Generator` tokens.
 
 In the court clerkship taxonomy, `advise` represents the court issuing a prospective **Advisory Opinion** (*Consilium Praevium*): while `apprise` acts as the fast discriminative notice sieve determining *which* statutes claim jurisdiction, `advise` synthesizes *what those statutes mean in practice* for the specific planned work so frontier AI coding agents and human contributors can cold-read a single structured brief without opening dozens of canon files.
 
@@ -38,7 +38,7 @@ flowchart LR
     Params --> Advise
 
     Advise --> Brief["Advisory Opinion Brief<br/><i>(Stylish / Markdown / JSON, Exit 0)</i>"]
-    Advise -. "0 candidates / 0 applicable /<br/>out_of_scope / non_actionable" .-> FastExit["Clean Short-Circuit (Exit 0)<br/><i>Zero generator calls</i>"]
+    Advise -. "0 candidates / 0 applicable /<br/>0 salient (all baseline) /<br/>out_of_scope / non_actionable" .-> FastExit["Clean Short-Circuit (Exit 0)<br/><i>Zero generator calls</i>"]
     Advise -. "adversarial inquiry" .-> AdversarialHalt["Firewall Halt (Exit 1)<br/><i>Halted by screen; .advisory omitted</i>"]
     Advise -. "missing intent / unprovisioned model /<br/>provider or flag error" .-> UsageError["Usage / Config / Provider Error<br/><i>(Exit 2)</i>"]
 
@@ -90,8 +90,10 @@ Per the cumulative `Caseload` envelope contract in [`../overview.md`](../overvie
 
 ### Data Plane & Domain Invariants
 1. **Envelope Immutability:** Follows the cross-cutting `Caseload` envelope immutability contract in [`../overview.md`](../overview.md), enriching `.advisory` without mutating or discarding pre-existing sections.
-2. **Strict `canon_path` Grounding:** Every `canon_path` cited in `risks`, `omissions`, `guidance`, and `suppressed_baseline_canons` MUST belong to `.apprisal`'s `"applicable"` `canon_path` set. Unknown, dismissed, or hallucinated `canon_path`s are rejected as malformed structured output (exit code `2`) rather than silently dropped.
-3. **Empty-Applicable Short-Circuit:** If `.apprisal` contains zero `"applicable"` canons, `advise` attaches an empty `.advisory` record (`risks: []`, `omissions: []`, `guidance: []`, empty `applicable_canons`) and exits `0` immediately with zero generator calls.
+2. **Strict `canon_path` Grounding:** When Pass-2 salience fields are present on `.apprisal`, every `canon_path` cited in `risks`, `omissions`, and `guidance` MUST belong to the projected `"salient"` `canon_path` set (and `suppressed_baseline_canons` is the deterministic union of Pass-2 `"baseline"` canons and any additional projected `"salient"` canons suppressed by the generator). On legacy caseloads lacking Pass-2 salience fields, every `canon_path` across `risks`, `omissions`, `guidance`, and `suppressed_baseline_canons` MUST belong to `.apprisal`'s `"applicable"` `canon_path` set. Unknown, dismissed, or unprojected `canon_path`s are rejected as malformed structured output (exit code `2`) rather than silently dropped.
+3. **Empty-Applicable & All-Baseline Short-Circuits:**
+   - If `.apprisal` contains zero `"applicable"` canons, `advise` attaches an empty `.advisory` record (`risks: []`, `omissions: []`, `guidance: []`, empty `applicable_canons`) and exits `0` immediately with zero generator calls.
+   - If Pass-2 salience triage classifies every `"applicable"` canon as `"baseline"` (`0` `"salient"`, `>= 1` `"applicable"`), `advise` short-circuits with zero generator calls, folding all applicable canons into `suppressed_baseline_canons` (`risks: []`, `omissions: []`, `guidance: []`, `provenance.applicable_canons` populated) and exiting `0`.
 4. **Canonical Determinism:** All `canon_paths`, `artifact_paths`, `suppressed_baseline_canons`, and `provenance` lists sort and deduplicate lexicographically, and prompt inputs (applicable canons, `.survey.files`, and deduplicated `references:`) assemble in deterministic order.
 5. **Replay Boundary (`--caseload`):** Follows the `--caseload` fast-forward replay contract in [`../scheduling.md`](../scheduling.md): replaying `canon-clerk advise --caseload <apprise-caseload.json>` achieves zero-LLM-spend for upstream `screen`/`apprise` and zero-disk-read for `.survey` repository identity, while reading applicable canon statutes and `references:` from the trusted workspace checkout (matching [`audit.md`](audit.md) replaying from `vet`).
 
@@ -99,15 +101,17 @@ Per the cumulative `Caseload` envelope contract in [`../overview.md`](../overvie
 
 ## 4. Process & Domain Logic (`core`)
 
-1. **Prerequisite Verification & Short-Circuit Checks:**
+1. **Prerequisite Verification, Salience Projection & Short-Circuit Checks:**
    - Verifies that `.intake.intent` (non-empty) and `.apprisal` are present and that static canon validation succeeded (`.validation.has_errors` is `false`).
    - Collects all `"applicable"` canons from `.apprisal.assessments` in deterministic lexicographical `canon_path` order.
    - If zero canons are `"applicable"`, attaches an empty `.advisory` record (carrying `.screening.kind` and `.survey.files` keys when present) and returns immediately with zero generator calls.
+   - Partitions applicable canons into `projected` (`salience_status == Some("salient")` or legacy `salience_status == None`) and `pass2_baseline` (`salience_status == Some("baseline")`).
+   - If `projected` is empty (every applicable canon was classified `"baseline"` by Pass 2), attaches a short-circuited `.advisory` record with all applicable canons folded into `suppressed_baseline_canons`, empty `risks`/`omissions`/`guidance`, and `provenance.applicable_canons` populated—returning immediately with zero generator calls.
 2. **Grounded Input Assembly:**
    - **Inquiry & Screening Context:** Injects `.intake.intent`, prospective discovery/target scope, and `.screening.kind` (adapting advisory framing: e.g., defect root-cause & regression invariants for `bug_report`, architectural & companion-artifact contracts for `change_proposal`, conceptual boundaries for `question`).
    - **Repository Identity (`.survey`):** Injects bounded repository-identity files directly from `.survey.files` in deterministic lexicographical path order without re-probing disk.
-   - **Applicable Governing Statutes:** Injects each `"applicable"` canon's `canon_path`, `apprisal_score`, title, primary normative invariant, `Exception` clauses, `Remediation` directive, and optional `Rationale`/`Precedent` context in deterministic order.
-   - **Deduplicated `<scope>/`-Bounded `references:`:** Computes the deduplicated union of frontmatter `references:` paths across all applicable canons (skipping files already injected verbatim via `.survey.files` to prevent duplicate context), resolved strictly within `<scope>/` from the trusted workspace checkout under bounded per-file and aggregate character ceilings. When the aggregate ceiling is reached, prioritizes references cited by the most applicable canons (tie-broken lexicographically) and records any excluded paths in `provenance.omitted_references`.
+   - **Projected Salient Governing Statutes:** Injects each projected canon's `canon_path`, `apprisal_score`, Pass-2 salience scores (when present: `direct_conflict_score`, `latent_omission_score`, `ambient_baseline_score`), title, primary normative invariant, `Exception` clauses, `Remediation` directive, and optional `Rationale`/`Precedent` context in deterministic order.
+   - **Deduplicated `<scope>/`-Bounded `references:`:** Computes the deduplicated union of frontmatter `references:` paths across all projected canons (skipping files already injected verbatim via `.survey.files` to prevent duplicate context), resolved strictly within `<scope>/` from the trusted workspace checkout under bounded per-file and aggregate character ceilings. When the aggregate ceiling is reached, prioritizes references cited by the most projected canons (tie-broken lexicographically) and records any excluded paths in `provenance.omitted_references`.
 3. **Single-Turn Constrained Structured Synthesis (`Generator` Required):**
    - Dispatches a single isolated generation turn over the shared pooled provider transport ([`../transport.md`](../transport.md)) using deterministic greedy decoding with the stage's projected model specifier (resolved from `caseload.config.nodes.advise` at the composition boundary), forwarding explicit `thinking_level`/`reasoning_budget` overrides or defaulting to qualitative thinking level `"low"` (`includeThoughts: true`), matching [`audit.md`](audit.md).
    - Emits `StageStart`, `ProviderRetry` (when applicable), `ModelCall`, `Thought`, and `StageFinish` telemetry with `stage: "advise"`.
@@ -154,8 +158,9 @@ canon-clerk advise --intent "Add custom policy chain" --provider typesafe --advi
 - **`json` / `--json`:** Emits the cumulative `Caseload` JSON envelope containing `.advisory` (or omitting `.advisory` when short-circuited by `screen`).
 
 ### Pipeline Funnel Provenance Watermarks
-- Executed with applicable canons: `✓ advise    : <R> risk(s), <O> omission(s), <G> guidance group(s) (<C>/<A> canons cited)`
+- Executed with salient/applicable canons: `✓ advise    : <R> risk(s), <O> omission(s), <G> guidance group(s) (<C>/<A> canons cited)`
 - Empty-applicable short-circuit: `⊘ advise    : 0 applicable canons (fast-forward: empty advisory)`
+- All-baseline short-circuit: `⊘ advise    : 0 salient canons (<B> baseline suppressed; fast-forward: empty advisory)`
 - Fast-forwarded from `--caseload`: `↷ advise    : <R> risk(s), <O> omission(s), <G> guidance group(s) (fast-forward: pre-populated)`
 - Skipped due to upstream `screen` non-eligible or adversarial halt: `⊘ advise    : (fast-forward: screen <outcome>)`
 

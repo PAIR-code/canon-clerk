@@ -16,7 +16,7 @@
 
 use super::{AppriseArgs, AppriseFormat};
 use crate::caseload::{
-    ApprisalStatus, Caseload, CaseloadApprisal, CaseloadDiscovery, HeuristicNode,
+    ApprisalStatus, Caseload, CaseloadApprisal, CaseloadDiscovery, HeuristicNode, SalienceStatus,
 };
 use crate::cli::CliError;
 use crate::cli::args::SortOrder;
@@ -76,9 +76,9 @@ pub(super) fn render_apprise_output(
             }
         }
         AppriseFormat::Stylish => {
-            render_stylish_output(caseload, watermarks, args.sort, stdout).map_err(|err| {
-                CliError::runtime(format!("Failed to write stylish output: {err}"))
-            })?;
+            render_stylish_output(caseload, watermarks, args.verbose, args.sort, stdout).map_err(
+                |err| CliError::runtime(format!("Failed to write stylish output: {err}")),
+            )?;
         }
     }
 
@@ -120,6 +120,7 @@ fn render_compact_output(
 fn render_stylish_output(
     caseload: &Caseload,
     wm: &AppriseWatermarks,
+    verbose: bool,
     sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
@@ -159,6 +160,7 @@ fn render_stylish_output(
             apprisal,
             caseload.discovery.as_ref(),
             wm.thresholds.apprise,
+            verbose,
             sort,
             stdout,
         )?;
@@ -199,10 +201,19 @@ pub(crate) fn write_apprise_provenance(
             let suffix = fast_forward_suffix(disp);
             let (applicable, dismissed) =
                 apprisal.map_or((0, 0), |a| (a.applicable_count(), a.dismissed_count()));
-            writeln!(
-                stdout,
-                "  {glyph} apprise   : {applicable} canon(s) applicable ({dismissed} dismissed, threshold {threshold:.2}){suffix}"
-            )
+            if let Some(a) = apprisal.filter(|a| a.has_salience_triage()) {
+                let salient = a.salient_count();
+                let baseline = a.baseline_count();
+                writeln!(
+                    stdout,
+                    "  {glyph} apprise   : {applicable} canon(s) applicable ({salient} salient, {baseline} baseline, {dismissed} dismissed, threshold {threshold:.2}){suffix}"
+                )
+            } else {
+                writeln!(
+                    stdout,
+                    "  {glyph} apprise   : {applicable} canon(s) applicable ({dismissed} dismissed, threshold {threshold:.2}){suffix}"
+                )
+            }
         }
     }
 }
@@ -211,15 +222,26 @@ fn write_apprisal_summary(
     apprisal: &CaseloadApprisal,
     discovery: Option<&CaseloadDiscovery>,
     threshold: f64,
+    verbose: bool,
     sort: SortOrder,
     stdout: &mut dyn Write,
 ) -> std::io::Result<()> {
     let applicable = apprisal.applicable_count();
     let dismissed = apprisal.dismissed_count();
-    writeln!(
-        stdout,
-        "Statutory Apprisal ({applicable} applicable, {dismissed} dismissed):"
-    )?;
+    let has_salience = apprisal.has_salience_triage();
+    if has_salience {
+        let salient = apprisal.salient_count();
+        let baseline = apprisal.baseline_count();
+        writeln!(
+            stdout,
+            "Statutory Apprisal ({applicable} applicable: {salient} salient, {baseline} baseline; {dismissed} dismissed):"
+        )?;
+    } else {
+        writeln!(
+            stdout,
+            "Statutory Apprisal ({applicable} applicable, {dismissed} dismissed):"
+        )?;
+    }
 
     if discovery.is_some_and(|d| d.candidate_canons.is_empty()) && apprisal.assessments.is_empty() {
         return writeln!(
@@ -251,13 +273,29 @@ fn write_apprisal_summary(
         });
     }
 
+    let mut collapsed_baseline = 0usize;
     for (canon_ref, assessment) in applicable_entries {
+        if has_salience && !verbose && assessment.salience_status == Some(SalienceStatus::Baseline)
+        {
+            collapsed_baseline += 1;
+            continue;
+        }
+        let salience_tag = match assessment.salience_status {
+            Some(status) => format!(" [{}]", status.as_str()),
+            None => String::new(),
+        };
         writeln!(
             stdout,
-            "  - {canon_ref} [score: {:.2}]",
+            "  - {canon_ref}{salience_tag} [score: {:.2}]",
             assessment.apprisal_score
         )?;
         writeln!(stdout, "      {}", assessment.apprisal_summary)?;
+    }
+    if collapsed_baseline > 0 {
+        writeln!(
+            stdout,
+            "  ({collapsed_baseline} baseline canon(s) collapsed; pass `-v` to expand)"
+        )?;
     }
     Ok(())
 }
@@ -338,70 +376,147 @@ pub(super) fn handle_validation_failure(
 }
 
 #[cfg(test)]
-mod sort_tests {
+mod tests {
     use super::*;
-    use crate::caseload::CanonApprisalAssessment;
+    use crate::caseload::{CanonApprisalAssessment, SalienceScores, SalienceThresholds};
     use std::collections::BTreeMap;
 
-    fn assert_in_order(haystack: &str, needles: &[&str]) {
-        let mut cursor = 0usize;
-        for needle in needles {
-            let rel = haystack[cursor..]
-                .find(needle)
-                .unwrap_or_else(|| panic!("Expected '{needle}' after {cursor} in:\n{haystack}"));
-            cursor += rel + needle.len();
+    mod sort_order {
+        use super::*;
+
+        fn assert_in_order(haystack: &str, needles: &[&str]) {
+            let mut cursor = 0usize;
+            for needle in needles {
+                let rel = haystack[cursor..].find(needle).unwrap_or_else(|| {
+                    panic!("Expected '{needle}' after {cursor} in:\n{haystack}")
+                });
+                cursor += rel + needle.len();
+            }
+        }
+
+        #[test]
+        fn test_apprise_render_sort_orders_stylish_and_compact() {
+            let assessments = BTreeMap::from([
+                (
+                    "a-low.canon.md".to_string(),
+                    CanonApprisalAssessment::new("low", 0.60, ApprisalStatus::Applicable),
+                ),
+                (
+                    "b-high.canon.md".to_string(),
+                    CanonApprisalAssessment::new("high", 0.92, ApprisalStatus::Applicable),
+                ),
+            ]);
+            let caseload = Caseload::default().with_apprisal(
+                CaseloadApprisal {
+                    assessments,
+                    ..CaseloadApprisal::default()
+                }
+                .with_threshold(0.50),
+            );
+            let wm = pre_populated_watermarks(AppriseThresholds {
+                screen: 0.50,
+                apprise: 0.50,
+            });
+
+            let mut desc = Vec::new();
+            let desc_args = AppriseArgs {
+                sort: SortOrder::ScoreDesc,
+                ..Default::default()
+            };
+            render_apprise_output(&desc_args, &caseload, &wm, &mut desc).expect("render stylish");
+            assert_in_order(
+                std::str::from_utf8(&desc).expect("utf8"),
+                &["b-high.canon.md", "a-low.canon.md"],
+            );
+
+            let mut asc = Vec::new();
+            let asc_args = AppriseArgs {
+                format: AppriseFormat::Compact,
+                sort: SortOrder::ScoreAsc,
+                ..Default::default()
+            };
+            render_apprise_output(&asc_args, &caseload, &wm, &mut asc).expect("render compact");
+            let lines: Vec<&str> = std::str::from_utf8(&asc).expect("utf8").lines().collect();
+            assert!(lines[0].starts_with("a-low.canon.md\t"));
+            assert!(lines[1].starts_with("b-high.canon.md\t"));
         }
     }
 
-    #[test]
-    fn test_apprise_render_sort_orders_stylish_and_compact() {
-        let assessments = BTreeMap::from([
-            (
-                "a-low.canon.md".to_string(),
-                CanonApprisalAssessment {
-                    apprisal_summary: "low".to_string(),
-                    apprisal_score: 0.60,
-                    apprisal_status: ApprisalStatus::Applicable,
-                },
-            ),
-            (
-                "b-high.canon.md".to_string(),
-                CanonApprisalAssessment {
-                    apprisal_summary: "high".to_string(),
-                    apprisal_score: 0.92,
-                    apprisal_status: ApprisalStatus::Applicable,
-                },
-            ),
-        ]);
-        let caseload = Caseload::default().with_apprisal(CaseloadApprisal {
-            assessments,
-            threshold: Some(0.50),
-        });
-        let wm = pre_populated_watermarks(AppriseThresholds {
-            screen: 0.50,
-            apprise: 0.50,
-        });
+    mod baseline_collapsing {
+        use super::*;
 
-        let mut desc = Vec::new();
-        let desc_args = AppriseArgs {
-            sort: SortOrder::ScoreDesc,
-            ..Default::default()
-        };
-        render_apprise_output(&desc_args, &caseload, &wm, &mut desc).expect("render stylish");
-        assert_in_order(
-            std::str::from_utf8(&desc).expect("utf8"),
-            &["b-high.canon.md", "a-low.canon.md"],
-        );
+        #[test]
+        fn test_apprise_render_collapses_baseline_by_default_and_expands_under_verbose() {
+            let assessments = BTreeMap::from([
+                (
+                    "a-salient.canon.md".to_string(),
+                    CanonApprisalAssessment::new(
+                        "Salient notice",
+                        0.94,
+                        ApprisalStatus::Applicable,
+                    )
+                    .with_salience(
+                        SalienceStatus::Salient,
+                        SalienceScores {
+                            direct_conflict: 0.85,
+                            latent_omission: 0.20,
+                            ambient_baseline: 0.15,
+                        },
+                    ),
+                ),
+                (
+                    "b-baseline.canon.md".to_string(),
+                    CanonApprisalAssessment::new(
+                        "Baseline notice",
+                        0.91,
+                        ApprisalStatus::Applicable,
+                    )
+                    .with_salience(
+                        SalienceStatus::Baseline,
+                        SalienceScores {
+                            direct_conflict: 0.05,
+                            latent_omission: 0.08,
+                            ambient_baseline: 0.94,
+                        },
+                    ),
+                ),
+            ]);
+            let caseload = Caseload::default().with_apprisal(
+                CaseloadApprisal {
+                    assessments,
+                    ..CaseloadApprisal::default()
+                }
+                .with_threshold(0.50)
+                .with_salience_thresholds(SalienceThresholds {
+                    direct_conflict: 0.50,
+                    latent_omission: 0.50,
+                    ambient_baseline: 0.50,
+                }),
+            );
+            let wm = pre_populated_watermarks(AppriseThresholds {
+                screen: 0.50,
+                apprise: 0.50,
+            });
 
-        let mut asc = Vec::new();
-        let asc_args = AppriseArgs {
-            format: AppriseFormat::Compact,
-            sort: SortOrder::ScoreAsc,
-            ..Default::default()
-        };
-        render_apprise_output(&asc_args, &caseload, &wm, &mut asc).expect("render compact");
-        let lines: Vec<&str> = std::str::from_utf8(&asc).expect("utf8").lines().collect();
-        assert!(lines[0].starts_with("a-low.canon.md\t"));
-        assert!(lines[1].starts_with("b-high.canon.md\t"));
+            let mut normal = Vec::new();
+            render_apprise_output(&AppriseArgs::default(), &caseload, &wm, &mut normal)
+                .expect("render default stylish");
+            let normal_str = std::str::from_utf8(&normal).expect("utf8");
+            assert!(normal_str.contains("a-salient.canon.md [salient]"));
+            assert!(!normal_str.contains("b-baseline.canon.md"));
+            assert!(normal_str.contains("1 baseline canon(s) collapsed; pass `-v` to expand"));
+
+            let mut verbose = Vec::new();
+            let verbose_args = AppriseArgs {
+                verbose: true,
+                ..Default::default()
+            };
+            render_apprise_output(&verbose_args, &caseload, &wm, &mut verbose)
+                .expect("render verbose stylish");
+            let verbose_str = std::str::from_utf8(&verbose).expect("utf8");
+            assert!(verbose_str.contains("a-salient.canon.md [salient]"));
+            assert!(verbose_str.contains("b-baseline.canon.md [baseline]"));
+            assert!(!verbose_str.contains("collapsed"));
+        }
     }
 }

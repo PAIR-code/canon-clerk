@@ -46,6 +46,48 @@ impl ApprisalStatus {
     }
 }
 
+/// Deterministically derived Pass-2 salience classification for an applicable canon (`docs/architecture/nodes/apprise.md` §3).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SalienceStatus {
+    /// Applicable canon surfaced for generative `advise` synthesis.
+    Salient,
+    /// Applicable universal ambient-hygiene canon suppressed deterministically upstream of `advise`.
+    Baseline,
+}
+
+impl SalienceStatus {
+    /// Returns the canonical wire representation (`"salient"` or `"baseline"`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Salient => "salient",
+            Self::Baseline => "baseline",
+        }
+    }
+}
+
+/// Named Pass-2 tripartite salience scores in `[0.0, 1.0]` for an applicable canon.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SalienceScores {
+    /// Probability in `[0.0, 1.0]` that the intent as stated directly contradicts this canon.
+    pub direct_conflict: f64,
+    /// Probability in `[0.0, 1.0]` that carrying out the intent as written omits a required artifact or safeguard.
+    pub latent_omission: f64,
+    /// Probability in `[0.0, 1.0]` that this canon is a universal ambient-hygiene baseline rule.
+    pub ambient_baseline: f64,
+}
+
+/// Named Pass-2 tripartite salience thresholds in `[0.0, 1.0]` applied during `apprise`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SalienceThresholds {
+    /// Minimum `direct_conflict` score in `[0.0, 1.0]` that classifies an applicable canon as `"salient"`.
+    pub direct_conflict: f64,
+    /// Minimum `latent_omission` score in `[0.0, 1.0]` that classifies an applicable canon as `"salient"`.
+    pub latent_omission: f64,
+    /// Upper bound on `ambient_baseline` score in `[0.0, 1.0]` below which an applicable canon classifies as `"salient"`.
+    pub ambient_baseline: f64,
+}
+
 /// Validates that a heuristic score is finite and within `[0.0, 1.0]`, normalizing `-0.0` to `0.0`.
 pub fn normalize_unit_score(score: f64) -> Result<f64, String> {
     if !score.is_finite() {
@@ -119,6 +161,79 @@ pub struct CanonApprisalAssessment {
     pub apprisal_score: f64,
     /// Deterministically derived statutory apprisal status (`"applicable"` or `"dismissed"`).
     pub apprisal_status: ApprisalStatus,
+    /// Optional Pass-2 salience status (`"salient"` or `"baseline"`), populated for `"applicable"` canons after Pass 2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub salience_status: Option<SalienceStatus>,
+    /// Optional Pass-2 `direct_conflict` score in `[0.0, 1.0]`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_unit_score",
+        deserialize_with = "deserialize_optional_unit_score"
+    )]
+    pub direct_conflict_score: Option<f64>,
+    /// Optional Pass-2 `latent_omission` score in `[0.0, 1.0]`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_unit_score",
+        deserialize_with = "deserialize_optional_unit_score"
+    )]
+    pub latent_omission_score: Option<f64>,
+    /// Optional Pass-2 `ambient_baseline` score in `[0.0, 1.0]`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_unit_score",
+        deserialize_with = "deserialize_optional_unit_score"
+    )]
+    pub ambient_baseline_score: Option<f64>,
+}
+
+impl CanonApprisalAssessment {
+    /// Constructs a Pass-1-only assessment (no Pass-2 salience fields populated).
+    pub fn new(
+        apprisal_summary: impl Into<String>,
+        apprisal_score: f64,
+        apprisal_status: ApprisalStatus,
+    ) -> Self {
+        Self {
+            apprisal_summary: apprisal_summary.into(),
+            apprisal_score,
+            apprisal_status,
+            salience_status: None,
+            direct_conflict_score: None,
+            latent_omission_score: None,
+            ambient_baseline_score: None,
+        }
+    }
+
+    /// Attaches Pass-2 tripartite salience classification and scores.
+    ///
+    /// Every field on `scores` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_salience(
+        mut self,
+        salience_status: SalienceStatus,
+        scores: SalienceScores,
+    ) -> Self {
+        self.salience_status = Some(salience_status);
+        self.direct_conflict_score = Some(if scores.direct_conflict == 0.0 {
+            0.0
+        } else {
+            scores.direct_conflict
+        });
+        self.latent_omission_score = Some(if scores.latent_omission == 0.0 {
+            0.0
+        } else {
+            scores.latent_omission
+        });
+        self.ambient_baseline_score = Some(if scores.ambient_baseline == 0.0 {
+            0.0
+        } else {
+            scores.ambient_baseline
+        });
+        self
+    }
 }
 
 impl PartialEq for CanonApprisalAssessment {
@@ -127,6 +242,13 @@ impl PartialEq for CanonApprisalAssessment {
             && canonical_score_bits(self.apprisal_score)
                 == canonical_score_bits(other.apprisal_score)
             && self.apprisal_status == other.apprisal_status
+            && self.salience_status == other.salience_status
+            && self.direct_conflict_score.map(canonical_score_bits)
+                == other.direct_conflict_score.map(canonical_score_bits)
+            && self.latent_omission_score.map(canonical_score_bits)
+                == other.latent_omission_score.map(canonical_score_bits)
+            && self.ambient_baseline_score.map(canonical_score_bits)
+                == other.ambient_baseline_score.map(canonical_score_bits)
     }
 }
 
@@ -138,38 +260,125 @@ pub struct CaseloadApprisal {
     /// Deterministic per-canon apprisal assessments keyed by candidate canon identifier.
     #[serde(default)]
     pub assessments: BTreeMap<String, CanonApprisalAssessment>,
-    /// Optional effective decision threshold in `[0.0, 1.0]` applied during `apprise`.
+    /// Optional effective Pass-1 jurisdiction decision threshold in `[0.0, 1.0]` applied during `apprise`.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
         serialize_with = "serialize_optional_unit_score",
         deserialize_with = "deserialize_optional_unit_score"
     )]
-    pub threshold: Option<f64>,
+    pub apprisal_threshold: Option<f64>,
+    /// Optional Pass-2 `direct_conflict` salience threshold in `[0.0, 1.0]`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_unit_score",
+        deserialize_with = "deserialize_optional_unit_score"
+    )]
+    pub direct_conflict_threshold: Option<f64>,
+    /// Optional Pass-2 `latent_omission` salience threshold in `[0.0, 1.0]`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_unit_score",
+        deserialize_with = "deserialize_optional_unit_score"
+    )]
+    pub latent_omission_threshold: Option<f64>,
+    /// Optional Pass-2 `ambient_baseline` salience threshold in `[0.0, 1.0]`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_unit_score",
+        deserialize_with = "deserialize_optional_unit_score"
+    )]
+    pub ambient_baseline_threshold: Option<f64>,
 }
 
 impl PartialEq for CaseloadApprisal {
     fn eq(&self, other: &Self) -> bool {
         self.assessments == other.assessments
-            && self.threshold.map(canonical_score_bits) == other.threshold.map(canonical_score_bits)
+            && self.apprisal_threshold.map(canonical_score_bits)
+                == other.apprisal_threshold.map(canonical_score_bits)
+            && self.direct_conflict_threshold.map(canonical_score_bits)
+                == other.direct_conflict_threshold.map(canonical_score_bits)
+            && self.latent_omission_threshold.map(canonical_score_bits)
+                == other.latent_omission_threshold.map(canonical_score_bits)
+            && self.ambient_baseline_threshold.map(canonical_score_bits)
+                == other.ambient_baseline_threshold.map(canonical_score_bits)
     }
 }
 
 impl Eq for CaseloadApprisal {}
 
 impl CaseloadApprisal {
-    /// Attaches the effective decision threshold applied during `apprise`.
+    /// Attaches the effective Pass-1 jurisdiction decision threshold applied during `apprise`.
     ///
     /// `threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
     pub fn with_threshold(mut self, threshold: f64) -> Self {
-        self.threshold = Some(if threshold == 0.0 { 0.0 } else { threshold });
+        self.apprisal_threshold = Some(if threshold == 0.0 { 0.0 } else { threshold });
         self
     }
+
+    /// Attaches the effective Pass-2 tripartite salience thresholds applied during `apprise`.
+    ///
+    /// Every field on `thresholds` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_salience_thresholds(mut self, thresholds: SalienceThresholds) -> Self {
+        self.direct_conflict_threshold = Some(if thresholds.direct_conflict == 0.0 {
+            0.0
+        } else {
+            thresholds.direct_conflict
+        });
+        self.latent_omission_threshold = Some(if thresholds.latent_omission == 0.0 {
+            0.0
+        } else {
+            thresholds.latent_omission
+        });
+        self.ambient_baseline_threshold = Some(if thresholds.ambient_baseline == 0.0 {
+            0.0
+        } else {
+            thresholds.ambient_baseline
+        });
+        self
+    }
+
+    /// Returns `true` when Pass-2 salience triage metadata is present on this apprisal, and `false` otherwise.
+    pub fn has_salience_triage(&self) -> bool {
+        self.direct_conflict_threshold.is_some()
+            || self.latent_omission_threshold.is_some()
+            || self.ambient_baseline_threshold.is_some()
+            || self
+                .assessments
+                .values()
+                .any(|a| a.salience_status.is_some())
+    }
+
     /// Returns the count of candidate canons marked [`ApprisalStatus::Applicable`].
     pub fn applicable_count(&self) -> usize {
         self.assessments
             .values()
             .filter(|a| a.apprisal_status == ApprisalStatus::Applicable)
+            .count()
+    }
+
+    /// Returns the count of applicable canons marked [`SalienceStatus::Salient`].
+    pub fn salient_count(&self) -> usize {
+        self.assessments
+            .values()
+            .filter(|a| {
+                a.apprisal_status == ApprisalStatus::Applicable
+                    && a.salience_status == Some(SalienceStatus::Salient)
+            })
+            .count()
+    }
+
+    /// Returns the count of applicable canons marked [`SalienceStatus::Baseline`].
+    pub fn baseline_count(&self) -> usize {
+        self.assessments
+            .values()
+            .filter(|a| {
+                a.apprisal_status == ApprisalStatus::Applicable
+                    && a.salience_status == Some(SalienceStatus::Baseline)
+            })
             .count()
     }
 
@@ -195,29 +404,32 @@ mod tests {
             let mut assessments = BTreeMap::new();
             assessments.insert(
                 ".canons/z-rule.md".to_string(),
-                CanonApprisalAssessment {
-                    apprisal_summary: "Unrelated to database migrations.".to_string(),
-                    apprisal_score: 0.05,
-                    apprisal_status: ApprisalStatus::Dismissed,
-                },
+                CanonApprisalAssessment::new(
+                    "Unrelated to database migrations.",
+                    0.05,
+                    ApprisalStatus::Dismissed,
+                ),
             );
             assessments.insert(
                 ".canons/a-rule.md".to_string(),
-                CanonApprisalAssessment {
-                    apprisal_summary: "Governs provider cache expiration.".to_string(),
-                    apprisal_score: 0.92,
-                    apprisal_status: ApprisalStatus::Applicable,
-                },
+                CanonApprisalAssessment::new(
+                    "Governs provider cache expiration.",
+                    0.92,
+                    ApprisalStatus::Applicable,
+                ),
             );
 
             let apprisal = CaseloadApprisal {
                 assessments,
-                threshold: None,
+                ..CaseloadApprisal::default()
             };
             assert_eq!(apprisal.applicable_count(), 1);
             assert_eq!(apprisal.dismissed_count(), 1);
+            assert!(!apprisal.has_salience_triage());
             assert_eq!(ApprisalStatus::Applicable.as_str(), "applicable");
             assert_eq!(ApprisalStatus::Dismissed.as_str(), "dismissed");
+            assert_eq!(SalienceStatus::Salient.as_str(), "salient");
+            assert_eq!(SalienceStatus::Baseline.as_str(), "baseline");
 
             let caseload = Caseload::new().with_apprisal(apprisal);
             let encoded = serde_json::to_string(&caseload).expect("serialize apprisal caseload");
@@ -250,21 +462,90 @@ mod tests {
 
         #[test]
         fn test_negative_zero_normalizes_deterministically() {
-            let neg_zero = CanonApprisalAssessment {
-                apprisal_summary: "Zero applicability.".to_string(),
-                apprisal_score: -0.0,
-                apprisal_status: ApprisalStatus::Dismissed,
-            };
-            let pos_zero = CanonApprisalAssessment {
-                apprisal_summary: "Zero applicability.".to_string(),
-                apprisal_score: 0.0,
-                apprisal_status: ApprisalStatus::Dismissed,
-            };
+            let neg_zero = CanonApprisalAssessment::new(
+                "Zero applicability.",
+                -0.0,
+                ApprisalStatus::Dismissed,
+            );
+            let pos_zero =
+                CanonApprisalAssessment::new("Zero applicability.", 0.0, ApprisalStatus::Dismissed);
             assert_eq!(neg_zero, pos_zero);
 
             let json = serde_json::to_string(&neg_zero).expect("serialize -0.0");
             assert!(json.contains("\"apprisal_score\":0.0"));
             assert!(!json.contains("-0.0"));
+        }
+
+        #[test]
+        fn test_pass2_salience_fields_round_trip_and_legacy_omission() {
+            let mut assessments = BTreeMap::new();
+            assessments.insert(
+                ".canons/salient.md".to_string(),
+                CanonApprisalAssessment::new("Salient canon.", 0.94, ApprisalStatus::Applicable)
+                    .with_salience(
+                        SalienceStatus::Salient,
+                        SalienceScores {
+                            direct_conflict: 0.85,
+                            latent_omission: 0.70,
+                            ambient_baseline: 0.15,
+                        },
+                    ),
+            );
+            assessments.insert(
+                ".canons/baseline.md".to_string(),
+                CanonApprisalAssessment::new("Baseline canon.", 0.88, ApprisalStatus::Applicable)
+                    .with_salience(
+                        SalienceStatus::Baseline,
+                        SalienceScores {
+                            direct_conflict: 0.05,
+                            latent_omission: 0.08,
+                            ambient_baseline: 0.96,
+                        },
+                    ),
+            );
+            assessments.insert(
+                ".canons/dismissed.md".to_string(),
+                CanonApprisalAssessment::new("Dismissed canon.", 0.04, ApprisalStatus::Dismissed),
+            );
+
+            let apprisal = CaseloadApprisal {
+                assessments,
+                ..CaseloadApprisal::default()
+            }
+            .with_threshold(0.5)
+            .with_salience_thresholds(SalienceThresholds {
+                direct_conflict: 0.5,
+                latent_omission: 0.5,
+                ambient_baseline: 0.5,
+            });
+
+            assert!(apprisal.has_salience_triage());
+            assert_eq!(apprisal.applicable_count(), 2);
+            assert_eq!(apprisal.salient_count(), 1);
+            assert_eq!(apprisal.baseline_count(), 1);
+            assert_eq!(apprisal.dismissed_count(), 1);
+
+            let encoded = serde_json::to_string(&apprisal).expect("serialize salience apprisal");
+            let decoded: CaseloadApprisal =
+                serde_json::from_str(&encoded).expect("deserialize salience apprisal");
+            assert_eq!(decoded, apprisal);
+
+            // Legacy JSON without Pass-2 fields deserializes cleanly.
+            let legacy_json = r#"{
+                "assessments": {
+                    ".canons/legacy.md": {
+                        "apprisal_summary": "Legacy.",
+                        "apprisal_score": 0.9,
+                        "apprisal_status": "applicable"
+                    }
+                },
+                "threshold": 0.5
+            }"#;
+            let legacy: CaseloadApprisal =
+                serde_json::from_str(legacy_json).expect("deserialize legacy apprisal");
+            assert!(!legacy.has_salience_triage());
+            assert_eq!(legacy.applicable_count(), 1);
+            assert_eq!(legacy.salient_count(), 0);
         }
     }
 
@@ -291,11 +572,8 @@ mod tests {
                 .expect_err("score > 1.0 must fail deserialization");
             assert!(err.to_string().contains("[0.0, 1.0]"));
 
-            let non_finite = CanonApprisalAssessment {
-                apprisal_summary: "NaN score".to_string(),
-                apprisal_score: f64::NAN,
-                apprisal_status: ApprisalStatus::Dismissed,
-            };
+            let non_finite =
+                CanonApprisalAssessment::new("NaN score", f64::NAN, ApprisalStatus::Dismissed);
             assert!(serde_json::to_string(&non_finite).is_err());
         }
     }
