@@ -1,49 +1,38 @@
-[package]
-name = "canon-clerk"
+[workspace]
+resolver = "3"
+members = [".", "crates/*"]
+
+[workspace.package]
 version = "0.1.0"
 edition = "2024"
 authors = ["PAIR-code"]
 license = "Apache-2.0"
-description = "Automated review gate enforcing declarative engineering rule packs"
-readme = "README.md"
 repository = "https://github.com/PAIR-code/canon-clerk"
 
-[lib]
-name = "canon_clerk"
-path = "src/lib.rs"
-
-[[bin]]
-name = "canon-clerk"
-path = "src/main.rs"
-
-[dependencies]
+[workspace.dependencies]
+base64 = "0.23"
+canon-clerk-core = { path = "crates/canon-clerk-core" }
 clap = { version = "4.5", features = ["derive"] }
+diffy = "0.5"
+globset = "0.4"
+httpdate = "1.0"
+pulldown-cmark = { version = "0.13.6", default-features = false }
+regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-tokio = { version = "1.0", features = ["rt", "time", "sync", "signal"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+ring = "0.17"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 serde_yaml = "0.9"
-diffy = "0.5"
-globset = "0.4"
-regex = "1"
-httpdate = "1.0"
-pulldown-cmark = { version = "0.13.6", default-features = false }
-base64 = "0.23"
-ring = "0.17"
-
-[dev-dependencies]
 tempfile = "3"
+tokio = { version = "1.0", features = ["rt", "time", "sync", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-[profile.dev]
-debug = 0
-
-[lints.rust]
+[workspace.lints.rust]
 unsafe_code = "forbid"
 unreachable_pub = "deny"
 
-[lints.clippy]
+[workspace.lints.clippy]
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
@@ -57,3 +46,47 @@ todo = "deny"
 unimplemented = "deny"
 dbg_macro = "deny"
 
+[package]
+name = "canon-clerk"
+description = "Automated review gate enforcing declarative engineering rule packs"
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "canon_clerk"
+path = "src/lib.rs"
+
+[[bin]]
+name = "canon-clerk"
+path = "src/main.rs"
+
+[dependencies]
+base64 = { workspace = true }
+canon-clerk-core = { workspace = true }
+clap = { workspace = true }
+diffy = { workspace = true }
+globset = { workspace = true }
+httpdate = { workspace = true }
+pulldown-cmark = { workspace = true }
+regex = { workspace = true }
+reqwest = { workspace = true }
+ring = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[profile.dev]
+debug = 0
+
+[lints]
+workspace = true

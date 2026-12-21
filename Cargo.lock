@@ -112,6 +112,7 @@ name = "canon-clerk"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "canon-clerk-core",
  "clap",
  "diffy",
  "globset",
@@ -127,6 +128,14 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "canon-clerk-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

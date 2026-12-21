@@ -50,7 +50,7 @@ if command -v git >/dev/null 2>&1 && [ -e "$REPO_ROOT/.git" ]; then
     SOURCE_FILES="$(git -C "$REPO_ROOT" ls-files --cached --others --exclude-standard -- '*.rs' '*.js' '*.css')"
 else
     set --
-    for dir in src tests; do
+    for dir in src crates tests; do
         if [ -d "$REPO_ROOT/$dir" ]; then
             set -- "$@" "$dir"
         fi

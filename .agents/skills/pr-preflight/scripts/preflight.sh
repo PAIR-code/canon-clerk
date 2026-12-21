@@ -288,6 +288,9 @@ case "${RUSTC_WRAPPER:-}" in
       echo "      rather than clearing RUSTC_WRAPPER, so shared cross-worktree build caching is preserved." >&2
       exit 1
     fi
+    if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+      export CARGO_INCREMENTAL=0
+    fi
     ;;
 esac
 
