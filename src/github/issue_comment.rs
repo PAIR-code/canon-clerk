@@ -116,6 +116,9 @@ pub struct PublishedIssueComment {
 pub trait IssueCommentPublisher: Send + Sync {
     /// Locates any existing sticky comment on `target` and executes `action`.
     ///
+    /// When `updated_at` is `Some`, formats the UTC timestamp in the comment provenance footer;
+    /// when `None`, omits the timestamp from the footer.
+    ///
     /// # Errors
     ///
     /// Returns [`GithubChecksError::Http`] on non-2xx GitHub API responses,
@@ -125,6 +128,7 @@ pub trait IssueCommentPublisher: Send + Sync {
         &self,
         target: &GithubIssueCommentTarget,
         action: &IssueCommentAction,
+        updated_at: Option<SystemTime>,
     ) -> Result<PublishedIssueComment, GithubChecksError>;
 }
 
@@ -361,12 +365,12 @@ impl IssueCommentPublisher for GithubChecksClient {
         &self,
         target: &GithubIssueCommentTarget,
         action: &IssueCommentAction,
+        updated_at: Option<SystemTime>,
     ) -> Result<PublishedIssueComment, GithubChecksError> {
         let scan = find_sticky_comment_paginated(target, |url| {
             self.send_get_with_link(url, &target.issue.token, GITHUB_API_ACCEPT)
         })?;
 
-        let now = Some(SystemTime::now());
         let (method, write_url, raw_body, outcome) = match (scan.found_comment_id, action) {
             (Some(comment_id), IssueCommentAction::Upsert(markdown)) => (
                 Method::PATCH,
@@ -374,7 +378,7 @@ impl IssueCommentPublisher for GithubChecksClient {
                     "{}/repos/{}/{}/issues/comments/{comment_id}",
                     target.issue.api_base_url, target.issue.owner, target.issue.repo
                 ),
-                format_advisory_issue_comment_body(markdown, target.run_url.as_ref(), now),
+                format_advisory_issue_comment_body(markdown, target.run_url.as_ref(), updated_at),
                 IssueCommentOutcome::Updated,
             ),
             (None, IssueCommentAction::Upsert(markdown)) => (
@@ -386,7 +390,7 @@ impl IssueCommentPublisher for GithubChecksClient {
                     target.issue.repo,
                     target.issue.issue_number
                 ),
-                format_advisory_issue_comment_body(markdown, target.run_url.as_ref(), now),
+                format_advisory_issue_comment_body(markdown, target.run_url.as_ref(), updated_at),
                 IssueCommentOutcome::Created,
             ),
             (Some(comment_id), IssueCommentAction::ClearIfPresent(reason)) => (
@@ -395,7 +399,7 @@ impl IssueCommentPublisher for GithubChecksClient {
                     "{}/repos/{}/{}/issues/comments/{comment_id}",
                     target.issue.api_base_url, target.issue.owner, target.issue.repo
                 ),
-                format_cleared_issue_comment_body(reason, target.run_url.as_ref(), now),
+                format_cleared_issue_comment_body(reason, target.run_url.as_ref(), updated_at),
                 IssueCommentOutcome::Cleared,
             ),
             (None, IssueCommentAction::ClearIfPresent(_)) => {

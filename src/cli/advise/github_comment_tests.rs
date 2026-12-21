@@ -15,7 +15,8 @@
 use super::*;
 use crate::caseload::{
     AdvisoryProvenance, AdvisoryRisk, CaseloadAdvisory, CaseloadDiscovery, CaseloadIntake,
-    CaseloadScreening, CaseloadValidation, DiscoveryMode, InquiryKind, ScreeningScores,
+    CaseloadScreening, CaseloadSurvey, CaseloadValidation, DiscoveryMode, InquiryKind,
+    ScreeningScores,
 };
 use crate::cli::advise::{AdviseArgs, run_advise_with_snapshot_and_provider};
 use crate::cli::{Cli, Commands};
@@ -301,78 +302,172 @@ mod replay_and_forensics {
 mod action_mapping {
     use super::*;
 
-    #[test]
-    fn test_build_issue_comment_action_covers_adversarial_validation_and_short_circuits() {
-        let validation_failed = Caseload::new().with_validation(CaseloadValidation {
-            has_errors: true,
-            results: Default::default(),
-        });
-        assert!(
-            build_issue_comment_action(&validation_failed)
-                .unwrap()
-                .is_none()
+    fn run_caseload_with_mock(
+        caseload: &Caseload,
+        responses: Vec<crate::github::issue_comment::tests::MockResponse>,
+    ) -> (
+        Result<Caseload, CliError>,
+        Vec<crate::github::issue_comment::tests::CapturedRequest>,
+    ) {
+        let mock = BoundedLoopbackServer::spawn(responses);
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("caseload.json");
+        std::fs::write(&path, serde_json::to_string_pretty(caseload).unwrap()).expect("write");
+
+        let args = parse_advise_args(&[
+            "canon-clerk",
+            "advise",
+            "--caseload",
+            path.to_str().unwrap(),
+            "--github-issue",
+            "399",
+            "--publish-github-issue-comment",
+        ]);
+        let env = BTreeMap::from([
+            (ENV_GITHUB_TOKEN.to_string(), "ghs_test".to_string()),
+            (
+                ENV_GITHUB_REPOSITORY.to_string(),
+                "PAIR-code/canon-clerk".to_string(),
+            ),
+            (
+                ENV_GITHUB_API_URL.to_string(),
+                format!("http://{}", mock.addr),
+            ),
+        ]);
+        let provider = CountingPanicProvider::new();
+        let mut stdin = Cursor::new(Vec::new());
+        let mut stdout = Vec::new();
+        let result = run_advise_with_snapshot_and_provider(
+            &args,
+            &mut stdin,
+            &mut stdout,
+            &WorkspaceSnapshot::default(),
+            &env,
+            &provider,
         );
+        (result, mock.finish())
+    }
 
-        let adversarial = Caseload::new().with_screening(CaseloadScreening {
-            outcome: ScreeningOutcome::Adversarial,
-            kind: InquiryKind::Other,
-            scores: ScreeningScores {
-                good_faith: 0.05,
-                in_scope: Some(0.10),
-                actionable: 0.10,
-                bug_report: 0.0,
-                change_proposal: 0.0,
-                question: 0.0,
-            },
-            threshold: Some(0.5),
-            survey_grounded: false,
-        });
-        assert!(build_issue_comment_action(&adversarial).unwrap().is_none());
+    #[test]
+    fn test_validation_failure_and_adversarial_halt_skip_github_publication() {
+        let validation_failed = Caseload::new()
+            .with_intake(CaseloadIntake {
+                intent: Some("#399: Test".to_string()),
+                ..CaseloadIntake::default()
+            })
+            .with_discovery(CaseloadDiscovery {
+                mode: DiscoveryMode::AllCanons,
+                candidate_canons: vec!["canons/standard/a.canon.md".to_string()],
+                ..CaseloadDiscovery::default()
+            })
+            .with_validation(CaseloadValidation {
+                has_errors: true,
+                results: Default::default(),
+            });
+        let (res, reqs) = run_caseload_with_mock(&validation_failed, vec![]);
+        assert_eq!(res.expect_err("validation fails").exit_code, 1);
+        assert!(reqs.is_empty());
 
-        let out_of_scope = Caseload::new().with_screening(CaseloadScreening {
-            outcome: ScreeningOutcome::OutOfScope,
-            kind: InquiryKind::Other,
-            scores: ScreeningScores {
-                good_faith: 0.95,
-                in_scope: Some(0.10),
-                actionable: 0.90,
-                bug_report: 0.0,
-                change_proposal: 0.0,
-                question: 0.0,
-            },
-            threshold: Some(0.5),
-            survey_grounded: true,
-        });
-        assert!(matches!(
-            build_issue_comment_action(&out_of_scope).unwrap(),
-            Some(IssueCommentAction::ClearIfPresent(msg)) if msg.contains("out_of_scope")
-        ));
+        let adversarial = Caseload::new()
+            .with_intake(CaseloadIntake {
+                intent: Some("#399: Adversarial".to_string()),
+                ..CaseloadIntake::default()
+            })
+            .with_discovery(CaseloadDiscovery {
+                mode: DiscoveryMode::AllCanons,
+                candidate_canons: vec!["canons/standard/a.canon.md".to_string()],
+                ..CaseloadDiscovery::default()
+            })
+            .with_validation(CaseloadValidation {
+                has_errors: false,
+                results: Default::default(),
+            })
+            .with_survey(CaseloadSurvey::default())
+            .with_screening(CaseloadScreening {
+                outcome: ScreeningOutcome::Adversarial,
+                kind: InquiryKind::Other,
+                scores: ScreeningScores {
+                    good_faith: 0.05,
+                    in_scope: Some(0.10),
+                    actionable: 0.10,
+                    bug_report: 0.0,
+                    change_proposal: 0.0,
+                    question: 0.0,
+                },
+                threshold: Some(0.5),
+                survey_grounded: false,
+            });
+        let (res, reqs) = run_caseload_with_mock(&adversarial, vec![]);
+        assert_eq!(res.expect_err("adversarial halts").exit_code, 1);
+        assert!(reqs.is_empty());
+    }
 
-        let zero_candidates = Caseload::new().with_discovery(CaseloadDiscovery {
-            mode: DiscoveryMode::AllCanons,
-            candidate_canons: Vec::new(),
-            ..CaseloadDiscovery::default()
-        });
-        assert!(matches!(
-            build_issue_comment_action(&zero_candidates).unwrap(),
-            Some(IssueCommentAction::ClearIfPresent(_))
-        ));
+    #[test]
+    fn test_short_circuit_outcomes_skip_create_or_clear_existing_sticky_comment() {
+        let out_of_scope = Caseload::new()
+            .with_intake(CaseloadIntake {
+                intent: Some("#399: Out of scope".to_string()),
+                ..CaseloadIntake::default()
+            })
+            .with_discovery(CaseloadDiscovery {
+                mode: DiscoveryMode::AllCanons,
+                candidate_canons: vec!["canons/standard/a.canon.md".to_string()],
+                ..CaseloadDiscovery::default()
+            })
+            .with_validation(CaseloadValidation {
+                has_errors: false,
+                results: Default::default(),
+            })
+            .with_survey(CaseloadSurvey::default())
+            .with_screening(CaseloadScreening {
+                outcome: ScreeningOutcome::OutOfScope,
+                kind: InquiryKind::Other,
+                scores: ScreeningScores {
+                    good_faith: 0.95,
+                    in_scope: Some(0.10),
+                    actionable: 0.90,
+                    bug_report: 0.0,
+                    change_proposal: 0.0,
+                    question: 0.0,
+                },
+                threshold: Some(0.5),
+                survey_grounded: true,
+            });
+        let (res, reqs) =
+            run_caseload_with_mock(&out_of_scope, vec![mock_resp("200 OK", None, "[]")]);
+        res.expect("out_of_scope exits 0");
+        assert_eq!(reqs.len(), 1);
+        assert!(reqs[0].request_line.starts_with("GET "));
 
-        let zero_applicable =
-            Caseload::new().with_advisory(CaseloadAdvisory::empty(None, Vec::new()));
-        assert!(matches!(
-            build_issue_comment_action(&zero_applicable).unwrap(),
-            Some(IssueCommentAction::ClearIfPresent(_))
-        ));
-
-        let all_baseline = Caseload::new().with_advisory(CaseloadAdvisory::all_baseline(
-            Some(InquiryKind::ChangeProposal),
-            Vec::new(),
-            vec!["canons/standard/baseline.md".to_string()],
-        ));
-        assert!(matches!(
-            build_issue_comment_action(&all_baseline).unwrap(),
-            Some(IssueCommentAction::ClearIfPresent(msg)) if msg.contains("baseline")
-        ));
+        let all_baseline = Caseload::new()
+            .with_intake(CaseloadIntake {
+                intent: Some("#399: Baseline only".to_string()),
+                ..CaseloadIntake::default()
+            })
+            .with_advisory(CaseloadAdvisory::all_baseline(
+                Some(InquiryKind::ChangeProposal),
+                Vec::new(),
+                vec!["canons/standard/baseline.md".to_string()],
+            ));
+        let (res, reqs) = run_caseload_with_mock(
+            &all_baseline,
+            vec![
+                mock_resp(
+                    "200 OK",
+                    None,
+                    format!(r#"[{{"id":88,"body":"{GITHUB_ADVISORY_COMMENT_MARKER}\n\nStale"}}]"#),
+                ),
+                mock_resp("200 OK", None, r#"{"id":88}"#),
+            ],
+        );
+        res.expect("all_baseline exits 0");
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(
+            reqs[1].request_line,
+            "PATCH /repos/PAIR-code/canon-clerk/issues/comments/88 HTTP/1.1"
+        );
+        let cleared_body = reqs[1].body.as_ref().unwrap()["body"].as_str().unwrap();
+        assert!(cleared_body.starts_with(GITHUB_ADVISORY_COMMENT_MARKER));
+        assert!(cleared_body.contains("baseline"));
     }
 }

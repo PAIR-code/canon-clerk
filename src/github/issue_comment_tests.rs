@@ -320,6 +320,7 @@ mod loopback_publication {
             .publish_issue_comment(
                 &target,
                 &IssueCommentAction::Upsert("## Advisory\n\nBe careful.".into()),
+                None,
             )
             .expect("create comment");
 
@@ -372,7 +373,11 @@ mod loopback_publication {
         let target = sample_target(server.addr, 5, None);
         let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
         let published = client
-            .publish_issue_comment(&target, &IssueCommentAction::Upsert("Updated brief".into()))
+            .publish_issue_comment(
+                &target,
+                &IssueCommentAction::Upsert("Updated brief".into()),
+                None,
+            )
             .expect("patch comment");
 
         let reqs = server.finish();
@@ -401,6 +406,7 @@ mod loopback_publication {
             .publish_issue_comment(
                 &target,
                 &IssueCommentAction::ClearIfPresent("Cleared".into()),
+                None,
             )
             .expect("skip clear");
         let reqs = server.finish();
@@ -425,6 +431,7 @@ mod loopback_publication {
             .publish_issue_comment(
                 &target,
                 &IssueCommentAction::ClearIfPresent("Prior Canon Clerk advisory cleared.".into()),
+                None,
             )
             .expect("clear existing");
         let reqs = server.finish();
@@ -466,6 +473,7 @@ mod loopback_publication {
             .publish_issue_comment(
                 &target,
                 &IssueCommentAction::ClearIfPresent("Cleared".into()),
+                None,
             )
             .expect("stops at page cap");
 

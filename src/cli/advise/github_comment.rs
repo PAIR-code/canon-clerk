@@ -26,6 +26,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::Path;
+use std::time::SystemTime;
 
 /// Composable CLI argument group for opt-in GitHub Issue sticky-comment publication on `canon-clerk advise`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
@@ -308,7 +309,9 @@ pub(super) fn publish_github_issue_comment_if_enabled(
     };
 
     let client = GithubChecksClient::new();
-    let published = client.publish_issue_comment(target, &action).map_err(|err| {
+    let published = client
+        .publish_issue_comment(target, &action, Some(SystemTime::now()))
+        .map_err(|err| {
         let replay_path = output_caseload
             .and_then(|p| p.to_str())
             .unwrap_or("advise-caseload.json");
