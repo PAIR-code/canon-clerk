@@ -243,6 +243,11 @@ fn map_entry_error(
     semantic_registry: Option<&WorkspaceSemanticClassRegistry>,
     err: PathPolicyEntryError,
 ) -> (&'static str, String) {
+    let scope_rule = if scope.is_some() {
+        "scope-containment"
+    } else {
+        "valid-trigger-policy-chain"
+    };
     match err {
         PathPolicyEntryError::NotMapping => (
             "valid-trigger-policy-chain",
@@ -275,32 +280,29 @@ fn map_entry_error(
             "valid-trigger-policy-chain",
             "'trigger-policy-chain' entry selector must not be empty.".to_string(),
         ),
-        PathPolicyEntryError::LeadingSlash(pat) => {
-            let rule = if scope.is_some() {
-                "scope-containment"
-            } else {
-                "valid-trigger-policy-chain"
-            };
-            (
-                rule,
-                format!(
-                    "Pattern '{pat}' in 'trigger-policy-chain' must be relative to its scope (leading '/' is forbidden)."
-                ),
-            )
-        }
-        PathPolicyEntryError::DirectoryTraversal(pat) => {
-            let rule = if scope.is_some() {
-                "scope-containment"
-            } else {
-                "valid-trigger-policy-chain"
-            };
-            (
-                rule,
-                format!(
-                    "Pattern '{pat}' in 'trigger-policy-chain' must not contain directory traversal ('../')."
-                ),
-            )
-        }
+        PathPolicyEntryError::LeadingSlash(pat) => (
+            scope_rule,
+            format!(
+                "Pattern '{pat}' in 'trigger-policy-chain' must be relative to its scope (leading '/' is forbidden)."
+            ),
+        ),
+        PathPolicyEntryError::DirectoryTraversal(pat) => (
+            scope_rule,
+            format!(
+                "Pattern '{pat}' in 'trigger-policy-chain' must not contain directory traversal ('../')."
+            ),
+        ),
+        PathPolicyEntryError::MisplacedModifierPrefix {
+            action,
+            pattern,
+            modifier,
+            value,
+        } => (
+            "valid-trigger-policy-chain",
+            PathPolicyEntryError::format_misplaced_modifier_trigger_hint(
+                action, &pattern, modifier, &value,
+            ),
+        ),
         PathPolicyEntryError::InvalidGlob { pattern, message } => (
             "glob-syntax",
             format!("Invalid glob pattern '{pattern}' in 'trigger-policy-chain': {message}."),
@@ -639,5 +641,73 @@ trigger-policy-chain:
 Code MUST stay clean.
 ";
         assert!(warning_titles(ordered_ok).is_empty());
+    }
+
+    #[test]
+    fn test_misplaced_modifier_prefixes_rejected_with_remediation_hints() {
+        let cases = [
+            (
+                "allow",
+                "file-type:rust",
+                "Use 'allow: all' with sibling 'file-type: rust' instead",
+            ),
+            (
+                "deny",
+                "File-Type: rust",
+                "Use 'deny: all' with sibling 'file-type: rust' instead",
+            ),
+            (
+                "allow",
+                "semantic-class:doc:readme",
+                "Use 'allow: all' with sibling 'semantic-class: doc:readme' instead",
+            ),
+            (
+                "allow",
+                "content-class:text",
+                "Use 'allow: all' with sibling 'content-class: text' instead",
+            ),
+            (
+                "deny",
+                "match-str:@generated",
+                "Use 'deny: all' with sibling 'match-str: @generated' instead",
+            ),
+            (
+                "allow",
+                "match-regex:^#!/",
+                "Use 'allow: all' with sibling 'match-regex: ^#!/' instead",
+            ),
+            (
+                "deny",
+                "match-re:^TODO",
+                "Use 'deny: all' with sibling 'match-regex: ^TODO' instead",
+            ),
+            (
+                "allow",
+                "match-shebang:python",
+                "Use 'allow: all' with sibling 'match-shebang: python' instead",
+            ),
+        ];
+
+        let opts = ParseCanonOptions::with_source_ref(".canons/items-must-hold.canon.md");
+        for (action, selector, expected_hint) in cases {
+            let raw = format!(
+                "---\ntrigger-policy-chain:\n  - {action}: \"{selector}\"\n---\nCode MUST stay clean.\n"
+            );
+            let diags = lint_canon_source(&raw, &opts).diagnostics;
+            assert_eq!(diags.len(), 1, "expected 1 error for {action}: {selector}");
+            assert_eq!(
+                diags[0].annotation_level,
+                crate::caseload::AnnotationLevel::Failure
+            );
+            assert_eq!(
+                diags[0].title.as_deref(),
+                Some("valid-trigger-policy-chain")
+            );
+            assert!(
+                diags[0].message.contains(expected_hint),
+                "unexpected message for {action}: {selector}: {}",
+                diags[0].message
+            );
+        }
     }
 }
