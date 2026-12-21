@@ -165,7 +165,7 @@ For `intake` and the [Advisory Track](overview.md#2-dag-topology-feeder-branches
 
 ## 8. GitHub Issue Advisory Comment Publication (`--publish-github-issue-comment`)
 
-Because GitHub Issues have no commit SHA or Check Run surface, `advise` supports opt-in publication of its Markdown advisory brief as an **idempotent, replaceable sticky comment** via `--publish-github-issue-comment`. Like `--publish-github-check`, publication is strictly opt-in (no boolean environment variable override), validates all target and credential inputs up front before any model spend (exit code `2` with an actionable `Hint:`), and executes over Canon Clerk's persistent background HTTP reactor (`transport.md` §2) with explicit dependency injection from the CLI boundary.
+Because GitHub Issues have no commit SHA or Check Run surface, `advise` supports opt-in publication of its Markdown advisory brief as an **idempotent, replaceable sticky comment** via `--publish-github-issue-comment`. Like `--publish-github-check`, publication is strictly opt-in (no boolean environment variable override), validates all target and credential inputs up front before any model spend (exit code `2` with an actionable `Hint:`), and executes over Canon Clerk's persistent background HTTP reactor ([`transport.md` §2](transport.md)) with explicit dependency injection from the CLI boundary.
 
 1. **Sticky Marker & Bounded RFC 8288 Lookup:**
    - Every published advisory comment embeds a deterministic hidden HTML marker (`<!-- canon-clerk-advisory -->`) at the top of the Markdown body.
