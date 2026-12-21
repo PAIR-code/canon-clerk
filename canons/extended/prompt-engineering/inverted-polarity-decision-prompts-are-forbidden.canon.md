@@ -1,11 +1,11 @@
 ---
 trigger-policy-chain:
-  - allow: "file-type:rust"
+  - allow: all
+    file-type: programming
 inspect:
   - diff
 tags:
-  - internal
-  - architecture
+  - prompt-engineering
 ---
 Static discriminative Decision-model (`Noul`) prompts MUST NOT query the negation or inverse of a target affirmative classification signal and invert the threshold comparison so that scores below the threshold activate that classification.
 
