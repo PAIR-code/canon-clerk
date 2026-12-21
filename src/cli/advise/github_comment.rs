@@ -14,15 +14,16 @@
 
 //! GitHub Issue advisory comment publication adapter for `canon-clerk advise` (`docs/architecture/github.md` §8).
 
-use super::render::render_markdown_output;
-use crate::caseload::{Caseload, ScreeningOutcome};
+use crate::caseload::{Caseload, CaseloadAdvisory, ScreeningOutcome};
 use crate::cli::CliError;
 use crate::github::{
     GithubChecksClient, GithubIssueCommentTarget, GithubIssueCommentTargetInputs,
-    IssueCommentAction, IssueCommentPublisher, resolve_github_issue_comment_target,
+    IssueCommentAction, IssueCommentOutcome, IssueCommentPublisher,
+    resolve_github_issue_comment_target,
 };
 use clap::Args;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::Path;
 
@@ -146,18 +147,143 @@ pub(super) fn build_issue_comment_action(
         )));
     }
 
-    let mut markdown_bytes = Vec::new();
-    render_markdown_output(caseload, &mut markdown_bytes).map_err(|err| {
-        CliError::runtime(format!(
-            "Failed to render Markdown advisory for GitHub Issue comment: {err}"
-        ))
-    })?;
-    let markdown = String::from_utf8(markdown_bytes).map_err(|err| {
-        CliError::runtime(format!(
-            "Rendered Markdown advisory was not valid UTF-8: {err}"
-        ))
-    })?;
+    let markdown = render_github_issue_comment_markdown(advisory);
     Ok(Some(IssueCommentAction::Upsert(markdown)))
+}
+
+fn format_code_list(items: &[String]) -> String {
+    items
+        .iter()
+        .map(|item| format!("`{item}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn render_github_issue_comment_markdown(advisory: &CaseloadAdvisory) -> String {
+    let mut out = String::new();
+    let kind_suffix = advisory
+        .inquiry_kind
+        .map(|k| format!(" (`{}`)", k.as_str()))
+        .unwrap_or_default();
+    let readiness = if !advisory.risks.is_empty() {
+        "⚠️ Revise before implementing"
+    } else if !advisory.omissions.is_empty() {
+        "📝 Proceed with additions"
+    } else {
+        "✅ Clear to proceed"
+    };
+
+    let _ = writeln!(
+        out,
+        "### 📜 Canon Clerk Advisory{kind_suffix} — {readiness}\n"
+    );
+    let _ = writeln!(out, "{}\n", advisory.summary);
+
+    if !advisory.risks.is_empty() {
+        let _ = writeln!(
+            out,
+            "<details>\n<summary>⚠️ <strong>Direct Risks &amp; Conflicts ({})</strong></summary>\n",
+            advisory.risks.len()
+        );
+        for risk in &advisory.risks {
+            let cites = format_code_list(&risk.canon_paths);
+            if cites.is_empty() {
+                let _ = writeln!(out, "- **{}:** {}", risk.title, risk.detail);
+            } else {
+                let _ = writeln!(out, "- **{}:** {} ({cites})", risk.title, risk.detail);
+            }
+        }
+        let _ = writeln!(out, "\n</details>\n");
+    }
+
+    if !advisory.omissions.is_empty() {
+        let _ = writeln!(
+            out,
+            "<details>\n<summary>📋 <strong>Latent Omissions &amp; Required Artifacts ({})</strong></summary>\n",
+            advisory.omissions.len()
+        );
+        for omission in &advisory.omissions {
+            let mut meta = Vec::new();
+            if !omission.artifact_paths.is_empty() {
+                meta.push(format!(
+                    "files: {}",
+                    format_code_list(&omission.artifact_paths)
+                ));
+            }
+            if !omission.canon_paths.is_empty() {
+                meta.push(format!(
+                    "canons: {}",
+                    format_code_list(&omission.canon_paths)
+                ));
+            }
+            if meta.is_empty() {
+                let _ = writeln!(out, "- **{}:** {}", omission.title, omission.detail);
+            } else {
+                let _ = writeln!(
+                    out,
+                    "- **{}:** {} ({})",
+                    omission.title,
+                    omission.detail,
+                    meta.join("; ")
+                );
+            }
+        }
+        let _ = writeln!(out, "\n</details>\n");
+    }
+
+    if !advisory.guidance.is_empty() {
+        let _ = writeln!(
+            out,
+            "<details>\n<summary>🧭 <strong>Grouped Domain Guidance ({})</strong></summary>\n",
+            advisory.guidance.len()
+        );
+        for group in &advisory.guidance {
+            let _ = writeln!(out, "#### {}\n", group.theme);
+            for item in &group.directives {
+                let cites = format_code_list(&item.canon_paths);
+                if cites.is_empty() {
+                    let _ = writeln!(out, "- {}", item.guidance);
+                } else {
+                    let _ = writeln!(out, "- {} ({cites})", item.guidance);
+                }
+            }
+            let _ = writeln!(out);
+        }
+        let _ = writeln!(out, "</details>\n");
+    }
+
+    write_comment_provenance(advisory, &mut out);
+    out
+}
+
+fn write_comment_provenance(advisory: &CaseloadAdvisory, out: &mut String) {
+    let _ = writeln!(
+        out,
+        "<details>\n<summary>🔍 <strong>Provenance ({}/{} canons cited, {} collapsed)</strong></summary>\n",
+        advisory.provenance.cited_canons.len(),
+        advisory.provenance.applicable_canons.len(),
+        advisory.suppressed_baseline_canons.len()
+    );
+    for (label, list) in [
+        ("Surveyed repo context", &advisory.provenance.survey_files),
+        (
+            "Grounded `references:`",
+            &advisory.provenance.grounded_references,
+        ),
+        (
+            "Omitted `references:` (budget/unreadable)",
+            &advisory.provenance.omitted_references,
+        ),
+        (
+            "Collapsed baseline canons",
+            &advisory.suppressed_baseline_canons,
+        ),
+    ] {
+        if !list.is_empty() {
+            let _ = writeln!(out, "- **{label}:** {}", format_code_list(list));
+        }
+    }
+    let _ = writeln!(out, "\n</details>");
 }
 
 /// Publishes or clears the sticky GitHub Issue advisory comment when `target` is `Some`.
@@ -167,8 +293,8 @@ pub(super) fn build_issue_comment_action(
 ///
 /// # Errors
 ///
-/// Returns a runtime [`CliError`] (exit code `1`) if Markdown rendering fails, or a usage
-/// [`CliError`] (exit code `2`) with an actionable replay hint if the GitHub API request fails.
+/// Returns a usage [`CliError`] (exit code `2`) with an actionable replay hint if the GitHub API
+/// request fails.
 pub(super) fn publish_github_issue_comment_if_enabled(
     output_caseload: Option<&Path>,
     caseload: &Caseload,
@@ -182,7 +308,7 @@ pub(super) fn publish_github_issue_comment_if_enabled(
     };
 
     let client = GithubChecksClient::new();
-    client.publish_issue_comment(target, &action).map_err(|err| {
+    let published = client.publish_issue_comment(target, &action).map_err(|err| {
         let replay_path = output_caseload
             .and_then(|p| p.to_str())
             .unwrap_or("advise-caseload.json");
@@ -195,6 +321,20 @@ pub(super) fn publish_github_issue_comment_if_enabled(
             target.issue.issue_number
         ))
     })?;
+
+    let verb = match published.outcome {
+        IssueCommentOutcome::Created => "created",
+        IssueCommentOutcome::Updated => "updated",
+        IssueCommentOutcome::Cleared => "cleared",
+        IssueCommentOutcome::SkippedNoExisting => "skipped (no existing sticky comment)",
+    };
+    match published.html_url.as_ref() {
+        Some(url) => eprintln!("GitHub Issue comment {verb}: {url}"),
+        None => eprintln!(
+            "GitHub Issue comment {verb} for {}/{}#{}",
+            target.issue.owner, target.issue.repo, target.issue.issue_number
+        ),
+    }
     Ok(())
 }
 

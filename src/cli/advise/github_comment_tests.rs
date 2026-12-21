@@ -222,6 +222,14 @@ mod replay_and_forensics {
         );
         let posted = reqs[1].body.as_ref().unwrap()["body"].as_str().unwrap();
         assert!(posted.starts_with(GITHUB_ADVISORY_COMMENT_MARKER));
+        assert!(posted.contains(
+            "### 📜 Canon Clerk Advisory (`change_proposal`) — ⚠️ Revise before implementing"
+        ));
+        assert!(
+            posted.contains(
+                "<summary>⚠️ <strong>Direct Risks &amp; Conflicts (1)</strong></summary>"
+            )
+        );
         assert!(posted.contains("Preserve idempotency"));
         assert!(posted.contains("/actions/runs/112233/job/7788"));
     }
