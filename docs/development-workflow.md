@@ -277,7 +277,7 @@ Under Canon Clerk's squash-and-merge policy, **your PR title directly becomes th
 
 ### Monitoring CI & Diagnosing Failures
 
-Opening or updating a PR triggers three CI checks—`Rust / Lint, Test & Validate`, `PR Title / Conventional Commits`, and `Canon Clerk / Canon Clerk Audit` (followed by `Publish Audit Report` to publish the interactive HTML report). See the [CI Pipeline Reference](ci-pipeline.md) for workflow triggers, trust boundaries, label overrides (`canon-clerk: audit`, `canon-clerk: skip`), and artifact retention.
+Opening or updating a PR triggers three CI checks—`Rust / Lint, Test & Validate`, `PR Title / Conventional Commits`, and `Canon Clerk / Canon Clerk Audit` (followed by `Publish Audit Report` to publish the interactive HTML report); opening or updating an issue triggers `Canon Clerk Issue Advisory` (`.github/workflows/canon-clerk-issue-advise.yml`). See the [CI Pipeline Reference](ci-pipeline.md) for workflow triggers, trust boundaries, automation label overrides (`canon-clerk: audit`, `canon-clerk: no-audit`, `canon-clerk: advise`, `canon-clerk: no-advise`), and artifact retention.
 
 #### Directing Your AI Assistant (Recommended)
 Prompt your assistant:

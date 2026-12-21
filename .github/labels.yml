@@ -109,6 +109,14 @@
   color: "0E8A16"
   description: "Opt in an external contributor pull request to the live Canon Clerk Audit workflow."
 
-- name: "canon-clerk: skip"
+- name: "canon-clerk: no-audit"
   color: "E4E669"
   description: "Skip the Canon Clerk Audit workflow for this pull request (native Skipped status)."
+
+- name: "canon-clerk: advise"
+  color: "0E8A16"
+  description: "Opt in an external issue (or manually re-trigger) for the Canon Clerk Issue Advisory workflow."
+
+- name: "canon-clerk: no-advise"
+  color: "E4E669"
+  description: "Skip the Canon Clerk Issue Advisory workflow for this issue."

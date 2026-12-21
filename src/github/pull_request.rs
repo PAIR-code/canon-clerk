@@ -515,7 +515,10 @@ mod tests {
 
         #[test]
         fn test_detect_bypass_label_matches_case_insensitively_and_prefers_github_actor() {
-            let fetched = vec!["type: feat".to_string(), "Canon-Clerk: Skip".to_string()];
+            let fetched = vec![
+                "type: feat".to_string(),
+                "Canon-Clerk: No-Audit".to_string(),
+            ];
             let mut env = BTreeMap::new();
             env.insert(ENV_GITHUB_ACTOR.to_string(), "env-actor".to_string());
 
@@ -526,7 +529,7 @@ mod tests {
                 &env,
             )
             .expect("should match case-insensitively");
-            assert_eq!(matched.label, "Canon-Clerk: Skip");
+            assert_eq!(matched.label, "Canon-Clerk: No-Audit");
             assert_eq!(matched.actor.as_deref(), Some("env-actor"));
 
             let no_env = BTreeMap::new();
@@ -555,7 +558,7 @@ mod tests {
                 .expect("create temp event file");
             fs::write(
                 event_file.path(),
-                r#"{"sender":{"login":"octo-maintainer"},"pull_request":{"number":360,"head":{"sha":"deadbeef"},"labels":[{"name":"canon-clerk: skip"}]}}"#,
+                r#"{"sender":{"login":"octo-maintainer"},"pull_request":{"number":360,"head":{"sha":"deadbeef"},"labels":[{"name":"canon-clerk: no-audit"}]}}"#,
             )
             .expect("write event file");
 

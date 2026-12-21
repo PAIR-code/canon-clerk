@@ -56,7 +56,7 @@ pub const DEFAULT_GITHUB_API_URL: &str = "https://api.github.com";
 pub const DEFAULT_GITHUB_CHECK_NAME: &str = "Canon Clerk Audit";
 
 /// Default GitHub pull request label name used when `--github-bypass-label` is passed without a value.
-pub const DEFAULT_GITHUB_BYPASS_LABEL: &str = "canon-clerk: skip";
+pub const DEFAULT_GITHUB_BYPASS_LABEL: &str = "canon-clerk: no-audit";
 
 /// Environment variable supplying a fallback GitHub Check Run ID for in-place `PATCH` updates when `--github-check-run-id` is omitted.
 pub const ENV_CANON_CLERK_GITHUB_CHECK_RUN_ID: &str = "CANON_CLERK_GITHUB_CHECK_RUN_ID";

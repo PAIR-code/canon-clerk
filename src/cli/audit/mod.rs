@@ -2817,7 +2817,7 @@ diff --git a/.github/settings.yml b/.github/settings.yml
 
             fs::write(
                 &event_path,
-                r#"{"sender":{"login":"maintainer-bob"},"pull_request":{"number":360,"title":"hotfix: bypass test","head":{"sha":"bypass-head-sha-360"},"labels":[{"name":"Canon-Clerk: Skip"}]}}"#,
+                r#"{"sender":{"login":"maintainer-bob"},"pull_request":{"number":360,"title":"hotfix: bypass test","head":{"sha":"bypass-head-sha-360"},"labels":[{"name":"Canon-Clerk: No-Audit"}]}}"#,
             )
             .expect("write event file");
 
@@ -2876,13 +2876,15 @@ diff --git a/.github/settings.yml b/.github/settings.yml
             assert!(out_path.exists());
 
             let rendered = String::from_utf8(stdout).expect("utf8 stdout");
-            assert!(rendered.contains("SKIPPED") && rendered.contains("Canon-Clerk: Skip"));
+            assert!(rendered.contains("SKIPPED") && rendered.contains("Canon-Clerk: No-Audit"));
             let step_md = fs::read_to_string(&summary_path).expect("step summary");
-            assert!(step_md.contains("Canon-Clerk: Skip") && step_md.contains("@maintainer-bob"));
+            assert!(
+                step_md.contains("Canon-Clerk: No-Audit") && step_md.contains("@maintainer-bob")
+            );
             assert_bypass_check_run_post(
                 &captured_posts,
                 "bypass-head-sha-360",
-                "Canon-Clerk: Skip",
+                "Canon-Clerk: No-Audit",
                 "@maintainer-bob",
             );
         }
