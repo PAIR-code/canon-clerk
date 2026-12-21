@@ -20,7 +20,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Debug, Clone)]
 struct CapturedRequest {
@@ -33,6 +33,20 @@ struct MockResponse {
     status: &'static str,
     link_header: Option<String>,
     body: String,
+}
+
+fn mock_resp(status: &'static str, link: Option<String>, body: impl Into<String>) -> MockResponse {
+    MockResponse {
+        status,
+        link_header: link,
+        body: body.into(),
+    }
+}
+
+fn next_link(addr: SocketAddr, page: usize) -> Option<String> {
+    Some(format!(
+        "<http://{addr}/repos/PAIR-code/canon-clerk/issues/399/comments?per_page=100&page={page}>; rel=\"next\""
+    ))
 }
 
 struct BoundedLoopbackServer {
@@ -49,9 +63,6 @@ impl BoundedLoopbackServer {
 
     fn spawn_with<F: FnOnce(SocketAddr) -> Vec<MockResponse>>(build: F) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-        listener
-            .set_nonblocking(true)
-            .expect("configure non-blocking accept");
         let addr = listener.local_addr().expect("local addr");
         let responses = build(addr);
         let captured = Arc::new(Mutex::new(Vec::<CapturedRequest>::new()));
@@ -61,38 +72,29 @@ impl BoundedLoopbackServer {
 
         let handle = thread::spawn(move || {
             let mut resp_iter = responses.into_iter();
-            let deadline = Instant::now() + Duration::from_secs(10);
-            while !shutdown_ref.load(Ordering::Relaxed) && Instant::now() < deadline {
-                match listener.accept() {
-                    Ok((mut stream, _)) => {
-                        stream
-                            .set_nonblocking(false)
-                            .expect("blocking stream for read/write");
-                        stream
-                            .set_read_timeout(Some(Duration::from_secs(5)))
-                            .expect("set read timeout");
-                        let req = read_http_request(&mut stream);
-                        captured_ref.lock().expect("lock").push(req);
-                        if let Some(resp) = resp_iter.next() {
-                            write_http_response(
-                                &mut stream,
-                                resp.status,
-                                resp.link_header.as_deref(),
-                                &resp.body,
-                            );
-                        } else {
-                            write_http_response(
-                                &mut stream,
-                                "500 Internal Server Error",
-                                None,
-                                r#"{"message":"unexpected extra request"}"#,
-                            );
-                        }
-                    }
-                    Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(5));
-                    }
-                    Err(_) => break,
+            while let Ok((mut stream, _)) = listener.accept() {
+                if shutdown_ref.load(Ordering::Acquire) {
+                    break;
+                }
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .expect("set read timeout");
+                let req = read_http_request(&mut stream);
+                captured_ref.lock().expect("lock").push(req);
+                if let Some(resp) = resp_iter.next() {
+                    write_http_response(
+                        &mut stream,
+                        resp.status,
+                        resp.link_header.as_deref(),
+                        &resp.body,
+                    );
+                } else {
+                    write_http_response(
+                        &mut stream,
+                        "500 Internal Server Error",
+                        None,
+                        r#"{"message":"unexpected extra request"}"#,
+                    );
                 }
             }
         });
@@ -105,21 +107,23 @@ impl BoundedLoopbackServer {
         }
     }
 
-    fn finish(mut self) -> Vec<CapturedRequest> {
-        self.shutdown.store(true, Ordering::Relaxed);
+    fn stop_server(&mut self) {
+        self.shutdown.store(true, Ordering::Release);
+        let _ = TcpStream::connect(self.addr);
         if let Some(handle) = self.handle.take() {
-            handle.join().expect("server thread joined");
+            let _ = handle.join();
         }
+    }
+
+    fn finish(mut self) -> Vec<CapturedRequest> {
+        self.stop_server();
         self.captured.lock().expect("lock").clone()
     }
 }
 
 impl Drop for BoundedLoopbackServer {
     fn drop(&mut self) {
-        self.shutdown.store(true, Ordering::Relaxed);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
+        self.stop_server();
     }
 }
 
@@ -192,294 +196,301 @@ fn sample_target(
             token: "ghs_test_token".to_string(),
         },
         max_pages: NonZeroUsize::new(max_pages).unwrap(),
-        run_url: run_url.map(ToOwned::to_owned),
+        run_url: run_url.map(|u| Url::parse(u).expect("valid test url")),
     }
 }
 
-#[test]
-fn test_resolve_target_fails_fast_on_missing_token_repo_or_issue() {
-    let empty_env = BTreeMap::new();
-    let err =
-        resolve_github_issue_comment_target(None, NonZeroU64::new(399), None, None, &empty_env)
+mod target_resolution {
+    use super::*;
+
+    #[test]
+    fn test_resolve_target_fails_fast_on_missing_token_repo_or_issue() {
+        let empty_env = BTreeMap::new();
+        let inputs = GithubIssueCommentTargetInputs {
+            issue_number_flag: NonZeroU64::new(399),
+            ..GithubIssueCommentTargetInputs::default()
+        };
+        let err = resolve_github_issue_comment_target(inputs, &empty_env)
             .expect_err("missing token should fail");
-    assert!(err.to_string().contains("GITHUB_TOKEN"));
-    assert!(err.to_string().contains("issues: write"));
+        assert!(err.to_string().contains("GITHUB_TOKEN"));
+        assert!(err.to_string().contains("issues: write"));
 
-    let mut env = BTreeMap::from([(ENV_GH_TOKEN.to_string(), "ghp_fallback".to_string())]);
-    let err = resolve_github_issue_comment_target(None, NonZeroU64::new(399), None, None, &env)
-        .expect_err("missing repo should fail");
-    assert!(err.to_string().contains("GITHUB_REPOSITORY"));
+        let mut env = BTreeMap::from([(ENV_GH_TOKEN.to_string(), "ghp_fallback".to_string())]);
+        let err = resolve_github_issue_comment_target(inputs, &env)
+            .expect_err("missing repo should fail");
+        assert!(err.to_string().contains("GITHUB_REPOSITORY"));
 
-    env.insert(
-        ENV_GITHUB_REPOSITORY.to_string(),
-        "PAIR-code/canon-clerk".to_string(),
-    );
-    let err = resolve_github_issue_comment_target(None, None, None, None, &env)
-        .expect_err("missing issue number should fail");
-    assert!(err.to_string().contains("GITHUB_EVENT_PATH"));
-}
-
-#[test]
-fn test_resolve_target_from_event_path_and_actions_run_url() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let event_path = dir.path().join("event.json");
-    std::fs::write(&event_path, r#"{"issue":{"number":412,"title":"Test"}}"#).expect("write event");
-
-    let mut env = BTreeMap::from([
-        (ENV_GITHUB_TOKEN.to_string(), "ghs_token".to_string()),
-        (
+        env.insert(
             ENV_GITHUB_REPOSITORY.to_string(),
             "PAIR-code/canon-clerk".to_string(),
-        ),
-        (
-            ENV_GITHUB_EVENT_PATH.to_string(),
-            event_path.to_string_lossy().to_string(),
-        ),
-        (
-            ENV_GITHUB_SERVER_URL.to_string(),
-            "https://github.com".to_string(),
-        ),
-        (ENV_GITHUB_RUN_ID.to_string(), "998877".to_string()),
-    ]);
+        );
+        let err =
+            resolve_github_issue_comment_target(GithubIssueCommentTargetInputs::default(), &env)
+                .expect_err("missing issue number should fail");
+        assert!(err.to_string().contains("GITHUB_EVENT_PATH"));
+    }
 
-    let target_run_only =
-        resolve_github_issue_comment_target(None, None, None, None, &env).expect("resolve run url");
-    assert_eq!(target_run_only.issue.issue_number.get(), 412);
-    assert_eq!(
-        target_run_only.max_pages.get(),
-        DEFAULT_GITHUB_COMMENT_MAX_PAGES
-    );
-    assert_eq!(
-        target_run_only.run_url.as_deref(),
-        Some("https://github.com/PAIR-code/canon-clerk/actions/runs/998877")
-    );
+    #[test]
+    fn test_resolve_target_from_event_path_env_fallbacks_and_actions_run_url() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let event_path = dir.path().join("event.json");
+        std::fs::write(&event_path, r#"{"issue":{"number":412,"title":"Test"}}"#)
+            .expect("write event");
 
-    env.insert(
-        ENV_CANON_CLERK_GITHUB_CHECK_RUN_ID.to_string(),
-        "554433".to_string(),
-    );
-    let target_job =
-        resolve_github_issue_comment_target(None, None, NonZeroUsize::new(4), None, &env)
-            .expect("resolve job url");
-    assert_eq!(target_job.max_pages.get(), 4);
-    assert_eq!(
-        target_job.run_url.as_deref(),
-        Some("https://github.com/PAIR-code/canon-clerk/actions/runs/998877/job/554433")
-    );
-}
+        let mut env = BTreeMap::from([
+            (ENV_GITHUB_TOKEN.to_string(), "ghs_token".to_string()),
+            (
+                ENV_GITHUB_REPOSITORY.to_string(),
+                "PAIR-code/canon-clerk".to_string(),
+            ),
+            (
+                ENV_GITHUB_EVENT_PATH.to_string(),
+                event_path.to_string_lossy().to_string(),
+            ),
+            (
+                ENV_GITHUB_SERVER_URL.to_string(),
+                "https://github.com".to_string(),
+            ),
+            (ENV_GITHUB_RUN_ID.to_string(), "998877".to_string()),
+            (
+                ENV_CANON_CLERK_GITHUB_COMMENT_MAX_PAGES.to_string(),
+                "7".to_string(),
+            ),
+        ]);
 
-#[test]
-fn test_truncation_preserves_unicode_marker_and_provenance_footer() {
-    let huge_body = "🦀".repeat(GITHUB_CHECKS_MAX_OUTPUT_CHARS + 500);
-    let run_url = "https://github.com/PAIR-code/canon-clerk/actions/runs/12345/job/67890";
-    let formatted = format_advisory_issue_comment_body(&huge_body, Some(run_url));
+        let target_run_only =
+            resolve_github_issue_comment_target(GithubIssueCommentTargetInputs::default(), &env)
+                .expect("resolve run url");
+        assert_eq!(target_run_only.issue.issue_number.get(), 412);
+        assert_eq!(target_run_only.max_pages.get(), 7);
+        assert_eq!(
+            target_run_only.run_url.as_ref().map(Url::as_str),
+            Some("https://github.com/PAIR-code/canon-clerk/actions/runs/998877")
+        );
 
-    assert!(formatted.chars().count() <= GITHUB_CHECKS_MAX_OUTPUT_CHARS);
-    assert!(formatted.starts_with(GITHUB_ADVISORY_COMMENT_MARKER));
-    assert!(formatted.contains("truncated to fit GitHub's 65,535-character Issue comment limit"));
-    assert!(formatted.contains(
-        "[View job logs](https://github.com/PAIR-code/canon-clerk/actions/runs/12345/job/67890)"
-    ));
-}
-
-#[test]
-fn test_loopback_initial_post_when_no_sticky_comment_exists() {
-    let server = BoundedLoopbackServer::spawn(vec![
-        MockResponse {
-            status: "200 OK",
-            link_header: None,
-            body: r#"[{"id":10,"body":"Human comment without marker"}]"#.to_string(),
-        },
-        MockResponse {
-            status: "201 Created",
-            link_header: None,
-            body: r#"{"id":701,"html_url":"https://github.com/PAIR-code/canon-clerk/issues/399#issuecomment-701"}"#.to_string(),
-        },
-    ]);
-
-    let target = sample_target(
-        server.addr,
-        10,
-        Some("https://github.com/PAIR-code/canon-clerk/actions/runs/42/job/99"),
-    );
-    let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
-    let published = client
-        .publish_issue_comment(
-            &target,
-            &IssueCommentAction::Upsert("## Advisory\n\nBe careful.".into()),
-        )
-        .expect("create comment");
-
-    let reqs = server.finish();
-    assert_eq!(published.outcome, IssueCommentOutcome::Created);
-    assert_eq!(published.comment_id, Some(701));
-    assert_eq!(published.pages_scanned, 1);
-    assert_eq!(published.requests_sent, 2);
-    assert!(!published.hit_page_cap);
-
-    assert_eq!(reqs.len(), 2);
-    assert_eq!(
-        reqs[0].request_line,
-        "GET /repos/PAIR-code/canon-clerk/issues/399/comments?per_page=100 HTTP/1.1"
-    );
-    assert_eq!(
-        reqs[1].request_line,
-        "POST /repos/PAIR-code/canon-clerk/issues/399/comments HTTP/1.1"
-    );
-    let lower_headers = reqs[1].headers.to_ascii_lowercase();
-    assert!(lower_headers.contains("authorization: bearer ghs_test_token"));
-    assert!(lower_headers.contains("x-github-api-version: 2022-11-28"));
-
-    let posted_body = reqs[1].body.as_ref().unwrap()["body"].as_str().unwrap();
-    assert!(posted_body.starts_with(GITHUB_ADVISORY_COMMENT_MARKER));
-    assert!(posted_body.contains("## Advisory"));
-    assert!(posted_body.contains(
-        "[View job logs](https://github.com/PAIR-code/canon-clerk/actions/runs/42/job/99)"
-    ));
-}
-
-#[test]
-fn test_loopback_paginated_lookup_stops_early_and_patches_in_place() {
-    let server = BoundedLoopbackServer::spawn_with(|addr| {
-        vec![
-            MockResponse {
-                status: "200 OK",
-                link_header: Some(format!(
-                    "<http://{addr}/repos/PAIR-code/canon-clerk/issues/399/comments?per_page=100&page=2>; rel=\"next\""
-                )),
-                body: r#"[{"id":11,"body":"First page comment"}]"#.to_string(),
+        env.insert(
+            ENV_CANON_CLERK_GITHUB_CHECK_RUN_ID.to_string(),
+            "554433".to_string(),
+        );
+        let target_job = resolve_github_issue_comment_target(
+            GithubIssueCommentTargetInputs {
+                max_pages_flag: NonZeroUsize::new(4),
+                ..GithubIssueCommentTargetInputs::default()
             },
-            MockResponse {
-                status: "200 OK",
-                link_header: Some(format!(
-                    "<http://{addr}/repos/PAIR-code/canon-clerk/issues/399/comments?per_page=100&page=3>; rel=\"next\""
-                )),
-                body: format!(
-                    r#"[{{"id":22,"body":"{GITHUB_ADVISORY_COMMENT_MARKER}\n\nOld brief"}}]"#
+            &env,
+        )
+        .expect("resolve job url");
+        assert_eq!(target_job.max_pages.get(), 4);
+        assert_eq!(
+            target_job.run_url.as_ref().map(Url::as_str),
+            Some("https://github.com/PAIR-code/canon-clerk/actions/runs/998877/job/554433")
+        );
+    }
+}
+
+mod comment_formatting {
+    use super::*;
+
+    #[test]
+    fn test_truncation_preserves_unicode_marker_and_provenance_footer() {
+        let huge_body = "🦀".repeat(GITHUB_CHECKS_MAX_OUTPUT_CHARS + 500);
+        let run_url =
+            Url::parse("https://github.com/PAIR-code/canon-clerk/actions/runs/12345/job/67890")
+                .expect("valid url");
+        let formatted = format_advisory_issue_comment_body(&huge_body, Some(&run_url));
+
+        assert!(formatted.chars().count() <= GITHUB_CHECKS_MAX_OUTPUT_CHARS);
+        assert!(formatted.starts_with(GITHUB_ADVISORY_COMMENT_MARKER));
+        assert!(
+            formatted.contains("truncated to fit GitHub's 65,535-character Issue comment limit")
+        );
+        assert!(formatted.contains(
+            "[View job logs](https://github.com/PAIR-code/canon-clerk/actions/runs/12345/job/67890)"
+        ));
+    }
+}
+
+mod loopback_publication {
+    use super::*;
+
+    #[test]
+    fn test_loopback_initial_post_when_no_sticky_comment_exists() {
+        let server = BoundedLoopbackServer::spawn(vec![
+            mock_resp(
+                "200 OK",
+                None,
+                r#"[{"id":10,"body":"Human comment without marker"}]"#,
+            ),
+            mock_resp(
+                "201 Created",
+                None,
+                r#"{"id":701,"html_url":"https://github.com/PAIR-code/canon-clerk/issues/399#issuecomment-701"}"#,
+            ),
+        ]);
+
+        let target = sample_target(
+            server.addr,
+            10,
+            Some("https://github.com/PAIR-code/canon-clerk/actions/runs/42/job/99"),
+        );
+        let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
+        let published = client
+            .publish_issue_comment(
+                &target,
+                &IssueCommentAction::Upsert("## Advisory\n\nBe careful.".into()),
+            )
+            .expect("create comment");
+
+        let reqs = server.finish();
+        assert_eq!(published.outcome, IssueCommentOutcome::Created);
+        assert_eq!(published.comment_id, Some(701));
+        assert_eq!(published.pages_scanned, 1);
+        assert_eq!(published.requests_sent, 2);
+        assert!(!published.hit_page_cap);
+
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(
+            reqs[0].request_line,
+            "GET /repos/PAIR-code/canon-clerk/issues/399/comments?per_page=100 HTTP/1.1"
+        );
+        assert_eq!(
+            reqs[1].request_line,
+            "POST /repos/PAIR-code/canon-clerk/issues/399/comments HTTP/1.1"
+        );
+        let lower_headers = reqs[1].headers.to_ascii_lowercase();
+        assert!(lower_headers.contains("authorization: bearer ghs_test_token"));
+        assert!(lower_headers.contains("x-github-api-version: 2022-11-28"));
+
+        let posted_body = reqs[1].body.as_ref().unwrap()["body"].as_str().unwrap();
+        assert!(posted_body.starts_with(GITHUB_ADVISORY_COMMENT_MARKER));
+        assert!(posted_body.contains("## Advisory"));
+        assert!(posted_body.contains(
+            "[View job logs](https://github.com/PAIR-code/canon-clerk/actions/runs/42/job/99)"
+        ));
+    }
+
+    #[test]
+    fn test_loopback_paginated_lookup_stops_early_and_patches_in_place() {
+        let server = BoundedLoopbackServer::spawn_with(|addr| {
+            vec![
+                mock_resp(
+                    "200 OK",
+                    next_link(addr, 2),
+                    r#"[{"id":11,"body":"First"}]"#,
                 ),
-            },
-            MockResponse {
-                status: "200 OK",
-                link_header: None,
-                body: r#"{"id":22,"html_url":"https://github.com/PAIR-code/canon-clerk/issues/399#issuecomment-22"}"#
-                    .to_string(),
-            },
-        ]
-    });
+                mock_resp(
+                    "200 OK",
+                    next_link(addr, 3),
+                    format!(r#"[{{"id":22,"body":"{GITHUB_ADVISORY_COMMENT_MARKER}\n\nOld"}}]"#),
+                ),
+                mock_resp("200 OK", None, r#"{"id":22}"#),
+            ]
+        });
 
-    let target = sample_target(server.addr, 5, None);
-    let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
-    let published = client
-        .publish_issue_comment(&target, &IssueCommentAction::Upsert("Updated brief".into()))
-        .expect("patch comment");
+        let target = sample_target(server.addr, 5, None);
+        let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
+        let published = client
+            .publish_issue_comment(&target, &IssueCommentAction::Upsert("Updated brief".into()))
+            .expect("patch comment");
 
-    let reqs = server.finish();
+        let reqs = server.finish();
+        assert_eq!(published.outcome, IssueCommentOutcome::Updated);
+        assert_eq!(published.comment_id, Some(22));
+        assert_eq!(published.pages_scanned, 2);
+        assert_eq!(published.requests_sent, 3);
+        assert!(!published.hit_page_cap);
+        assert_eq!(reqs.len(), 3);
+        assert_eq!(
+            reqs[2].request_line,
+            "PATCH /repos/PAIR-code/canon-clerk/issues/comments/22 HTTP/1.1"
+        );
+    }
 
-    assert_eq!(published.outcome, IssueCommentOutcome::Updated);
-    assert_eq!(published.comment_id, Some(22));
-    assert_eq!(published.pages_scanned, 2);
-    assert_eq!(published.requests_sent, 3);
-    assert!(!published.hit_page_cap);
-    assert_eq!(reqs.len(), 3);
-    assert_eq!(
-        reqs[2].request_line,
-        "PATCH /repos/PAIR-code/canon-clerk/issues/comments/22 HTTP/1.1"
-    );
-}
+    #[test]
+    fn test_loopback_clear_if_present_skips_post_or_patches_existing() {
+        let server = BoundedLoopbackServer::spawn(vec![mock_resp(
+            "200 OK",
+            None,
+            r#"[{"id":10,"body":"Regular comment"}]"#,
+        )]);
+        let target = sample_target(server.addr, 10, None);
+        let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
+        let skipped = client
+            .publish_issue_comment(
+                &target,
+                &IssueCommentAction::ClearIfPresent("Cleared".into()),
+            )
+            .expect("skip clear");
+        let reqs = server.finish();
+        assert_eq!(skipped.outcome, IssueCommentOutcome::SkippedNoExisting);
+        assert_eq!(skipped.requests_sent, 1);
+        assert_eq!(reqs.len(), 1);
 
-#[test]
-fn test_loopback_clear_if_present_skips_post_or_patches_existing() {
-    // Case A: no existing sticky comment -> 0 POST requests.
-    let server = BoundedLoopbackServer::spawn(vec![MockResponse {
-        status: "200 OK",
-        link_header: None,
-        body: r#"[{"id":10,"body":"Regular comment"}]"#.to_string(),
-    }]);
-    let target = sample_target(server.addr, 10, None);
-    let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
-    let skipped = client
-        .publish_issue_comment(
-            &target,
-            &IssueCommentAction::ClearIfPresent("Cleared: 0 applicable".into()),
-        )
-        .expect("skip clear");
-    let reqs = server.finish();
-    assert_eq!(skipped.outcome, IssueCommentOutcome::SkippedNoExisting);
-    assert_eq!(skipped.requests_sent, 1);
-    assert_eq!(reqs.len(), 1);
-
-    // Case B: existing sticky comment -> PATCH in place retaining marker & provenance footer.
-    let server = BoundedLoopbackServer::spawn(vec![
-        MockResponse {
-            status: "200 OK",
-            link_header: None,
-            body: format!(r#"[{{"id":55,"body":"{GITHUB_ADVISORY_COMMENT_MARKER}\n\nStale"}}]"#),
-        },
-        MockResponse {
-            status: "200 OK",
-            link_header: None,
-            body: r#"{"id":55}"#.to_string(),
-        },
-    ]);
-    let target = sample_target(
-        server.addr,
-        10,
-        Some("https://github.com/PAIR-code/canon-clerk/actions/runs/77"),
-    );
-    let cleared = client
-        .publish_issue_comment(
-            &target,
-            &IssueCommentAction::ClearIfPresent("Prior Canon Clerk advisory cleared.".into()),
-        )
-        .expect("clear existing");
-    let reqs = server.finish();
-    assert_eq!(cleared.outcome, IssueCommentOutcome::Cleared);
-    assert_eq!(cleared.comment_id, Some(55));
-    assert_eq!(reqs.len(), 2);
-    assert_eq!(
-        reqs[1].request_line,
-        "PATCH /repos/PAIR-code/canon-clerk/issues/comments/55 HTTP/1.1"
-    );
-    let body = reqs[1].body.as_ref().unwrap()["body"].as_str().unwrap();
-    assert!(body.starts_with(GITHUB_ADVISORY_COMMENT_MARKER));
-    assert!(body.contains("Prior Canon Clerk advisory cleared."));
-    assert!(
-        body.contains(
+        let server = BoundedLoopbackServer::spawn(vec![
+            mock_resp(
+                "200 OK",
+                None,
+                format!(r#"[{{"id":55,"body":"{GITHUB_ADVISORY_COMMENT_MARKER}\n\nStale"}}]"#),
+            ),
+            mock_resp("200 OK", None, r#"{"id":55}"#),
+        ]);
+        let target = sample_target(
+            server.addr,
+            10,
+            Some("https://github.com/PAIR-code/canon-clerk/actions/runs/77"),
+        );
+        let cleared = client
+            .publish_issue_comment(
+                &target,
+                &IssueCommentAction::ClearIfPresent("Prior Canon Clerk advisory cleared.".into()),
+            )
+            .expect("clear existing");
+        let reqs = server.finish();
+        assert_eq!(cleared.outcome, IssueCommentOutcome::Cleared);
+        assert_eq!(cleared.comment_id, Some(55));
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(
+            reqs[1].request_line,
+            "PATCH /repos/PAIR-code/canon-clerk/issues/comments/55 HTTP/1.1"
+        );
+        let body = reqs[1].body.as_ref().unwrap()["body"].as_str().unwrap();
+        assert!(body.starts_with(GITHUB_ADVISORY_COMMENT_MARKER));
+        assert!(body.contains("Prior Canon Clerk advisory cleared."));
+        assert!(body.contains(
             "[View workflow run](https://github.com/PAIR-code/canon-clerk/actions/runs/77)"
-        )
-    );
-}
+        ));
+    }
 
-#[test]
-fn test_max_pages_cap_stops_pagination_and_sets_flag() {
-    let target = GithubIssueCommentTarget {
-        issue: GithubIssueTarget {
-            api_base_url: "http://127.0.0.1:9".to_string(),
-            owner: "PAIR-code".to_string(),
-            repo: "canon-clerk".to_string(),
-            issue_number: NonZeroU64::new(399).unwrap(),
-            token: "ghs_test".to_string(),
-        },
-        max_pages: NonZeroUsize::new(2).unwrap(),
-        run_url: None,
-    };
+    #[test]
+    fn test_loopback_max_pages_cap_stops_pagination_and_sets_flag() {
+        let server = BoundedLoopbackServer::spawn_with(|addr| {
+            vec![
+                mock_resp(
+                    "200 OK",
+                    next_link(addr, 2),
+                    r#"[{"id":1,"body":"Page 1"}]"#,
+                ),
+                mock_resp(
+                    "200 OK",
+                    next_link(addr, 3),
+                    r#"[{"id":2,"body":"Page 2"}]"#,
+                ),
+            ]
+        });
 
-    let mut calls = 0usize;
-    let scan = find_sticky_comment_paginated(&target, |_url| {
-        calls += 1;
-        Ok((
-            200,
-            Some(format!(
-                "<http://127.0.0.1:9/repos/PAIR-code/canon-clerk/issues/399/comments?page={}>; rel=\"next\"",
-                calls + 1
-            )),
-            r#"[{"id":1,"body":"No marker"}]"#.to_string(),
-        ))
-    })
-    .expect("scan completes at cap");
+        let target = sample_target(server.addr, 2, None);
+        let client = GithubChecksClient::with_timeout(Duration::from_secs(5));
+        let skipped = client
+            .publish_issue_comment(
+                &target,
+                &IssueCommentAction::ClearIfPresent("Cleared".into()),
+            )
+            .expect("stops at page cap");
 
-    assert_eq!(calls, 2);
-    assert_eq!(scan.pages_scanned, 2);
-    assert!(scan.found_comment_id.is_none());
-    assert!(scan.hit_page_cap);
+        let reqs = server.finish();
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(skipped.pages_scanned, 2);
+        assert!(skipped.hit_page_cap);
+        assert_eq!(skipped.outcome, IssueCommentOutcome::SkippedNoExisting);
+    }
 }

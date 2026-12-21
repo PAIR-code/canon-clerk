@@ -159,7 +159,7 @@ canon-clerk advise --intent "Add custom policy chain" --provider typesafe --advi
 - **Output & Caseload I/O:** `--format <stylish|markdown|json>` (default: `stylish`; no `compact` TSV format), `--json`, `--caseload <PATH|->`, `--output-caseload <PATH>`, `-v`/`--verbose`, `--log-file <PATH>`.
 - **GitHub Publication Options (`../github.md` §8):**
   - `--publish-github-issue-comment`: Strictly opt-in CLI flag (no boolean env var) that publishes the advisory brief (or clears a stale sticky comment on short-circuit outcomes) as an idempotent replaceable GitHub Issue comment carrying the `<!-- canon-clerk-advisory -->` marker and optional GitHub Actions job/run provenance footer.
-  - `--github-comment-max-pages <N>`: Positive integer (`>= 1`, default `10`) bounding RFC 8288 `Link: rel="next"` comment pages scanned when searching for an existing sticky comment.
+  - `--github-comment-max-pages <N>` (`CANON_CLERK_GITHUB_COMMENT_MAX_PAGES`): Positive integer (`>= 1`) bounding RFC 8288 `Link: rel="next"` comment pages scanned when searching for an existing sticky comment.
   - `--github-check-run-id <ID>` (`CANON_CLERK_GITHUB_CHECK_RUN_ID`): Optional positive integer (`>= 1`, e.g., `${{ job.check_run_id }}`) upgrading the GitHub Actions comment provenance footer from the workflow run URL to the direct job log URL.
 
 ### CLI Output Modes

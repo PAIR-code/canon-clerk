@@ -258,7 +258,11 @@ pub(super) fn finalize_advise_jit_outcome(
                 thresholds,
             };
             render_advise_output(args, &caseload, &wm, stdout)?;
-            publish_github_issue_comment_if_enabled(args, &caseload, comment_target)?;
+            publish_github_issue_comment_if_enabled(
+                args.io.output_caseload.as_deref(),
+                &caseload,
+                comment_target,
+            )?;
             Ok(caseload)
         }
         AdviseJitOutcome::ShortCircuitedNonEligible {
@@ -281,7 +285,11 @@ pub(super) fn finalize_advise_jit_outcome(
                 thresholds,
             };
             render_advise_output(args, &caseload, &wm, stdout)?;
-            publish_github_issue_comment_if_enabled(args, &caseload, comment_target)?;
+            publish_github_issue_comment_if_enabled(
+                args.io.output_caseload.as_deref(),
+                &caseload,
+                comment_target,
+            )?;
             Ok(caseload)
         }
         AdviseJitOutcome::HaltedAdversarial {

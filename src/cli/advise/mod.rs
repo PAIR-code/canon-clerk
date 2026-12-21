@@ -295,6 +295,26 @@ pub fn run_advise(
     run_advise_live_with_telemetry(args, stdin, stdout, &TelemetrySession::noop())
 }
 
+fn resolve_advise_intake_opts(
+    args: &AdviseArgs,
+    incoming: Option<&Caseload>,
+    stdin: &mut dyn Read,
+    env: &BTreeMap<String, String>,
+) -> Result<crate::intake::IntakeOptions, CliError> {
+    let intake_github_issue = if args.github_comment.publish_github_issue_comment
+        && args.filing.github_pr.is_none()
+        && incoming.is_some_and(|c| c.intake.is_some())
+    {
+        None
+    } else {
+        args.github_issue.github_issue
+    };
+    Ok(args
+        .filing
+        .resolve_intake_options_with_issue_and_env(intake_github_issue, stdin, env)?
+        .intake)
+}
+
 fn run_advise_core(
     args: &AdviseArgs,
     stdin: &mut dyn Read,
@@ -304,21 +324,15 @@ fn run_advise_core(
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
     let (stored_config, thresholds) = validate_advise_preflight(args, env)?;
-    let comment_target = resolve_advise_comment_target(args, env)?;
+    let comment_target = resolve_advise_comment_target(
+        &args.github_comment,
+        args.filing.github_repo.as_deref(),
+        args.github_issue.github_issue.flatten(),
+        env,
+    )?;
 
     let incoming = args.io.read_caseload(stdin)?;
-    let intake_github_issue = if args.github_comment.publish_github_issue_comment
-        && args.filing.github_pr.is_none()
-        && incoming.as_ref().is_some_and(|c| c.intake.is_some())
-    {
-        None
-    } else {
-        args.github_issue.github_issue
-    };
-    let intake_opts = args
-        .filing
-        .resolve_intake_options_with_issue_and_env(intake_github_issue, stdin, env)?
-        .intake;
+    let intake_opts = resolve_advise_intake_opts(args, incoming.as_ref(), stdin, env)?;
 
     if can_fast_forward_completed_advisory(args, &intake_opts, incoming.as_ref())
         && let Some(completed) = incoming
@@ -327,7 +341,11 @@ fn run_advise_core(
         args.io.write_output_caseload(&completed)?;
         let wm = pre_populated_watermarks(thresholds);
         render_advise_output(args, &completed, &wm, stdout)?;
-        publish_github_issue_comment_if_enabled(args, &completed, comment_target.as_ref())?;
+        publish_github_issue_comment_if_enabled(
+            args.io.output_caseload.as_deref(),
+            &completed,
+            comment_target.as_ref(),
+        )?;
         return Ok(completed);
     }
 
@@ -363,7 +381,11 @@ fn run_advise_core(
             thresholds,
             stdout,
         )?;
-        publish_github_issue_comment_if_enabled(args, &enriched, comment_target.as_ref())?;
+        publish_github_issue_comment_if_enabled(
+            args.io.output_caseload.as_deref(),
+            &enriched,
+            comment_target.as_ref(),
+        )?;
         return Ok(enriched);
     }
 

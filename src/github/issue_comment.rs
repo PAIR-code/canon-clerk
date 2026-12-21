@@ -23,7 +23,7 @@ use super::{
     ENV_GITHUB_TOKEN, GITHUB_CHECKS_MAX_OUTPUT_CHARS, GithubChecksClient, GithubChecksError,
     GithubIssueTarget, env_non_empty, parse_github_repository,
 };
-use reqwest::Method;
+use reqwest::{Method, Url};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::num::{NonZeroU64, NonZeroUsize};
@@ -31,10 +31,13 @@ use std::num::{NonZeroU64, NonZeroUsize};
 /// Deterministic hidden HTML marker embedded in Canon Clerk's sticky GitHub Issue advisory comments.
 pub const GITHUB_ADVISORY_COMMENT_MARKER: &str = "<!-- canon-clerk-advisory -->";
 
-/// Default maximum number of paginated comment pages scanned when searching for an existing sticky comment (`10` pages × `100` comments/page = `1,000` comments).
+/// Default maximum number of paginated comment pages scanned when searching for an existing sticky comment.
 pub const DEFAULT_GITHUB_COMMENT_MAX_PAGES: usize = 10;
 
-/// Environment variable supplying the GitHub web server origin (e.g., `https://github.com`) inside GitHub Actions.
+/// Environment variable supplying a fallback maximum comment lookup page count when `--github-comment-max-pages` is omitted.
+pub const ENV_CANON_CLERK_GITHUB_COMMENT_MAX_PAGES: &str = "CANON_CLERK_GITHUB_COMMENT_MAX_PAGES";
+
+/// Environment variable supplying the GitHub web server origin inside GitHub Actions.
 pub const ENV_GITHUB_SERVER_URL: &str = "GITHUB_SERVER_URL";
 
 /// Environment variable supplying the GitHub Actions workflow run identifier.
@@ -45,37 +48,49 @@ const GITHUB_ISSUE_COMMENTS_PER_PAGE: usize = 100;
 const COMMENT_TRUNCATION_NOTICE: &str =
     "\n\n...(truncated to fit GitHub's 65,535-character Issue comment limit)";
 
+/// Explicit CLI overrides forwarded into [`resolve_github_issue_comment_target`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GithubIssueCommentTargetInputs<'a> {
+    /// Optional `<owner>/<repo>` override; falls back to `GITHUB_REPOSITORY` when `None` or blank.
+    pub repo_flag: Option<&'a str>,
+    /// Optional positive issue number override; falls back to `issue.number` in `GITHUB_EVENT_PATH` when `None`.
+    pub issue_number_flag: Option<NonZeroU64>,
+    /// Optional maximum comment lookup page count; falls back to `CANON_CLERK_GITHUB_COMMENT_MAX_PAGES`, then [`DEFAULT_GITHUB_COMMENT_MAX_PAGES`], when `None`.
+    pub max_pages_flag: Option<NonZeroUsize>,
+    /// Optional GitHub Actions job Check Run ID override; falls back to `CANON_CLERK_GITHUB_CHECK_RUN_ID` when `None`.
+    pub check_run_id_flag: Option<&'a str>,
+}
+
 /// Resolved GitHub Issue comment publication target, pagination bound, and optional Actions provenance link.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GithubIssueCommentTarget {
     /// Target repository, issue number, API endpoint, and bearer token.
     pub issue: GithubIssueTarget,
-    /// Positive maximum number of `Link: rel="next"` comment pages scanned when looking up an existing sticky comment.
+    /// Positive maximum number of paginated comment pages scanned when looking up an existing sticky comment.
     pub max_pages: NonZeroUsize,
-    /// Optional GitHub Actions job log or workflow run URL rendered in the comment provenance footer.
-    pub run_url: Option<String>,
+    /// Optional GitHub Actions job log or workflow run URL rendered in the comment provenance footer; omitted when `None`.
+    pub run_url: Option<Url>,
 }
 
 /// Desired sticky-comment publication action derived from the `advise` outcome.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IssueCommentAction {
-    /// Create a new sticky comment or update the existing one in place with the full Markdown advisory body.
+    /// Create a new sticky comment or update the existing one in place with the advisory Markdown body.
     Upsert(String),
-    /// If an existing sticky comment is present, update it in place with a concise neutral cleared-advice note;
-    /// if none exists, skip creation with zero `POST` requests.
+    /// Update an existing sticky comment in place with a neutral cleared-advice note, or skip creation if none exists.
     ClearIfPresent(String),
 }
 
 /// Terminal disposition reported after executing [`IssueCommentPublisher::publish_issue_comment`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IssueCommentOutcome {
-    /// Created a new sticky comment via `POST /repos/{owner}/{repo}/issues/{number}/comments`.
+    /// Created a new sticky comment on the target issue.
     Created,
-    /// Updated an existing sticky comment in place via `PATCH /repos/{owner}/{repo}/issues/comments/{id}`.
+    /// Updated an existing sticky comment in place with refreshed advisory content.
     Updated,
-    /// Cleared an existing sticky comment in place via `PATCH /repos/{owner}/{repo}/issues/comments/{id}`.
+    /// Cleared an existing sticky comment in place with a neutral status note.
     Cleared,
-    /// No existing sticky comment was found during a [`IssueCommentAction::ClearIfPresent`] pass; skipped `POST`.
+    /// Skipped creation because no existing sticky comment was present during a clear pass.
     SkippedNoExisting,
 }
 
@@ -84,21 +99,27 @@ pub enum IssueCommentOutcome {
 pub struct PublishedIssueComment {
     /// Terminal publication outcome.
     pub outcome: IssueCommentOutcome,
-    /// Numeric GitHub comment identifier when a comment was created, updated, or cleared.
+    /// Numeric GitHub comment identifier when a comment was created, updated, or cleared (`None` when skipped).
     pub comment_id: Option<u64>,
-    /// Optional web URL for the created/updated GitHub comment.
-    pub html_url: Option<String>,
-    /// Number of comment listing pages scanned via `GET /issues/{number}/comments`.
+    /// Optional web URL for the created or updated GitHub comment (`None` when skipped or omitted by the server).
+    pub html_url: Option<Url>,
+    /// Number of comment listing pages scanned during sticky-marker lookup.
     pub pages_scanned: usize,
-    /// Total number of GitHub REST API requests issued (`GET` pages plus optional `POST`/`PATCH`).
+    /// Total number of GitHub REST API requests issued for this publication.
     pub requests_sent: usize,
-    /// Whether the lookup hit `max_pages` while more pages remained without locating the sticky marker.
+    /// Whether lookup terminated at `max_pages` while additional pages remained without finding the sticky marker.
     pub hit_page_cap: bool,
 }
 
 /// Outbound port for idempotent, replaceable GitHub Issue advisory comment publication.
 pub trait IssueCommentPublisher: Send + Sync {
-    /// Scans for an existing sticky comment and executes `action` (`POST`, in-place `PATCH`, or skip).
+    /// Locates any existing sticky comment on `target` and executes `action`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GithubChecksError::Http`] on non-2xx GitHub API responses,
+    /// [`GithubChecksError::Transport`] on network or timeout failures, and
+    /// [`GithubChecksError::Protocol`] when a response payload cannot be decoded.
     fn publish_issue_comment(
         &self,
         target: &GithubIssueCommentTarget,
@@ -128,23 +149,12 @@ struct IssueCommentWriteResponse {
 /// Resolves and validates the [`GithubIssueCommentTarget`] from explicit CLI overrides and environment
 /// variables up front before any model spend occurs (`docs/architecture/github.md` §2 & §8).
 ///
-/// # Parameter Fallbacks & Bounds
-///
-/// - `repo_flag`: Falls back to `GITHUB_REPOSITORY` in `env`.
-/// - `issue_number_flag`: When `None`, falls back to `issue.number` in `GITHUB_EVENT_PATH`.
-/// - `max_pages_flag`: When `None`, defaults to [`DEFAULT_GITHUB_COMMENT_MAX_PAGES`] (`10`).
-/// - `check_run_id_flag`: Falls back to `CANON_CLERK_GITHUB_CHECK_RUN_ID` in `env`; when present alongside
-///   `GITHUB_SERVER_URL` and `GITHUB_RUN_ID`, upgrades the provenance footer link to `/actions/runs/<run_id>/job/<check_run_id>`.
-///
 /// # Errors
 ///
 /// Returns [`GithubChecksError::Config`] with an actionable `Hint:` when required credentials,
-/// repository slug, issue number, or optional `check_run_id` are missing or malformed.
+/// repository slug, issue number, `max_pages`, or optional `check_run_id` are missing or malformed.
 pub fn resolve_github_issue_comment_target(
-    repo_flag: Option<&str>,
-    issue_number_flag: Option<NonZeroU64>,
-    max_pages_flag: Option<NonZeroUsize>,
-    check_run_id_flag: Option<&str>,
+    inputs: GithubIssueCommentTargetInputs<'_>,
     env: &BTreeMap<String, String>,
 ) -> Result<GithubIssueCommentTarget, GithubChecksError> {
     let token = env_non_empty(env, ENV_GITHUB_TOKEN)
@@ -157,7 +167,8 @@ pub fn resolve_github_issue_comment_target(
             )
         })?;
 
-    let raw_repo = repo_flag
+    let raw_repo = inputs
+        .repo_flag
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .or_else(|| env_non_empty(env, ENV_GITHUB_REPOSITORY))
@@ -170,7 +181,7 @@ pub fn resolve_github_issue_comment_target(
         })?;
     let (owner, repo) = parse_github_repository(raw_repo)?;
 
-    let issue_number = match issue_number_flag {
+    let issue_number = match inputs.issue_number_flag {
         Some(num) => num,
         None => {
             let inquiry = parse_issue_context_from_event_path(env).map_err(|err| match err {
@@ -189,11 +200,8 @@ pub fn resolve_github_issue_comment_target(
         }
     };
 
-    let check_run_id = resolve_check_run_id(check_run_id_flag, env)?;
-
-    let max_pages = max_pages_flag.unwrap_or(
-        const { NonZeroUsize::MIN.saturating_add(DEFAULT_GITHUB_COMMENT_MAX_PAGES - 1) },
-    );
+    let check_run_id = resolve_check_run_id(inputs.check_run_id_flag, env)?;
+    let max_pages = resolve_comment_max_pages(inputs.max_pages_flag, env)?;
 
     let api_base_url = env_non_empty(env, ENV_GITHUB_API_URL)
         .unwrap_or(DEFAULT_GITHUB_API_URL)
@@ -215,13 +223,31 @@ pub fn resolve_github_issue_comment_target(
     })
 }
 
+fn resolve_comment_max_pages(
+    max_pages_flag: Option<NonZeroUsize>,
+    env: &BTreeMap<String, String>,
+) -> Result<NonZeroUsize, GithubChecksError> {
+    if let Some(pages) = max_pages_flag {
+        return Ok(pages);
+    }
+    if let Some(raw) = env_non_empty(env, ENV_CANON_CLERK_GITHUB_COMMENT_MAX_PAGES) {
+        return raw.parse::<NonZeroUsize>().map_err(|_| {
+            GithubChecksError::Config(format!(
+                "Invalid `{ENV_CANON_CLERK_GITHUB_COMMENT_MAX_PAGES}` value `{raw}`: expected a positive integer (>= 1).\n  \
+                 Hint: Set `{ENV_CANON_CLERK_GITHUB_COMMENT_MAX_PAGES}` or `--github-comment-max-pages <COUNT>` to an integer >= 1."
+            ))
+        });
+    }
+    Ok(const { NonZeroUsize::MIN.saturating_add(DEFAULT_GITHUB_COMMENT_MAX_PAGES - 1) })
+}
+
 /// Resolves an optional GitHub Actions job-log or workflow-run URL from standard Actions env vars.
 fn resolve_actions_run_url(
     owner: &str,
     repo: &str,
     check_run_id: Option<NonZeroU64>,
     env: &BTreeMap<String, String>,
-) -> Option<String> {
+) -> Option<Url> {
     let server_url = env_non_empty(env, ENV_GITHUB_SERVER_URL)?.trim_end_matches('/');
     if (!server_url.starts_with("https://") && !server_url.starts_with("http://"))
         || server_url.chars().any(char::is_whitespace)
@@ -234,19 +260,18 @@ fn resolve_actions_run_url(
         return None;
     }
 
-    match check_run_id {
-        Some(job_id) => Some(format!(
-            "{server_url}/{owner}/{repo}/actions/runs/{run_id}/job/{job_id}"
-        )),
-        None => Some(format!("{server_url}/{owner}/{repo}/actions/runs/{run_id}")),
-    }
+    let raw = match check_run_id {
+        Some(job_id) => format!("{server_url}/{owner}/{repo}/actions/runs/{run_id}/job/{job_id}"),
+        None => format!("{server_url}/{owner}/{repo}/actions/runs/{run_id}"),
+    };
+    Url::parse(&raw).ok()
 }
 
-fn render_provenance_footer(run_url: Option<&str>) -> String {
-    let Some(url) = run_url.map(str::trim).filter(|u| !u.is_empty()) else {
+fn render_provenance_footer(run_url: Option<&Url>) -> String {
+    let Some(url) = run_url else {
         return String::new();
     };
-    let label = if url.contains("/job/") {
+    let label = if url.path().contains("/job/") {
         "View job logs"
     } else {
         "View workflow run"
@@ -255,22 +280,22 @@ fn render_provenance_footer(run_url: Option<&str>) -> String {
 }
 
 /// Formats an active advisory Markdown brief into a sticky GitHub Issue comment body,
-/// prepending [`GITHUB_ADVISORY_COMMENT_MARKER`], appending the optional job/run provenance footer,
-/// and enforcing GitHub's 65,535-character limit at valid Unicode scalar boundaries while preserving
-/// both the sticky marker and the provenance footer.
-pub fn format_advisory_issue_comment_body(markdown: &str, run_url: Option<&str>) -> String {
+/// prepending [`GITHUB_ADVISORY_COMMENT_MARKER`], appending the optional provenance footer
+/// (omitted when `run_url` is `None`), and enforcing GitHub's 65,535-character limit at valid
+/// Unicode scalar boundaries while preserving both the sticky marker and the provenance footer.
+pub fn format_advisory_issue_comment_body(markdown: &str, run_url: Option<&Url>) -> String {
     format_bounded_sticky_comment(markdown.trim(), run_url, GITHUB_CHECKS_MAX_OUTPUT_CHARS)
 }
 
-/// Formats a concise neutral status note used to clear an existing sticky comment in place
-/// after an edit shifts an issue into a short-circuit outcome, preserving both
-/// [`GITHUB_ADVISORY_COMMENT_MARKER`] and the optional job/run provenance footer.
-pub fn format_cleared_issue_comment_body(reason: &str, run_url: Option<&str>) -> String {
+/// Formats a concise neutral status note used to clear an existing sticky comment in place,
+/// preserving [`GITHUB_ADVISORY_COMMENT_MARKER`] and the optional provenance footer
+/// (omitted when `run_url` is `None`).
+pub fn format_cleared_issue_comment_body(reason: &str, run_url: Option<&Url>) -> String {
     let note = format!("_{}_", reason.trim());
     format_bounded_sticky_comment(&note, run_url, GITHUB_CHECKS_MAX_OUTPUT_CHARS)
 }
 
-fn format_bounded_sticky_comment(content: &str, run_url: Option<&str>, max_chars: usize) -> String {
+fn format_bounded_sticky_comment(content: &str, run_url: Option<&Url>, max_chars: usize) -> String {
     let prefix = format!("{GITHUB_ADVISORY_COMMENT_MARKER}\n\n");
     let footer = render_provenance_footer(run_url);
     let full = format!("{prefix}{content}{footer}");
@@ -401,7 +426,7 @@ impl IssueCommentPublisher for GithubChecksClient {
                     "{}/repos/{}/{}/issues/comments/{comment_id}",
                     target.issue.api_base_url, target.issue.owner, target.issue.repo
                 ),
-                format_advisory_issue_comment_body(markdown, target.run_url.as_deref()),
+                format_advisory_issue_comment_body(markdown, target.run_url.as_ref()),
                 IssueCommentOutcome::Updated,
             ),
             (None, IssueCommentAction::Upsert(markdown)) => (
@@ -413,7 +438,7 @@ impl IssueCommentPublisher for GithubChecksClient {
                     target.issue.repo,
                     target.issue.issue_number
                 ),
-                format_advisory_issue_comment_body(markdown, target.run_url.as_deref()),
+                format_advisory_issue_comment_body(markdown, target.run_url.as_ref()),
                 IssueCommentOutcome::Created,
             ),
             (Some(comment_id), IssueCommentAction::ClearIfPresent(reason)) => (
@@ -422,7 +447,7 @@ impl IssueCommentPublisher for GithubChecksClient {
                     "{}/repos/{}/{}/issues/comments/{comment_id}",
                     target.issue.api_base_url, target.issue.owner, target.issue.repo
                 ),
-                format_cleared_issue_comment_body(reason, target.run_url.as_deref()),
+                format_cleared_issue_comment_body(reason, target.run_url.as_ref()),
                 IssueCommentOutcome::Cleared,
             ),
             (None, IssueCommentAction::ClearIfPresent(_)) => {
@@ -463,7 +488,7 @@ impl IssueCommentPublisher for GithubChecksClient {
         Ok(PublishedIssueComment {
             outcome,
             comment_id: Some(parsed.id),
-            html_url: parsed.html_url,
+            html_url: parsed.html_url.and_then(|u| Url::parse(&u).ok()),
             pages_scanned: scan.pages_scanned,
             requests_sent: scan.pages_scanned + 1,
             hit_page_cap: scan.hit_page_cap,
