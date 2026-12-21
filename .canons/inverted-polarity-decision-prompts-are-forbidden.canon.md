@@ -1,6 +1,6 @@
 ---
 trigger-policy-chain:
-  - allow: "src/**/*.rs"
+  - allow: "file-type:rust"
 inspect:
   - diff
 tags:
