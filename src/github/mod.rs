@@ -36,8 +36,7 @@ pub use issue_comment::{
     DEFAULT_GITHUB_COMMENT_MAX_PAGES, ENV_CANON_CLERK_GITHUB_COMMENT_MAX_PAGES, ENV_GITHUB_RUN_ID,
     ENV_GITHUB_SERVER_URL, GITHUB_ADVISORY_COMMENT_MARKER, GithubIssueCommentTarget,
     GithubIssueCommentTargetInputs, IssueCommentAction, IssueCommentOutcome, IssueCommentPublisher,
-    PublishedIssueComment, format_advisory_issue_comment_body, format_cleared_issue_comment_body,
-    resolve_github_issue_comment_target,
+    PublishedIssueComment, resolve_github_issue_comment_target,
 };
 pub use issue_inquiry::{
     GithubIssueFetcher, GithubIssueInquiry, GithubIssueTarget, resolve_github_issue_inquiry,

@@ -56,7 +56,7 @@ fn render_provenance_footer(run_url: Option<&Url>, updated_at: Option<SystemTime
 /// (omitting the run link when `run_url` is `None` and the timestamp when `updated_at` is `None`),
 /// and enforcing GitHub's 65,535-character limit at valid Unicode scalar boundaries while preserving
 /// both the sticky marker and the provenance footer.
-pub fn format_advisory_issue_comment_body(
+pub(super) fn format_advisory_issue_comment_body(
     markdown: &str,
     run_url: Option<&Url>,
     updated_at: Option<SystemTime>,
@@ -72,7 +72,7 @@ pub fn format_advisory_issue_comment_body(
 /// Formats a concise neutral status note used to clear an existing sticky comment in place,
 /// preserving [`GITHUB_ADVISORY_COMMENT_MARKER`] and the optional provenance footer
 /// (omitting the run link when `run_url` is `None` and the timestamp when `updated_at` is `None`).
-pub fn format_cleared_issue_comment_body(
+pub(super) fn format_cleared_issue_comment_body(
     reason: &str,
     run_url: Option<&Url>,
     updated_at: Option<SystemTime>,

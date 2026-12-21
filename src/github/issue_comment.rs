@@ -17,7 +17,7 @@
 use super::client::{GITHUB_API_ACCEPT, extract_github_error_message};
 use super::client_pr::resolve_check_run_id;
 use super::commits::parse_next_link_header;
-pub use super::issue_comment_format::{
+use super::issue_comment_format::{
     format_advisory_issue_comment_body, format_cleared_issue_comment_body,
 };
 use super::issue_inquiry::parse_issue_context_from_event_path;
