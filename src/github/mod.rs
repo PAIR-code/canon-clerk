@@ -18,6 +18,7 @@ mod client;
 mod client_pr;
 mod commits;
 pub(crate) mod issue_comment;
+mod issue_comment_format;
 mod issue_inquiry;
 mod linked_issues;
 mod pull_request;

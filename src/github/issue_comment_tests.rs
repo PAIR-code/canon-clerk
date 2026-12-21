@@ -292,28 +292,6 @@ mod target_resolution {
     }
 }
 
-mod comment_formatting {
-    use super::*;
-
-    #[test]
-    fn test_truncation_preserves_unicode_marker_and_provenance_footer() {
-        let huge_body = "🦀".repeat(GITHUB_CHECKS_MAX_OUTPUT_CHARS + 500);
-        let run_url =
-            Url::parse("https://github.com/PAIR-code/canon-clerk/actions/runs/12345/job/67890")
-                .expect("valid url");
-        let formatted = format_advisory_issue_comment_body(&huge_body, Some(&run_url));
-
-        assert!(formatted.chars().count() <= GITHUB_CHECKS_MAX_OUTPUT_CHARS);
-        assert!(formatted.starts_with(GITHUB_ADVISORY_COMMENT_MARKER));
-        assert!(
-            formatted.contains("truncated to fit GitHub's 65,535-character Issue comment limit")
-        );
-        assert!(formatted.contains(
-            "[View job logs](https://github.com/PAIR-code/canon-clerk/actions/runs/12345/job/67890)"
-        ));
-    }
-}
-
 mod loopback_publication {
     use super::*;
 

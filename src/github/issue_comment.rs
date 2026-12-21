@@ -17,16 +17,20 @@
 use super::client::{GITHUB_API_ACCEPT, extract_github_error_message};
 use super::client_pr::resolve_check_run_id;
 use super::commits::parse_next_link_header;
+pub use super::issue_comment_format::{
+    format_advisory_issue_comment_body, format_cleared_issue_comment_body,
+};
 use super::issue_inquiry::parse_issue_context_from_event_path;
 use super::{
     DEFAULT_GITHUB_API_URL, ENV_GH_TOKEN, ENV_GITHUB_API_URL, ENV_GITHUB_REPOSITORY,
-    ENV_GITHUB_TOKEN, GITHUB_CHECKS_MAX_OUTPUT_CHARS, GithubChecksClient, GithubChecksError,
-    GithubIssueTarget, env_non_empty, parse_github_repository,
+    ENV_GITHUB_TOKEN, GithubChecksClient, GithubChecksError, GithubIssueTarget, env_non_empty,
+    parse_github_repository,
 };
 use reqwest::{Method, Url};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::num::{NonZeroU64, NonZeroUsize};
+use std::time::SystemTime;
 
 /// Deterministic hidden HTML marker embedded in Canon Clerk's sticky GitHub Issue advisory comments.
 pub const GITHUB_ADVISORY_COMMENT_MARKER: &str = "<!-- canon-clerk-advisory -->";
@@ -44,9 +48,6 @@ pub const ENV_GITHUB_SERVER_URL: &str = "GITHUB_SERVER_URL";
 pub const ENV_GITHUB_RUN_ID: &str = "GITHUB_RUN_ID";
 
 const GITHUB_ISSUE_COMMENTS_PER_PAGE: usize = 100;
-
-const COMMENT_TRUNCATION_NOTICE: &str =
-    "\n\n...(truncated to fit GitHub's 65,535-character Issue comment limit)";
 
 /// Explicit CLI overrides forwarded into [`resolve_github_issue_comment_target`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -268,60 +269,6 @@ fn resolve_actions_run_url(
     Url::parse(&raw).ok()
 }
 
-fn render_provenance_footer(run_url: Option<&Url>) -> String {
-    let Some(url) = run_url else {
-        return String::new();
-    };
-    let label = if url.path().contains("/job/") {
-        "View job logs"
-    } else {
-        "View workflow run"
-    };
-    format!("\n\n---\n<sub>Updated by Canon Clerk · [{label}]({url})</sub>")
-}
-
-/// Formats an active advisory Markdown brief into a sticky GitHub Issue comment body,
-/// prepending [`GITHUB_ADVISORY_COMMENT_MARKER`], appending the optional provenance footer
-/// (omitted when `run_url` is `None`), and enforcing GitHub's 65,535-character limit at valid
-/// Unicode scalar boundaries while preserving both the sticky marker and the provenance footer.
-pub fn format_advisory_issue_comment_body(markdown: &str, run_url: Option<&Url>) -> String {
-    format_bounded_sticky_comment(markdown.trim(), run_url, GITHUB_CHECKS_MAX_OUTPUT_CHARS)
-}
-
-/// Formats a concise neutral status note used to clear an existing sticky comment in place,
-/// preserving [`GITHUB_ADVISORY_COMMENT_MARKER`] and the optional provenance footer
-/// (omitted when `run_url` is `None`).
-pub fn format_cleared_issue_comment_body(reason: &str, run_url: Option<&Url>) -> String {
-    let note = format!("_{}_", reason.trim());
-    format_bounded_sticky_comment(&note, run_url, GITHUB_CHECKS_MAX_OUTPUT_CHARS)
-}
-
-fn format_bounded_sticky_comment(content: &str, run_url: Option<&Url>, max_chars: usize) -> String {
-    let prefix = format!("{GITHUB_ADVISORY_COMMENT_MARKER}\n\n");
-    let footer = render_provenance_footer(run_url);
-    let full = format!("{prefix}{content}{footer}");
-    if full.chars().count() <= max_chars {
-        return full;
-    }
-
-    let prefix_chars = prefix.chars().count();
-    let footer_chars = footer.chars().count();
-    let notice_chars = COMMENT_TRUNCATION_NOTICE.chars().count();
-
-    if max_chars >= prefix_chars + notice_chars + footer_chars {
-        let budget = max_chars - prefix_chars - notice_chars - footer_chars;
-        let truncated: String = content.chars().take(budget).collect();
-        return format!("{prefix}{truncated}{COMMENT_TRUNCATION_NOTICE}{footer}");
-    }
-    if max_chars >= prefix_chars + notice_chars {
-        let budget = max_chars - prefix_chars - notice_chars;
-        let truncated: String = content.chars().take(budget).collect();
-        return format!("{prefix}{truncated}{COMMENT_TRUNCATION_NOTICE}");
-    }
-
-    full.chars().take(max_chars).collect()
-}
-
 struct StickyCommentScan {
     found_comment_id: Option<u64>,
     pages_scanned: usize,
@@ -419,6 +366,7 @@ impl IssueCommentPublisher for GithubChecksClient {
             self.send_get_with_link(url, &target.issue.token, GITHUB_API_ACCEPT)
         })?;
 
+        let now = Some(SystemTime::now());
         let (method, write_url, raw_body, outcome) = match (scan.found_comment_id, action) {
             (Some(comment_id), IssueCommentAction::Upsert(markdown)) => (
                 Method::PATCH,
@@ -426,7 +374,7 @@ impl IssueCommentPublisher for GithubChecksClient {
                     "{}/repos/{}/{}/issues/comments/{comment_id}",
                     target.issue.api_base_url, target.issue.owner, target.issue.repo
                 ),
-                format_advisory_issue_comment_body(markdown, target.run_url.as_ref()),
+                format_advisory_issue_comment_body(markdown, target.run_url.as_ref(), now),
                 IssueCommentOutcome::Updated,
             ),
             (None, IssueCommentAction::Upsert(markdown)) => (
@@ -438,7 +386,7 @@ impl IssueCommentPublisher for GithubChecksClient {
                     target.issue.repo,
                     target.issue.issue_number
                 ),
-                format_advisory_issue_comment_body(markdown, target.run_url.as_ref()),
+                format_advisory_issue_comment_body(markdown, target.run_url.as_ref(), now),
                 IssueCommentOutcome::Created,
             ),
             (Some(comment_id), IssueCommentAction::ClearIfPresent(reason)) => (
@@ -447,7 +395,7 @@ impl IssueCommentPublisher for GithubChecksClient {
                     "{}/repos/{}/{}/issues/comments/{comment_id}",
                     target.issue.api_base_url, target.issue.owner, target.issue.repo
                 ),
-                format_cleared_issue_comment_body(reason, target.run_url.as_ref()),
+                format_cleared_issue_comment_body(reason, target.run_url.as_ref(), now),
                 IssueCommentOutcome::Cleared,
             ),
             (None, IssueCommentAction::ClearIfPresent(_)) => {
