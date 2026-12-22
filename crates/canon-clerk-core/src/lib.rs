@@ -16,6 +16,7 @@
 
 pub mod canon;
 pub mod caseload;
+pub mod census;
 pub mod discover;
 pub mod embedded;
 pub mod intake;
@@ -39,23 +40,30 @@ pub use caseload::{
     ActiveExhibits, AdmissibilityStatus, AdvisoryGuidanceGroup, AdvisoryGuidanceItem,
     AdvisoryOmission, AdvisoryProvenance, AdvisoryRisk, AnnotationLevel, ApprisalStatus,
     CASELOAD_SCHEMA_VERSION, CanonAdjudication, CanonApprisalAssessment, CanonDocketAssessment,
-    CanonVettingAssessment, Caseload, CaseloadAdvisory, CaseloadApprisal, CaseloadClassification,
-    CaseloadConfig, CaseloadDiscovery, CaseloadDocket, CaseloadEvidence, CaseloadIntake,
-    CaseloadProbe, CaseloadScreening, CaseloadSurvey, CaseloadValidation, CaseloadVerdict,
-    CaseloadVetting, CodeAnnotation, ColorabilityStatus, ContentOmissionReason, ContestedSpan,
-    DEFAULT_ADVISE_THINKING_LEVEL, DEFAULT_AUDIT_THINKING_LEVEL,
-    DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
-    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER,
-    DEFAULT_SURVEY_MAX_FILE_CHARS, DEFAULT_SURVEY_MAX_TOTAL_CHARS,
-    DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode, ExhibitAssessment, ExhibitChunkAssessment,
-    ExhibitVettingScores, FileArtifact, FileChangeStatus, HeuristicNode, InquiryKind, IntakeScope,
-    LOCAL_PROVIDER, LinkedIssueContext, PatchOmissionReason, ProbeStatus, ProbeTargetResult,
-    ResolvedNodeConfig, SalienceScores, SalienceStatus, SalienceThresholds, ScreeningOutcome,
-    ScreeningScores, SurveyFile, SurveyOmissionReason, TYPESAFE_PROVIDER, ThinkingLevel,
-    ValidationOutcome, ValidationResult, ValidationSubjectKind, VerdictStatus, VettingStatus,
-    WorkspaceState, canonicalize_contested_spans, normalize_admissibility_score,
-    normalize_colorability_score, normalize_compliance_score, normalize_screening_score,
-    normalize_unit_score, normalize_vetting_score, sort_annotations,
+    CanonVettingAssessment, Caseload, CaseloadAdvisory, CaseloadApprisal, CaseloadCensus,
+    CaseloadClassification, CaseloadConfig, CaseloadDiscovery, CaseloadDocket, CaseloadEvidence,
+    CaseloadIntake, CaseloadProbe, CaseloadScreening, CaseloadSurvey, CaseloadValidation,
+    CaseloadVerdict, CaseloadVetting, CensusDirectoryRollup, CensusEntry, CensusEntryKind,
+    CensusInaccessibleEntry, CensusInaccessibleReason, CodeAnnotation, ColorabilityStatus,
+    ContentOmissionReason, ContestedSpan, DEFAULT_ADVISE_THINKING_LEVEL,
+    DEFAULT_AUDIT_THINKING_LEVEL, DEFAULT_CENSUS_MAX_FILES, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
+    DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_LOCAL_DISCRIMINATOR_MODEL,
+    DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER, DEFAULT_SURVEY_MAX_FILE_CHARS,
+    DEFAULT_SURVEY_MAX_TOTAL_CHARS, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode,
+    ExhibitAssessment, ExhibitChunkAssessment, ExhibitVettingScores, FileArtifact,
+    FileChangeStatus, HeuristicNode, InquiryKind, IntakeScope, LOCAL_PROVIDER, LinkedIssueContext,
+    PatchOmissionReason, ProbeStatus, ProbeTargetResult, ResolvedNodeConfig, SalienceScores,
+    SalienceStatus, SalienceThresholds, ScreeningOutcome, ScreeningScores, SurveyFile,
+    SurveyOmissionReason, TYPESAFE_PROVIDER, ThinkingLevel, ValidationOutcome, ValidationResult,
+    ValidationSubjectKind, VerdictStatus, VettingStatus, WorkspaceState,
+    canonicalize_contested_spans, normalize_admissibility_score, normalize_colorability_score,
+    normalize_compliance_score, normalize_screening_score, normalize_unit_score,
+    normalize_vetting_score, sort_annotations,
+};
+pub use census::{
+    CensusError, CensusOptions, DEFAULT_CENSUS_MAX_FILES_NONZERO, ENV_CENSUS_MAX_DEPTH,
+    ENV_CENSUS_MAX_FILES, execute_census_on_disk, resolve_census_max_depth,
+    resolve_census_max_files,
 };
 pub use discover::{
     DEFAULT_CANON_GLOB, DEFAULT_IGNORES, DiscoverError, DiscoverOptions, GlobPattern,

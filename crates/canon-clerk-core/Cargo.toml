@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 diffy = { workspace = true }
 globset = { workspace = true }
+ignore = { workspace = true }
 pulldown-cmark = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }

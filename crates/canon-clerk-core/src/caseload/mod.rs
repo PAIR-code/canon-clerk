@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.probe`, `.screening`, `.apprisal`, `.advisory`, `.classification`, `.docket`, `.evidence`, `.vetting`, `.verdict`).
+//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.census`, `.probe`, `.screening`, `.apprisal`, `.advisory`, `.classification`, `.docket`, `.evidence`, `.vetting`, `.verdict`).
 
 mod advisory;
 mod apprisal;
+mod census;
 mod classification;
 mod config;
 mod discovery;
@@ -37,6 +38,10 @@ pub use advisory::{
 pub use apprisal::{
     ApprisalStatus, CanonApprisalAssessment, CaseloadApprisal, SalienceScores, SalienceStatus,
     SalienceThresholds, normalize_unit_score,
+};
+pub use census::{
+    CaseloadCensus, CensusDirectoryRollup, CensusEntry, CensusEntryKind, CensusInaccessibleEntry,
+    CensusInaccessibleReason, DEFAULT_CENSUS_MAX_FILES,
 };
 pub use classification::{
     CaseloadClassification, DEFAULT_CLASSIFY_THRESHOLD, normalize_classification_score,
@@ -111,6 +116,9 @@ pub struct Caseload {
     /// Survey: Bounded deterministic repository-identity context files and policy provenance.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub survey: Option<CaseloadSurvey>,
+    /// Census: Deterministic repository directory-tree inventory, rollups, and provenance.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub census: Option<CaseloadCensus>,
     /// Probe: Live deduplicated provider connectivity and endpoint latency diagnostics.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub probe: Option<CaseloadProbe>,
@@ -156,6 +164,7 @@ impl Caseload {
             validation: None,
             config: None,
             survey: None,
+            census: None,
             probe: None,
             screening: None,
             apprisal: None,
@@ -195,6 +204,12 @@ impl Caseload {
     /// Returns a new `Caseload` with the `.survey` namespace populated, preserving all other stage fields.
     pub fn with_survey(mut self, survey: CaseloadSurvey) -> Self {
         self.survey = Some(survey);
+        self
+    }
+
+    /// Returns a new `Caseload` with the `.census` namespace populated, preserving all other stage fields.
+    pub fn with_census(mut self, census: CaseloadCensus) -> Self {
+        self.census = Some(census);
         self
     }
 

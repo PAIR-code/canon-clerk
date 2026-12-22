@@ -22,6 +22,7 @@ pub mod apprise;
 pub mod args;
 pub mod audit;
 pub mod canon_args;
+pub mod census;
 pub mod classify;
 pub(crate) mod closure;
 mod commit_messages;
@@ -66,6 +67,10 @@ pub use args::{
 pub use audit::{
     AuditArgs, AuditFormat, OnMissingCredentials, run_audit, run_audit_live_with_telemetry,
     run_audit_with_snapshot_and_provider, run_audit_with_telemetry,
+};
+pub use census::{
+    CensusArgs, CensusFormat, map_census_error, run_census_with_env_and_telemetry,
+    run_census_with_io,
 };
 pub use classify::{
     ClassifyArgs, ClassifyFormat, ClassifyNodeModelArgs, ClassifyStageArgs,
@@ -203,6 +208,8 @@ pub enum Commands {
     Configure(ConfigureArgs),
     /// Repository identity cataloger: deterministically collect bounded repo-identity context onto `.survey`.
     Survey(SurveyArgs),
+    /// Repository inventory cataloger: deterministically inventory a target directory tree onto `.census`.
+    Census(CensusArgs),
     /// Diagnostic network health check: verify live connectivity and latency of configured endpoints.
     Probe(ProbeArgs),
     /// Prospective inquiry firewall & eligibility screener: gate good-faith, scope, actionability, and kind.
@@ -233,6 +240,7 @@ impl Commands {
             Self::Intake(_)
             | Self::Configure(_)
             | Self::Survey(_)
+            | Self::Census(_)
             | Self::Probe(_)
             | Self::Screen(_)
             | Self::Apprise(_)
@@ -256,6 +264,7 @@ impl Commands {
             | Self::Discover(_)
             | Self::Configure(_)
             | Self::Survey(_)
+            | Self::Census(_)
             | Self::Probe(_)
             | Self::Screen(_)
             | Self::Advise(_)
@@ -430,6 +439,10 @@ fn dispatch_subcommand(
             let cwd = current_workspace_dir()?;
             run_survey_with_env_and_telemetry(args, stdin, stdout, &cwd, env_map, session)?;
         }
+        Commands::Census(args) => {
+            let cwd = current_workspace_dir()?;
+            run_census_with_env_and_telemetry(args, stdin, stdout, &cwd, env_map, session)?;
+        }
         Commands::Probe(args) => {
             run_probe_live_with_telemetry(args, stdin, stdout, env_map, session)?;
         }
@@ -540,6 +553,7 @@ mod tests {
                     | Commands::Validate(_)
                     | Commands::Configure(_)
                     | Commands::Survey(_)
+                    | Commands::Census(_)
                     | Commands::Probe(_)
                     | Commands::Screen(_)
                     | Commands::Apprise(_)
