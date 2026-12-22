@@ -1,6 +1,6 @@
 [package]
 name = "canon-clerk-core"
-description = "Core deterministic domain schema and intake primitives for Canon Clerk"
+description = "Core deterministic domain schema and Branch A stages for Canon Clerk"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -8,10 +8,17 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+diffy = { workspace = true }
+globset = { workspace = true }
+pulldown-cmark = { workspace = true }
+regex = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+tracing = { workspace = true }
 
 [dev-dependencies]
-serde_json = { workspace = true }
+tempfile = { workspace = true }
 
 [lints]
 workspace = true

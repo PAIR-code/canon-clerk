@@ -15,8 +15,12 @@
 //! Core domain execution engine for the `intake` Caseload DAG stage (Branch A root node).
 
 mod diff;
+mod patch;
 
 pub use diff::{DiffParseError, parse_unified_diff};
+pub use patch::{
+    UnifiedPatchError, UnifiedPatchInput, apply_best_effort_unified_patch, apply_unified_patch,
+};
 
 use crate::caseload::{
     Caseload, CaseloadIntake, CommitMessageContext, IntakeScope, LinkedIssueContext,

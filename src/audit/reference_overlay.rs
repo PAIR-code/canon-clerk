@@ -430,51 +430,16 @@ fn reconstruct_added_file(
     })
 }
 
-/// Named-field inputs for applying unified diff hunks to an in-memory base file snapshot.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct UnifiedPatchInput<'a> {
-    pub(crate) base_content: &'a str,
-    pub(crate) old_path: Option<&'a str>,
-    pub(crate) new_path: &'a str,
-    pub(crate) raw_hunks: &'a str,
-}
-
-/// Applies a unified diff patch to `input.base_content` in memory, returning `None` on any parse
-/// or hunk-application failure (shared best-effort helper for `discover` content-rider scanning).
-pub(crate) fn apply_best_effort_unified_patch(input: UnifiedPatchInput<'_>) -> Option<String> {
-    apply_unified_patch(input, "<best-effort>").ok()
-}
+use crate::intake::{UnifiedPatchInput, apply_unified_patch as apply_core_unified_patch};
 
 fn apply_unified_patch(
     input: UnifiedPatchInput<'_>,
     canon_ref: &str,
 ) -> Result<String, ReferenceOverlayError> {
-    let old_header = input
-        .old_path
-        .map_or_else(|| "/dev/null".to_string(), |p| format!("a/{p}"));
-    let mut full_patch =
-        String::with_capacity(input.raw_hunks.len() + old_header.len() + input.new_path.len() + 24);
-    full_patch.push_str("--- ");
-    full_patch.push_str(&old_header);
-    full_patch.push_str("\n+++ b/");
-    full_patch.push_str(input.new_path);
-    full_patch.push('\n');
-    full_patch.push_str(input.raw_hunks);
-    if !input.raw_hunks.ends_with('\n') {
-        full_patch.push('\n');
-    }
-
-    let parsed =
-        diffy::Patch::from_str(&full_patch).map_err(|err| ReferenceOverlayError::PatchFailed {
-            path: input.new_path.to_string(),
-            canon_ref: canon_ref.to_string(),
-            detail: format!("failed to parse unified patch: {err}"),
-        })?;
-
-    diffy::apply(input.base_content, &parsed).map_err(|err| ReferenceOverlayError::PatchFailed {
+    apply_core_unified_patch(input).map_err(|err| ReferenceOverlayError::PatchFailed {
         path: input.new_path.to_string(),
         canon_ref: canon_ref.to_string(),
-        detail: format!("failed to apply hunk(s) to base file: {err}"),
+        detail: err.to_string(),
     })
 }
 

@@ -15,10 +15,10 @@
 //! Post-patch raw-head and scannable UTF-8 file content loaders shared by `discover` and `classify`.
 
 use super::workspace::WorkspaceSnapshot;
-use crate::audit::{UnifiedPatchInput, apply_best_effort_unified_patch};
 use crate::caseload::{
     CaseloadIntake, FileArtifact, FileChangeStatus, PatchOmissionReason, WorkspaceState,
 };
+use crate::intake::{UnifiedPatchInput, apply_best_effort_unified_patch};
 use crate::policy::MAX_BINARY_SNIFF_BYTES;
 use std::fs;
 use std::io::Read as _;
@@ -57,7 +57,13 @@ fn read_snapshot_or_disk_head(
     workspace_root.and_then(|root| read_disk_raw_head(root, rel_path))
 }
 
-pub(crate) fn resolve_raw_file_head(
+/// Resolves up to the bounded raw header bytes of `file` (normalized UTF-8 POSIX workspace path)
+/// for file-type and content-rider matching, using `intake` overlays, `workspace` snapshots, and
+/// optionally `workspace_root` on disk (omitting `workspace_root` restricts resolution to in-memory
+/// `intake` and `workspace` data).
+///
+/// Returns `None` if the file is deleted, absent from both memory and disk, or unreadable.
+pub fn resolve_raw_file_head(
     file: &str,
     intake: &CaseloadIntake,
     workspace: &WorkspaceSnapshot,
@@ -121,7 +127,14 @@ fn read_snapshot_or_disk(
     workspace_root.and_then(|root| read_disk_scannable(root, rel_path))
 }
 
-pub(crate) fn resolve_scannable_file_content(
+/// Resolves bounded UTF-8 scannable content of `file` (normalized UTF-8 POSIX workspace path) for
+/// trigger-policy evaluation and semantic classification, consulting `intake` overlays, `workspace`
+/// snapshots, and optionally `workspace_root` on disk (omitting `workspace_root` restricts
+/// resolution to in-memory data).
+///
+/// Returns `None` if the file is deleted, binary (contains NUL bytes or invalid UTF-8), exceeds
+/// the scannable size ceiling, or is missing/unreadable.
+pub fn resolve_scannable_file_content(
     file: &str,
     intake: &CaseloadIntake,
     workspace: &WorkspaceSnapshot,

@@ -22,7 +22,8 @@ use std::fmt;
 use std::sync::LazyLock;
 
 /// Build-time embedded YAML source of the authoritative built-in `semantic-class:` catalog.
-pub const EMBEDDED_SEMANTIC_CLASSES_YAML: &str = include_str!("../../canons/semantic-classes.yaml");
+pub const EMBEDDED_SEMANTIC_CLASSES_YAML: &str =
+    include_str!("../../../../canons/semantic-classes.yaml");
 
 #[allow(
     clippy::expect_used,

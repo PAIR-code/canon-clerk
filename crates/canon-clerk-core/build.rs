@@ -49,12 +49,16 @@ impl EmbeddedRealm {
 
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
-    let standard_root = manifest_dir.join(EmbeddedRealm::Standard.dir_name());
-    let extended_root = manifest_dir.join(EmbeddedRealm::Extended.dir_name());
-    println!("cargo:rerun-if-changed=canons/standard");
-    println!("cargo:rerun-if-changed=canons/file-types.yaml");
-    println!("cargo:rerun-if-changed=canons/semantic-classes.yaml");
-    println!("cargo:rerun-if-changed=canons/extended");
+    let repo_root = manifest_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .ok_or("canon-clerk-core must reside under <repo-root>/crates/canon-clerk-core")?;
+    let standard_root = repo_root.join(EmbeddedRealm::Standard.dir_name());
+    let extended_root = repo_root.join(EmbeddedRealm::Extended.dir_name());
+    println!("cargo:rerun-if-changed=../../canons/standard");
+    println!("cargo:rerun-if-changed=../../canons/file-types.yaml");
+    println!("cargo:rerun-if-changed=../../canons/semantic-classes.yaml");
+    println!("cargo:rerun-if-changed=../../canons/extended");
 
     let mut standard_entries = collect_embedded_entries(&standard_root, EmbeddedRealm::Standard)?;
     standard_entries.sort_by(|a, b| a.source_ref.cmp(&b.source_ref));
@@ -85,7 +89,7 @@ fn write_embedded_array(generated: &mut String, const_name: &str, entries: &[Emb
         let _ = writeln!(
             generated,
             "        raw_markdown: include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), {:?})),",
-            format!("/{}", entry.rel_path)
+            format!("/../../{}", entry.rel_path)
         );
         let _ = writeln!(generated, "    }},");
     }
@@ -116,7 +120,7 @@ fn collect_embedded_entries(
     domain_dirs.sort_by(|a, b| a.0.cmp(&b.0));
 
     for (domain, dir_path) in domain_dirs {
-        println!("cargo:rerun-if-changed={dir_name}/{domain}");
+        println!("cargo:rerun-if-changed=../../{dir_name}/{domain}");
         let mut files = Vec::new();
         for item in fs::read_dir(&dir_path)? {
             let item = item?;
@@ -133,7 +137,7 @@ fn collect_embedded_entries(
 
         for (file_name, stem) in files {
             let rel_path = format!("{dir_name}/{domain}/{file_name}");
-            println!("cargo:rerun-if-changed={rel_path}");
+            println!("cargo:rerun-if-changed=../../{rel_path}");
             entries.push(EmbeddedEntry {
                 source_ref: format!("{realm_prefix}:{domain}/{stem}"),
                 domain: domain.clone(),

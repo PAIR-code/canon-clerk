@@ -212,6 +212,6 @@ exhibits:
     labels: []
     notes: "Shell script negative control."
 
-  - path: src/policy/semantic_class_catalog.rs
+  - path: crates/canon-clerk-core/src/policy/semantic_class_catalog.rs
     labels: []
     notes: "Rust source code negative control."
