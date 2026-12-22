@@ -397,7 +397,10 @@ mod option_resolution_and_errors {
             resolve_sample_seed(Some("   "), None),
             Err(SampleError::EmptySeed { .. })
         ));
+    }
 
+    #[test]
+    fn resolves_per_file_cap_and_strategy_with_cli_env_default_precedence() {
         assert_eq!(
             resolve_sample_max_file_chars(None, None).expect("default"),
             DEFAULT_SAMPLE_MAX_FILE_CHARS_NONZERO
