@@ -12,6 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+//! Minimal zero-dependency loopback HTTP responder for hermetic `advise` GitHub issue-comment
+//! unit tests.
+//!
+//! Architectural constraint: Canon Clerk enforces minimal supply-chain dev-dependencies and
+//! deterministic offline `--locked` builds without pulling heavy HTTP mock servers (`wiremock`,
+//! `httpmock`, `mockito`) into `Cargo.lock`; this bounded test double mirrors the loopback
+//! fixture in `crates/canon-clerk-provider/src/github/issue_comment_tests.rs`.
+
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};

@@ -222,9 +222,8 @@ pub(crate) fn load_optional_host_stored_config(
             let loaded = load_host_config_file(&cfg_path, cwd.as_deref())
                 .map_err(|err| CliError::usage(err.to_string()))?;
             if let Some(ref stored) = loaded {
-                let display = cfg_path.display().to_string();
                 stored
-                    .validate_schema(Some(&display))
+                    .validate_schema(Some(&cfg_path))
                     .map_err(|err| CliError::usage(err.to_string()))?;
             }
             Ok(loaded)

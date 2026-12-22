@@ -260,8 +260,11 @@ impl StoredConfig {
 
     /// Validates semantic constraints on parsed [`StoredConfig`] fields (when `source_path` is `None`, diagnostics default to `"~/.config/canon-clerk/config.json"`).
     /// Returns [`ConfigureError::MalformedConfigFile`] if any provider profile or tuning field violates schema constraints.
-    pub fn validate_schema(&self, source_path: Option<&str>) -> Result<(), ConfigureError> {
-        let path = source_path.unwrap_or("~/.config/canon-clerk/config.json");
+    pub fn validate_schema(&self, source_path: Option<&Path>) -> Result<(), ConfigureError> {
+        let display_path = source_path.map(|p| p.display().to_string());
+        let path = display_path
+            .as_deref()
+            .unwrap_or("~/.config/canon-clerk/config.json");
         ProviderRegistry::from_stored_with_path(Some(self), Some(path))?;
         if self.defaults.timeout_ms == Some(0) {
             return Err(ConfigureError::MalformedConfigFile {
@@ -458,7 +461,7 @@ pub(crate) fn parse_stored_config_str(
             path: path_str.to_string(),
             message: err.to_string(),
         })?;
-    parsed.validate_schema(Some(path_str))?;
+    parsed.validate_schema(Some(Path::new(path_str)))?;
     Ok(parsed)
 }
 

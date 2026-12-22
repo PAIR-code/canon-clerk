@@ -18,9 +18,8 @@ pub mod bench;
 pub mod cli;
 
 pub use canon_clerk_core::{canon, caseload, discover, embedded, intake, policy, survey, validate};
-pub use canon_clerk_pipeline::{
-    admit, advise, apprise, audit, classify, docket, screen, spans, vet,
-};
+pub(crate) use canon_clerk_pipeline::spans;
+pub use canon_clerk_pipeline::{admit, advise, apprise, audit, classify, docket, screen, vet};
 pub use canon_clerk_provider::{configure, github, probe, provider, telemetry};
 pub use canon_clerk_report::report;
 
