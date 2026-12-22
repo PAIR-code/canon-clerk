@@ -34,7 +34,11 @@ pub(super) struct ClassifiedInventory {
     pub(super) entries: Vec<CensusEntry>,
     pub(super) directory_rollups: Vec<CensusDirectoryRollup>,
     pub(super) total_bytes: u64,
-    pub(super) total_estimated_tokens: u64,
+    pub(super) text_files: usize,
+    pub(super) text_bytes: u64,
+    pub(super) estimated_text_tokens: u64,
+    pub(super) binary_files: usize,
+    pub(super) binary_bytes: u64,
 }
 
 /// Classifies walked files using zero-open static `FileTypeCatalog` rules and selective 8 KiB
@@ -46,14 +50,29 @@ pub(super) fn classify_and_rollup(
 ) -> ClassifiedInventory {
     let mut entries = Vec::with_capacity(walked_files.len());
     let mut total_bytes: u64 = 0;
-    let mut total_estimated_tokens: u64 = 0;
+    let mut text_files: usize = 0;
+    let mut text_bytes: u64 = 0;
+    let mut estimated_text_tokens: u64 = 0;
+    let mut binary_files: usize = 0;
+    let mut binary_bytes: u64 = 0;
 
     for file in walked_files {
         match classify_single_file(&file, registry) {
             Ok(entry) => {
                 total_bytes = total_bytes.saturating_add(entry.bytes);
-                total_estimated_tokens =
-                    total_estimated_tokens.saturating_add(entry.estimated_tokens);
+                match entry.content_class {
+                    ContentClass::Text => {
+                        text_files += 1;
+                        text_bytes = text_bytes.saturating_add(entry.bytes);
+                        if let Some(tokens) = entry.estimated_tokens {
+                            estimated_text_tokens = estimated_text_tokens.saturating_add(tokens);
+                        }
+                    }
+                    ContentClass::Binary => {
+                        binary_files += 1;
+                        binary_bytes = binary_bytes.saturating_add(entry.bytes);
+                    }
+                }
                 entries.push(entry);
             }
             Err(err) => {
@@ -82,7 +101,18 @@ pub(super) fn classify_and_rollup(
         entries,
         directory_rollups,
         total_bytes,
-        total_estimated_tokens,
+        text_files,
+        text_bytes,
+        estimated_text_tokens,
+        binary_files,
+        binary_bytes,
+    }
+}
+
+fn estimate_tokens_for_class(bytes: u64, content_class: ContentClass) -> Option<u64> {
+    match content_class {
+        ContentClass::Text => Some(bytes / BYTES_PER_ESTIMATED_TOKEN),
+        ContentClass::Binary => None,
     }
 }
 
@@ -95,7 +125,6 @@ fn classify_single_file(
         .filter(|p| !p.as_os_str().is_empty());
     let catalog = registry.catalog_for_scope(scope_dir);
     let static_tags = catalog.classify_path_static(&file.rel_path);
-    let estimated_tokens = file.bytes / BYTES_PER_ESTIMATED_TOKEN;
 
     if !static_tags.is_empty() {
         let content_class = if static_tags
@@ -109,7 +138,7 @@ fn classify_single_file(
         return Ok(CensusEntry {
             path: file.rel_path.clone(),
             bytes: file.bytes,
-            estimated_tokens,
+            estimated_tokens: estimate_tokens_for_class(file.bytes, content_class),
             content_class,
             file_types: static_tags,
             shebang: None,
@@ -132,7 +161,7 @@ fn classify_single_file(
     Ok(CensusEntry {
         path: file.rel_path.clone(),
         bytes: file.bytes,
-        estimated_tokens,
+        estimated_tokens: estimate_tokens_for_class(file.bytes, content_class),
         content_class,
         file_types,
         shebang,
@@ -154,18 +183,36 @@ fn build_directory_rollups(entries: &[CensusEntry]) -> Vec<CensusDirectoryRollup
             .entry(dir_key.clone())
             .or_insert_with(|| CensusDirectoryRollup {
                 directory: dir_key,
-                file_count: 0,
-                total_bytes: 0,
-                estimated_tokens: 0,
-                file_type_counts: BTreeMap::new(),
+                text_files: 0,
+                text_bytes: 0,
+                estimated_text_tokens: 0,
+                text_file_type_counts: BTreeMap::new(),
+                binary_files: 0,
+                binary_bytes: 0,
+                binary_file_type_counts: BTreeMap::new(),
             });
-        rollup.file_count += 1;
-        rollup.total_bytes = rollup.total_bytes.saturating_add(entry.bytes);
-        rollup.estimated_tokens = rollup
-            .estimated_tokens
-            .saturating_add(entry.estimated_tokens);
-        for ft in &entry.file_types {
-            *rollup.file_type_counts.entry(ft.clone()).or_insert(0) += 1;
+        match entry.content_class {
+            ContentClass::Text => {
+                rollup.text_files += 1;
+                rollup.text_bytes = rollup.text_bytes.saturating_add(entry.bytes);
+                if let Some(tokens) = entry.estimated_tokens {
+                    rollup.estimated_text_tokens =
+                        rollup.estimated_text_tokens.saturating_add(tokens);
+                }
+                for ft in &entry.file_types {
+                    *rollup.text_file_type_counts.entry(ft.clone()).or_insert(0) += 1;
+                }
+            }
+            ContentClass::Binary => {
+                rollup.binary_files += 1;
+                rollup.binary_bytes = rollup.binary_bytes.saturating_add(entry.bytes);
+                for ft in &entry.file_types {
+                    *rollup
+                        .binary_file_type_counts
+                        .entry(ft.clone())
+                        .or_insert(0) += 1;
+                }
+            }
         }
     }
     by_dir.into_values().collect()

@@ -91,8 +91,10 @@ pub struct CensusEntry {
     pub path: String,
     /// File size in bytes from filesystem metadata.
     pub bytes: u64,
-    /// Deterministic token estimate computed as `bytes / 4` (tokens).
-    pub estimated_tokens: u64,
+    /// Deterministic token estimate in tokens (`bytes / 4`) for `ContentClass::Text`, or `None`
+    /// (serialized as `null`) for `ContentClass::Binary` where token estimation is inapplicable.
+    #[serde(default)]
+    pub estimated_tokens: Option<u64>,
     /// Content classification (`"text"` or `"binary"`).
     pub content_class: ContentClass,
     /// Canonical `file-type:` slugs matched for this entry, sorted lexicographically (`[]` if unrecognized).
@@ -103,20 +105,27 @@ pub struct CensusEntry {
     pub shebang: Option<String>,
 }
 
-/// Top-level directory summary aggregated from [`CaseloadCensus::entries`].
+/// Top-level directory summary partitioned by `content_class` from [`CaseloadCensus::entries`].
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct CensusDirectoryRollup {
     /// Top-level directory segment name, or `"."` for files directly under the target root.
     pub directory: String,
-    /// Number of inventoried file entries under this top-level directory.
-    pub file_count: usize,
-    /// Aggregate size in bytes across all entries in this rollup.
-    pub total_bytes: u64,
-    /// Aggregate estimated token count across all entries in this rollup.
-    pub estimated_tokens: u64,
-    /// Distribution of matched canonical `file-type:` slugs to entry counts in lexicographical slug order.
+    /// Number of `"text"` file entries under this top-level directory (files).
+    pub text_files: usize,
+    /// Aggregate size in bytes across `"text"` entries in this rollup.
+    pub text_bytes: u64,
+    /// Aggregate estimated token count in tokens across `"text"` entries in this rollup.
+    pub estimated_text_tokens: u64,
+    /// Distribution of matched canonical `file-type:` slugs across `"text"` entries in lexicographical slug order.
     #[serde(default)]
-    pub file_type_counts: BTreeMap<String, usize>,
+    pub text_file_type_counts: BTreeMap<String, usize>,
+    /// Number of `"binary"` file entries under this top-level directory (files).
+    pub binary_files: usize,
+    /// Aggregate size in bytes across `"binary"` entries in this rollup.
+    pub binary_bytes: u64,
+    /// Distribution of matched canonical `file-type:` slugs across `"binary"` entries in lexicographical slug order.
+    #[serde(default)]
+    pub binary_file_type_counts: BTreeMap<String, usize>,
 }
 
 /// Record of an interior entry skipped during `census` due to permissions, broken symlink, or I/O error.
@@ -145,12 +154,20 @@ pub struct CaseloadCensus {
     pub max_depth_limit: Option<usize>,
     /// `true` when traversal stopped early upon hitting `max_files_limit`; `false` otherwise.
     pub truncated: bool,
-    /// Total number of inventoried file entries in `entries`.
+    /// Total number of inventoried file entries in `entries` (`text_files + binary_files`).
     pub total_files: usize,
-    /// Aggregate size in bytes across all entries in `entries`.
+    /// Aggregate size in bytes across all entries in `entries` (`text_bytes + binary_bytes`).
     pub total_bytes: u64,
-    /// Aggregate estimated token count across all entries in `entries`.
-    pub total_estimated_tokens: u64,
+    /// Total number of `"text"` file entries in `entries` (files).
+    pub text_files: usize,
+    /// Aggregate size in bytes across `"text"` entries in `entries`.
+    pub text_bytes: u64,
+    /// Aggregate estimated token count in tokens across `"text"` entries in `entries`.
+    pub estimated_text_tokens: u64,
+    /// Total number of `"binary"` file entries in `entries` (files).
+    pub binary_files: usize,
+    /// Aggregate size in bytes across `"binary"` entries in `entries`.
+    pub binary_bytes: u64,
     /// Flat file inventory sorted lexicographically by `path`.
     #[serde(default)]
     pub entries: Vec<CensusEntry>,

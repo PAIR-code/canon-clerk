@@ -287,7 +287,15 @@ mod tests {
             )
             .expect("non-tty census succeeds");
             let out_non_tty = String::from_utf8(stdout_non_tty).expect("utf8");
-            assert!(out_non_tty.starts_with("entry\tsrc/main.rs\t"));
+            let lines: Vec<&str> = out_non_tty.lines().collect();
+            assert!(
+                lines[0].starts_with("rollup\tsrc\t1\t"),
+                "compact output must lead with rollup lines: {out_non_tty}"
+            );
+            assert!(
+                lines[1].starts_with("entry\tsrc/main.rs\t"),
+                "entry lines must follow rollup lines: {out_non_tty}"
+            );
             assert!(!out_non_tty.contains("Pipeline Provenance:"));
 
             let mut stdout_tty = Vec::new();
@@ -303,8 +311,22 @@ mod tests {
             )
             .expect("tty census succeeds");
             let out_tty = String::from_utf8(stdout_tty).expect("utf8");
-            assert!(out_tty.contains("Pipeline Provenance:"));
-            assert!(out_tty.contains("Repository Census"));
+            for expected in [
+                "Pipeline Provenance:",
+                "Repository Census",
+                "1 text file",
+                "1 top-level dir",
+                "Text Inventory (1 dir, 1 file,",
+            ] {
+                assert!(
+                    out_tty.contains(expected),
+                    "expected `{expected}` in stylish output: {out_tty}"
+                );
+            }
+            assert!(
+                !out_tty.contains("Binary Assets"),
+                "stylish must omit Binary Assets section when no binary files exist: {out_tty}"
+            );
 
             let mut ci_env = BTreeMap::new();
             ci_env.insert("CI".to_string(), "true".to_string());
@@ -321,7 +343,7 @@ mod tests {
             )
             .expect("CI census succeeds");
             let out_ci = String::from_utf8(stdout_ci).expect("utf8");
-            assert!(out_ci.starts_with("entry\tsrc/main.rs\t"));
+            assert!(out_ci.starts_with("rollup\tsrc\t1\t"));
 
             let explicit_stylish =
                 parse_census_args(&["canon-clerk", "census", "--format", "stylish"]);
@@ -342,6 +364,115 @@ mod tests {
                     .expect("utf8")
                     .contains("Pipeline Provenance:")
             );
+        }
+
+        #[test]
+        fn partitions_stylish_and_compact_by_content_class_with_deterministic_top_tags() {
+            let temp = TempDir::new().expect("tempdir");
+            write_file(temp.path(), "src/a.rs", b"pub fn a() {}\n");
+            write_file(temp.path(), "src/b.rs", b"pub fn b() {}\n");
+            write_file(temp.path(), "src/notes.md", b"# Notes\n");
+            write_file(temp.path(), "assets/logo.png", b"\x89PNG\r\n\x1a\n\x00\x00");
+
+            let compact_args = parse_census_args(&["canon-clerk", "census", "--format", "compact"]);
+            let mut compact_out = Vec::new();
+            let mut stderr = Vec::new();
+            run_census_with_io(
+                &compact_args,
+                &mut Cursor::new(Vec::new()),
+                &mut compact_out,
+                &mut stderr,
+                temp.path(),
+                &BTreeMap::new(),
+                false,
+                &TelemetrySession::noop(),
+            )
+            .expect("compact census succeeds");
+            let compact_text = String::from_utf8(compact_out).expect("utf8");
+            let lines: Vec<&str> = compact_text.lines().collect();
+            assert!(lines[0].starts_with("rollup\tassets\t0\t0\t0\t1\t10\t\timage"));
+            assert!(lines[1].starts_with("rollup\tsrc\t3\t"));
+            assert!(
+                lines
+                    .iter()
+                    .any(|line| line.starts_with("entry\tassets/logo.png\t10\t-\tbinary\timage")),
+                "binary entry must emit '-' in estimated_tokens column: {compact_text}"
+            );
+
+            let stylish_args = parse_census_args(&["canon-clerk", "census", "--format", "stylish"]);
+            let mut stylish_out = Vec::new();
+            run_census_with_io(
+                &stylish_args,
+                &mut Cursor::new(Vec::new()),
+                &mut stylish_out,
+                &mut stderr,
+                temp.path(),
+                &BTreeMap::new(),
+                true,
+                &TelemetrySession::noop(),
+            )
+            .expect("stylish census succeeds");
+            let stylish_text = String::from_utf8(stylish_out).expect("utf8");
+            // `programming`, `rust`, and `static-typed` appear on 2 files; `markdown` and `prose` on 1.
+            // Deterministic tie-breaking orders by descending count then lexicographical slug.
+            for expected in [
+                "3 text files",
+                "1 binary file",
+                "2 top-level dirs",
+                "Text Inventory (1 dir, 3 files,",
+                "Binary Assets (1 dir, 1 file, 10 bytes):",
+                "- assets (1 file, 10 bytes · image)",
+                "· programming, rust, static-typed, markdown, prose",
+            ] {
+                assert!(
+                    stylish_text.contains(expected),
+                    "expected `{expected}` in stylish output: {stylish_text}"
+                );
+            }
+        }
+
+        #[test]
+        fn broken_pipe_on_stdout_exits_cleanly_without_stderr_noise() {
+            struct BrokenPipeWriter;
+            impl Write for BrokenPipeWriter {
+                fn write(&mut self, _buf: &[u8]) -> std::io::Result<usize> {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::BrokenPipe,
+                        "broken pipe",
+                    ))
+                }
+                fn flush(&mut self) -> std::io::Result<()> {
+                    Ok(())
+                }
+            }
+
+            let temp = TempDir::new().expect("tempdir");
+            write_file(temp.path(), "src/main.rs", b"fn main() {}\n");
+
+            for argv in [
+                vec!["canon-clerk", "census", "--format", "compact"],
+                vec!["canon-clerk", "census", "--format", "stylish"],
+                vec!["canon-clerk", "census", "--json"],
+            ] {
+                let args = parse_census_args(&argv);
+                let mut stdout = BrokenPipeWriter;
+                let mut stderr = Vec::new();
+                run_census_with_io(
+                    &args,
+                    &mut Cursor::new(Vec::new()),
+                    &mut stdout,
+                    &mut stderr,
+                    temp.path(),
+                    &BTreeMap::new(),
+                    false,
+                    &TelemetrySession::noop(),
+                )
+                .expect("BrokenPipe on stdout must return Ok");
+                assert!(
+                    stderr.is_empty(),
+                    "BrokenPipe must not emit stderr diagnostics"
+                );
+            }
         }
 
         #[test]
