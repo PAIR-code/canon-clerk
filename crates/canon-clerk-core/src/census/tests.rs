@@ -118,7 +118,7 @@ mod classification_and_peeking {
     use super::*;
 
     #[test]
-    fn selective_peeking_classifies_extensionless_script_and_binary_and_scoped_file_types() {
+    fn classifies_known_text_binary_and_scoped_file_types_with_rollups() {
         let temp = TempDir::new().expect("tempdir");
         let root = temp.path();
 
@@ -130,12 +130,6 @@ mod classification_and_peeking {
         write_file(root, "src/lib.rs", b"pub fn alpha() {}\n");
         write_file(root, "shaders/tri.wgsl", b"@vertex fn main() {}\n");
         write_file(root, "assets/logo.png", b"\x89PNG\r\n\x1a\n\x00\x00");
-        write_file(
-            root,
-            "bin/run-tool",
-            b"#!/usr/bin/env python3\nprint('hi')\n",
-        );
-        write_file(root, "bin/raw-blob", b"\x00\x01\x02\x03\xff");
 
         let out = execute_census_on_disk(&Caseload::new(), root, &CensusOptions::default())
             .expect("census succeeds");
@@ -163,6 +157,38 @@ mod classification_and_peeking {
         assert_eq!(logo.content_class, ContentClass::Binary);
         assert_eq!(logo.file_types, vec!["image"]);
 
+        let rollup_dirs: Vec<&str> = census
+            .directory_rollups
+            .iter()
+            .map(|r| r.directory.as_str())
+            .collect();
+        assert_eq!(rollup_dirs, vec![".canons", "assets", "shaders", "src"]);
+    }
+
+    #[test]
+    fn selective_peeking_classifies_extensionless_script_and_binary() {
+        let temp = TempDir::new().expect("tempdir");
+        let root = temp.path();
+
+        write_file(
+            root,
+            "bin/run-tool",
+            b"#!/usr/bin/env python3\nprint('hi')\n",
+        );
+        write_file(root, "bin/raw-blob", b"\x00\x01\x02\x03\xff");
+
+        let out = execute_census_on_disk(&Caseload::new(), root, &CensusOptions::default())
+            .expect("census succeeds");
+        let census = out.census.expect("census populated");
+
+        let by_path = |p: &str| {
+            census
+                .entries
+                .iter()
+                .find(|e| e.path == p)
+                .expect("entry present")
+        };
+
         let script = by_path("bin/run-tool");
         assert_eq!(script.content_class, ContentClass::Text);
         assert_eq!(script.shebang.as_deref(), Some("python3"));
@@ -173,16 +199,6 @@ mod classification_and_peeking {
         assert_eq!(blob.content_class, ContentClass::Binary);
         assert_eq!(blob.shebang, None);
         assert!(blob.file_types.is_empty());
-
-        let rollup_dirs: Vec<&str> = census
-            .directory_rollups
-            .iter()
-            .map(|r| r.directory.as_str())
-            .collect();
-        assert_eq!(
-            rollup_dirs,
-            vec![".canons", "assets", "bin", "shaders", "src"]
-        );
     }
 
     #[test]
