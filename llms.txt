@@ -7,7 +7,7 @@ Canon Clerk addresses the asymmetric cognitive tax placed on maintainers by AI c
 Key architectural concepts:
 - **Dual Pillars:** The project encompasses both the **Canon Standard** (an open specification for declarative, natural-language architectural invariants) and the **Clerk Runner** (the CI review gate and CLI engine that executes multi-stage LLM evaluation).
 - **Core Platform:** Canon Clerk is an automated review engine and specification platform, not a shell utility or script collection; helper scripts in `.agents/skills/` are auxiliary automation tools for AI coding assistants.
-- **Caseload Pipeline:** Audits execute across the Caseload DAG: Branch A filing (`intake` → `discover` → `validate`), Branch B environment (`configure`), Branch C repository context (`survey`), the Adjudication Track (`classify` → `docket` → `admit` → `vet` → `audit`), the Advisory Track (`screen` → `apprise` → `advise`), and diagnostic `probe`.
+- **Caseload Pipeline:** Audits execute across the Caseload DAG: Branch A filing (`intake` → `discover` → `validate`), Branch B environment (`configure`), Branch C repository context (`survey`), Branch D repository inventory (`census`), the Adjudication Track (`classify` → `docket` → `admit` → `vet` → `audit`), the Advisory Track (`screen` → `apprise` → `advise`), and diagnostic `probe`.
 
 ## The Canon Standard
 
@@ -28,7 +28,7 @@ Key architectural concepts:
 - [Workspace Policy Chains & Evaluation](docs/architecture/policy.md): Cross-cutting declarative `<scope>/.canons/policy-chains.yaml` discovery, repo-policy vs. clerk-runtime isolation, trusted-checkout boundaries, fail-fast validation, and nearest-scope-first `allow`/`deny` cascading.
 - [GitHub Platform Adapter, Checks & Comment Publication](docs/architecture/github.md): Stage-agnostic GitHub REST API adapter for PR/Issue ingestion, Check Run publication (50-annotation batching), replaceable sticky GitHub Issue advisory comments (`--publish-github-issue-comment`), target/credential resolution, output guards, and zero-spend Caseload replay.
 - [Consistency & Flipper Benchmarking](docs/architecture/benchmarking.md): Multi-trial stage stability harness, flipper diagnostics, and polymorphic subject dispersion contracts.
-- [Stage Node Specifications](docs/architecture/nodes/): Comprehensive specifications for all imperative verb subcommands (intake, discover, validate, configure, survey, probe, screen, apprise, advise, classify, docket, admit, vet, audit).
+- [Stage Node Specifications](docs/architecture/nodes/): Comprehensive specifications for all imperative verb subcommands (intake, discover, validate, configure, survey, census, probe, screen, apprise, advise, classify, docket, admit, vet, audit).
 - [Target Audience & Problem Space](README.md#who-needs-this): Friction points, target personas, and engineering use cases for semantic linting.
 
 ## Agent & Contributor Orientation

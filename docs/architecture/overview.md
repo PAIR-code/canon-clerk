@@ -25,6 +25,7 @@ $$
 \text{Branch A (Filing Track):}\quad & \text{intake} \longrightarrow \text{discover} \longrightarrow \text{validate} \\
 \text{Branch B (Environment Track):}\quad & \text{configure} \quad (\longrightarrow \text{probe}) \\
 \text{Branch C (Repository Context Track):}\quad & \text{survey} \\
+\text{Branch D (Repository Inventory Track):}\quad & \text{census} \\
 \text{Adjudication Track:}\quad & \{\text{validate}, \text{configure}\} \longrightarrow (\text{classify} \longrightarrow)\; \text{docket} \longrightarrow \text{admit} \longrightarrow \text{vet} \longrightarrow \text{audit} \\
 \text{Advisory Track:}\quad & \{\text{intake}, \text{survey}, \text{configure}\} \longrightarrow \text{screen}; \quad \{\text{validate}, \text{survey}, \text{configure}\} \longrightarrow \text{screen} \longrightarrow \text{apprise} \longrightarrow \text{advise}
 \end{aligned}
@@ -46,11 +47,13 @@ The DAG consists of independent **Feeder Branches**—where Branch A and Branch 
    Resolves the active default provider profile (`--provider <slug>`), per-node `<provider>:<model>` bindings across the invoked heuristic closure, extended thinking controls, endpoint `baseUrl` overrides, and required provider credentials across built-in and custom provider profiles (see [`providers.md`](providers.md) and [`nodes/configure.md`](nodes/configure.md)). Completely offline, deterministic, with 0 tokens and zero network calls.
 3. **Branch C: The Repository Context Track (`survey`):**  
    Catalogs a bounded, deterministic representation of repository identity (top-level docs, manifests, and `<scope>/.canons/policy-chains.yaml` `survey-context-chain:` files) onto `.survey` (see [`nodes/survey.md`](nodes/survey.md)). Completely local, deterministic, independent of `intake`, `.canon.md` rule packs, and `configure`, with 0 tokens and zero credentials.
-4. **Diagnostic Leaf (`probe`):**  
+4. **Branch D: The Repository Inventory Track (`census`):**  
+   Inventories a target directory tree with workspace-hermetic `.gitignore` awareness, scoped `<scope>/.canons/file-types.yaml` classification, selective 8 KiB peeking for ambiguous files, and top-level directory rollups onto `.census` (see [`nodes/census.md`](nodes/census.md)). Completely local, deterministic, independent of `intake`, `.canon.md` rule packs, `configure`, and `survey`, with 0 tokens and zero credentials.
+5. **Diagnostic Leaf (`probe`):**  
    An auxiliary termination node depending strictly on `configure`. Concurrently probes deduplicated configured model targets for live reachability and roundtrip latency without triggering an evaluation run.
-5. **The Adjudication Track (`docket` $\longrightarrow$ `admit` $\longrightarrow$ `vet` $\longrightarrow$ `audit`):**  
+6. **The Adjudication Track (`docket` $\longrightarrow$ `admit` $\longrightarrow$ `vet` $\longrightarrow$ `audit`):**  
    Converges at `docket` (requiring both validated candidate canons and active node configuration) as a heuristic cascade, followed by exhibit admissibility screening (`admit`), prima facie compliance vetting on the papers (`vet`), and isolated generative adjudication of contested cases (`audit`).
-6. **The Advisory Track (`screen` $\longrightarrow$ `apprise` $\longrightarrow$ `advise`):**  
+7. **The Advisory Track (`screen` $\longrightarrow$ `apprise` $\longrightarrow$ `advise`):**  
    `screen` converges `{intake, survey, configure}` as a fast prospective inquiry firewall and eligibility screener (`good_faith`, `in_scope`, `actionable`, and `kind`), feeds upstream into `apprise` (alongside validated candidate canons from Branch A) to evaluate prospective design intent before implementation, and culminates in the generative capstone `advise` (*Advisory Opinion*) that synthesizes applicable canons, `.survey` repo identity, and deduplicated `references:` into a concise pre-flight brief—completely bypassing diff parsing, `docket`, `admit`, `vet`, and `audit`.
 
 ```mermaid
@@ -202,6 +205,7 @@ All heuristic metrics share an identical polarity convention: **a higher score r
 | `validate` | Branch A (Filing Track) | Deterministic | 0 tokens, local | 0 syntax errors; fails fast (code 1) on lint error |
 | `configure` | Branch B (Environment Track) | Deterministic | 0 tokens, local | Valid node config & closure keys; fails fast (code 2) on invalid flags or missing keys |
 | `survey` | Branch C (Repository Context Track) | Deterministic | 0 tokens, local | Bounded `.survey` payload via `survey-context-chain:` / defaults; exits 0 (including 0 matches) |
+| `census` | Branch D (Repository Inventory Track) | Deterministic | 0 tokens, local | Deterministic `.census` inventory with workspace-hermetic `.gitignore` traversal & selective 8 KiB peeking; exits 0 (including empty/truncated/skipped interior) |
 | `probe` | Diagnostic Leaf | Network probe | 0 tokens, single-shot ping | Deduplicated targets reachable; fails fast (code 2) on failure |
 | `classify` | Adjudication Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens (lazy; 0 calls when unreferenced) | Multi-label `scores >= --classify-threshold` (symmetric default); exits 0 if all canons pruned |
 | `screen` | Advisory Track | [`Discriminator`](providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Screens `outcome` & `kind` against `--screen-threshold`; standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
@@ -272,7 +276,7 @@ The formal Caseload domain models and granular payload schemas are specified in 
 ### Top-Level Envelope Constraints
 
 1. **Schema Versioning (`version`):** Every serialized `Caseload` envelope carries a top-level `version` identifier (currently `"1.0"`) establishing wire-format compatibility across piped CLI invocations and archived CI artifacts.
-2. **Stage Namespace Isolation:** Each pipeline stage owns a dedicated, non-overlapping top-level optional namespace on the `Caseload` envelope (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.probe`, `.screening`, `.apprisal`, `.advisory`, `.docket`, `.evidence`, `.vetting`, `.verdict`). Unexecuted or pruned stages are omitted from serialized JSON rather than emitted as null placeholders.
+2. **Stage Namespace Isolation:** Each pipeline stage owns a dedicated, non-overlapping top-level optional namespace on the `Caseload` envelope (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.census`, `.probe`, `.screening`, `.apprisal`, `.advisory`, `.docket`, `.evidence`, `.vetting`, `.verdict`). Unexecuted or pruned stages are omitted from serialized JSON rather than emitted as null placeholders.
 3. **Additive Immutability:** Stages enrich only their designated namespace while preserving pre-existing upstream namespaces bit-for-bit (and when chaining partial closures via `--caseload`, `configure` additively resolves unpopulated downstream node bindings onto `.config.nodes` while preserving un-overridden upstream node bindings).
 4. **Three-Tier Determinism & Stability Contract:**
    - **Engine & Wire Determinism (Bit-for-Bit):** Heuristic node collections serialize in canonical DAG stage order (`screen`, `apprise`, `advise`, `classify`, `docket`, `admit`, `vet`, `audit`), while all canon/file map keys, entity collections, per-case adjudications, and line annotations across stage payloads serialize in canonical lexicographical order so identical model responses, `--caseload` fast-forwards, and concurrent fold completion orders produce byte-for-byte identical JSON envelopes.
@@ -290,6 +294,7 @@ Each pipeline stage owns a dedicated, non-overlapping field on the cumulative `C
 | `.validation` | `validate` | Branch A (Filing Track) | Deterministic AST linting and frontmatter schema validation results | [`nodes/validate.md`](nodes/validate.md#caseload-delta) |
 | `.config` | `configure` | Branch B (Environment Track) | Resolved default `provider` slug and per-node `<provider>:<model>` + optional thinking bindings | [`nodes/configure.md`](nodes/configure.md#caseload-delta) |
 | `.survey` | `survey` | Branch C (Repository Context Track) | Bounded repository-identity context files, character ceilings, policy provenance, and omissions | [`nodes/survey.md`](nodes/survey.md#caseload-delta) |
+| `.census` | `census` | Branch D (Repository Inventory Track) | Deterministic directory-tree inventory, file-type classifications, top-level directory rollups, bounds provenance, and inaccessible entries | [`nodes/census.md`](nodes/census.md#caseload-delta) |
 | `.probe` | `probe` | Diagnostic Leaf | Deduplicated target endpoint reachability, bound nodes, roundtrip latency (ms), and resolved models | [`nodes/probe.md`](nodes/probe.md#caseload-delta) |
 | `.screening` | `screen` | Advisory Track | Prospective inquiry eligibility `outcome`, categorical `kind`, `survey_grounded`, and per-dimension `scores` | [`nodes/screen.md`](nodes/screen.md#caseload-delta) |
 | `.apprisal` | `apprise` | Advisory Track | Prospective statutory jurisdiction assessments (`apprisal_score`, `apprisal_summary`) and Pass-2 tripartite salience triage (`salience_status`, per-dimension scores) | [`nodes/apprise.md`](nodes/apprise.md#caseload-delta) |
