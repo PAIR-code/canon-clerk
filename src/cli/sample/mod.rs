@@ -61,13 +61,13 @@ Examples:
 /// CLI weighting strategy selector for `canon-clerk sample`.
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SampleStrategyArg {
-    /// Convex blend of equal-splits (per-stirpes), uniform (per-capita), and capped size-weighted (pro-rata).
+    /// Equal 1/3 convex mixture of equal-splits, uniform, and capped size-weighted distributions.
     Blended,
-    /// Hierarchical Equal-Splits Weighting with sibling-file bucketing (per-stirpes).
+    /// Hierarchical Equal-Splits Weighting with sibling-file bucketing.
     EqualSplits,
-    /// Equal weight per eligible file (per-capita).
+    /// Equal weight (`1 / N`) per eligible text file.
     Uniform,
-    /// Weight proportional to capped file byte size (pro-rata).
+    /// Probability proportional to capped file byte size.
     SizeWeighted,
 }
 

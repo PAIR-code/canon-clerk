@@ -137,7 +137,7 @@ mod equal_splits_and_strategies {
             assert!((entry.weight - (1.0 / 3.0)).abs() < eps);
         }
 
-        let prorata = execute_sample_on_disk(
+        let size_weighted = execute_sample_on_disk(
             &caseload,
             root,
             &SampleOptions {
@@ -145,10 +145,10 @@ mod equal_splits_and_strategies {
                 ..SampleOptions::default()
             },
         )
-        .expect("prorata")
+        .expect("size_weighted")
         .sample
         .expect("sample");
-        let p_weights: BTreeMap<&str, f64> = prorata
+        let p_weights: BTreeMap<&str, f64> = size_weighted
             .entries
             .iter()
             .map(|e| (e.path.as_str(), e.weight))
@@ -157,7 +157,7 @@ mod equal_splits_and_strategies {
         assert!((p_weights["sub/medium.rs"] - (98.0 / 300.0)).abs() < eps);
         assert!((p_weights["tiny.txt"] - (2.0 / 300.0)).abs() < eps);
 
-        let stirpes = execute_sample_on_disk(
+        let equal_splits = execute_sample_on_disk(
             &caseload,
             root,
             &SampleOptions {
@@ -165,10 +165,10 @@ mod equal_splits_and_strategies {
                 ..SampleOptions::default()
             },
         )
-        .expect("stirpes")
+        .expect("equal_splits")
         .sample
         .expect("sample");
-        let s_weights: BTreeMap<&str, f64> = stirpes
+        let s_weights: BTreeMap<&str, f64> = equal_splits
             .entries
             .iter()
             .map(|e| (e.path.as_str(), e.weight))

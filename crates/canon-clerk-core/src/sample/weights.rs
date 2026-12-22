@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Module-private multi-strategy weighting (per-stirpes, per-capita, pro-rata, blended)
+//! Module-private multi-strategy weighting (equal-splits, uniform, size-weighted, blended)
 //! and Efraimidis–Spirakis key ranking.
 
 use crate::caseload::{CensusEntry, SampleStrategy};
@@ -78,14 +78,14 @@ fn compute_weights(
         SampleStrategy::Uniform => uniform_weights(eligible.len()),
         SampleStrategy::SizeWeighted => size_weighted_weights(eligible, max_file_chars_limit),
         SampleStrategy::Blended => {
-            let stirpes = equal_splits_weights(eligible);
-            let capita = uniform_weights(eligible.len());
-            let prorata = size_weighted_weights(eligible, max_file_chars_limit);
-            stirpes
+            let equal_splits = equal_splits_weights(eligible);
+            let uniform = uniform_weights(eligible.len());
+            let size_weighted = size_weighted_weights(eligible, max_file_chars_limit);
+            equal_splits
                 .into_iter()
-                .zip(capita)
-                .zip(prorata)
-                .map(|((s, c), p)| (s + c + p) / 3.0)
+                .zip(uniform)
+                .zip(size_weighted)
+                .map(|((e, u), s)| (e + u + s) / 3.0)
                 .collect()
         }
     }

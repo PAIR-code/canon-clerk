@@ -22,10 +22,10 @@ External standards and precedents anchoring `sample`:
 
 ### Rationale for Multi-Strategy Weighting (`blended` Default)
 No single weighting lens serves every repository shape on cold-read:
-- **Per-stirpes (`equal-splits`):** Hierarchical Equal-Splits Weighting with sibling-file bucketing divides weight equally at each branching directory (passing weight unchanged through unary chains like `src/main/java/com/acme/` and grouping direct leaf files into a single virtual branch alongside subdirectories). This guarantees structural breadth across distinct subsystems and prevents dense fixture folders or root dotfiles from drowning out small packages, but it can over-weight tiny 1–3 file configuration directories relative to large source trees.
-- **Per-capita (`uniform`):** Assigns equal weight $1 / N$ to every eligible text file, matching where the bulk of repository code resides, but can be dominated by large repetitive fixture folders.
-- **Pro-rata (`size-weighted`):** Assigns weight proportional to capped file byte size (clamped to $[1,\; 4 \times \text{max\_file\_chars\_limit}]$), favoring substantive source modules over tiny stub configs while preventing giant generated blobs from distorting the weight distribution.
-- **Blended (`blended`, default):** Computes the equal 1/3 convex mixture $w_f = (w_f^{\text{stirpes}} + w_f^{\text{capita}} + w_f^{\text{prorata}}) / 3$ over the three normalized weight vectors prior to a single Efraimidis–Spirakis pass, combining subsystem breadth, code-volume proportionality, and substantive-module preference while letting callers isolate any pure lens via `--sample-strategy`.
+- **Hierarchical Equal-Splits (`equal-splits`):** Divides weight equally at each branching directory (passing weight unchanged through unary chains like `src/main/java/com/acme/` and grouping direct leaf files into a single virtual branch alongside subdirectories). This guarantees structural breadth across distinct subsystems and prevents dense fixture folders or root dotfiles from drowning out small packages, but it can over-weight tiny 1–3 file configuration directories relative to large source trees.
+- **Uniform (`uniform`):** Assigns equal weight $1 / N$ to every eligible text file, matching where the bulk of repository code resides, but can be dominated by large repetitive fixture folders.
+- **Size-Weighted / Probability Proportional to Size (`size-weighted`):** Assigns weight proportional to capped file byte size (clamped to $[1,\; 4 \times \text{max\_file\_chars\_limit}]$), favoring substantive source modules over tiny stub configs while preventing giant generated blobs from distorting the weight distribution.
+- **Blended (`blended`, default):** Computes the equal 1/3 convex mixture $w_f = (w_f^{\text{equal-splits}} + w_f^{\text{uniform}} + w_f^{\text{size}}) / 3$ over the three normalized weight vectors prior to a single Efraimidis–Spirakis pass, combining subsystem breadth, code-volume proportionality, and substantive-module preference while letting callers isolate any pure lens via `--sample-strategy`.
 
 - **Imperative Verb:** `sample`
 - **Court Clerkship Role:** Deterministic bounded selection and sampling provenance (Branch D).
@@ -119,10 +119,10 @@ flowchart LR
    - Initialize `directory_coverage` buckets for every top-level directory segment (`"."` for root-level files) present among eligible `"text"` entries.
 2. **Normalized Candidate Weighting (`strategy`):**
    - Compute normalized weights summing to `1.0` over eligible `"text"` entries according to `strategy`:
-     - **`equal_splits` (per-stirpes):** Construct an in-memory directory tree over eligible `"text"` paths, starting at weight $w = 1.0$. For each directory with $S$ non-empty child subdirectories and $L$ direct eligible leaf files, split $w$ across $B = S + (1 \text{ if } L > 0 \text{ else } 0)$ branches (IEEE 754 `binary64` division), passing $w / B$ to each subdirectory and $(w / B) / L$ to each direct leaf file (unary directory chains preserve $w$ unchanged).
-     - **`uniform` (per-capita):** Assign $w_f = 1 / N$ to each of the $N$ eligible text files.
-     - **`size_weighted` (pro-rata):** Clamp each entry's byte size to $[1,\; 4 \times \min(\text{max\_file\_chars\_limit}, \text{max\_total\_chars\_limit})]$ and normalize by the sum across all eligible entries.
-     - **`blended` (default):** Compute the equal 1/3 convex mixture $(w_f^{\text{stirpes}} + w_f^{\text{capita}} + w_f^{\text{prorata}}) / 3$.
+     - **`equal_splits`:** Construct an in-memory directory tree over eligible `"text"` paths, starting at weight $w = 1.0$. For each directory with $S$ non-empty child subdirectories and $L$ direct eligible leaf files, split $w$ across $B = S + (1 \text{ if } L > 0 \text{ else } 0)$ branches (IEEE 754 `binary64` division), passing $w / B$ to each subdirectory and $(w / B) / L$ to each direct leaf file (unary directory chains preserve $w$ unchanged).
+     - **`uniform`:** Assign $w_f = 1 / N$ to each of the $N$ eligible text files.
+     - **`size_weighted`:** Clamp each entry's byte size to $[1,\; 4 \times \min(\text{max\_file\_chars\_limit}, \text{max\_total\_chars\_limit})]$ and normalize by the sum across all eligible entries.
+     - **`blended` (default):** Compute the equal 1/3 convex mixture $(w_f^{\text{equal-splits}} + w_f^{\text{uniform}} + w_f^{\text{size}}) / 3$.
 3. **Deterministic Efraimidis–Spirakis Key Derivation & Ranking:**
    - For each eligible candidate $f$ with weight $w_f$ and normalized POSIX `path`, compute `digest = SHA-256(seed || 0x00 || path)`.
    - Extract the first 8 bytes of `digest` as a big-endian 64-bit unsigned integer `bits`, shift right by 11 bits to obtain a 53-bit mantissa $m \in [0, 2^{53} - 1]$, and map strictly into the open unit interval $(0, 1)$ via $u_f = (m + 0.5) / 2^{53}$ (preventing $\ln(0)$ or $\ln(1) = 0$ singularities).
