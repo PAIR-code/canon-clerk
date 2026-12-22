@@ -76,6 +76,9 @@ pub struct CensusArgs {
     pub path: Option<PathBuf>,
 
     /// Maximum number of file entries to inventory before deterministic truncation.
+    ///
+    /// When omitted (`None`), falls back to `CANON_CLERK_CENSUS_MAX_FILES` and then the single-sourced
+    /// core default cap (`DEFAULT_CENSUS_MAX_FILES_NONZERO`).
     #[arg(
         long = "census-max-files",
         value_name = "COUNT",

@@ -43,16 +43,17 @@ pub(super) struct WalkOutput {
 
 /// Validates that `root_dir` exists, is a directory, and is readable before walking.
 pub(super) fn validate_target_root(root_dir: &Path) -> Result<(), CensusError> {
-    let display_path = root_dir.to_string_lossy().into_owned();
     let meta = fs::metadata(root_dir).map_err(|err| CensusError::MissingOrUnreadableRoot {
-        path: display_path.clone(),
+        path: root_dir.to_path_buf(),
         message: err.to_string(),
     })?;
     if !meta.is_dir() {
-        return Err(CensusError::NotADirectory { path: display_path });
+        return Err(CensusError::NotADirectory {
+            path: root_dir.to_path_buf(),
+        });
     }
     fs::read_dir(root_dir).map_err(|err| CensusError::MissingOrUnreadableRoot {
-        path: display_path,
+        path: root_dir.to_path_buf(),
         message: err.to_string(),
     })?;
     Ok(())

@@ -24,7 +24,7 @@ use crate::caseload::{Caseload, CaseloadCensus, DEFAULT_CENSUS_MAX_FILES};
 use crate::policy::{PolicyError, WorkspaceFileTypeRegistry};
 use std::fmt;
 use std::num::NonZeroUsize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Environment variable overriding the default entry-count safety cap for `census`.
 pub const ENV_CENSUS_MAX_FILES: &str = "CANON_CLERK_CENSUS_MAX_FILES";
@@ -65,14 +65,14 @@ pub enum CensusError {
     /// Target root directory does not exist or cannot be opened/read.
     MissingOrUnreadableRoot {
         /// Target path supplied by the caller.
-        path: String,
+        path: PathBuf,
         /// Underlying OS error description.
         message: String,
     },
     /// Target root path exists but is not a directory.
     NotADirectory {
         /// Target path supplied by the caller.
-        path: String,
+        path: PathBuf,
     },
     /// A `--census-max-files` / `--census-max-depth` flag or env var was zero or unparseable.
     InvalidBound {
@@ -90,11 +90,13 @@ impl fmt::Display for CensusError {
         match self {
             Self::MissingOrUnreadableRoot { path, message } => write!(
                 f,
-                "Cannot read census target directory `{path}` ({message}). Verify the path exists and you have read/execute permissions, or pass an explicit directory path."
+                "Cannot read census target directory `{}` ({message}). Verify the path exists and you have read/execute permissions, or pass an explicit directory path.",
+                path.display()
             ),
             Self::NotADirectory { path } => write!(
                 f,
-                "Census target `{path}` is not a directory. Pass a directory path (or omit the path to inventory the current directory)."
+                "Census target `{}` is not a directory. Pass a directory path (or omit the path to inventory the current directory).",
+                path.display()
             ),
             Self::InvalidBound { name, value } => write!(
                 f,
