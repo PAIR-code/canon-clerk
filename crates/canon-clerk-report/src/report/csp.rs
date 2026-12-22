@@ -34,21 +34,21 @@ fn sha256_base64(input: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{build_report_csp, sha256_base64};
+    use super::build_report_csp;
 
     #[test]
-    fn test_sha256_base64_matches_nist_vectors() {
-        assert_eq!(
-            sha256_base64(b""),
-            "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+    fn test_build_report_csp_matches_nist_sha256_vectors() {
+        assert!(
+            build_report_csp("")
+                .contains("script-src 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='")
         );
-        assert_eq!(
-            sha256_base64(b"abc"),
-            "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="
+        assert!(
+            build_report_csp("abc")
+                .contains("script-src 'sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0='")
         );
-        assert_eq!(
-            sha256_base64(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
-            "JI1qYdIGOLjlwCaTDD5gOaM85Flk/yFn9uzt1BnbBsE="
+        assert!(
+            build_report_csp("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")
+                .contains("script-src 'sha256-JI1qYdIGOLjlwCaTDD5gOaM85Flk/yFn9uzt1BnbBsE='")
         );
     }
 

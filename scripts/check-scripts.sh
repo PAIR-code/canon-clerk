@@ -73,7 +73,7 @@ for file in $ALL_SCRIPTS; do
         continue
     fi
     case "$file" in
-        scripts/*|.github/scripts/*|.agents/skills/*/scripts/*|src/*|tests/*)
+        scripts/*|.github/scripts/*|.agents/skills/*/scripts/*|src/*|crates/*/src/*|tests/*)
             ;;
         *)
             echo "FAIL: $file (script resides outside canonical directories: scripts/, .github/scripts/, .agents/skills/*/scripts/)" >&2

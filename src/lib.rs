@@ -14,26 +14,13 @@
 
 //! Canon Clerk: Automated review gate enforcing declarative engineering rule packs.
 
-pub mod admit;
-pub mod advise;
-pub mod apprise;
-pub mod audit;
 pub mod bench;
-pub mod classify;
 pub mod cli;
-mod concurrency;
-pub mod configure;
-pub mod docket;
-pub mod github;
-pub mod probe;
-pub mod provider;
-pub mod report;
-pub mod screen;
-pub(crate) mod spans;
-pub mod telemetry;
-pub mod vet;
 
 pub use canon_clerk_core::{canon, caseload, discover, embedded, intake, policy, survey, validate};
+pub use canon_clerk_pipeline::{admit, advise, apprise, audit, classify, docket, screen, vet};
+pub use canon_clerk_provider::{configure, github, probe, provider, telemetry};
+pub use canon_clerk_report::report;
 
 pub use admit::{
     AdmitError, AdmitOptions, DEFAULT_ADMIT_MAX_CONCURRENT_CALLS, DEFAULT_ADMIT_THRESHOLD,
@@ -70,6 +57,9 @@ pub use canon::{
     extract_frontmatter, extract_frontmatter_from_tokens, has_directory_traversal,
     id_to_title_case, normalize_canon_content, parse_body, parse_body_from_tokens, parse_canon,
     resolve_source_info, scope_pattern, to_kebab_case, tokenize_canon,
+};
+pub use canon_clerk_pipeline::spans::{
+    DEFAULT_DIFF_HEAD_LINES, ENV_DIFF_HEAD_LINES, MAX_HEAD_CONTEXT_CHARS,
 };
 pub use caseload::{
     ActiveExhibits, AdmissibilityStatus, AdvisoryGuidanceGroup, AdvisoryGuidanceItem,
@@ -188,7 +178,6 @@ pub use provider::{
 pub use screen::{
     DEFAULT_SCREEN_THRESHOLD, ENV_SCREEN_THRESHOLD, ScreenError, ScreenOptions, execute_screen,
 };
-pub use spans::{DEFAULT_DIFF_HEAD_LINES, ENV_DIFF_HEAD_LINES, MAX_HEAD_CONTEXT_CHARS};
 pub use survey::{
     DEFAULT_SURVEY_MAX_FILE_CHARS_NONZERO, DEFAULT_SURVEY_MAX_TOTAL_CHARS_NONZERO,
     ENV_SURVEY_MAX_FILE_CHARS, ENV_SURVEY_MAX_TOTAL_CHARS, SurveyCeilingKind, SurveyError,

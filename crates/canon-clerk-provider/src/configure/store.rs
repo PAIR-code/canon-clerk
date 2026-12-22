@@ -30,11 +30,11 @@ use std::path::{Path, PathBuf};
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct StoredProviderConfig {
-    /// Wire protocol driver (`"gemini"` or `"systemone"`). Optional on built-in slugs; required on custom profiles.
+    /// Wire protocol driver (`"gemini"` or `"systemone"`); when `None`, inherits the built-in slug's preset protocol or fails validation on custom profiles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<String>,
 
-    /// Endpoint base URL (`http://` or `https://`). Optional on built-in slugs; required on custom profiles.
+    /// Endpoint base URL (`http://` or `https://`); when `None`, falls back to the built-in slug's default endpoint URL or fails validation on custom profiles.
     #[serde(
         default,
         rename = "baseUrl",
@@ -43,7 +43,7 @@ pub struct StoredProviderConfig {
     )]
     pub base_url: Option<String>,
 
-    /// Provider API key (`apiKey` or `api_key`).
+    /// Provider API key (`apiKey` or `api_key`); when `None`, credential resolution falls back to provider environment variables (or runs keyless if the profile allows optional auth, otherwise fails with missing credentials).
     #[serde(
         default,
         rename = "apiKey",
@@ -258,9 +258,13 @@ impl StoredConfig {
         self.nodes.get(&node).and_then(|n| n.concurrency)
     }
 
-    /// Validates semantic constraints on parsed [`StoredConfig`] fields (custom `providers.<slug>` profiles and `batchSize` stage scoping).
-    pub(crate) fn validate_schema(&self, source_path: Option<&str>) -> Result<(), ConfigureError> {
-        let path = source_path.unwrap_or("~/.config/canon-clerk/config.json");
+    /// Validates semantic constraints on parsed [`StoredConfig`] fields (when `source_path` is `None`, diagnostics default to `"~/.config/canon-clerk/config.json"`).
+    /// Returns [`ConfigureError::MalformedConfigFile`] if any provider profile or tuning field violates schema constraints.
+    pub fn validate_schema(&self, source_path: Option<&Path>) -> Result<(), ConfigureError> {
+        let display_path = source_path.map(|p| p.display().to_string());
+        let path = display_path
+            .as_deref()
+            .unwrap_or("~/.config/canon-clerk/config.json");
         ProviderRegistry::from_stored_with_path(Some(self), Some(path))?;
         if self.defaults.timeout_ms == Some(0) {
             return Err(ConfigureError::MalformedConfigFile {
@@ -457,7 +461,7 @@ pub(crate) fn parse_stored_config_str(
             path: path_str.to_string(),
             message: err.to_string(),
         })?;
-    parsed.validate_schema(Some(path_str))?;
+    parsed.validate_schema(Some(Path::new(path_str)))?;
     Ok(parsed)
 }
 

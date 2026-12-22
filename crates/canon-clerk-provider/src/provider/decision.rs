@@ -101,9 +101,9 @@ impl DecisionBudgetProfile {
 const MIN_QUESTION_BUDGET_CHARS: usize = 4_096;
 const WIRE_KEY_OVERHEAD_CHARS: usize = 32;
 
-/// Partitions discriminative `Noul` items into deterministic contiguous batches bounded by both
-/// `max_per_call` and `(max_batch_chars - state_chars)`.
-pub(crate) fn partition_decision_items<T: Clone>(
+/// Partitions discriminative `Noul` items into deterministic contiguous batches preserving input
+/// order, bounded by both `max_per_call` and `(max_batch_chars - state_chars)`.
+pub fn partition_decision_items<T: Clone>(
     items: &[T],
     state_chars: usize,
     max_per_call: usize,

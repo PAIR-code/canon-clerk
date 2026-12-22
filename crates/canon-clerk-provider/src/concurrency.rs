@@ -21,17 +21,19 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 type WorkSlot<O, E> = Option<Result<O, E>>;
 
-/// Executes `items` across at most `concurrency_limit` scoped worker threads (`>= 1`),
-/// draining all in-flight worker activity before returning (`docs/architecture/scheduling.md` §3).
+/// Executes `items` across at most `concurrency_limit` concurrent workers (`>= 1`),
+/// draining all in-flight work before returning (`docs/architecture/scheduling.md` §3).
 ///
 /// - Preserves deterministic input index ordering (`0..items.len()`) in the returned `Vec<O>`
 ///   regardless of worker completion order.
 /// - Emits monotonic `1..=total` `provider.record_progress(completed, total, &label)` ticks
 ///   as each work unit succeeds.
-/// - Upon error, cooperatively stops workers from claiming additional items, drains all
-///   currently in-flight workers cleanly before exiting `std::thread::scope`, and surfaces
-///   the lowest-index error deterministically.
-pub(crate) fn execute_bounded_stage_work<I, O, E, F>(
+///
+/// # Errors
+///
+/// Returns the lowest-index error `E` produced by `evaluate` after cooperatively halting
+/// unclaimed work and draining all in-flight workers.
+pub fn execute_bounded_stage_work<I, O, E, F>(
     items: &[I],
     concurrency_limit: usize,
     provider: &dyn StructuredModelProvider,

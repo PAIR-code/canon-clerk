@@ -37,7 +37,7 @@ fn build_decisions_url(base_url: &str) -> String {
 }
 
 /// Returns `true` when an upstream HTTP 400 detail message indicates a token, context, or question limit overrun.
-pub(crate) fn is_decision_context_limit_error(detail: &str) -> bool {
+pub fn is_decision_context_limit_error(detail: &str) -> bool {
     let lower = detail.to_ascii_lowercase();
     lower.contains("max_tokens_exceeded")
         || ((lower.contains("token") || lower.contains("context") || lower.contains("question"))

@@ -230,7 +230,7 @@ fn demanded_semantic_classes(caseload: &Caseload) -> BTreeMap<String, Vec<String
 
 /// Returns `true` when `caseload` has unresolved `semantic-class:` pairs from `discover`.
 #[must_use]
-pub(crate) fn needs_pipeline_classification(caseload: &Caseload) -> bool {
+pub fn needs_pipeline_classification(caseload: &Caseload) -> bool {
     caseload
         .discovery
         .as_ref()

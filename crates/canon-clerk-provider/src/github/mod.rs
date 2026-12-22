@@ -343,8 +343,9 @@ pub(crate) fn parse_github_repository(raw: &str) -> Result<(String, String), Git
     Ok((owner.to_string(), repo.to_string()))
 }
 
-/// Extracts `.pull_request.head.sha` from a GitHub Actions event JSON document, if present and non-empty.
-pub(crate) fn extract_pr_head_sha_from_event_json(event_json: &str) -> Option<String> {
+/// Extracts `.pull_request.head.sha` from a GitHub Actions event JSON document, returning `None`
+/// if the JSON is invalid or the field is missing or blank.
+pub fn extract_pr_head_sha_from_event_json(event_json: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(event_json).ok()?;
     value
         .get("pull_request")?
