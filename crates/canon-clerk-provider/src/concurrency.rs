@@ -31,7 +31,7 @@ type WorkSlot<O, E> = Option<Result<O, E>>;
 /// - Upon error, cooperatively stops workers from claiming additional items, drains all
 ///   currently in-flight workers cleanly before exiting `std::thread::scope`, and surfaces
 ///   the lowest-index error deterministically.
-pub(crate) fn execute_bounded_stage_work<I, O, E, F>(
+pub fn execute_bounded_stage_work<I, O, E, F>(
     items: &[I],
     concurrency_limit: usize,
     provider: &dyn StructuredModelProvider,

@@ -1152,6 +1152,7 @@ mod tests {
 
         fn load_truth_table_caseload() -> Caseload {
             let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
                 .join("tests")
                 .join("fixtures")
                 .join("caseload-vet-truth-table.json");

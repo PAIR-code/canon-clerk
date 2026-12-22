@@ -16,6 +16,8 @@
 
 mod github_comment;
 mod guards;
+#[cfg(test)]
+mod loopback_test_server;
 mod render;
 mod short_circuit;
 mod stages;

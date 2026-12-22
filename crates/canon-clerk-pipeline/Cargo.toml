@@ -1,0 +1,17 @@
+[package]
+name = "canon-clerk-pipeline"
+description = "Converging Caseload DAG evaluation stages for Canon Clerk"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+canon-clerk-core = { workspace = true }
+canon-clerk-provider = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

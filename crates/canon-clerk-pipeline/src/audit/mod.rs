@@ -29,8 +29,8 @@ pub use exhibits::resolve_canon_reference_paths;
 pub(crate) use exhibits::{
     extract_file_exhibit_lines, format_file_exhibit_heading, is_metadata_plane_id,
 };
-pub(crate) use reference_overlay::{
-    apply_base_diff_to_references, collect_base_reference_disk_paths,
+pub use reference_overlay::{
+    ReferenceOverlayError, apply_base_diff_to_references, collect_base_reference_disk_paths,
     materialize_base_diff_exhibits,
 };
 pub(crate) use slice_pack::{

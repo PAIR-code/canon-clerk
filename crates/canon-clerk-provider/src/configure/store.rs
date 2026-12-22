@@ -258,8 +258,9 @@ impl StoredConfig {
         self.nodes.get(&node).and_then(|n| n.concurrency)
     }
 
-    /// Validates semantic constraints on parsed [`StoredConfig`] fields (custom `providers.<slug>` profiles and `batchSize` stage scoping).
-    pub(crate) fn validate_schema(&self, source_path: Option<&str>) -> Result<(), ConfigureError> {
+    /// Validates semantic constraints on parsed [`StoredConfig`] fields (when `source_path` is `None`, diagnostics default to `"~/.config/canon-clerk/config.json"`).
+    /// Returns [`ConfigureError::MalformedConfigFile`] if any provider profile or tuning field violates schema constraints.
+    pub fn validate_schema(&self, source_path: Option<&str>) -> Result<(), ConfigureError> {
         let path = source_path.unwrap_or("~/.config/canon-clerk/config.json");
         ProviderRegistry::from_stored_with_path(Some(self), Some(path))?;
         if self.defaults.timeout_ms == Some(0) {

@@ -28,7 +28,7 @@ use std::path::Path;
 /// Deterministic fail-closed error raised when a `references:` file cannot be reconstructed
 /// from a `--workspace-state base` checkout and `.intake.diffs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum ReferenceOverlayError {
+pub enum ReferenceOverlayError {
     /// A modified, renamed, or copied reference file's base copy is missing from the workspace.
     MissingBaseFile {
         /// Target workspace-relative POSIX path in the filing.
@@ -157,7 +157,7 @@ fn matching_canon_ref<'a>(path: &str, matchers: &'a [CanonRefMatchers<'a>]) -> O
 
 /// Computes the base-branch file paths that must be hydrated from disk before calling
 /// [`apply_base_diff_to_references`] when running against a live `--workspace-state base` checkout.
-pub(crate) fn collect_base_reference_disk_paths(
+pub fn collect_base_reference_disk_paths(
     canon_refs: &[String],
     intake: &CaseloadIntake,
     workspace: &WorkspaceSnapshot,
@@ -203,7 +203,7 @@ pub(crate) fn collect_base_reference_disk_paths(
 /// `canon_refs` when `intake.workspace_state == WorkspaceState::Base`.
 ///
 /// Idempotent: paths already recorded in `workspace.applied_base_diffs` are skipped.
-pub(crate) fn apply_base_diff_to_references(
+pub fn apply_base_diff_to_references(
     canon_refs: &[String],
     intake: &CaseloadIntake,
     workspace: &mut WorkspaceSnapshot,
@@ -275,7 +275,7 @@ pub(crate) fn apply_base_diff_to_references(
 /// Unlike [`apply_base_diff_to_references`] (which fails closed for statutory `references:`),
 /// missing base files, binary files, or patch conflicts are silently skipped so exhibit rendering
 /// gracefully falls back to the raw unified diff hunk without ever exposing unpatched base lines.
-pub(crate) fn materialize_base_diff_exhibits(
+pub fn materialize_base_diff_exhibits(
     paths: &[String],
     intake: &CaseloadIntake,
     workspace: &mut WorkspaceSnapshot,

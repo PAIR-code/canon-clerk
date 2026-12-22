@@ -22,7 +22,7 @@ pub mod store;
 mod thinking;
 
 pub use error::ConfigureError;
-pub(crate) use error::check_retired_env_vars;
+pub use error::check_retired_env_vars;
 pub use protocol::{
     AuthPolicy, DEFAULT_GEMINI_BASE_URL, DEFAULT_LOCAL_BASE_URL, DEFAULT_TYPESAFE_BASE_URL,
     ProtocolDriver, ProviderAuth, ProviderConnection,
@@ -31,11 +31,12 @@ pub(crate) use protocol::{
     MissingCredentialSpec, credential_verification_hint_for_slug, is_gemini_decision_model_name,
     is_valid_gemini_model_name,
 };
+pub(crate) use providers::resolve_provider_api_key;
+pub use providers::verified_credential_labels;
 pub use providers::{
     ModelCapability, PROVIDER_CAPABILITIES, ProviderCapability, ProviderProfile, ProviderRegistry,
     provider_capability,
 };
-pub(crate) use providers::{resolve_provider_api_key, verified_credential_labels};
 pub use store::{
     StoredConfig, StoredDefaultsConfig, StoredNodeConfig, StoredProviderConfig,
     load_host_config_file, resolve_default_config_path,
@@ -296,7 +297,8 @@ pub fn resolve_provider_connections(
 
 /// Returns `true` when `existing` already satisfies `options.scope` with zero non-idempotent CLI/programmatic overrides
 /// (an explicit `--provider <slug>` matching `existing.provider` is idempotent).
-pub(crate) fn can_fast_forward_existing_config(
+/// Returns `false` when `existing` is `None`.
+pub fn can_fast_forward_existing_config(
     options: &ConfigureOptions,
     existing: Option<&CaseloadConfig>,
 ) -> bool {

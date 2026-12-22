@@ -452,7 +452,7 @@ pub(crate) fn resolve_provider_api_key(
 
 /// Returns deduplicated, lexicographically sorted credential environment variable labels verified
 /// for the provisioned nodes on `config` (`empty` when all active nodes run keyless).
-pub(crate) fn verified_credential_labels(
+pub fn verified_credential_labels(
     config: &CaseloadConfig,
     options: &ConfigureOptions,
 ) -> Vec<String> {

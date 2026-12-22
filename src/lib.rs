@@ -14,26 +14,15 @@
 
 //! Canon Clerk: Automated review gate enforcing declarative engineering rule packs.
 
-pub mod admit;
-pub mod advise;
-pub mod apprise;
-pub mod audit;
 pub mod bench;
-pub mod classify;
 pub mod cli;
-mod concurrency;
-pub mod configure;
-pub mod docket;
-pub mod github;
-pub mod probe;
-pub mod provider;
-pub mod report;
-pub mod screen;
-pub(crate) mod spans;
-pub mod telemetry;
-pub mod vet;
 
 pub use canon_clerk_core::{canon, caseload, discover, embedded, intake, policy, survey, validate};
+pub use canon_clerk_pipeline::{
+    admit, advise, apprise, audit, classify, docket, screen, spans, vet,
+};
+pub use canon_clerk_provider::{configure, github, probe, provider, telemetry};
+pub use canon_clerk_report::report;
 
 pub use admit::{
     AdmitError, AdmitOptions, DEFAULT_ADMIT_MAX_CONCURRENT_CALLS, DEFAULT_ADMIT_THRESHOLD,

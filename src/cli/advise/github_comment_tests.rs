@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use super::super::loopback_test_server::{
+    BoundedLoopbackServer, CapturedRequest, MockResponse, mock_resp,
+};
 use super::*;
 use crate::caseload::{
     AdvisoryProvenance, AdvisoryRisk, CaseloadAdvisory, CaseloadDiscovery, CaseloadIntake,
@@ -21,7 +24,6 @@ use crate::caseload::{
 use crate::cli::advise::{AdviseArgs, run_advise_with_snapshot_and_provider};
 use crate::cli::{Cli, Commands};
 use crate::discover::WorkspaceSnapshot;
-use crate::github::issue_comment::tests::{BoundedLoopbackServer, mock_resp};
 use crate::github::{
     ENV_GITHUB_API_URL, ENV_GITHUB_REPOSITORY, ENV_GITHUB_RUN_ID, ENV_GITHUB_SERVER_URL,
     ENV_GITHUB_TOKEN, GITHUB_ADVISORY_COMMENT_MARKER,
@@ -304,11 +306,8 @@ mod action_mapping {
 
     fn run_caseload_with_mock(
         caseload: &Caseload,
-        responses: Vec<crate::github::issue_comment::tests::MockResponse>,
-    ) -> (
-        Result<Caseload, CliError>,
-        Vec<crate::github::issue_comment::tests::CapturedRequest>,
-    ) {
+        responses: Vec<MockResponse>,
+    ) -> (Result<Caseload, CliError>, Vec<CapturedRequest>) {
         let mock = BoundedLoopbackServer::spawn(responses);
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("caseload.json");

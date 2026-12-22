@@ -12,6 +12,9 @@ repository = "https://github.com/PAIR-code/canon-clerk"
 [workspace.dependencies]
 base64 = "0.23"
 canon-clerk-core = { path = "crates/canon-clerk-core" }
+canon-clerk-pipeline = { path = "crates/canon-clerk-pipeline" }
+canon-clerk-provider = { path = "crates/canon-clerk-provider" }
+canon-clerk-report = { path = "crates/canon-clerk-report" }
 clap = { version = "4.5", features = ["derive"] }
 diffy = "0.5"
 globset = "0.4"
@@ -65,16 +68,13 @@ name = "canon-clerk"
 path = "src/main.rs"
 
 [dependencies]
-base64 = { workspace = true }
 canon-clerk-core = { workspace = true }
+canon-clerk-pipeline = { workspace = true }
+canon-clerk-provider = { workspace = true }
+canon-clerk-report = { workspace = true }
 clap = { workspace = true }
-diffy = { workspace = true }
-globset = { workspace = true }
-httpdate = { workspace = true }
-pulldown-cmark = { workspace = true }
 regex = { workspace = true }
 reqwest = { workspace = true }
-ring = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_yaml = { workspace = true }

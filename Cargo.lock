@@ -111,16 +111,13 @@ checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 name = "canon-clerk"
 version = "0.1.0"
 dependencies = [
- "base64 0.23.1",
  "canon-clerk-core",
+ "canon-clerk-pipeline",
+ "canon-clerk-provider",
+ "canon-clerk-report",
  "clap",
- "diffy",
- "globset",
- "httpdate",
- "pulldown-cmark",
  "regex",
  "reqwest",
- "ring",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -143,6 +140,45 @@ dependencies = [
  "serde_yaml",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "canon-clerk-pipeline"
+version = "0.1.0"
+dependencies = [
+ "canon-clerk-core",
+ "canon-clerk-provider",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "canon-clerk-provider"
+version = "0.1.0"
+dependencies = [
+ "canon-clerk-core",
+ "httpdate",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "canon-clerk-report"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "canon-clerk-core",
+ "canon-clerk-pipeline",
+ "canon-clerk-provider",
+ "pulldown-cmark",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
