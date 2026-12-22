@@ -30,11 +30,11 @@ use std::path::{Path, PathBuf};
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct StoredProviderConfig {
-    /// Wire protocol driver (`"gemini"` or `"systemone"`). Optional on built-in slugs; required on custom profiles.
+    /// Wire protocol driver (`"gemini"` or `"systemone"`); when `None`, inherits the built-in slug's preset protocol or fails validation on custom profiles.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protocol: Option<String>,
 
-    /// Endpoint base URL (`http://` or `https://`). Optional on built-in slugs; required on custom profiles.
+    /// Endpoint base URL (`http://` or `https://`); when `None`, falls back to the built-in slug's default endpoint URL or fails validation on custom profiles.
     #[serde(
         default,
         rename = "baseUrl",
@@ -43,7 +43,7 @@ pub struct StoredProviderConfig {
     )]
     pub base_url: Option<String>,
 
-    /// Provider API key (`apiKey` or `api_key`).
+    /// Provider API key (`apiKey` or `api_key`); when `None`, credential resolution falls back to provider environment variables (or runs keyless if the profile allows optional auth, otherwise fails with missing credentials).
     #[serde(
         default,
         rename = "apiKey",

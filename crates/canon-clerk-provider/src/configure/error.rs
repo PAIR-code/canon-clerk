@@ -312,12 +312,15 @@ impl ConfigureError {
 
 impl std::error::Error for ConfigureError {}
 
-/// Rejects retired legacy model environment variables (`CANON_CLERK_SCREENER_MODEL`,
-/// `CANON_CLERK_AUDITOR_MODEL`) with actionable migration hints.
+/// Rejects retired legacy model environment variables in `env` with actionable migration hints.
+///
+/// Inspects only `CANON_CLERK_SCREENER_MODEL` and `CANON_CLERK_AUDITOR_MODEL`: non-whitespace
+/// string values are rejected, empty/whitespace-only values are allowed, and all other keys in
+/// `env` are ignored.
 ///
 /// # Errors
 ///
-/// Returns [`ConfigureError::RetiredEnvVar`] if any retired variable is set to a non-blank value.
+/// Returns [`ConfigureError::RetiredEnvVar`] if either retired key is set to a non-blank value.
 pub fn check_retired_env_vars(env: &BTreeMap<String, String>) -> Result<(), ConfigureError> {
     if env
         .get("CANON_CLERK_SCREENER_MODEL")

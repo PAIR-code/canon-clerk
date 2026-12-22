@@ -203,6 +203,13 @@ pub fn collect_base_reference_disk_paths(
 /// `canon_refs` when `intake.workspace_state == WorkspaceState::Base`.
 ///
 /// Idempotent: paths already recorded in `workspace.applied_base_diffs` are skipped.
+///
+/// # Errors
+///
+/// Returns [`ReferenceOverlayError::MissingBaseFile`] if a modified/renamed/copied reference's base
+/// file is absent from `workspace`, [`ReferenceOverlayError::OmittedPatch`] if its diff patch was
+/// omitted (e.g. binary or oversized), or [`ReferenceOverlayError::PatchFailed`] if unified diff
+/// parsing or hunk application fails.
 pub fn apply_base_diff_to_references(
     canon_refs: &[String],
     intake: &CaseloadIntake,
