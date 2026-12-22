@@ -44,6 +44,8 @@ pub enum PipelineStage {
     Configure,
     /// Branch C: Catalog bounded repository-identity context onto `.survey`.
     Survey,
+    /// Branch D: Deterministically inventory a target directory tree onto `.census`.
+    Census,
     /// Diagnostic Leaf: Live provider connectivity and roundtrip latency check.
     Probe,
     /// Advisory Track: Pre-apprise prospective inquiry firewall and eligibility screener.
@@ -73,6 +75,7 @@ impl PipelineStage {
             Self::Validate => "validate",
             Self::Configure => "configure",
             Self::Survey => "survey",
+            Self::Census => "census",
             Self::Probe => "probe",
             Self::Screen => "screen",
             Self::Apprise => "apprise",

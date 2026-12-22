@@ -107,6 +107,42 @@ impl FileTypeCatalog {
         })
     }
 
+    /// Returns all canonical `file-type:` slugs that match `workspace_rel_path` strictly via
+    /// zero-I/O static path/extension/basename rules, in ascending lexicographical order.
+    pub(crate) fn classify_path_static(&self, workspace_rel_path: &str) -> Vec<String> {
+        self.slugs()
+            .filter(|slug| self.eval_chain_static(slug, workspace_rel_path) == StaticEval::Allow)
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// Returns all canonical `file-type:` slugs that match `workspace_rel_path` using static rules
+    /// plus the pre-read bounded 8 KiB `raw_head` prefix (shebang / content-class / head content),
+    /// in ascending lexicographical order.
+    pub(crate) fn classify_path_with_head(
+        &self,
+        workspace_rel_path: &str,
+        raw_head: &[u8],
+    ) -> Vec<String> {
+        let mut head_loaded = || Some(raw_head.to_vec());
+        let mut provider = HeadOnlyProvider {
+            load_raw_head: &mut head_loaded,
+            cached_head: Some(Some(raw_head.to_vec())),
+        };
+        let mut cached_head: Option<Option<Vec<u8>>> = Some(Some(raw_head.to_vec()));
+        self.slugs()
+            .filter(|slug| {
+                self.eval_chain_with_provider(
+                    slug,
+                    workspace_rel_path,
+                    &mut cached_head,
+                    &mut provider,
+                )
+            })
+            .map(str::to_string)
+            .collect()
+    }
+
     fn eval_chain_static(&self, slug: &str, workspace_rel_path: &str) -> StaticEval {
         let Some(chain) = self.chain_for(slug) else {
             return StaticEval::Deny;

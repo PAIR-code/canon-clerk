@@ -143,6 +143,7 @@ mod tests {
             validation: None,
             config: None,
             survey: None,
+            census: None,
             probe: None,
             screening: None,
             apprisal: None,
