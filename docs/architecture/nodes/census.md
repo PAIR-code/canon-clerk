@@ -85,11 +85,11 @@ flowchart LR
   - `reason` (enum string: `"permission_denied"` | `"broken_symlink"` | `"io_error"`): Portable, locale-independent classification (raw OS `strerror` text is never serialized into `Caseload`).
 
 ### Data Plane Invariants
-1. **Envelope Immutability:** Executing `census` enriches `.census` without mutating or discarding any pre-existing sections on an incoming `Caseload`.
-2. **Bit-for-Bit Determinism:** `entries`, `directory_rollups`, `inaccessible_entries`, `file_type_files`, per-entry `file_types`, and `file_type_counts` serialize in strict canonical lexicographical order, and no wall-time cutoffs or locale-dependent OS error strings enter `.census`, so identical directory trees produce byte-for-byte identical `Caseload` JSON across machines.
-3. **Empty Directory Hygiene:** When the target directory is empty (or contains only ignored files), `census` emits a fully hydrated `.census` payload (`entries: []`, `directory_rollups: []`, `inaccessible_entries: []`, `total_files: 0`, `total_bytes: 0`, `total_estimated_tokens: 0`, `truncated: false`) and exits `0`.
-4. **Strictly Read-Only Posture:** `census` never creates, modifies, or deletes files, timestamps, or scratch state inside the target workspace.
-5. **Domain Engine Isolation:** The domain engine accepts the target root path and a narrow typed options structure explicitly and never reads environment variables, process working directory, or user home directories (`~/.gitconfig`, `$XDG_CONFIG_HOME`).
+`census` upholds the cross-cutting `Caseload` envelope immutability and bit-for-bit determinism contracts ([`../overview.md` §7](../overview.md#7-the-cumulative-caseload-state-container)) and Hexagonal Domain Engine isolation ([`../overview.md` §3](../overview.md#3-hexagonal-architecture-the-cli-driving-adapter-vs-core-domain-processing)), with the following `census`-specific guarantees:
+1. **Canonical Collection Ordering:** `entries`, `directory_rollups`, `inaccessible_entries`, `file_type_files`, per-entry `file_types`, and `file_type_counts` serialize in strict lexicographical order, with no wall-time cutoffs or locale-dependent OS error strings.
+2. **Empty Directory Hygiene:** When the target directory is empty (or contains only ignored files), `census` emits a fully hydrated `.census` payload (`entries: []`, `directory_rollups: []`, `inaccessible_entries: []`, `total_files: 0`, `total_bytes: 0`, `total_estimated_tokens: 0`, `truncated: false`) and exits `0`.
+3. **Strictly Read-Only Posture:** `census` never creates, modifies, or deletes files, timestamps, or scratch state inside the target workspace.
+4. **Workspace-Hermetic Isolation:** The domain engine accepts the target root path and a narrow typed options structure explicitly and never reads environment variables, process working directory, or user home directories (`~/.gitconfig`, `$XDG_CONFIG_HOME`).
 
 ---
 
