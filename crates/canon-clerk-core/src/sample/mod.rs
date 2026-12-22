@@ -129,7 +129,7 @@ impl fmt::Display for SampleError {
             ),
             Self::InvalidBound { name, value } => write!(
                 f,
-                "Invalid `{name}` value `{value}`: expected a positive integer >= 1."
+                "Invalid `{name}` value `{value}`: expected a positive integer >= 1. Set `{name}` to a positive integer (for example, `export {name}=50`) or unset `{name}` to use the default."
             ),
             Self::EmptySeed { name } => write!(
                 f,
