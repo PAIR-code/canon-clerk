@@ -343,8 +343,9 @@ fn sample_from_census(
             break;
         }
 
-        // Zero-open oversized pre-check: valid UTF-8 requires at most 4 bytes per char.
-        if candidate.entry.bytes > (remaining_chars as u64).saturating_mul(4) {
+        // Zero-open pre-checks using UTF-8 bounds (chars <= bytes <= chars * 4):
+        // 1) Individually exceeds max_total_chars_limit -> record as oversized and continue.
+        if candidate.entry.bytes > (max_total_chars_limit as u64).saturating_mul(4) {
             oversized_seen = true;
             skipped_entries.push(SampleSkippedEntry {
                 path: candidate.entry.path.clone(),
@@ -352,9 +353,21 @@ fn sample_from_census(
             });
             continue;
         }
+        // 2) Guaranteed normal-sized (<= max_total_chars_limit) yet exceeds remaining_chars -> stop cleanly.
+        if !entries.is_empty()
+            && candidate.entry.bytes <= max_total_chars_limit as u64
+            && candidate.entry.bytes > (remaining_chars as u64).saturating_mul(4)
+        {
+            hit_char_budget = true;
+            break;
+        }
 
         let file_path = root_dir.join(&candidate.entry.path);
-        match read_bounded_utf8_file(&file_path, remaining_chars) {
+        match read_bounded_utf8_file(&file_path, max_total_chars_limit) {
+            Ok(metrics) if metrics.chars > remaining_chars => {
+                hit_char_budget = true;
+                break;
+            }
             Ok(metrics) => {
                 let rank = entries.len() + 1;
                 remaining_chars -= metrics.chars;

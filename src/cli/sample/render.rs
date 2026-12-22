@@ -228,6 +228,24 @@ fn render_stylish(
         }
     }
 
+    if !sample.entries.is_empty() {
+        writeln!(
+            stdout,
+            "  Selected Entries ({}):",
+            format_thousands(sample.entries.len())
+        )?;
+        for entry in &sample.entries {
+            writeln!(
+                stdout,
+                "    - #{:<3} {} ({} chars, {} est. tokens)",
+                entry.rank,
+                entry.path,
+                format_thousands(entry.chars),
+                format_thousands_u64(entry.estimated_tokens)
+            )?;
+        }
+    }
+
     if !sample.skipped_entries.is_empty() {
         writeln!(
             stdout,

@@ -70,7 +70,7 @@ flowchart LR
 - **`stop_reason` (enum string: `"exhausted"` | `"max_files"` | `"max_total_chars"`):**
   - `"exhausted"`: Every readable eligible text file in `.census` was sampled without any budget cap blocking a candidate.
   - `"max_files"`: Selection stopped upon reaching `max_files_limit` with eligible candidates remaining.
-  - `"max_total_chars"`: At least one eligible candidate was skipped as `"oversized"` due to `max_total_chars_limit`, and no further candidates fit within the remaining character budget.
+  - `"max_total_chars"`: Selection stopped because the next normal-sized candidate exceeded the remaining character budget, or at least one candidate was skipped as individually `"oversized"` (`chars > max_total_chars_limit`).
 - **`census_truncated` (boolean):** Mirrors `.census.truncated` so downstream consumers know whether the upstream inventory itself hit `--census-max-files`.
 - **`eligible_text_files` (non-negative integer):** Count of `"text"` entries in `.census.entries` eligible for sampling.
 - **`excluded_binary_files` (non-negative integer):** Count of `"binary"` entries in `.census.entries` excluded from text sampling.
@@ -125,12 +125,12 @@ flowchart LR
    - Sort candidates by descending $k_f$ (IEEE 754 total ordering) with strict ascending lexicographical `path` tie-breaking.
 4. **Bounded Budget Selection, Lazy Read Verification & Backfill:**
    - Iterate through ranked candidates while `sampled_files < max_files_limit` and `remaining_chars > 0`:
-     - **Zero-Open Oversized Pre-Check:** If a candidate's byte size exceeds $4 \times \text{remaining\_chars}$, skip immediately with reason `"oversized"` without opening the file, mark `oversized_seen`, and continue to the next candidate.
-     - **Bounded Read & UTF-8 Validation:** Open the candidate relative to the target root and read at most $4 \times \text{remaining\_chars} + 1$ bytes:
+     - **Zero-Open Oversized Pre-Check:** If a candidate's byte size exceeds $4 \times \text{max\_total\_chars\_limit}$, skip immediately with reason `"oversized"` without opening the file, mark `oversized_seen`, and continue to the next candidate. If at least one file has already been selected and the candidate is guaranteed normal-sized ($\text{bytes} \le \text{max\_total\_chars\_limit}$) yet exceeds $4 \times \text{remaining\_chars}$, stop selection cleanly with `stop_reason = "max_total_chars"`.
+     - **Bounded Read & UTF-8 Validation:** Open the candidate relative to the target root and read at most $4 \times \text{max\_total\_chars\_limit} + 1$ bytes:
        - Map OS open/read errors to portable reasons (permission denied $\to$ `"permission_denied"`, missing file $\to$ `"not_found"`, any other I/O error $\to$ `"io_error"`), emit a warning to `stderr`, record in `skipped_entries`, and backfill from the next candidate.
-       - If the bounded read fills $4 \times \text{remaining\_chars} + 1$ bytes without reaching EOF, skip with reason `"oversized"`, mark `oversized_seen`, and continue.
+       - If the bounded read fills $4 \times \text{max\_total\_chars\_limit} + 1$ bytes without reaching EOF, skip with reason `"oversized"`, mark `oversized_seen`, and continue.
        - Validate strict UTF-8 (`RFC 3629`). On invalid UTF-8, emit a warning to `stderr`, record in `skipped_entries` with reason `"non_utf8"`, and backfill from the next candidate.
-       - Count Unicode scalar `chars`. If `chars > remaining_chars`, skip with reason `"oversized"`, mark `oversized_seen`, and continue.
+       - Count Unicode scalar `chars`. If `chars > max_total_chars_limit`, skip with reason `"oversized"`, mark `oversized_seen`, and continue. If `chars > remaining_chars`, stop selection cleanly with `stop_reason = "max_total_chars"` without marking the normal-sized candidate as `"oversized"`.
      - **Accept Candidate:** Assign 1-based `rank = sampled_files + 1`, decrement `remaining_chars -= chars`, accumulate aggregate totals (`sampled_bytes`, `sampled_chars`, `sampled_estimated_tokens`), update `directory_coverage`, and append to selected `entries`.
    - **Stop Reason Classification:**
      - If `sampled_files == max_files_limit` and at least one unvisited eligible candidate remains, set `stop_reason = "max_files"`.

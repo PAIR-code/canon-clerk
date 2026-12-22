@@ -252,6 +252,39 @@ mod budgets_and_backfill {
     }
 
     #[test]
+    fn stops_cleanly_at_remaining_char_budget_without_marking_normal_files_oversized() {
+        let temp = TempDir::new().expect("tempdir");
+        let root = temp.path();
+
+        for i in 0..10 {
+            write_fixture(
+                root,
+                &format!("src/f{i:02}.rs"),
+                &"x".repeat(40).into_bytes(),
+            );
+        }
+
+        let caseload = census_dir(root);
+        let opts = SampleOptions {
+            max_files: nz(50),
+            max_total_chars: nz(100),
+            seed: "default".to_string(),
+        };
+        let sample = execute_sample_on_disk(&caseload, root, &opts)
+            .expect("sample succeeds")
+            .sample
+            .expect("sample populated");
+
+        assert_eq!(sample.stop_reason, SampleStopReason::MaxTotalChars);
+        assert_eq!(sample.sampled_files, 2);
+        assert_eq!(sample.sampled_chars, 80);
+        assert!(
+            sample.skipped_entries.is_empty(),
+            "normal files not reached due to remaining budget must not be marked oversized"
+        );
+    }
+
+    #[test]
     fn excludes_binaries_and_preserves_provenance_counts() {
         let temp = TempDir::new().expect("tempdir");
         let root = temp.path();
