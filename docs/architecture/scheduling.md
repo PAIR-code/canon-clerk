@@ -24,7 +24,7 @@ flowchart TD
     intake --> discover --> validate
     configure -.-> probe["probe (diagnostic)"]
     survey["survey (repo context)"]
-    census["census (repo inventory)"]
+    census["census (repo inventory)"] --> sample["sample (bounded sample)"]
 
     validate --> classify["classify (lazy semantic)"]
     configure --> classify
@@ -52,7 +52,8 @@ When an operator or CI workflow executes a subcommand $T$, the runner constructs
 | `validate` | $\{\text{intake}, \text{discover}, \text{validate}\}$ | Branch B, Branch C, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
 | `configure` | $\{\text{configure}\}$ | Branch A, Branch C, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
 | `survey` | $\{\text{survey}\}$ | Branch A, Branch B, Branch D, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
-| `census` | $\{\text{census}\}$ | Branch A, Branch B, Branch C, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
+| `census` | $\{\text{census}\}$ | Branch A, Branch B, Branch C, `sample`, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
+| `sample` | $\{\text{census}, \text{sample}\}$ | Branch A, Branch B, Branch C, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
 | `probe` | $\{\text{configure}, \text{probe}\}$ | Branch A, Branch C, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
 | `classify` | $\{\text{intake}, \text{configure}, \text{classify}\}$ *(standalone)*; $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}\}$ *(with `.discovery` caseload)* | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), downstream [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`docket`, `admit`, `vet`, `audit`) |
 | `docket` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), downstream [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`admit`, `vet`, `audit`) |
@@ -144,6 +145,7 @@ To prevent cross-stage parameter leakage in telescoping cascades, all stage-spec
 - **Per-Node Concurrency (`--<node>-concurrency <count>`):** `--classify-concurrency`, `--apprise-concurrency`, `--docket-concurrency`, `--admit-concurrency`, `--vet-concurrency`, `--audit-concurrency`
 - **Repository Survey Controls (`--survey-*` / `--no-survey-context`):** `--survey-context <glob>`, `--no-survey-context`, `--survey-max-file-chars <count>`, `--survey-max-total-chars <count>` (accepted strictly on closures containing `survey`; rejected with exit code `2` on all out-of-closure commands).
 - **Repository Census Controls (`--census-*`):** `--census-max-files <count>`, `--census-max-depth <count>` (accepted strictly on closures containing `census`; rejected with exit code `2` on all out-of-closure commands).
+- **Repository Sample Controls (`--sample-*`):** `--sample-strategy <strategy>`, `--sample-max-files <count>`, `--sample-max-file-chars <count>`, `--sample-max-total-chars <count>`, `--sample-seed <seed>` (accepted strictly on closures containing `sample`; rejected with exit code `2` on all out-of-closure commands).
 
 #### Scoping & Validation Invariants:
 1. **Transitive Acceptance on Evaluation Closures:** An evaluation subcommand accepts a stage-prefixed flag if and only if that stage exists within its transitive dependency closure (while standalone `configure` and `probe` accept all heuristic `--<node>-model` flags to inspect and probe full bench configurations):
@@ -173,6 +175,7 @@ The scheduler determines the node sequence using a deterministic static table. F
 | `canon-clerk configure` | `[configure]` | Skips `configure` if `caseload.config` present |
 | `canon-clerk survey` | `[survey]` | Skips `survey` if `caseload.survey` present (unless overridden via `--survey-*` / `--no-survey-context`) |
 | `canon-clerk census` | `[census]` | Skips `census` if `caseload.census` present (unless overridden via `[path]` or `--census-*`) |
+| `canon-clerk sample` | `[census, sample]` | Skips `census` if `caseload.census` present (unless overridden via `[path]` or `--census-*`);<br>Skips `sample` if `caseload.sample` present (unless overridden via `[path]`, `--census-*`, or `--sample-*`) |
 | `canon-clerk probe` | `[configure, probe]` | Skips `configure` if `caseload.config` present;<br>Skips `probe` if `caseload.probe` present |
 | `canon-clerk docket` | `[intake, discover, validate, configure, docket]` | Skips any node whose corresponding field (`.intake`, `.discovery`, `.validation`, `.config`, `.docket`) is already present |
 | `canon-clerk admit` | `[intake, discover, validate, configure, docket, admit]` | Skips any node whose corresponding field is already populated |

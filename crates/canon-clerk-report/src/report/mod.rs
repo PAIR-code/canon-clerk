@@ -137,18 +137,8 @@ mod tests {
             },
         )]);
         Caseload {
-            version: "1.0".to_string(),
             intake: Some(intake),
             discovery: Some(discovery),
-            validation: None,
-            config: None,
-            survey: None,
-            census: None,
-            probe: None,
-            screening: None,
-            apprisal: None,
-            advisory: None,
-            classification: None,
             docket: Some(CaseloadDocket {
                 cases: docket_cases,
                 active_docket: vec!["standard:test/rule-a".to_string()],
@@ -193,6 +183,7 @@ mod tests {
                     }],
                 }],
             }),
+            ..Caseload::new()
         }
     }
 
