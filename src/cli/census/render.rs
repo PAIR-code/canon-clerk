@@ -15,13 +15,15 @@
 //! Stylish, compact (non-TTY plain-text default), and JSON output renderers for `canon-clerk census`.
 
 use super::{CensusArgs, CensusFormat};
-use crate::caseload::{Caseload, CaseloadCensus};
+use crate::caseload::{Caseload, CaseloadCensus, CensusDirectoryRollup};
 use crate::cli::CliError;
 use crate::cli::provenance::{
     StageDisposition, fast_forward_suffix, format_thousands, format_thousands_u64, glyph_for,
 };
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
+
+const TOP_FILE_TYPE_TAGS_LIMIT: usize = 5;
 
 /// Resolves the effective output format following `--json` > `--format` > TTY/env auto-detection.
 ///
@@ -65,24 +67,25 @@ pub(super) fn render_census_output(
     disp: StageDisposition,
     stdout: &mut dyn Write,
 ) -> Result<(), CliError> {
-    match format {
+    let write_result = match format {
         CensusFormat::Json => {
             let serialized = serde_json::to_string_pretty(caseload).map_err(|err| {
                 CliError::runtime(format!("Failed to serialize Caseload JSON: {err}"))
             })?;
             writeln!(stdout, "{serialized}")
-                .map_err(|err| CliError::runtime(format!("Failed to write to stdout: {err}")))?;
         }
-        CensusFormat::Compact => {
-            render_compact(census, stdout)
-                .map_err(|err| CliError::runtime(format!("Failed to write to stdout: {err}")))?;
-        }
-        CensusFormat::Stylish => {
-            render_stylish(census, disp, stdout)
-                .map_err(|err| CliError::runtime(format!("Failed to write to stdout: {err}")))?;
-        }
+        CensusFormat::Compact => render_compact(census, stdout),
+        CensusFormat::Stylish => render_stylish(census, disp, stdout),
+    };
+    map_stdout_write_result(write_result)
+}
+
+fn map_stdout_write_result(result: std::io::Result<()>) -> Result<(), CliError> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == ErrorKind::BrokenPipe => Ok(()),
+        Err(err) => Err(CliError::runtime(format!("Failed to write to stdout: {err}"))),
     }
-    Ok(())
 }
 
 pub(super) fn emit_inaccessible_warnings(
@@ -100,13 +103,51 @@ pub(super) fn emit_inaccessible_warnings(
     Ok(())
 }
 
+fn top_file_type_tags(counts: &BTreeMap<String, usize>) -> Vec<&str> {
+    let mut pairs: Vec<(&str, usize)> = counts
+        .iter()
+        .map(|(slug, &count)| (slug.as_str(), count))
+        .collect();
+    pairs.sort_by(|(slug_a, count_a), (slug_b, count_b)| {
+        count_b.cmp(count_a).then_with(|| slug_a.cmp(slug_b))
+    });
+    pairs
+        .into_iter()
+        .take(TOP_FILE_TYPE_TAGS_LIMIT)
+        .map(|(slug, _)| slug)
+        .collect()
+}
+
+fn pluralize(count: usize, singular: &'static str, plural: &'static str) -> &'static str {
+    if count == 1 { singular } else { plural }
+}
+
 fn render_compact(census: &CaseloadCensus, stdout: &mut dyn Write) -> std::io::Result<()> {
+    for rollup in &census.directory_rollups {
+        let top_text = top_file_type_tags(&rollup.text_file_type_counts).join(",");
+        let top_binary = top_file_type_tags(&rollup.binary_file_type_counts).join(",");
+        writeln!(
+            stdout,
+            "rollup\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            rollup.directory,
+            rollup.text_files,
+            rollup.text_bytes,
+            rollup.estimated_text_tokens,
+            rollup.binary_files,
+            rollup.binary_bytes,
+            top_text,
+            top_binary
+        )?;
+    }
     for entry in &census.entries {
         let file_types = entry.file_types.join(",");
+        let tokens_col = entry
+            .estimated_tokens
+            .map_or_else(|| "-".to_string(), |tokens| tokens.to_string());
         writeln!(
             stdout,
             "entry\t{}\t{}\t{}\t{}\t{}",
-            entry.path, entry.bytes, entry.estimated_tokens, entry.content_class, file_types
+            entry.path, entry.bytes, tokens_col, entry.content_class, file_types
         )?;
     }
     for skipped in &census.inaccessible_entries {
@@ -155,27 +196,8 @@ fn render_stylish(
         )?;
     }
 
-    if census.directory_rollups.is_empty() {
-        writeln!(stdout, "  Directory Rollups : (none)")?;
-    } else {
-        writeln!(
-            stdout,
-            "  Directory Rollups ({} dirs, {} files, {} est. tokens):",
-            census.directory_rollups.len(),
-            format_thousands(census.total_files),
-            format_thousands_u64(census.total_estimated_tokens)
-        )?;
-        for rollup in &census.directory_rollups {
-            writeln!(
-                stdout,
-                "    - {} ({} files, {} bytes, {} est. tokens)",
-                rollup.directory,
-                format_thousands(rollup.file_count),
-                format_thousands_u64(rollup.total_bytes),
-                format_thousands_u64(rollup.estimated_tokens)
-            )?;
-        }
-    }
+    render_text_inventory_section(census, stdout)?;
+    render_binary_assets_section(census, stdout)?;
 
     if !census.inaccessible_entries.is_empty() {
         writeln!(
@@ -195,6 +217,93 @@ fn render_stylish(
     Ok(())
 }
 
+fn render_text_inventory_section(
+    census: &CaseloadCensus,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
+    let text_rollups: Vec<&CensusDirectoryRollup> = census
+        .directory_rollups
+        .iter()
+        .filter(|rollup| rollup.text_files > 0)
+        .collect();
+
+    if text_rollups.is_empty() {
+        writeln!(stdout, "  Text Inventory    : (none)")?;
+        return Ok(());
+    }
+
+    writeln!(
+        stdout,
+        "  Text Inventory ({} {}, {} {}, {} bytes, {} est. tokens):",
+        format_thousands(text_rollups.len()),
+        pluralize(text_rollups.len(), "dir", "dirs"),
+        format_thousands(census.text_files),
+        pluralize(census.text_files, "file", "files"),
+        format_thousands_u64(census.text_bytes),
+        format_thousands_u64(census.estimated_text_tokens)
+    )?;
+    for rollup in text_rollups {
+        let tags = top_file_type_tags(&rollup.text_file_type_counts);
+        let tag_suffix = if tags.is_empty() {
+            String::new()
+        } else {
+            format!(" · {}", tags.join(", "))
+        };
+        writeln!(
+            stdout,
+            "    - {} ({} {}, {} bytes, {} est. tokens{tag_suffix})",
+            rollup.directory,
+            format_thousands(rollup.text_files),
+            pluralize(rollup.text_files, "file", "files"),
+            format_thousands_u64(rollup.text_bytes),
+            format_thousands_u64(rollup.estimated_text_tokens)
+        )?;
+    }
+    Ok(())
+}
+
+fn render_binary_assets_section(
+    census: &CaseloadCensus,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
+    let binary_rollups: Vec<&CensusDirectoryRollup> = census
+        .directory_rollups
+        .iter()
+        .filter(|rollup| rollup.binary_files > 0)
+        .collect();
+
+    if binary_rollups.is_empty() {
+        return Ok(());
+    }
+
+    writeln!(
+        stdout,
+        "  Binary Assets ({} {}, {} {}, {} bytes):",
+        format_thousands(binary_rollups.len()),
+        pluralize(binary_rollups.len(), "dir", "dirs"),
+        format_thousands(census.binary_files),
+        pluralize(census.binary_files, "file", "files"),
+        format_thousands_u64(census.binary_bytes)
+    )?;
+    for rollup in binary_rollups {
+        let tags = top_file_type_tags(&rollup.binary_file_type_counts);
+        let tag_suffix = if tags.is_empty() {
+            String::new()
+        } else {
+            format!(" · {}", tags.join(", "))
+        };
+        writeln!(
+            stdout,
+            "    - {} ({} {}, {} bytes{tag_suffix})",
+            rollup.directory,
+            format_thousands(rollup.binary_files),
+            pluralize(rollup.binary_files, "file", "files"),
+            format_thousands_u64(rollup.binary_bytes)
+        )?;
+    }
+    Ok(())
+}
+
 fn write_census_provenance(
     census: &CaseloadCensus,
     disp: StageDisposition,
@@ -208,16 +317,42 @@ fn write_census_provenance(
     if census.truncated {
         return writeln!(
             stdout,
-            "  {glyph} census    : {} files (truncated at --census-max-files {}){suffix}",
+            "  {glyph} census    : {} {} (truncated at --census-max-files {}){suffix}",
             format_thousands(census.total_files),
+            pluralize(census.total_files, "file", "files"),
             format_thousands(census.max_files_limit)
         );
     }
-    writeln!(
-        stdout,
-        "  {glyph} census    : {} files ({} est. tokens across {} top-level dirs){suffix}",
-        format_thousands(census.total_files),
-        format_thousands_u64(census.total_estimated_tokens),
-        format_thousands(census.directory_rollups.len())
-    )
+
+    let dir_count = census.directory_rollups.len();
+    let dir_word = pluralize(dir_count, "top-level dir", "top-level dirs");
+    if census.binary_files == 0 {
+        writeln!(
+            stdout,
+            "  {glyph} census    : {} text {} ({} est. tokens) across {} {dir_word}{suffix}",
+            format_thousands(census.text_files),
+            pluralize(census.text_files, "file", "files"),
+            format_thousands_u64(census.estimated_text_tokens),
+            format_thousands(dir_count)
+        )
+    } else if census.text_files == 0 {
+        writeln!(
+            stdout,
+            "  {glyph} census    : {} binary {} across {} {dir_word}{suffix}",
+            format_thousands(census.binary_files),
+            pluralize(census.binary_files, "file", "files"),
+            format_thousands(dir_count)
+        )
+    } else {
+        writeln!(
+            stdout,
+            "  {glyph} census    : {} text {} ({} est. tokens), {} binary {} across {} {dir_word}{suffix}",
+            format_thousands(census.text_files),
+            pluralize(census.text_files, "file", "files"),
+            format_thousands_u64(census.estimated_text_tokens),
+            format_thousands(census.binary_files),
+            pluralize(census.binary_files, "file", "files"),
+            format_thousands(dir_count)
+        )
+    }
 }
