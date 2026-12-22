@@ -40,6 +40,7 @@ pub mod probe;
 mod provenance;
 pub mod report;
 pub mod runners;
+pub mod sample;
 pub mod screen;
 pub mod survey;
 pub mod telemetry;
@@ -106,6 +107,7 @@ pub use runners::{
     map_discover_error, resolve_branch_b_options, resolve_gemini_api_key, run_branch_a_discover,
     run_branch_a_intake, run_branch_a_validate, run_branch_b_configure,
 };
+pub use sample::{SampleArgs, SampleFormat, run_sample_with_env_and_telemetry};
 pub use screen::{
     ScreenArgs, ScreenFormat, run_screen, run_screen_live_with_telemetry, run_screen_with_provider,
 };
@@ -207,6 +209,8 @@ pub enum Commands {
     Survey(SurveyArgs),
     /// Repository inventory cataloger: deterministically inventory a target directory tree onto `.census`.
     Census(CensusArgs),
+    /// Deterministic repository sampler: select a bounded, structurally representative subset onto `.sample`.
+    Sample(SampleArgs),
     /// Diagnostic network health check: verify live connectivity and latency of configured endpoints.
     Probe(ProbeArgs),
     /// Prospective inquiry firewall & eligibility screener: gate good-faith, scope, actionability, and kind.
@@ -238,6 +242,7 @@ impl Commands {
             | Self::Configure(_)
             | Self::Survey(_)
             | Self::Census(_)
+            | Self::Sample(_)
             | Self::Probe(_)
             | Self::Screen(_)
             | Self::Apprise(_)
@@ -262,6 +267,7 @@ impl Commands {
             | Self::Configure(_)
             | Self::Survey(_)
             | Self::Census(_)
+            | Self::Sample(_)
             | Self::Probe(_)
             | Self::Screen(_)
             | Self::Advise(_)
@@ -440,6 +446,10 @@ fn dispatch_subcommand(
             let cwd = current_workspace_dir()?;
             run_census_with_env_and_telemetry(args, stdin, stdout, &cwd, env_map, session)?;
         }
+        Commands::Sample(args) => {
+            let cwd = current_workspace_dir()?;
+            run_sample_with_env_and_telemetry(args, stdin, stdout, &cwd, env_map, session)?;
+        }
         Commands::Probe(args) => {
             run_probe_live_with_telemetry(args, stdin, stdout, env_map, session)?;
         }
@@ -551,6 +561,7 @@ mod tests {
                     | Commands::Configure(_)
                     | Commands::Survey(_)
                     | Commands::Census(_)
+                    | Commands::Sample(_)
                     | Commands::Probe(_)
                     | Commands::Screen(_)
                     | Commands::Apprise(_)

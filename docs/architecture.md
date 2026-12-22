@@ -18,7 +18,7 @@ flowchart TD
     intake --> discover --> validate
     configure -.-> probe["probe (diagnostic)"]
     survey["survey (repo context)"]
-    census["census (repo inventory)"]
+    census["census (repo inventory)"] --> sample["sample (bounded sample)"]
 
     validate --> classify["classify (lazy semantic)"]
     configure --> classify
@@ -62,6 +62,7 @@ Comprehensive specifications for each imperative verb stage:
 - **[configure](architecture/nodes/configure.md):** Local environment and provider credential normalizer (Branch B).
 - **[survey](architecture/nodes/survey.md):** Independent deterministic repository-identity contextualizer cataloging bounded workspace manifests and top-level docs via `survey-context-chain:` policy into `.survey` (Branch C; standalone `{survey}` closure).
 - **[census](architecture/nodes/census.md):** Independent deterministic repository-inventory cataloger traversing a target directory tree with workspace-hermetic `.gitignore` awareness, scoped `file-types.yaml` classification, selective 8 KiB peeking, and top-level directory rollups into `.census` (Branch D; standalone `{census}` closure).
+- **[sample](architecture/nodes/sample.md):** Deterministic bounded repository sampler applying Hierarchical Equal-Splits Weighting with sibling-file bucketing and Efraimidis–Spirakis weighted sampling without replacement over `.census` under explicit file-count and character budgets into `.sample` (Branch D; standalone `{census, sample}` closure).
 - **[probe](architecture/nodes/probe.md):** Diagnostic leaf measuring live provider reachability and roundtrip endpoint latency.
 - **[classify](architecture/nodes/classify.md):** Lazy amortized semantic exhibit classification resolving `semantic-class:` trigger modifiers against the built-in `canons/semantic-classes.yaml` catalog merged downward with workspace-scoped `<scope>/.canons/semantic-classes.yaml` catalogs (Adjudication Track; also runnable standalone over `{intake, configure, classify}`).
 - **[docket](architecture/nodes/docket.md):** Macro triage establishing subject-matter jurisdiction (`colorability_score >= 0.5`) over in-flight changes (Adjudication Track).
@@ -84,6 +85,7 @@ Comprehensive specifications for each imperative verb stage:
 | `configure` | Branch B (Environment Track) | Config resolver | 0 tokens, local | Valid config; fails fast (exit 2) on missing keys |
 | `survey` | Branch C (Repository Context Track) | Policy & file cataloger | 0 tokens, local | Bounded `.survey` payload; exits 0 (including 0 matches) |
 | `census` | Branch D (Repository Inventory Track) | Workspace-hermetic tree cataloger | 0 tokens, local | Deterministic `.census` inventory; exits 0 (including empty/truncated/skipped interior); fails fast (exit 2) on inaccessible root or invalid `file-types.yaml` |
+| `sample` | Branch D (Repository Inventory Track) | Equal-Splits + Efraimidis–Spirakis sampler | 0 tokens, local | Deterministic `.sample` subset with coverage & skip provenance; exits 0 (including empty/binary-only/skipped candidates); fails fast (exit 2) on invalid bounds, seed, root, or caseload |
 | `probe` | Diagnostic Leaf | Network probe | 0 tokens, single-shot ping | Reachable; fails fast (exit 2) on unreachable |
 | `classify` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens (lazy; 0 calls if unreferenced) | Multi-label `scores >= --classify-threshold` (symmetric default); exits 0 if all canons pruned; fails fast (exit 2) on invalid scoped `semantic-classes.yaml` or unknown slug |
 | `docket` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `colorability_score >= 0.5`; exits 0 if empty |

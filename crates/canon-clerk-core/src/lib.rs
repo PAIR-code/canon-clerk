@@ -21,6 +21,7 @@ pub mod discover;
 pub mod embedded;
 pub mod intake;
 pub mod policy;
+pub mod sample;
 pub mod survey;
 pub mod validate;
 
@@ -42,18 +43,20 @@ pub use caseload::{
     CASELOAD_SCHEMA_VERSION, CanonAdjudication, CanonApprisalAssessment, CanonDocketAssessment,
     CanonVettingAssessment, Caseload, CaseloadAdvisory, CaseloadApprisal, CaseloadCensus,
     CaseloadClassification, CaseloadConfig, CaseloadDiscovery, CaseloadDocket, CaseloadEvidence,
-    CaseloadIntake, CaseloadProbe, CaseloadScreening, CaseloadSurvey, CaseloadValidation,
-    CaseloadVerdict, CaseloadVetting, CensusDirectoryRollup, CensusEntry, CensusEntryKind,
-    CensusInaccessibleEntry, CensusInaccessibleReason, CodeAnnotation, ColorabilityStatus,
-    ContentOmissionReason, ContestedSpan, DEFAULT_ADVISE_THINKING_LEVEL,
+    CaseloadIntake, CaseloadProbe, CaseloadSample, CaseloadScreening, CaseloadSurvey,
+    CaseloadValidation, CaseloadVerdict, CaseloadVetting, CensusDirectoryRollup, CensusEntry,
+    CensusEntryKind, CensusInaccessibleEntry, CensusInaccessibleReason, CodeAnnotation,
+    ColorabilityStatus, ContentOmissionReason, ContestedSpan, DEFAULT_ADVISE_THINKING_LEVEL,
     DEFAULT_AUDIT_THINKING_LEVEL, DEFAULT_CENSUS_MAX_FILES, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
     DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_LOCAL_DISCRIMINATOR_MODEL,
-    DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER, DEFAULT_SURVEY_MAX_FILE_CHARS,
+    DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER, DEFAULT_SAMPLE_MAX_FILES,
+    DEFAULT_SAMPLE_MAX_TOTAL_CHARS, DEFAULT_SAMPLE_SEED, DEFAULT_SURVEY_MAX_FILE_CHARS,
     DEFAULT_SURVEY_MAX_TOTAL_CHARS, DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode,
     ExhibitAssessment, ExhibitChunkAssessment, ExhibitVettingScores, FileArtifact,
     FileChangeStatus, HeuristicNode, InquiryKind, IntakeScope, LOCAL_PROVIDER, LinkedIssueContext,
     PatchOmissionReason, ProbeStatus, ProbeTargetResult, ResolvedNodeConfig, SalienceScores,
-    SalienceStatus, SalienceThresholds, ScreeningOutcome, ScreeningScores, SurveyFile,
+    SalienceStatus, SalienceThresholds, SampleDirectoryCoverage, SampleEntry, SampleSkipReason,
+    SampleSkippedEntry, SampleStopReason, ScreeningOutcome, ScreeningScores, SurveyFile,
     SurveyOmissionReason, TYPESAFE_PROVIDER, ThinkingLevel, ValidationOutcome, ValidationResult,
     ValidationSubjectKind, VerdictStatus, VettingStatus, WorkspaceState,
     canonicalize_contested_spans, normalize_admissibility_score, normalize_colorability_score,
@@ -84,6 +87,12 @@ pub use policy::{
     DEFAULT_SURVEY_CONTEXT_PATHS, DiscoveredPolicyFiles, POLICY_CHAINS_FILENAME, PolicyAction,
     PolicyError, PolicyFilePathKind, WorkspacePolicySet, classify_policy_file_path,
     detect_nested_policy_files, discover_policy_files_on_disk, is_direct_policy_file_path,
+};
+pub use sample::{
+    DEFAULT_SAMPLE_MAX_FILES_NONZERO, DEFAULT_SAMPLE_MAX_TOTAL_CHARS_NONZERO, ENV_SAMPLE_MAX_FILES,
+    ENV_SAMPLE_MAX_TOTAL_CHARS, ENV_SAMPLE_SEED, SampleError, SampleOptions,
+    execute_sample_on_disk, resolve_sample_max_files, resolve_sample_max_total_chars,
+    resolve_sample_seed,
 };
 pub use survey::{
     DEFAULT_SURVEY_MAX_FILE_CHARS_NONZERO, DEFAULT_SURVEY_MAX_TOTAL_CHARS_NONZERO,

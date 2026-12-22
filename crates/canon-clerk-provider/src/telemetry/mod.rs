@@ -46,6 +46,8 @@ pub enum PipelineStage {
     Survey,
     /// Branch D: Deterministically inventory a target directory tree onto `.census`.
     Census,
+    /// Branch D: Deterministically select a bounded text-file sample onto `.sample`.
+    Sample,
     /// Diagnostic Leaf: Live provider connectivity and roundtrip latency check.
     Probe,
     /// Advisory Track: Pre-apprise prospective inquiry firewall and eligibility screener.
@@ -76,6 +78,7 @@ impl PipelineStage {
             Self::Configure => "configure",
             Self::Survey => "survey",
             Self::Census => "census",
+            Self::Sample => "sample",
             Self::Probe => "probe",
             Self::Screen => "screen",
             Self::Apprise => "apprise",
