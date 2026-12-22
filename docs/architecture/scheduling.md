@@ -145,7 +145,7 @@ To prevent cross-stage parameter leakage in telescoping cascades, all stage-spec
 - **Per-Node Concurrency (`--<node>-concurrency <count>`):** `--classify-concurrency`, `--apprise-concurrency`, `--docket-concurrency`, `--admit-concurrency`, `--vet-concurrency`, `--audit-concurrency`
 - **Repository Survey Controls (`--survey-*` / `--no-survey-context`):** `--survey-context <glob>`, `--no-survey-context`, `--survey-max-file-chars <count>`, `--survey-max-total-chars <count>` (accepted strictly on closures containing `survey`; rejected with exit code `2` on all out-of-closure commands).
 - **Repository Census Controls (`--census-*`):** `--census-max-files <count>`, `--census-max-depth <count>` (accepted strictly on closures containing `census`; rejected with exit code `2` on all out-of-closure commands).
-- **Repository Sample Controls (`--sample-*`):** `--sample-max-files <count>`, `--sample-max-total-chars <count>`, `--sample-seed <seed>` (accepted strictly on closures containing `sample`; rejected with exit code `2` on all out-of-closure commands).
+- **Repository Sample Controls (`--sample-*`):** `--sample-strategy <strategy>`, `--sample-max-files <count>`, `--sample-max-file-chars <count>`, `--sample-max-total-chars <count>`, `--sample-seed <seed>` (accepted strictly on closures containing `sample`; rejected with exit code `2` on all out-of-closure commands).
 
 #### Scoping & Validation Invariants:
 1. **Transitive Acceptance on Evaluation Closures:** An evaluation subcommand accepts a stage-prefixed flag if and only if that stage exists within its transitive dependency closure (while standalone `configure` and `probe` accept all heuristic `--<node>-model` flags to inspect and probe full bench configurations):

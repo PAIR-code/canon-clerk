@@ -62,8 +62,12 @@ mod flag_scoping_and_help {
         let args = parse_sample_args(&[
             "canon-clerk",
             "sample",
+            "--sample-strategy",
+            "equal-splits",
             "--sample-max-files",
             "25",
+            "--sample-max-file-chars",
+            "12000",
             "--sample-max-total-chars",
             "50000",
             "--sample-seed",
@@ -71,7 +75,12 @@ mod flag_scoping_and_help {
             "--census-max-files",
             "1000",
         ]);
+        assert_eq!(args.sample_strategy, Some(SampleStrategyArg::EqualSplits));
         assert_eq!(args.sample_max_files.map(NonZeroUsize::get), Some(25));
+        assert_eq!(
+            args.sample_max_file_chars.map(NonZeroUsize::get),
+            Some(12_000)
+        );
         assert_eq!(
             args.sample_max_total_chars.map(NonZeroUsize::get),
             Some(50_000)
@@ -81,7 +90,9 @@ mod flag_scoping_and_help {
 
         for out_of_closure in [
             vec!["canon-clerk", "census", "--sample-max-files", "10"],
+            vec!["canon-clerk", "census", "--sample-strategy", "uniform"],
             vec!["canon-clerk", "discover", "--sample-seed", "x"],
+            vec!["canon-clerk", "validate", "--sample-max-file-chars", "100"],
             vec!["canon-clerk", "validate", "--sample-max-total-chars", "100"],
             vec!["canon-clerk", "audit", "--sample-max-files", "10"],
         ] {
@@ -300,7 +311,7 @@ mod output_ergonomics_and_edge_cases {
 
         let out_text = String::from_utf8(stdout).expect("utf8 stdout");
         let lines: Vec<&str> = out_text.lines().collect();
-        assert!(lines[0].starts_with("summary\tdefault\texhausted\t1/2\t"));
+        assert!(lines[0].starts_with("summary\tblended\tdefault\texhausted\t1/2\t"));
         assert!(lines[1].starts_with("coverage\t"));
         assert!(
             lines

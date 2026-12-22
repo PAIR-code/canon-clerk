@@ -57,7 +57,11 @@ mod equal_splits_weighting {
         }
 
         let caseload = census_dir(root);
-        let sampled = execute_sample_on_disk(&caseload, root, &SampleOptions::default())
+        let opts = SampleOptions {
+            strategy: SampleStrategy::EqualSplits,
+            ..SampleOptions::default()
+        };
+        let sampled = execute_sample_on_disk(&caseload, root, &opts)
             .expect("sample succeeds")
             .sample
             .expect("sample populated");
@@ -92,7 +96,11 @@ mod equal_splits_weighting {
         write_fixture(root, "src/sub/mod.rs", b"pub fn sub() {}\n");
 
         let caseload = census_dir(root);
-        let sampled = execute_sample_on_disk(&caseload, root, &SampleOptions::default())
+        let opts = SampleOptions {
+            strategy: SampleStrategy::EqualSplits,
+            ..SampleOptions::default()
+        };
+        let sampled = execute_sample_on_disk(&caseload, root, &opts)
             .expect("sample succeeds")
             .sample
             .expect("sample populated");
@@ -107,6 +115,83 @@ mod equal_splits_weighting {
         assert!((weights["src/sub/mod.rs"] - 0.5).abs() < eps);
         assert!((weights["src/lib.rs"] - 0.25).abs() < eps);
         assert!((weights["src/main.rs"] - 0.25).abs() < eps);
+    }
+
+    #[test]
+    fn uniform_size_weighted_and_blended_strategies_produce_expected_normalized_weights() {
+        let temp = TempDir::new().expect("tempdir");
+        let root = temp.path();
+
+        write_fixture(root, "tiny.txt", b"ab");
+        write_fixture(root, "sub/large.rs", &"x".repeat(200).into_bytes());
+        write_fixture(root, "sub/medium.rs", &"y".repeat(98).into_bytes());
+
+        let caseload = census_dir(root);
+
+        let uniform = execute_sample_on_disk(
+            &caseload,
+            root,
+            &SampleOptions {
+                strategy: SampleStrategy::Uniform,
+                ..SampleOptions::default()
+            },
+        )
+        .expect("uniform")
+        .sample
+        .expect("sample");
+        let eps = 1e-12;
+        for entry in &uniform.entries {
+            assert!((entry.weight - (1.0 / 3.0)).abs() < eps);
+        }
+
+        let prorata = execute_sample_on_disk(
+            &caseload,
+            root,
+            &SampleOptions {
+                strategy: SampleStrategy::SizeWeighted,
+                ..SampleOptions::default()
+            },
+        )
+        .expect("prorata")
+        .sample
+        .expect("sample");
+        let p_weights: BTreeMap<&str, f64> = prorata
+            .entries
+            .iter()
+            .map(|e| (e.path.as_str(), e.weight))
+            .collect();
+        assert!((p_weights["sub/large.rs"] - (200.0 / 300.0)).abs() < eps);
+        assert!((p_weights["sub/medium.rs"] - (98.0 / 300.0)).abs() < eps);
+        assert!((p_weights["tiny.txt"] - (2.0 / 300.0)).abs() < eps);
+
+        let stirpes = execute_sample_on_disk(
+            &caseload,
+            root,
+            &SampleOptions {
+                strategy: SampleStrategy::EqualSplits,
+                ..SampleOptions::default()
+            },
+        )
+        .expect("stirpes")
+        .sample
+        .expect("sample");
+        let s_weights: BTreeMap<&str, f64> = stirpes
+            .entries
+            .iter()
+            .map(|e| (e.path.as_str(), e.weight))
+            .collect();
+
+        let blended = execute_sample_on_disk(&caseload, root, &SampleOptions::default())
+            .expect("blended")
+            .sample
+            .expect("sample");
+        assert_eq!(blended.strategy, SampleStrategy::Blended);
+        for entry in &blended.entries {
+            let expected =
+                (s_weights[entry.path.as_str()] + (1.0 / 3.0) + p_weights[entry.path.as_str()])
+                    / 3.0;
+            assert!((entry.weight - expected).abs() < eps);
+        }
     }
 }
 
@@ -126,6 +211,7 @@ mod determinism_and_ranking {
             max_files: nz(8),
             max_total_chars: nz(10_000),
             seed: "seed-alpha".to_string(),
+            ..SampleOptions::default()
         };
 
         let first = execute_sample_on_disk(&caseload, root, &opts).expect("first sample");
@@ -182,7 +268,11 @@ mod determinism_and_ranking {
         }
         write_fixture(root, "extra/e0.rs", b"fn e() {}\n");
 
-        let before = execute_sample_on_disk(&census_dir(root), root, &SampleOptions::default())
+        let equal_opts = SampleOptions {
+            strategy: SampleStrategy::EqualSplits,
+            ..SampleOptions::default()
+        };
+        let before = execute_sample_on_disk(&census_dir(root), root, &equal_opts)
             .expect("before")
             .sample
             .expect("sample");
@@ -200,7 +290,7 @@ mod determinism_and_ranking {
         for i in 1..=50 {
             write_fixture(root, &format!("extra/e{i}.rs"), b"fn e() {}\n");
         }
-        let after = execute_sample_on_disk(&census_dir(root), root, &SampleOptions::default())
+        let after = execute_sample_on_disk(&census_dir(root), root, &equal_opts)
             .expect("after")
             .sample
             .expect("sample");
@@ -235,6 +325,7 @@ mod budgets_and_backfill {
             max_files: nz(10),
             max_total_chars: nz(100),
             seed: "default".to_string(),
+            ..SampleOptions::default()
         };
         let sample = execute_sample_on_disk(&caseload, root, &opts)
             .expect("sample succeeds")
@@ -269,6 +360,7 @@ mod budgets_and_backfill {
             max_files: nz(50),
             max_total_chars: nz(100),
             seed: "default".to_string(),
+            ..SampleOptions::default()
         };
         let sample = execute_sample_on_disk(&caseload, root, &opts)
             .expect("sample succeeds")
@@ -323,6 +415,7 @@ mod budgets_and_backfill {
             max_files: nz(2),
             max_total_chars: nz(10_000),
             seed: "default".to_string(),
+            ..SampleOptions::default()
         };
         let sample = execute_sample_on_disk(&caseload, root, &opts)
             .expect("sample succeeds")
@@ -459,6 +552,47 @@ mod option_resolution_and_errors {
         assert!(matches!(
             resolve_sample_seed(Some("   "), None),
             Err(SampleError::EmptySeed { .. })
+        ));
+
+        assert_eq!(
+            resolve_sample_max_file_chars(None, None).expect("default"),
+            DEFAULT_SAMPLE_MAX_FILE_CHARS_NONZERO
+        );
+        assert_eq!(
+            resolve_sample_max_file_chars(None, Some("12000")).expect("env"),
+            nz(12_000)
+        );
+        assert!(matches!(
+            resolve_sample_max_file_chars(None, Some("0")),
+            Err(SampleError::InvalidBound {
+                name: ENV_SAMPLE_MAX_FILE_CHARS,
+                ..
+            })
+        ));
+
+        assert_eq!(
+            resolve_sample_strategy(None, None).expect("default"),
+            SampleStrategy::Blended
+        );
+        assert_eq!(
+            resolve_sample_strategy(None, Some("equal-splits")).expect("kebab env"),
+            SampleStrategy::EqualSplits
+        );
+        assert_eq!(
+            resolve_sample_strategy(None, Some("size_weighted")).expect("snake env"),
+            SampleStrategy::SizeWeighted
+        );
+        assert_eq!(
+            resolve_sample_strategy(Some(SampleStrategy::Uniform), Some("equal-splits"))
+                .expect("cli wins"),
+            SampleStrategy::Uniform
+        );
+        assert!(matches!(
+            resolve_sample_strategy(None, Some("bogus")),
+            Err(SampleError::InvalidStrategy {
+                name: ENV_SAMPLE_STRATEGY,
+                ..
+            })
         ));
     }
 

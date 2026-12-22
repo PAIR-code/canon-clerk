@@ -20,13 +20,52 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 
 /// Default maximum number of text files selected by `sample`.
-pub const DEFAULT_SAMPLE_MAX_FILES: usize = 50;
+pub const DEFAULT_SAMPLE_MAX_FILES: usize = 60;
+
+/// Default maximum UTF-8 character count for any single file selected by `sample`.
+pub const DEFAULT_SAMPLE_MAX_FILE_CHARS: usize = 30_000;
 
 /// Default maximum aggregate UTF-8 character budget selected by `sample`.
-pub const DEFAULT_SAMPLE_MAX_TOTAL_CHARS: usize = 200_000;
+pub const DEFAULT_SAMPLE_MAX_TOTAL_CHARS: usize = 400_000;
 
 /// Default deterministic seed string for `sample`.
 pub const DEFAULT_SAMPLE_SEED: &str = "default";
+
+/// Deterministic weighting strategy controlling how candidate files are weighted prior to
+/// Efraimidis–Spirakis selection (`docs/architecture/nodes/sample.md` §4).
+#[derive(
+    Serialize, Deserialize, Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum SampleStrategy {
+    /// Convex blend of equal-splits (per-stirpes), uniform (per-capita), and capped size-weighted (pro-rata).
+    #[default]
+    Blended,
+    /// Hierarchical Equal-Splits Weighting with sibling-file bucketing (per-stirpes).
+    EqualSplits,
+    /// Equal weight per eligible file (per-capita).
+    Uniform,
+    /// Weight proportional to capped file byte size (pro-rata).
+    SizeWeighted,
+}
+
+impl SampleStrategy {
+    /// Returns the canonical snake_case wire representation.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Blended => "blended",
+            Self::EqualSplits => "equal_splits",
+            Self::Uniform => "uniform",
+            Self::SizeWeighted => "size_weighted",
+        }
+    }
+}
+
+impl fmt::Display for SampleStrategy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
 /// Reason why deterministic selection terminated in [`CaseloadSample::stop_reason`].
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -166,10 +205,15 @@ pub struct SampleSkippedEntry {
 /// `.sample`: Deterministic bounded repository sample, directory coverage, and provenance.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct CaseloadSample {
+    /// Effective deterministic weighting strategy (`"blended"`, `"equal_splits"`, `"uniform"`, or `"size_weighted"`).
+    #[serde(default)]
+    pub strategy: SampleStrategy,
     /// Effective deterministic sampling seed string.
     pub seed: String,
     /// Effective selected file count cap (files).
     pub max_files_limit: usize,
+    /// Effective per-file UTF-8 character cap (characters).
+    pub max_file_chars_limit: usize,
     /// Effective aggregate UTF-8 character budget (characters).
     pub max_total_chars_limit: usize,
     /// Reason selection terminated (`"exhausted"`, `"max_files"`, or `"max_total_chars"`).

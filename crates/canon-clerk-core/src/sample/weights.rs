@@ -12,13 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Module-private Hierarchical Equal-Splits Weighting and Efraimidis–Spirakis key ranking.
+//! Module-private multi-strategy weighting (per-stirpes, per-capita, pro-rata, blended)
+//! and Efraimidis–Spirakis key ranking.
 
-use crate::caseload::CensusEntry;
+use crate::caseload::{CensusEntry, SampleStrategy};
 use ring::digest::{Context, SHA256};
 use std::collections::BTreeMap;
 
-/// Eligible candidate paired with its Equal-Splits weight and Efraimidis–Spirakis priority key.
+/// Eligible candidate paired with its normalized weight and Efraimidis–Spirakis priority key.
 pub(super) struct RankedCandidate<'a> {
     pub(super) entry: &'a CensusEntry,
     pub(super) weight: f64,
@@ -31,23 +32,19 @@ struct DirNode {
     files: Vec<usize>,
 }
 
-/// Computes Hierarchical Equal-Splits weights (with sibling-file bucketing) and ranks eligible
-/// candidates in descending Efraimidis–Spirakis key order with lexicographical `path` tie-breaking.
+/// Computes normalized candidate weights according to `strategy` and ranks eligible candidates in
+/// descending Efraimidis–Spirakis key order with lexicographical `path` tie-breaking.
 pub(super) fn rank_candidates<'a>(
     eligible: &[&'a CensusEntry],
     seed: &str,
+    strategy: SampleStrategy,
+    max_file_chars_limit: usize,
 ) -> Vec<RankedCandidate<'a>> {
     if eligible.is_empty() {
         return Vec::new();
     }
 
-    let mut root = DirNode::default();
-    for (idx, entry) in eligible.iter().enumerate() {
-        insert_path(&mut root, &entry.path, idx);
-    }
-
-    let mut weights = vec![0.0_f64; eligible.len()];
-    assign_equal_splits(&root, 1.0, &mut weights);
+    let weights = compute_weights(eligible, strategy, max_file_chars_limit);
 
     let mut ranked: Vec<RankedCandidate<'a>> = eligible
         .iter()
@@ -69,6 +66,53 @@ pub(super) fn rank_candidates<'a>(
             .then_with(|| a.entry.path.cmp(&b.entry.path))
     });
     ranked
+}
+
+fn compute_weights(
+    eligible: &[&CensusEntry],
+    strategy: SampleStrategy,
+    max_file_chars_limit: usize,
+) -> Vec<f64> {
+    match strategy {
+        SampleStrategy::EqualSplits => equal_splits_weights(eligible),
+        SampleStrategy::Uniform => uniform_weights(eligible.len()),
+        SampleStrategy::SizeWeighted => size_weighted_weights(eligible, max_file_chars_limit),
+        SampleStrategy::Blended => {
+            let stirpes = equal_splits_weights(eligible);
+            let capita = uniform_weights(eligible.len());
+            let prorata = size_weighted_weights(eligible, max_file_chars_limit);
+            stirpes
+                .into_iter()
+                .zip(capita)
+                .zip(prorata)
+                .map(|((s, c), p)| (s + c + p) / 3.0)
+                .collect()
+        }
+    }
+}
+
+fn equal_splits_weights(eligible: &[&CensusEntry]) -> Vec<f64> {
+    let mut root = DirNode::default();
+    for (idx, entry) in eligible.iter().enumerate() {
+        insert_path(&mut root, &entry.path, idx);
+    }
+    let mut weights = vec![0.0_f64; eligible.len()];
+    assign_equal_splits(&root, 1.0, &mut weights);
+    weights
+}
+
+fn uniform_weights(count: usize) -> Vec<f64> {
+    vec![1.0 / (count as f64); count]
+}
+
+fn size_weighted_weights(eligible: &[&CensusEntry], max_file_chars_limit: usize) -> Vec<f64> {
+    let byte_cap = (max_file_chars_limit as u64).saturating_mul(4).max(1);
+    let capped: Vec<f64> = eligible
+        .iter()
+        .map(|entry| entry.bytes.clamp(1, byte_cap) as f64)
+        .collect();
+    let total: f64 = capped.iter().sum();
+    capped.into_iter().map(|b| b / total).collect()
 }
 
 fn insert_path(root: &mut DirNode, path: &str, candidate_idx: usize) {

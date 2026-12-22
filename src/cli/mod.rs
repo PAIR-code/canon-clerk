@@ -107,7 +107,7 @@ pub use runners::{
     map_discover_error, resolve_branch_b_options, resolve_gemini_api_key, run_branch_a_discover,
     run_branch_a_intake, run_branch_a_validate, run_branch_b_configure,
 };
-pub use sample::{SampleArgs, SampleFormat, run_sample_with_env_and_telemetry};
+pub use sample::{SampleArgs, SampleFormat, SampleStrategyArg, run_sample_with_env_and_telemetry};
 pub use screen::{
     ScreenArgs, ScreenFormat, run_screen, run_screen_live_with_telemetry, run_screen_with_provider,
 };

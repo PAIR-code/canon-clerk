@@ -18,7 +18,7 @@ mod render;
 #[cfg(test)]
 mod tests;
 
-use crate::caseload::Caseload;
+use crate::caseload::{Caseload, SampleStrategy};
 use crate::census::{
     CensusOptions, ENV_CENSUS_MAX_DEPTH, ENV_CENSUS_MAX_FILES, execute_census_on_disk,
     resolve_census_max_depth, resolve_census_max_files,
@@ -28,9 +28,10 @@ use crate::cli::args::CaseloadIoArgs;
 use crate::cli::census::map_census_error;
 use crate::cli::provenance::StageDisposition;
 use crate::sample::{
-    ENV_SAMPLE_MAX_FILES, ENV_SAMPLE_MAX_TOTAL_CHARS, ENV_SAMPLE_SEED, SampleError, SampleOptions,
-    execute_sample_on_disk, resolve_sample_max_files, resolve_sample_max_total_chars,
-    resolve_sample_seed,
+    ENV_SAMPLE_MAX_FILE_CHARS, ENV_SAMPLE_MAX_FILES, ENV_SAMPLE_MAX_TOTAL_CHARS, ENV_SAMPLE_SEED,
+    ENV_SAMPLE_STRATEGY, SampleError, SampleOptions, execute_sample_on_disk,
+    resolve_sample_max_file_chars, resolve_sample_max_files, resolve_sample_max_total_chars,
+    resolve_sample_seed, resolve_sample_strategy,
 };
 use crate::telemetry::{PipelineStage, TelemetrySession};
 use clap::{Args, ValueEnum};
@@ -56,6 +57,30 @@ Examples:
 
   # Fast-forward a pre-populated .sample Caseload:
   canon-clerk sample --caseload sample-caseload.json --json";
+
+/// CLI weighting strategy selector for `canon-clerk sample`.
+#[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SampleStrategyArg {
+    /// Convex blend of equal-splits (per-stirpes), uniform (per-capita), and capped size-weighted (pro-rata).
+    Blended,
+    /// Hierarchical Equal-Splits Weighting with sibling-file bucketing (per-stirpes).
+    EqualSplits,
+    /// Equal weight per eligible file (per-capita).
+    Uniform,
+    /// Weight proportional to capped file byte size (pro-rata).
+    SizeWeighted,
+}
+
+impl From<SampleStrategyArg> for SampleStrategy {
+    fn from(arg: SampleStrategyArg) -> Self {
+        match arg {
+            SampleStrategyArg::Blended => Self::Blended,
+            SampleStrategyArg::EqualSplits => Self::EqualSplits,
+            SampleStrategyArg::Uniform => Self::Uniform,
+            SampleStrategyArg::SizeWeighted => Self::SizeWeighted,
+        }
+    }
+}
 
 /// Output presentation format for `canon-clerk sample`.
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +120,18 @@ pub struct SampleArgs {
     )]
     pub sample_max_files: Option<NonZeroUsize>,
 
+    /// Maximum UTF-8 character count for any single selected file.
+    ///
+    /// When omitted (`None`), falls back to `CANON_CLERK_SAMPLE_MAX_FILE_CHARS` and then the
+    /// single-sourced core default (`DEFAULT_SAMPLE_MAX_FILE_CHARS_NONZERO`).
+    #[arg(
+        long = "sample-max-file-chars",
+        value_name = "COUNT",
+        help_heading = "Sample Controls",
+        help = "Maximum UTF-8 characters per selected file (fallback env: CANON_CLERK_SAMPLE_MAX_FILE_CHARS)"
+    )]
+    pub sample_max_file_chars: Option<NonZeroUsize>,
+
     /// Maximum aggregate UTF-8 character budget across selected files.
     ///
     /// When omitted (`None`), falls back to `CANON_CLERK_SAMPLE_MAX_TOTAL_CHARS` and then the
@@ -106,6 +143,17 @@ pub struct SampleArgs {
         help = "Maximum aggregate UTF-8 characters across selected files (fallback env: CANON_CLERK_SAMPLE_MAX_TOTAL_CHARS)"
     )]
     pub sample_max_total_chars: Option<NonZeroUsize>,
+
+    /// Deterministic weighting strategy (`blended`, `equal-splits`, `uniform`, or `size-weighted`).
+    ///
+    /// When omitted (`None`), falls back to `CANON_CLERK_SAMPLE_STRATEGY` and then `blended`.
+    #[arg(
+        long = "sample-strategy",
+        value_enum,
+        help_heading = "Sample Controls",
+        help = "Weighting strategy: blended (default), equal-splits, uniform, or size-weighted (fallback env: CANON_CLERK_SAMPLE_STRATEGY)"
+    )]
+    pub sample_strategy: Option<SampleStrategyArg>,
 
     /// Deterministic sampling seed string.
     ///
@@ -169,8 +217,10 @@ impl SampleArgs {
     pub fn has_sample_overrides(&self) -> bool {
         self.has_census_overrides()
             || self.sample_max_files.is_some()
+            || self.sample_max_file_chars.is_some()
             || self.sample_max_total_chars.is_some()
             || self.sample_seed.is_some()
+            || self.sample_strategy.is_some()
     }
 }
 
@@ -324,6 +374,11 @@ fn resolve_sample_options(
         env.get(ENV_SAMPLE_MAX_FILES).map(String::as_str),
     )
     .map_err(map_sample_error)?;
+    let max_file_chars = resolve_sample_max_file_chars(
+        args.sample_max_file_chars,
+        env.get(ENV_SAMPLE_MAX_FILE_CHARS).map(String::as_str),
+    )
+    .map_err(map_sample_error)?;
     let max_total_chars = resolve_sample_max_total_chars(
         args.sample_max_total_chars,
         env.get(ENV_SAMPLE_MAX_TOTAL_CHARS).map(String::as_str),
@@ -334,10 +389,17 @@ fn resolve_sample_options(
         env.get(ENV_SAMPLE_SEED).map(String::as_str),
     )
     .map_err(map_sample_error)?;
+    let strategy = resolve_sample_strategy(
+        args.sample_strategy.map(SampleStrategy::from),
+        env.get(ENV_SAMPLE_STRATEGY).map(String::as_str),
+    )
+    .map_err(map_sample_error)?;
     Ok(SampleOptions {
         max_files,
+        max_file_chars,
         max_total_chars,
         seed,
+        strategy,
     })
 }
 

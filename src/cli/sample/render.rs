@@ -126,13 +126,15 @@ pub(super) fn emit_sample_skip_warnings(
 fn render_compact(sample: &CaseloadSample, stdout: &mut dyn Write) -> std::io::Result<()> {
     writeln!(
         stdout,
-        "summary\t{}\t{}\t{}/{}\t{}/{}\t{}\t{}\t{}",
+        "summary\t{}\t{}\t{}\t{}/{}\t{}/{}\t{}\t{}\t{}\t{}",
+        sample.strategy,
         sample.seed,
         sample.stop_reason,
         sample.sampled_files,
         sample.eligible_text_files,
         sample.sampled_chars,
         sample.max_total_chars_limit,
+        sample.max_file_chars_limit,
         sample.sampled_estimated_tokens,
         sample.excluded_binary_files,
         sample.census_truncated
@@ -184,9 +186,11 @@ fn render_stylish(
 
     writeln!(
         stdout,
-        "Repository Sample (seed: {}, max files: {}, max chars: {}, stop: {}):",
+        "Repository Sample (strategy: {}, seed: {}, max files: {}, max file chars: {}, max chars: {}, stop: {}):",
+        sample.strategy,
         sample.seed,
         format_thousands(sample.max_files_limit),
+        format_thousands(sample.max_file_chars_limit),
         format_thousands(sample.max_total_chars_limit),
         sample.stop_reason
     )?;

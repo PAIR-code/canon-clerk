@@ -18,9 +18,10 @@
 mod weights;
 
 use crate::caseload::{
-    Caseload, CaseloadCensus, CaseloadSample, CensusEntry, DEFAULT_SAMPLE_MAX_FILES,
-    DEFAULT_SAMPLE_MAX_TOTAL_CHARS, DEFAULT_SAMPLE_SEED, SampleDirectoryCoverage, SampleEntry,
-    SampleSkipReason, SampleSkippedEntry, SampleStopReason,
+    Caseload, CaseloadCensus, CaseloadSample, CensusEntry, DEFAULT_SAMPLE_MAX_FILE_CHARS,
+    DEFAULT_SAMPLE_MAX_FILES, DEFAULT_SAMPLE_MAX_TOTAL_CHARS, DEFAULT_SAMPLE_SEED,
+    SampleDirectoryCoverage, SampleEntry, SampleSkipReason, SampleSkippedEntry, SampleStopReason,
+    SampleStrategy,
 };
 use crate::policy::ContentClass;
 use std::collections::BTreeMap;
@@ -34,13 +35,19 @@ use weights::rank_candidates;
 /// Environment variable overriding the default selected file count cap for `sample`.
 pub const ENV_SAMPLE_MAX_FILES: &str = "CANON_CLERK_SAMPLE_MAX_FILES";
 
+/// Environment variable overriding the default per-file UTF-8 character cap for `sample`.
+pub const ENV_SAMPLE_MAX_FILE_CHARS: &str = "CANON_CLERK_SAMPLE_MAX_FILE_CHARS";
+
 /// Environment variable overriding the default aggregate UTF-8 character budget for `sample`.
 pub const ENV_SAMPLE_MAX_TOTAL_CHARS: &str = "CANON_CLERK_SAMPLE_MAX_TOTAL_CHARS";
 
 /// Environment variable overriding the default deterministic seed string for `sample`.
 pub const ENV_SAMPLE_SEED: &str = "CANON_CLERK_SAMPLE_SEED";
 
-/// Single-sourced default selected file count cap as a non-zero domain integer (`50`).
+/// Environment variable overriding the default weighting strategy for `sample`.
+pub const ENV_SAMPLE_STRATEGY: &str = "CANON_CLERK_SAMPLE_STRATEGY";
+
+/// Single-sourced default selected file count cap as a non-zero domain integer (`60`).
 #[allow(
     clippy::expect_used,
     reason = "DEFAULT_SAMPLE_MAX_FILES is a non-zero compile-time constant"
@@ -48,7 +55,16 @@ pub const ENV_SAMPLE_SEED: &str = "CANON_CLERK_SAMPLE_SEED";
 pub const DEFAULT_SAMPLE_MAX_FILES_NONZERO: NonZeroUsize =
     NonZeroUsize::new(DEFAULT_SAMPLE_MAX_FILES).expect("default sample max_files is non-zero");
 
-/// Single-sourced default aggregate character budget as a non-zero domain integer (`200_000`).
+/// Single-sourced default per-file UTF-8 character cap as a non-zero domain integer (`30_000`).
+#[allow(
+    clippy::expect_used,
+    reason = "DEFAULT_SAMPLE_MAX_FILE_CHARS is a non-zero compile-time constant"
+)]
+pub const DEFAULT_SAMPLE_MAX_FILE_CHARS_NONZERO: NonZeroUsize =
+    NonZeroUsize::new(DEFAULT_SAMPLE_MAX_FILE_CHARS)
+        .expect("default sample max_file_chars is non-zero");
+
+/// Single-sourced default aggregate character budget as a non-zero domain integer (`400_000`).
 #[allow(
     clippy::expect_used,
     reason = "DEFAULT_SAMPLE_MAX_TOTAL_CHARS is a non-zero compile-time constant"
@@ -63,18 +79,24 @@ pub const DEFAULT_SAMPLE_MAX_TOTAL_CHARS_NONZERO: NonZeroUsize =
 pub struct SampleOptions {
     /// Maximum number of text files to select (`>= 1`).
     pub max_files: NonZeroUsize,
+    /// Maximum UTF-8 character count for any single selected file (`>= 1`).
+    pub max_file_chars: NonZeroUsize,
     /// Maximum aggregate UTF-8 character budget across selected files (`>= 1`).
     pub max_total_chars: NonZeroUsize,
     /// Deterministic non-empty seed string for Efraimidis–Spirakis key derivation.
     pub seed: String,
+    /// Deterministic weighting strategy (`blended`, `equal_splits`, `uniform`, or `size_weighted`).
+    pub strategy: SampleStrategy,
 }
 
 impl Default for SampleOptions {
     fn default() -> Self {
         Self {
             max_files: DEFAULT_SAMPLE_MAX_FILES_NONZERO,
+            max_file_chars: DEFAULT_SAMPLE_MAX_FILE_CHARS_NONZERO,
             max_total_chars: DEFAULT_SAMPLE_MAX_TOTAL_CHARS_NONZERO,
             seed: DEFAULT_SAMPLE_SEED.to_string(),
+            strategy: SampleStrategy::default(),
         }
     }
 }
@@ -108,6 +130,13 @@ pub enum SampleError {
         /// CLI flag or environment variable name.
         name: &'static str,
     },
+    /// A `--sample-strategy` flag or env var did not match a supported weighting strategy.
+    InvalidStrategy {
+        /// CLI flag or environment variable name.
+        name: &'static str,
+        /// Invalid supplied value.
+        value: String,
+    },
 }
 
 impl fmt::Display for SampleError {
@@ -135,6 +164,10 @@ impl fmt::Display for SampleError {
                 f,
                 "Invalid `{name}` value: seed must be a non-empty string (for example, `--sample-seed default` or `--sample-seed pass-2`)."
             ),
+            Self::InvalidStrategy { name, value } => write!(
+                f,
+                "Invalid `{name}` value `{value}`: expected one of `blended`, `equal-splits`, `uniform`, or `size-weighted` (for example, `--sample-strategy blended` or `unset {name}`)."
+            ),
         }
     }
 }
@@ -161,6 +194,59 @@ pub fn resolve_sample_max_files(
         return parse_positive_bound(ENV_SAMPLE_MAX_FILES, raw);
     }
     Ok(DEFAULT_SAMPLE_MAX_FILES_NONZERO)
+}
+
+/// Resolves the effective `max_file_chars` per-file cap following `CLI flag > env var > single-sourced core default`.
+///
+/// - When `cli_override` is `None`, falls back to `env_raw`.
+/// - When `env_raw` is `None` or blank/whitespace-only, falls back to [`DEFAULT_SAMPLE_MAX_FILE_CHARS_NONZERO`].
+///
+/// # Errors
+///
+/// Returns [`SampleError::InvalidBound`] if `cli_override` is `None` and `env_raw` is non-empty
+/// and cannot be parsed as a positive integer `>= 1`.
+pub fn resolve_sample_max_file_chars(
+    cli_override: Option<NonZeroUsize>,
+    env_raw: Option<&str>,
+) -> Result<NonZeroUsize, SampleError> {
+    if let Some(value) = cli_override {
+        return Ok(value);
+    }
+    if let Some(raw) = env_raw.map(str::trim).filter(|s| !s.is_empty()) {
+        return parse_positive_bound(ENV_SAMPLE_MAX_FILE_CHARS, raw);
+    }
+    Ok(DEFAULT_SAMPLE_MAX_FILE_CHARS_NONZERO)
+}
+
+/// Resolves the effective weighting strategy following `CLI flag > env var > single-sourced core default`.
+///
+/// - When `cli_override` is `None`, falls back to `env_raw` (accepting kebab-case or snake_case names).
+/// - When `env_raw` is `None` or blank/whitespace-only, falls back to [`SampleStrategy::Blended`].
+///
+/// # Errors
+///
+/// Returns [`SampleError::InvalidStrategy`] if `cli_override` is `None` and `env_raw` is non-empty
+/// and does not match a known [`SampleStrategy`].
+pub fn resolve_sample_strategy(
+    cli_override: Option<SampleStrategy>,
+    env_raw: Option<&str>,
+) -> Result<SampleStrategy, SampleError> {
+    if let Some(strategy) = cli_override {
+        return Ok(strategy);
+    }
+    if let Some(raw) = env_raw.map(str::trim).filter(|s| !s.is_empty()) {
+        return match raw.to_ascii_lowercase().as_str() {
+            "blended" => Ok(SampleStrategy::Blended),
+            "equal-splits" | "equal_splits" => Ok(SampleStrategy::EqualSplits),
+            "uniform" => Ok(SampleStrategy::Uniform),
+            "size-weighted" | "size_weighted" => Ok(SampleStrategy::SizeWeighted),
+            _ => Err(SampleError::InvalidStrategy {
+                name: ENV_SAMPLE_STRATEGY,
+                value: raw.to_string(),
+            }),
+        };
+    }
+    Ok(SampleStrategy::default())
 }
 
 /// Resolves the effective `max_total_chars` budget following `CLI flag > env var > single-sourced core default`.
@@ -319,9 +405,11 @@ fn sample_from_census(
     } = partition_census_entries(census);
 
     let eligible_text_files = eligible.len();
-    let ranked = rank_candidates(&eligible, &options.seed);
     let max_files_limit = options.max_files.get();
+    let max_file_chars_limit = options.max_file_chars.get();
     let max_total_chars_limit = options.max_total_chars.get();
+    let per_file_cap = max_file_chars_limit.min(max_total_chars_limit);
+    let ranked = rank_candidates(&eligible, &options.seed, options.strategy, per_file_cap);
 
     let mut entries: Vec<SampleEntry> = Vec::new();
     let mut skipped_entries: Vec<SampleSkippedEntry> = Vec::new();
@@ -344,8 +432,8 @@ fn sample_from_census(
         }
 
         // Zero-open pre-checks using UTF-8 bounds (chars <= bytes <= chars * 4):
-        // 1) Individually exceeds max_total_chars_limit -> record as oversized and continue.
-        if candidate.entry.bytes > (max_total_chars_limit as u64).saturating_mul(4) {
+        // 1) Individually exceeds per-file cap -> record as oversized and continue.
+        if candidate.entry.bytes > (per_file_cap as u64).saturating_mul(4) {
             oversized_seen = true;
             skipped_entries.push(SampleSkippedEntry {
                 path: candidate.entry.path.clone(),
@@ -353,9 +441,9 @@ fn sample_from_census(
             });
             continue;
         }
-        // 2) Guaranteed normal-sized (<= max_total_chars_limit) yet exceeds remaining_chars -> stop cleanly.
+        // 2) Guaranteed within per-file cap yet exceeds remaining_chars -> stop cleanly.
         if !entries.is_empty()
-            && candidate.entry.bytes <= max_total_chars_limit as u64
+            && candidate.entry.bytes <= per_file_cap as u64
             && candidate.entry.bytes > (remaining_chars as u64).saturating_mul(4)
         {
             hit_char_budget = true;
@@ -363,7 +451,7 @@ fn sample_from_census(
         }
 
         let file_path = root_dir.join(&candidate.entry.path);
-        match read_bounded_utf8_file(&file_path, max_total_chars_limit) {
+        match read_bounded_utf8_file(&file_path, per_file_cap) {
             Ok(metrics) if metrics.chars > remaining_chars => {
                 hit_char_budget = true;
                 break;
@@ -402,8 +490,10 @@ fn sample_from_census(
     let sampled_files = entries.len();
 
     CaseloadSample {
+        strategy: options.strategy,
         seed: options.seed.clone(),
         max_files_limit,
+        max_file_chars_limit,
         max_total_chars_limit,
         stop_reason,
         census_truncated: census.truncated,

@@ -69,8 +69,9 @@ pub use intake::{
 };
 pub use probe::{CaseloadProbe, ProbeStatus, ProbeTargetResult};
 pub use sample::{
-    CaseloadSample, DEFAULT_SAMPLE_MAX_FILES, DEFAULT_SAMPLE_MAX_TOTAL_CHARS, DEFAULT_SAMPLE_SEED,
-    SampleDirectoryCoverage, SampleEntry, SampleSkipReason, SampleSkippedEntry, SampleStopReason,
+    CaseloadSample, DEFAULT_SAMPLE_MAX_FILE_CHARS, DEFAULT_SAMPLE_MAX_FILES,
+    DEFAULT_SAMPLE_MAX_TOTAL_CHARS, DEFAULT_SAMPLE_SEED, SampleDirectoryCoverage, SampleEntry,
+    SampleSkipReason, SampleSkippedEntry, SampleStopReason, SampleStrategy,
 };
 pub use screening::{
     CaseloadScreening, InquiryKind, ScreeningOutcome, ScreeningScores, normalize_screening_score,

@@ -20,8 +20,12 @@ External standards and precedents anchoring `sample`:
 - **RFC 8259 (JSON)** for canonicalized, bit-for-bit deterministic `.sample` wire serialization.
 - **POSIX.1** for normalized UTF-8 relative POSIX paths, exit code `2` usage/validation errors, graceful downstream pipe closure (`SIGPIPE`/`EPIPE` exiting `0` without diagnostic noise), and graceful `SIGINT`/`SIGTERM` termination (`130`/`143`).
 
-### Rationale for Hierarchical Equal-Splits Weighting with Sibling-File Bucketing
-Uniform random sampling over `.census.entries` fails cold-read repository assessment because dense repetitive directories (such as 200-file fixture or snapshot folders) drown out smaller, structurally distinct subsystems (such as `cmd/`, `core/`, or `infra/`). Fixed-depth stratification likewise fails because real repositories combine flat root layouts with deep unary directory chains (such as `src/main/java/com/acme/`). **Hierarchical Equal-Splits Weighting** divides weight equally at each branching directory (passing weight unchanged through unary chains), while **sibling-file bucketing** groups a directory's direct eligible leaf files into a single virtual branch alongside its subdirectories so numerous shallow root dotfiles and configs (`.editorconfig`, `LICENSE`, `Cargo.toml`, etc.) cannot outweigh entire source subtrees.
+### Rationale for Multi-Strategy Weighting (`blended` Default)
+No single weighting lens serves every repository shape on cold-read:
+- **Per-stirpes (`equal-splits`):** Hierarchical Equal-Splits Weighting with sibling-file bucketing divides weight equally at each branching directory (passing weight unchanged through unary chains like `src/main/java/com/acme/` and grouping direct leaf files into a single virtual branch alongside subdirectories). This guarantees structural breadth across distinct subsystems and prevents dense fixture folders or root dotfiles from drowning out small packages, but it can over-weight tiny 1–3 file configuration directories relative to large source trees.
+- **Per-capita (`uniform`):** Assigns equal weight $1 / N$ to every eligible text file, matching where the bulk of repository code resides, but can be dominated by large repetitive fixture folders.
+- **Pro-rata (`size-weighted`):** Assigns weight proportional to capped file byte size (clamped to $[1,\; 4 \times \text{max\_file\_chars\_limit}]$), favoring substantive source modules over tiny stub configs while preventing giant generated blobs from distorting the weight distribution.
+- **Blended (`blended`, default):** Computes the equal 1/3 convex mixture $w_f = (w_f^{\text{stirpes}} + w_f^{\text{capita}} + w_f^{\text{prorata}}) / 3$ over the three normalized weight vectors prior to a single Efraimidis–Spirakis pass, combining subsystem breadth, code-volume proportionality, and substantive-module preference while letting callers isolate any pure lens via `--sample-strategy`.
 
 - **Imperative Verb:** `sample`
 - **Court Clerkship Role:** Deterministic bounded selection and sampling provenance (Branch D).
@@ -36,7 +40,7 @@ flowchart LR
     subgraph Inputs["Inputs"]
         CensusIn["Upstream .census<br/><i>(Eligible text &amp; binary inventory)</i>"]
         TargetRoot["Target Directory Tree<br/><i>(Lazy UTF-8 read verification)</i>"]
-        Params["Sampling Controls<br/><i>(--sample-max-files, --sample-max-total-chars, --sample-seed)</i>"]
+        Params["Sampling Controls<br/><i>(--sample-strategy, --sample-max-files, --sample-max-file-chars, --sample-max-total-chars, --sample-seed)</i>"]
     end
 
     CensusIn --> Sample["sample<br/><b>(Current Node)</b><br/><code>.sample</code>"]
@@ -64,13 +68,15 @@ flowchart LR
 ### Caseload Delta
 `sample` populates the `.sample` namespace on the cumulative `Caseload` envelope with the following canonicalized JSON wire fields (empty collections serialize as `[]` and are never omitted):
 
+- **`strategy` (enum string: `"blended"` | `"equal_splits"` | `"uniform"` | `"size_weighted"`):** Effective deterministic weighting strategy (`--sample-strategy` / `CANON_CLERK_SAMPLE_STRATEGY` / single-sourced core default).
 - **`seed` (string):** Effective deterministic sampling seed (`--sample-seed` / `CANON_CLERK_SAMPLE_SEED` / single-sourced core default).
 - **`max_files_limit` (positive integer):** Effective selected file count cap (`--sample-max-files` / `CANON_CLERK_SAMPLE_MAX_FILES` / single-sourced core default).
+- **`max_file_chars_limit` (positive integer):** Effective per-file UTF-8 character cap (`--sample-max-file-chars` / `CANON_CLERK_SAMPLE_MAX_FILE_CHARS` / single-sourced core default).
 - **`max_total_chars_limit` (positive integer):** Effective aggregate character budget (`--sample-max-total-chars` / `CANON_CLERK_SAMPLE_MAX_TOTAL_CHARS` / single-sourced core default).
 - **`stop_reason` (enum string: `"exhausted"` | `"max_files"` | `"max_total_chars"`):**
-  - `"exhausted"`: Every readable eligible text file in `.census` was sampled without any budget cap blocking a candidate.
+  - `"exhausted"`: Every readable eligible text file in `.census` was sampled without a budget cap blocking any candidate.
   - `"max_files"`: Selection stopped upon reaching `max_files_limit` with eligible candidates remaining.
-  - `"max_total_chars"`: Selection stopped because the next normal-sized candidate exceeded the remaining character budget, or at least one candidate was skipped as individually `"oversized"` (`chars > max_total_chars_limit`).
+  - `"max_total_chars"`: Selection stopped because the next normal-sized candidate exceeded the remaining character budget, or at least one candidate was skipped as individually `"oversized"` (`chars > min(max_file_chars_limit, max_total_chars_limit)`).
 - **`census_truncated` (boolean):** Mirrors `.census.truncated` so downstream consumers know whether the upstream inventory itself hit `--census-max-files`.
 - **`eligible_text_files` (non-negative integer):** Count of `"text"` entries in `.census.entries` eligible for sampling.
 - **`excluded_binary_files` (non-negative integer):** Count of `"binary"` entries in `.census.entries` excluded from text sampling.
@@ -111,26 +117,25 @@ flowchart LR
 1. **Eligibility Partitioning (No Redundant Traversal):**
    - Partition `.census.entries` by `content_class`: retain `"text"` entries as sampling candidates (`eligible_text_files`) and count `"binary"` entries (`excluded_binary_files`).
    - Initialize `directory_coverage` buckets for every top-level directory segment (`"."` for root-level files) present among eligible `"text"` entries.
-2. **Hierarchical Equal-Splits Weighting:**
-   - Construct an in-memory directory tree over eligible `"text"` paths.
-   - Start at the root with weight $w = 1.0$. For each directory node containing $S$ non-empty child subdirectories and $L$ direct eligible leaf files:
-     - Let the branch count $B = S + (1 \text{ if } L > 0 \text{ else } 0)$ (sibling-file bucketing treats all direct leaf files as a single virtual branch alongside subdirectories).
-     - Each child subdirectory receives weight $w / B$ (IEEE 754 `f64` division).
-     - When $L > 0$, the direct-file virtual bucket receives weight $w / B$, and each direct leaf file receives $(w / B) / L$.
-     - Unary directory chains ($S = 1, L = 0$) have $B = 1$ and pass $w$ through unchanged.
+2. **Normalized Candidate Weighting (`strategy`):**
+   - Compute normalized weights summing to `1.0` over eligible `"text"` entries according to `strategy`:
+     - **`equal_splits` (per-stirpes):** Construct an in-memory directory tree over eligible `"text"` paths, starting at weight $w = 1.0$. For each directory with $S$ non-empty child subdirectories and $L$ direct eligible leaf files, split $w$ across $B = S + (1 \text{ if } L > 0 \text{ else } 0)$ branches (IEEE 754 `binary64` division), passing $w / B$ to each subdirectory and $(w / B) / L$ to each direct leaf file (unary directory chains preserve $w$ unchanged).
+     - **`uniform` (per-capita):** Assign $w_f = 1 / N$ to each of the $N$ eligible text files.
+     - **`size_weighted` (pro-rata):** Clamp each entry's byte size to $[1,\; 4 \times \min(\text{max\_file\_chars\_limit}, \text{max\_total\_chars\_limit})]$ and normalize by the sum across all eligible entries.
+     - **`blended` (default):** Compute the equal 1/3 convex mixture $(w_f^{\text{stirpes}} + w_f^{\text{capita}} + w_f^{\text{prorata}}) / 3$.
 3. **Deterministic Efraimidis–Spirakis Key Derivation & Ranking:**
    - For each eligible candidate $f$ with weight $w_f$ and normalized POSIX `path`, compute `digest = SHA-256(seed || 0x00 || path)`.
    - Extract the first 8 bytes of `digest` as a big-endian 64-bit unsigned integer `bits`, shift right by 11 bits to obtain a 53-bit mantissa $m \in [0, 2^{53} - 1]$, and map strictly into the open unit interval $(0, 1)$ via $u_f = (m + 0.5) / 2^{53}$ (preventing $\ln(0)$ or $\ln(1) = 0$ singularities).
    - Compute $k_f = \ln(u_f) / w_f$ using deterministic IEEE 754 `binary64` natural-logarithm evaluation (strictly negative, with larger values closer to `0.0` representing higher priority).
    - Sort candidates by descending $k_f$ (IEEE 754 total ordering) with strict ascending lexicographical `path` tie-breaking.
 4. **Bounded Budget Selection, Lazy Read Verification & Backfill:**
-   - Iterate through ranked candidates while `sampled_files < max_files_limit` and `remaining_chars > 0`:
-     - **Zero-Open Oversized Pre-Check:** If a candidate's byte size exceeds $4 \times \text{max\_total\_chars\_limit}$, skip immediately with reason `"oversized"` without opening the file, mark `oversized_seen`, and continue to the next candidate. If at least one file has already been selected and the candidate is guaranteed normal-sized ($\text{bytes} \le \text{max\_total\_chars\_limit}$) yet exceeds $4 \times \text{remaining\_chars}$, stop selection cleanly with `stop_reason = "max_total_chars"`.
-     - **Bounded Read & UTF-8 Validation:** Open the candidate relative to the target root and read at most $4 \times \text{max\_total\_chars\_limit} + 1$ bytes:
+   - Let $\text{per\_file\_cap} = \min(\text{max\_file\_chars\_limit}, \text{max\_total\_chars\_limit})$. Iterate through ranked candidates while `sampled_files < max_files_limit` and `remaining_chars > 0`:
+     - **Zero-Open Oversized Pre-Check:** If a candidate's byte size exceeds $4 \times \text{per\_file\_cap}$, skip immediately with reason `"oversized"` without opening the file, mark `oversized_seen`, and continue to the next candidate. If at least one file has already been selected and the candidate is guaranteed within the per-file cap ($\text{bytes} \le \text{per\_file\_cap}$) yet exceeds $4 \times \text{remaining\_chars}$, stop selection cleanly with `stop_reason = "max_total_chars"`.
+     - **Bounded Read & UTF-8 Validation:** Open the candidate relative to the target root and read at most $4 \times \text{per\_file\_cap} + 1$ bytes:
        - Map OS open/read errors to portable reasons (permission denied $\to$ `"permission_denied"`, missing file $\to$ `"not_found"`, any other I/O error $\to$ `"io_error"`), emit a warning to `stderr`, record in `skipped_entries`, and backfill from the next candidate.
-       - If the bounded read fills $4 \times \text{max\_total\_chars\_limit} + 1$ bytes without reaching EOF, skip with reason `"oversized"`, mark `oversized_seen`, and continue.
+       - If the bounded read fills $4 \times \text{per\_file\_cap} + 1$ bytes without reaching EOF, skip with reason `"oversized"`, mark `oversized_seen`, and continue.
        - Validate strict UTF-8 (`RFC 3629`). On invalid UTF-8, emit a warning to `stderr`, record in `skipped_entries` with reason `"non_utf8"`, and backfill from the next candidate.
-       - Count Unicode scalar `chars`. If `chars > max_total_chars_limit`, skip with reason `"oversized"`, mark `oversized_seen`, and continue. If `chars > remaining_chars`, stop selection cleanly with `stop_reason = "max_total_chars"` without marking the normal-sized candidate as `"oversized"`.
+       - Count Unicode scalar `chars`. If `chars > per_file_cap`, skip with reason `"oversized"`, mark `oversized_seen`, and continue. If `chars > remaining_chars`, stop selection cleanly with `stop_reason = "max_total_chars"` without marking the normal-sized candidate as `"oversized"`.
      - **Accept Candidate:** Assign 1-based `rank = sampled_files + 1`, decrement `remaining_chars -= chars`, accumulate aggregate totals (`sampled_bytes`, `sampled_chars`, `sampled_estimated_tokens`), update `directory_coverage`, and append to selected `entries`.
    - **Stop Reason Classification:**
      - If `sampled_files == max_files_limit` and at least one unvisited eligible candidate remains, set `stop_reason = "max_files"`.
@@ -165,12 +170,14 @@ canon-clerk sample --caseload sample-caseload.json --json
 ### CLI Arguments, Flags & Environment
 - `[PATH]` (optional positional operand, defaults to `.`): Target directory root used to run `census` (when not fast-forwarded) and lazily verify/read candidate files.
 - `--sample-max-files <COUNT>`: Maximum selected text files (precedence: `--sample-max-files` $\succ$ `CANON_CLERK_SAMPLE_MAX_FILES` $\succ$ single-sourced core default; positive integer `>= 1`).
+- `--sample-max-file-chars <COUNT>`: Maximum UTF-8 character count for any single selected file (precedence: `--sample-max-file-chars` $\succ$ `CANON_CLERK_SAMPLE_MAX_FILE_CHARS` $\succ$ single-sourced core default; positive integer `>= 1`).
 - `--sample-max-total-chars <COUNT>`: Maximum aggregate UTF-8 character budget across selected files (precedence: `--sample-max-total-chars` $\succ$ `CANON_CLERK_SAMPLE_MAX_TOTAL_CHARS` $\succ$ single-sourced core default; positive integer `>= 1`).
+- `--sample-strategy <blended|equal-splits|uniform|size-weighted>`: Deterministic weighting strategy (precedence: `--sample-strategy` $\succ$ `CANON_CLERK_SAMPLE_STRATEGY` $\succ$ single-sourced core default `blended`).
 - `--sample-seed <SEED>`: Deterministic sampling seed string (precedence: `--sample-seed` $\succ$ `CANON_CLERK_SAMPLE_SEED` $\succ$ single-sourced core default; non-empty string).
 - `--census-max-files <COUNT>`, `--census-max-depth <COUNT>`: Transitive upstream `census` bounds accepted because `census` is in `sample`'s dependency closure ([`census.md`](census.md#cli-arguments-flags--environment)).
 - `--caseload <PATH|->`: Standard Caseload envelope ingestion ([`../scheduling.md`](../scheduling.md#pattern-b-composable-unix-pipelining---caseload-path-)). Fast-forwards `.census` when present (unless `[PATH]` or `--census-*` overrides are supplied) and fast-forwards `.sample` when present (unless `[PATH]`, `--census-*`, or `--sample-*` overrides are supplied).
 - `--output-caseload <PATH>`: Standard cumulative `Caseload` archival ([`../overview.md`](../overview.md#the-driving-adapter-the-cli-boundary)).
-- `--format <stylish|json|compact>` / `--json`: Standard output-format selection and non-interactive (`!isTTY`, `CI`, `NO_COLOR`) `compact` defaulting ([`../overview.md`](../overview.md#the-driving-adapter-the-cli-boundary)). In `stylish` mode, renders sample bounds, stop reason, directory coverage, selected entries, and skipped summary; in `compact` mode, emits a single leading `summary` line (`summary<TAB>seed<TAB>stop_reason<TAB>sampled_files/eligible_text_files<TAB>sampled_chars/max_total_chars_limit<TAB>sampled_estimated_tokens<TAB>excluded_binary_files<TAB>census_truncated`) ahead of `coverage` lines (`coverage<TAB>dir<TAB>sampled_files<TAB>eligible_text_files<TAB>sampled_chars<TAB>sampled_estimated_tokens`), flat `entry` lines (`entry<TAB>path<TAB>rank<TAB>bytes<TAB>chars<TAB>estimated_tokens<TAB>weight<TAB>file_types`), and `skipped` lines (`skipped<TAB>path<TAB>reason`) so cold-reading agents retain full provenance and subsystem coverage even under aggressive stdout truncation.
+- `--format <stylish|json|compact>` / `--json`: Standard output-format selection and non-interactive (`!isTTY`, `CI`, `NO_COLOR`) `compact` defaulting ([`../overview.md`](../overview.md#the-driving-adapter-the-cli-boundary)). In `stylish` mode, renders sample bounds, stop reason, directory coverage, selected entries, and skipped summary; in `compact` mode, emits a single leading `summary` line (`summary<TAB>strategy<TAB>seed<TAB>stop_reason<TAB>sampled_files/eligible_text_files<TAB>sampled_chars/max_total_chars_limit<TAB>max_file_chars_limit<TAB>sampled_estimated_tokens<TAB>excluded_binary_files<TAB>census_truncated`) ahead of `coverage` lines (`coverage<TAB>dir<TAB>sampled_files<TAB>eligible_text_files<TAB>sampled_chars<TAB>sampled_estimated_tokens`), flat `entry` lines (`entry<TAB>path<TAB>rank<TAB>bytes<TAB>chars<TAB>estimated_tokens<TAB>weight<TAB>file_types`), and `skipped` lines (`skipped<TAB>path<TAB>reason`) so cold-reading agents retain full provenance and subsystem coverage even under aggressive stdout truncation.
 - `-v` / `--verbose`, `--log-file <PATH>`: Standard global logging and out-of-band JSONL telemetry ([`../overview.md`](../overview.md#8-observability--the-telemetry-event-stream)) emitting `stage: "sample"` with `total_tokens: 0`; skipped-entry warnings write strictly to `stderr`.
 
 ### Stage-Prefixed Flag Scoping
