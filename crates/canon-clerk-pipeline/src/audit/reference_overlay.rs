@@ -156,7 +156,8 @@ fn matching_canon_ref<'a>(path: &str, matchers: &'a [CanonRefMatchers<'a>]) -> O
 }
 
 /// Computes the base-branch file paths that must be hydrated from disk before calling
-/// [`apply_base_diff_to_references`] when running against a live `--workspace-state base` checkout.
+/// [`apply_base_diff_to_references`] when running against a live `--workspace-state base` checkout,
+/// returned in deterministic lexicographical order with duplicates removed.
 pub fn collect_base_reference_disk_paths(
     canon_refs: &[String],
     intake: &CaseloadIntake,

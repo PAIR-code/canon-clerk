@@ -17,7 +17,7 @@
 
 use crate::cli::CliError;
 use crate::configure::StoredConfig;
-use crate::spans::{DEFAULT_DIFF_HEAD_LINES, ENV_DIFF_HEAD_LINES};
+use canon_clerk_pipeline::spans::{DEFAULT_DIFF_HEAD_LINES, ENV_DIFF_HEAD_LINES};
 use clap::Args;
 use std::collections::BTreeMap;
 
