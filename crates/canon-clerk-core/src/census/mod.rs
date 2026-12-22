@@ -363,17 +363,48 @@ mod tests {
             assert_eq!(logo.estimated_tokens, None);
             assert_eq!(logo.file_types, vec!["image"]);
 
-            assert_eq!(census.total_files, 4);
-            assert_eq!(census.text_files, 3);
-            assert_eq!(census.binary_files, 1);
-            assert_eq!(census.binary_bytes, logo.bytes);
-            assert_eq!(census.text_bytes + census.binary_bytes, census.total_bytes);
-            let expected_text_tokens: u64 = census
+            let rollup_dirs: Vec<&str> = census
+                .directory_rollups
+                .iter()
+                .map(|r| r.directory.as_str())
+                .collect();
+            assert_eq!(rollup_dirs, vec![".canons", "assets", "shaders", "src"]);
+        }
+
+        #[test]
+        fn partitions_totals_rollups_and_serializes_binary_tokens_as_null() {
+            let temp = TempDir::new().expect("tempdir");
+            let root = temp.path();
+
+            write_file(root, "src/lib.rs", b"pub fn alpha() {}\n");
+            write_file(root, "assets/logo.png", b"\x89PNG\r\n\x1a\n\x00\x00");
+
+            let out = execute_census_on_disk(&Caseload::new(), root, &CensusOptions::default())
+                .expect("census succeeds");
+            let census = out.census.expect("census populated");
+
+            let rust_entry = census
                 .entries
                 .iter()
-                .filter_map(|e| e.estimated_tokens)
-                .sum();
-            assert_eq!(census.estimated_text_tokens, expected_text_tokens);
+                .find(|e| e.path == "src/lib.rs")
+                .expect("rust entry");
+            let logo = census
+                .entries
+                .iter()
+                .find(|e| e.path == "assets/logo.png")
+                .expect("logo entry");
+
+            assert_eq!(
+                (
+                    census.total_files,
+                    census.text_files,
+                    census.binary_files,
+                    census.text_bytes,
+                    census.binary_bytes,
+                    census.estimated_text_tokens,
+                ),
+                (2, 1, 1, rust_entry.bytes, logo.bytes, rust_entry.bytes / 4,)
+            );
 
             let serialized_logo = serde_json::to_string(logo).expect("serialize binary entry");
             assert!(
@@ -381,36 +412,38 @@ mod tests {
                 "binary entry must serialize estimated_tokens as explicit null: {serialized_logo}"
             );
 
-            let rollup_dirs: Vec<&str> = census
-                .directory_rollups
-                .iter()
-                .map(|r| r.directory.as_str())
-                .collect();
-            assert_eq!(rollup_dirs, vec![".canons", "assets", "shaders", "src"]);
-
             let assets_rollup = census
                 .directory_rollups
                 .iter()
                 .find(|r| r.directory == "assets")
                 .expect("assets rollup");
-            assert_eq!(assets_rollup.text_files, 0);
-            assert_eq!(assets_rollup.text_bytes, 0);
-            assert_eq!(assets_rollup.estimated_text_tokens, 0);
-            assert!(assets_rollup.text_file_type_counts.is_empty());
-            assert_eq!(assets_rollup.binary_files, 1);
-            assert_eq!(assets_rollup.binary_bytes, logo.bytes);
-            assert_eq!(assets_rollup.binary_file_type_counts.get("image"), Some(&1));
+            assert_eq!(
+                (
+                    assets_rollup.text_files,
+                    assets_rollup.estimated_text_tokens,
+                    assets_rollup.text_file_type_counts.is_empty(),
+                    assets_rollup.binary_files,
+                    assets_rollup.binary_bytes,
+                    assets_rollup.binary_file_type_counts.get("image"),
+                ),
+                (0, 0, true, 1, logo.bytes, Some(&1))
+            );
 
             let src_rollup = census
                 .directory_rollups
                 .iter()
                 .find(|r| r.directory == "src")
                 .expect("src rollup");
-            assert_eq!(src_rollup.text_files, 1);
-            assert_eq!(src_rollup.binary_files, 0);
-            assert_eq!(src_rollup.estimated_text_tokens, rust_entry.bytes / 4);
-            assert_eq!(src_rollup.text_file_type_counts.get("rust"), Some(&1));
-            assert!(src_rollup.binary_file_type_counts.is_empty());
+            assert_eq!(
+                (
+                    src_rollup.text_files,
+                    src_rollup.binary_files,
+                    src_rollup.estimated_text_tokens,
+                    src_rollup.text_file_type_counts.get("rust"),
+                    src_rollup.binary_file_type_counts.is_empty(),
+                ),
+                (1, 0, rust_entry.bytes / 4, Some(&1), true)
+            );
         }
 
         #[test]

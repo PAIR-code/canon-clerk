@@ -311,11 +311,18 @@ mod tests {
             )
             .expect("tty census succeeds");
             let out_tty = String::from_utf8(stdout_tty).expect("utf8");
-            assert!(out_tty.contains("Pipeline Provenance:"));
-            assert!(out_tty.contains("Repository Census"));
-            assert!(out_tty.contains("1 text file"));
-            assert!(out_tty.contains("1 top-level dir"));
-            assert!(out_tty.contains("Text Inventory (1 dir, 1 file,"));
+            for expected in [
+                "Pipeline Provenance:",
+                "Repository Census",
+                "1 text file",
+                "1 top-level dir",
+                "Text Inventory (1 dir, 1 file,",
+            ] {
+                assert!(
+                    out_tty.contains(expected),
+                    "expected `{expected}` in stylish output: {out_tty}"
+                );
+            }
             assert!(
                 !out_tty.contains("Binary Assets"),
                 "stylish must omit Binary Assets section when no binary files exist: {out_tty}"
@@ -406,18 +413,22 @@ mod tests {
             )
             .expect("stylish census succeeds");
             let stylish_text = String::from_utf8(stylish_out).expect("utf8");
-            assert!(stylish_text.contains("3 text files"));
-            assert!(stylish_text.contains("1 binary file"));
-            assert!(stylish_text.contains("2 top-level dirs"));
-            assert!(stylish_text.contains("Text Inventory (1 dir, 3 files,"));
-            assert!(stylish_text.contains("Binary Assets (1 dir, 1 file, 10 bytes):"));
-            assert!(stylish_text.contains("- assets (1 file, 10 bytes · image)"));
             // `programming`, `rust`, and `static-typed` appear on 2 files; `markdown` and `prose` on 1.
             // Deterministic tie-breaking orders by descending count then lexicographical slug.
-            assert!(
-                stylish_text.contains("· programming, rust, static-typed, markdown, prose"),
-                "stylish rollup must surface deterministically sorted top tags: {stylish_text}"
-            );
+            for expected in [
+                "3 text files",
+                "1 binary file",
+                "2 top-level dirs",
+                "Text Inventory (1 dir, 3 files,",
+                "Binary Assets (1 dir, 1 file, 10 bytes):",
+                "- assets (1 file, 10 bytes · image)",
+                "· programming, rust, static-typed, markdown, prose",
+            ] {
+                assert!(
+                    stylish_text.contains(expected),
+                    "expected `{expected}` in stylish output: {stylish_text}"
+                );
+            }
         }
 
         #[test]

@@ -84,7 +84,9 @@ fn map_stdout_write_result(result: std::io::Result<()>) -> Result<(), CliError> 
     match result {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == ErrorKind::BrokenPipe => Ok(()),
-        Err(err) => Err(CliError::runtime(format!("Failed to write to stdout: {err}"))),
+        Err(err) => Err(CliError::runtime(format!(
+            "Failed to write to stdout: {err}"
+        ))),
     }
 }
 
