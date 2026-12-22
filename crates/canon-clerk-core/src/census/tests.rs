@@ -325,15 +325,15 @@ mod bounds_errors_and_acls {
             250
         );
         assert_eq!(
-            resolve_census_max_files(Some(42), Some("250"))
+            resolve_census_max_files(NonZeroUsize::new(42), Some("250"))
                 .expect("cli wins")
                 .get(),
             42
         );
         assert!(matches!(
-            resolve_census_max_files(Some(0), None),
+            resolve_census_max_files(None, Some("0")),
             Err(CensusError::InvalidBound {
-                name: "--census-max-files",
+                name: ENV_CENSUS_MAX_FILES,
                 ..
             })
         ));
@@ -345,7 +345,7 @@ mod bounds_errors_and_acls {
             })
         ));
         assert_eq!(
-            resolve_census_max_depth(Some(3), Some("9"))
+            resolve_census_max_depth(NonZeroUsize::new(3), Some("9"))
                 .expect("cli wins")
                 .map(NonZeroUsize::get),
             Some(3)

@@ -17,7 +17,9 @@
 use super::{CensusArgs, CensusFormat};
 use crate::caseload::{Caseload, CaseloadCensus};
 use crate::cli::CliError;
-use crate::cli::provenance::{StageDisposition, fast_forward_suffix, format_thousands, glyph_for};
+use crate::cli::provenance::{
+    StageDisposition, fast_forward_suffix, format_thousands, format_thousands_u64, glyph_for,
+};
 use std::collections::BTreeMap;
 use std::io::Write;
 
@@ -218,17 +220,4 @@ fn write_census_provenance(
         format_thousands_u64(census.total_estimated_tokens),
         format_thousands(census.directory_rollups.len())
     )
-}
-
-fn format_thousands_u64(n: u64) -> String {
-    let raw = n.to_string();
-    let len = raw.len();
-    let mut out = String::with_capacity(len + len / 3);
-    for (idx, ch) in raw.chars().enumerate() {
-        if idx > 0 && (len - idx).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
 }

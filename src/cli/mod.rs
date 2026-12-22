@@ -68,10 +68,7 @@ pub use audit::{
     AuditArgs, AuditFormat, OnMissingCredentials, run_audit, run_audit_live_with_telemetry,
     run_audit_with_snapshot_and_provider, run_audit_with_telemetry,
 };
-pub use census::{
-    CensusArgs, CensusFormat, map_census_error, run_census_with_env_and_telemetry,
-    run_census_with_io,
-};
+pub use census::{CensusArgs, CensusFormat, run_census_with_env_and_telemetry};
 pub use classify::{
     ClassifyArgs, ClassifyFormat, ClassifyNodeModelArgs, ClassifyStageArgs,
     run_classify_live_with_telemetry, run_classify_with_snapshot_and_provider,

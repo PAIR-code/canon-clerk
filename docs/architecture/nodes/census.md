@@ -138,7 +138,7 @@ canon-clerk census --caseload census-caseload.json --json
 
 ### CLI Arguments, Flags & Environment
 - `[PATH]` (optional positional operand, defaults to `.`): Target directory to inventory.
-- `--census-max-files <COUNT>`: Deterministic cap on inventoried file entries (precedence: `--census-max-files` $\succ$ `CANON_CLERK_CENSUS_MAX_FILES` $\succ$ single-sourced core default `100_000`; positive integer `>= 1`).
+- `--census-max-files <COUNT>`: Deterministic cap on inventoried file entries (precedence: `--census-max-files` $\succ$ `CANON_CLERK_CENSUS_MAX_FILES` $\succ$ single-sourced core default; positive integer `>= 1`).
 - `--census-max-depth <COUNT>`: Optional maximum directory traversal depth (precedence: `--census-max-depth` $\succ$ `CANON_CLERK_CENSUS_MAX_DEPTH` $\succ$ unbounded; positive integer `>= 1`).
 - `--caseload <PATH|->`: Ingests an existing `Caseload` JSON envelope. Fast-forwards pre-populated `.census` without walking disk unless explicit `[PATH]`, `--census-max-files`, or `--census-max-depth` overrides are passed.
 - `--output-caseload <PATH>`: Writes cumulative `Caseload` JSON to disk independently of `stdout`.

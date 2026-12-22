@@ -87,6 +87,11 @@ pub(crate) fn fast_forward_suffix(disp: StageDisposition) -> &'static str {
 
 /// Formats a non-negative integer with comma thousands separators (e.g., `3820` -> `"3,820"`).
 pub(crate) fn format_thousands(n: usize) -> String {
+    format_thousands_u64(n as u64)
+}
+
+/// Formats a non-negative 64-bit integer with comma thousands separators (e.g., `3820` -> `"3,820"`).
+pub(crate) fn format_thousands_u64(n: u64) -> String {
     let raw = n.to_string();
     let len = raw.len();
     let mut out = String::with_capacity(len + len / 3);

@@ -32,6 +32,7 @@ use clap::{Args, ValueEnum};
 use render::{emit_inaccessible_warnings, render_census_output, resolve_effective_format};
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Read, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 const CENSUS_EXAMPLES: &str = "\
@@ -79,9 +80,9 @@ pub struct CensusArgs {
         long = "census-max-files",
         value_name = "COUNT",
         help_heading = "Census Bounds",
-        help = "Maximum number of file entries to inventory (default: 100000; fallback env: CANON_CLERK_CENSUS_MAX_FILES)"
+        help = "Maximum number of file entries to inventory (fallback env: CANON_CLERK_CENSUS_MAX_FILES)"
     )]
-    pub census_max_files: Option<usize>,
+    pub census_max_files: Option<NonZeroUsize>,
 
     /// Optional maximum directory traversal depth (unbounded by default).
     #[arg(
@@ -90,7 +91,7 @@ pub struct CensusArgs {
         help_heading = "Census Bounds",
         help = "Maximum directory traversal depth (default: unbounded; fallback env: CANON_CLERK_CENSUS_MAX_DEPTH)"
     )]
-    pub census_max_depth: Option<usize>,
+    pub census_max_depth: Option<NonZeroUsize>,
 
     /// Explicit output format (`stylish`, `json`, or `compact`; defaults to `compact` in non-TTY/CI/NO_COLOR and `stylish` in TTY).
     #[arg(
@@ -113,7 +114,7 @@ impl CensusArgs {
 }
 
 /// Maps a domain [`CensusError`] to the normative CLI exit code (`2` for root/bound/catalog errors, `1` for policy I/O).
-pub fn map_census_error(err: CensusError) -> CliError {
+pub(crate) fn map_census_error(err: CensusError) -> CliError {
     match err {
         CensusError::MissingOrUnreadableRoot { .. }
         | CensusError::NotADirectory { .. }
@@ -138,7 +139,7 @@ pub fn map_census_error(err: CensusError) -> CliError {
     clippy::too_many_arguments,
     reason = "injectable CLI streams, env map, TTY flag, workspace root, and telemetry session are required for hermetic CLI testing"
 )]
-pub fn run_census_with_io(
+pub(crate) fn run_census_with_io(
     args: &CensusArgs,
     stdin: &mut dyn Read,
     stdout: &mut dyn Write,

@@ -109,19 +109,19 @@ impl std::error::Error for CensusError {}
 
 /// Resolves the effective `max_files` cap following `CLI flag > env var > single-sourced core default`.
 ///
+/// - When `cli_override` is `None`, falls back to `env_raw`.
+/// - When `env_raw` is `None` or blank/whitespace-only, falls back to [`DEFAULT_CENSUS_MAX_FILES_NONZERO`].
+///
 /// # Errors
 ///
-/// Returns [`CensusError::InvalidBound`] if either `cli_override` is `Some(0)` or `env_raw` is
-/// non-empty and cannot be parsed as a positive integer `>= 1`.
+/// Returns [`CensusError::InvalidBound`] if `cli_override` is `None` and `env_raw` is non-empty
+/// and cannot be parsed as a positive integer `>= 1`.
 pub fn resolve_census_max_files(
-    cli_override: Option<usize>,
+    cli_override: Option<NonZeroUsize>,
     env_raw: Option<&str>,
 ) -> Result<NonZeroUsize, CensusError> {
-    if let Some(raw) = cli_override {
-        return NonZeroUsize::new(raw).ok_or_else(|| CensusError::InvalidBound {
-            name: "--census-max-files",
-            value: raw.to_string(),
-        });
+    if let Some(value) = cli_override {
+        return Ok(value);
     }
     if let Some(raw) = env_raw.map(str::trim).filter(|s| !s.is_empty()) {
         return parse_positive_bound(ENV_CENSUS_MAX_FILES, raw);
@@ -129,21 +129,21 @@ pub fn resolve_census_max_files(
     Ok(DEFAULT_CENSUS_MAX_FILES_NONZERO)
 }
 
-/// Resolves the optional `max_depth` cap following `CLI flag > env var > unbounded (None)`.
+/// Resolves the optional `max_depth` cap following `CLI flag > env var > unbounded`.
+///
+/// - When `cli_override` is `None`, falls back to `env_raw`.
+/// - Returns `Ok(None)` when both `cli_override` and `env_raw` are omitted (or `env_raw` is blank),
+///   indicating unbounded traversal depth.
 ///
 /// # Errors
 ///
-/// Returns [`CensusError::InvalidBound`] if either `cli_override` is `Some(0)` or `env_raw` is
-/// non-empty and cannot be parsed as a positive integer `>= 1`.
+/// Returns [`CensusError::InvalidBound`] if `cli_override` is `None` and `env_raw` is non-empty
+/// and cannot be parsed as a positive integer `>= 1`.
 pub fn resolve_census_max_depth(
-    cli_override: Option<usize>,
+    cli_override: Option<NonZeroUsize>,
     env_raw: Option<&str>,
 ) -> Result<Option<NonZeroUsize>, CensusError> {
-    if let Some(raw) = cli_override {
-        let value = NonZeroUsize::new(raw).ok_or_else(|| CensusError::InvalidBound {
-            name: "--census-max-depth",
-            value: raw.to_string(),
-        })?;
+    if let Some(value) = cli_override {
         return Ok(Some(value));
     }
     if let Some(raw) = env_raw.map(str::trim).filter(|s| !s.is_empty()) {
