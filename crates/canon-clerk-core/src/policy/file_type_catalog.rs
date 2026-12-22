@@ -28,7 +28,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 /// Embedded base `file-type:` catalog (`canons/file-types.yaml`), immutable at runtime.
-pub const EMBEDDED_FILE_TYPES_YAML: &str = include_str!("../../canons/file-types.yaml");
+pub const EMBEDDED_FILE_TYPES_YAML: &str = include_str!("../../../../canons/file-types.yaml");
 
 #[allow(
     clippy::expect_used,

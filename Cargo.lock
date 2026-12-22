@@ -134,8 +134,15 @@ dependencies = [
 name = "canon-clerk-core"
 version = "0.1.0"
 dependencies = [
+ "diffy",
+ "globset",
+ "pulldown-cmark",
+ "regex",
  "serde",
  "serde_json",
+ "serde_yaml",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

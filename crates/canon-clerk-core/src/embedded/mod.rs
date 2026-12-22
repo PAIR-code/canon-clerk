@@ -97,6 +97,7 @@ mod tests {
     #[test]
     fn test_standard_registry_matches_canons_standard_directory_on_disk() {
         let standard_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
             .join("canons")
             .join("standard");
         let mut disk_refs = BTreeSet::new();
@@ -228,6 +229,7 @@ mod tests {
         #[test]
         fn test_extended_registry_matches_canons_extended_directory_on_disk() {
             let extended_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
                 .join("canons")
                 .join("extended");
             let mut disk_refs = BTreeSet::new();

@@ -34,7 +34,7 @@ use crate::caseload::{
 use crate::policy::{
     PolicyError, WorkspaceFileTypeRegistry, WorkspacePolicySet, WorkspaceSemanticClassRegistry,
 };
-pub(crate) use content::{resolve_raw_file_head, resolve_scannable_file_content};
+pub use content::{resolve_raw_file_head, resolve_scannable_file_content};
 use evaluate::{
     DiscoverEvalContext, evaluate_candidate_canon, warn_nested_workspace_configs,
     warn_unmatched_embedded_selectors,
@@ -409,7 +409,10 @@ fn collect_inline_canons(
         .collect()
 }
 
-pub(crate) fn materialize_target_files(
+/// Materializes effective normalized POSIX target paths in deterministic lexicographical order (deduplicated).
+///
+/// Errors with [`DiscoverError::PathEscapesWorkspace`] on traversal escapes or [`DiscoverError::InvalidGlob`] on invalid globs.
+pub fn materialize_target_files(
     intake: &CaseloadIntake,
     workspace: &WorkspaceSnapshot,
 ) -> Result<Vec<String>, DiscoverError> {
