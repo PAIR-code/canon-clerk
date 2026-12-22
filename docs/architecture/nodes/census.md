@@ -111,7 +111,7 @@ flowchart LR
 4. **Zero-Open Classification & Selective 8 KiB Peeking:**
    - For each regular file entry, evaluate static path/extension/basename rules against the entry's scope-resolved `FileTypeCatalog` with **zero extra file opens**.
    - Files whose extension or basename maps to a known static file type are classified without opening the file (recording `file_types` and deterministic `content_class`: `"binary"` for known binary asset types, `"text"` for known text/source/config types).
-   - **Ambiguous files** (extensionless files and unrecognized extensions) undergo a single bounded 8 KiB prefix peek using the shared byte sniffer and `#!` shebang extractor (`SPEC.md` §4.2.3) to determine `content_class` (`"text"` | `"binary"`), optional `shebang`, and any shebang-derived `file_types`.
+   - **Ambiguous files** (extensionless files and unrecognized extensions) undergo a single bounded 8 KiB prefix peek using the shared byte sniffer and `#!` shebang extractor ([`SPEC.md` §4.2.3](../../../SPEC.md#42-deterministic-derivation-rules)) to determine `content_class` (`"text"` | `"binary"`), optional `shebang`, and any shebang-derived `file_types`.
    - If an ambiguous file's 8 KiB peek fails with `EACCES`/`EPERM` or another I/O error, omit it from `entries`, record it in `inaccessible_entries` with normalized `reason`, and emit a diagnostic warning on `stderr`.
 5. **Interior Inaccessible Entries & Broken Symlinks:**
    - When traversal encounters an inaccessible interior directory or file (`EACCES`, `EPERM`), a broken symlink, or an interior I/O error, skip the entry, continue walking remaining siblings, record the skipped entry in `inaccessible_entries`, emit a diagnostic warning on `stderr`, and exit `0`.
@@ -140,13 +140,10 @@ canon-clerk census --caseload census-caseload.json --json
 - `[PATH]` (optional positional operand, defaults to `.`): Target directory to inventory.
 - `--census-max-files <COUNT>`: Deterministic cap on inventoried file entries (precedence: `--census-max-files` $\succ$ `CANON_CLERK_CENSUS_MAX_FILES` $\succ$ single-sourced core default; positive integer `>= 1`).
 - `--census-max-depth <COUNT>`: Optional maximum directory traversal depth (precedence: `--census-max-depth` $\succ$ `CANON_CLERK_CENSUS_MAX_DEPTH` $\succ$ unbounded; positive integer `>= 1`).
-- `--caseload <PATH|->`: Ingests an existing `Caseload` JSON envelope. Fast-forwards pre-populated `.census` without walking disk unless explicit `[PATH]`, `--census-max-files`, or `--census-max-depth` overrides are passed.
-- `--output-caseload <PATH>`: Writes cumulative `Caseload` JSON to disk independently of `stdout`.
-- `--format <stylish|json|compact>` / `--json`:
-  - Explicit `--json` or `--format json`: Emits canonicalized cumulative `Caseload` JSON on `stdout`.
-  - Explicit `--format stylish` or `--format compact`: Emits the selected human or tab-separated format.
-  - **Default when omitted:** Emits unadorned delimiter-separated plain text (`compact`) in non-interactive environments (`!isTTY`, `CI`, or `NO_COLOR`), and `stylish` in interactive TTY sessions.
-- `-v` / `--verbose`, `--log-file <PATH>`: Global logging and out-of-band JSONL telemetry (`StageStart` / `StageFinish` with `stage: "census"` and `PipelineFinish` with `total_tokens: 0`). All skipped-entry warnings and diagnostics write strictly to `stderr`.
+- `--caseload <PATH|->`: Standard Caseload envelope ingestion ([`../scheduling.md`](../scheduling.md#pattern-b-composable-unix-pipelining---caseload-path-)). Fast-forwards pre-populated `.census` without walking disk unless explicit `[PATH]`, `--census-max-files`, or `--census-max-depth` overrides are passed.
+- `--output-caseload <PATH>`: Standard cumulative `Caseload` archival ([`../overview.md`](../overview.md#the-driving-adapter-the-cli-boundary)).
+- `--format <stylish|json|compact>` / `--json`: Selects cumulative `Caseload` JSON (`--json` / `--format json`), human-readable `stylish` summary, or tab-separated `compact` records. When omitted, defaults to unadorned `compact` in non-interactive environments (`!isTTY`, `CI`, or `NO_COLOR`) and `stylish` in interactive TTY sessions.
+- `-v` / `--verbose`, `--log-file <PATH>`: Standard global logging and out-of-band JSONL telemetry ([`../overview.md`](../overview.md#8-observability--the-telemetry-event-stream)) emitting `stage: "census"` with `total_tokens: 0`; skipped-entry warnings write strictly to `stderr`.
 
 ### Stage-Prefixed Flag Scoping
 `--census-max-files` and `--census-max-depth` are accepted strictly on closures containing `census` (Branch D) and rejected with **exit code `2`** on all out-of-closure commands (see [`../scheduling.md`](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract)).
