@@ -289,7 +289,7 @@ fn check_array_string_type(path: &str, entry: &FrontmatterKeySpan, out: &mut Vec
                     AnnotationLevel::Failure,
                     "valid-frontmatter-types",
                     format!(
-                        "Invalid inspect token '{text}'. Allowed tokens are: diff, pr_title, pr_body, commit_messages, linked_issues."
+                        "Invalid inspect token '{text}'. Allowed tokens are: file_text, diff, pr_title, pr_body, commit_messages, linked_issues (append '?' for optional planes, e.g. `inspect: [file_text]` or `inspect: [diff, pr_title?]`)."
                     ),
                 ));
             }

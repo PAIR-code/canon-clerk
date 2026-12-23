@@ -1448,8 +1448,23 @@ mod tests {
                 .unwrap(),
             );
 
+            let mut diffs = BTreeMap::new();
+            diffs.insert(
+                "src/lib.rs".to_string(),
+                FileArtifact {
+                    path: "src/lib.rs".to_string(),
+                    status: FileChangeStatus::Modified,
+                    previous_path: None,
+                    lines_added: 1,
+                    lines_deleted: 0,
+                    patch: Some("@@ -1,1 +1,2 @@\n fn a() {}\n+fn b() {}".to_string()),
+                    patch_omission_reason: None,
+                    content: None,
+                    content_omission_reason: None,
+                },
+            );
             let base_intake = CaseloadIntake {
-                target_paths: vec!["src/lib.rs".to_string()],
+                diffs,
                 ..CaseloadIntake::default()
             };
 
@@ -1496,6 +1511,213 @@ mod tests {
                     .get(".canons/commits.canon.md")
                     .unwrap()
                     .contains(&"commit_messages".to_string())
+            );
+        }
+
+        fn file_text_vs_diff_test_workspace() -> WorkspaceSnapshot {
+            let mut ws = WorkspaceSnapshot::default();
+            ws.existing_files.insert("src/diff_file.rs".to_string());
+            ws.existing_files.insert("src/snapshot_file.rs".to_string());
+            ws.file_contents.insert(
+                "src/diff_file.rs".to_string(),
+                "pub fn changed() {}\n".to_string(),
+            );
+            ws.file_contents.insert(
+                "src/snapshot_file.rs".to_string(),
+                "pub fn static_only() {}\n".to_string(),
+            );
+
+            for (path, raw) in [
+                (
+                    ".canons/default-plane.canon.md",
+                    "Default canons MUST inspect file_text.\n",
+                ),
+                (
+                    ".canons/file-text-only.canon.md",
+                    "---\ninspect:\n  - file_text\n---\nStatic canons MUST inspect file_text.\n",
+                ),
+                (
+                    ".canons/diff-only.canon.md",
+                    "---\ninspect:\n  - diff\n---\nDelta canons MUST inspect diff.\n",
+                ),
+                (
+                    ".canons/optional-diff-and-title.canon.md",
+                    "---\ninspect:\n  - diff?\n  - pr_title?\n---\nOptional diff canons MUST prune when neither plane is present.\n",
+                ),
+                (
+                    ".canons/pr-title-only.canon.md",
+                    "---\ninspect:\n  - pr_title\n---\nPR titles MUST be concise.\n",
+                ),
+            ] {
+                ws.canons.insert(
+                    path.to_string(),
+                    crate::canon::parse_canon(
+                        raw,
+                        &crate::canon::ParseCanonOptions::with_source_ref(path),
+                    )
+                    .unwrap(),
+                );
+            }
+            ws
+        }
+
+        fn make_modified_diff(path: &str) -> FileArtifact {
+            FileArtifact {
+                path: path.to_string(),
+                status: FileChangeStatus::Modified,
+                previous_path: None,
+                lines_added: 1,
+                lines_deleted: 0,
+                patch: Some("@@ -1,1 +1,1 @@\n-old\n+new".to_string()),
+                patch_omission_reason: None,
+                content: None,
+                content_omission_reason: None,
+            }
+        }
+
+        #[test]
+        fn test_file_text_vs_diff_on_diff_and_snapshot_filings() {
+            let ws = file_text_vs_diff_test_workspace();
+            let opts = DiscoverOptions {
+                include_standard_canons: false,
+                ..DiscoverOptions::default()
+            };
+
+            let mut diff_map = BTreeMap::new();
+            diff_map.insert(
+                "src/diff_file.rs".to_string(),
+                make_modified_diff("src/diff_file.rs"),
+            );
+            let diff_disc = execute_discover(
+                &opts,
+                Caseload::new().with_intake(CaseloadIntake {
+                    diffs: diff_map,
+                    ..CaseloadIntake::default()
+                }),
+                &ws,
+            )
+            .unwrap()
+            .discovery
+            .unwrap();
+            assert_eq!(
+                diff_disc.candidate_canons,
+                vec![
+                    ".canons/default-plane.canon.md".to_string(),
+                    ".canons/diff-only.canon.md".to_string(),
+                    ".canons/file-text-only.canon.md".to_string(),
+                    ".canons/optional-diff-and-title.canon.md".to_string(),
+                ]
+            );
+
+            let snap_disc = execute_discover(
+                &opts,
+                Caseload::new().with_intake(CaseloadIntake {
+                    target_paths: vec!["src/snapshot_file.rs".to_string()],
+                    ..CaseloadIntake::default()
+                }),
+                &ws,
+            )
+            .unwrap()
+            .discovery
+            .unwrap();
+            assert_eq!(
+                snap_disc.candidate_canons,
+                vec![
+                    ".canons/default-plane.canon.md".to_string(),
+                    ".canons/file-text-only.canon.md".to_string(),
+                ]
+            );
+
+            let snap_title_disc = execute_discover(
+                &opts,
+                Caseload::new().with_intake(CaseloadIntake {
+                    target_paths: vec!["src/snapshot_file.rs".to_string()],
+                    pr_title: Some("feat: snapshot check".to_string()),
+                    ..CaseloadIntake::default()
+                }),
+                &ws,
+            )
+            .unwrap()
+            .discovery
+            .unwrap();
+            assert_eq!(
+                snap_title_disc.candidate_canons,
+                vec![
+                    ".canons/default-plane.canon.md".to_string(),
+                    ".canons/file-text-only.canon.md".to_string(),
+                    ".canons/optional-diff-and-title.canon.md".to_string(),
+                    ".canons/pr-title-only.canon.md".to_string(),
+                ]
+            );
+            assert_eq!(
+                snap_title_disc
+                    .triggers_join
+                    .get(".canons/optional-diff-and-title.canon.md")
+                    .unwrap(),
+                &vec!["pr_title".to_string()]
+            );
+        }
+
+        #[test]
+        fn test_file_text_vs_diff_on_mixed_and_metadata_only_filings() {
+            let ws = file_text_vs_diff_test_workspace();
+            let opts = DiscoverOptions {
+                include_standard_canons: false,
+                ..DiscoverOptions::default()
+            };
+
+            let mut diff_map = BTreeMap::new();
+            diff_map.insert(
+                "src/diff_file.rs".to_string(),
+                make_modified_diff("src/diff_file.rs"),
+            );
+            let mixed_disc = execute_discover(
+                &opts,
+                Caseload::new().with_intake(CaseloadIntake {
+                    diffs: diff_map,
+                    target_paths: vec!["src/snapshot_file.rs".to_string()],
+                    ..CaseloadIntake::default()
+                }),
+                &ws,
+            )
+            .unwrap()
+            .discovery
+            .unwrap();
+            assert_eq!(
+                mixed_disc
+                    .triggers_join
+                    .get(".canons/file-text-only.canon.md")
+                    .unwrap(),
+                &vec![
+                    "src/diff_file.rs".to_string(),
+                    "src/snapshot_file.rs".to_string(),
+                ]
+            );
+            assert_eq!(
+                mixed_disc
+                    .triggers_join
+                    .get(".canons/diff-only.canon.md")
+                    .unwrap(),
+                &vec!["src/diff_file.rs".to_string()]
+            );
+
+            let meta_disc = execute_discover(
+                &opts,
+                Caseload::new().with_intake(CaseloadIntake {
+                    pr_title: Some("feat: metadata only".to_string()),
+                    ..CaseloadIntake::default()
+                }),
+                &ws,
+            )
+            .unwrap()
+            .discovery
+            .unwrap();
+            assert_eq!(
+                meta_disc.candidate_canons,
+                vec![
+                    ".canons/optional-diff-and-title.canon.md".to_string(),
+                    ".canons/pr-title-only.canon.md".to_string(),
+                ]
             );
         }
 

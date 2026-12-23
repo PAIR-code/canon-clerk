@@ -138,11 +138,26 @@ fn load_canon_for_ref(
     None
 }
 
-fn canon_requires_diff(canon: &Canon) -> bool {
-    canon
+fn required_file_planes_satisfied(
+    canon: &Canon,
+    surviving_files: &[String],
+    intake: &CaseloadIntake,
+) -> bool {
+    let requires_file_text = canon
         .inspect
         .iter()
-        .any(|plane| plane.token == InspectToken::Diff && !plane.optional)
+        .any(|plane| plane.token == InspectToken::FileText && !plane.optional);
+    if requires_file_text && surviving_files.is_empty() {
+        return false;
+    }
+    let requires_diff = canon
+        .inspect
+        .iter()
+        .any(|plane| plane.token == InspectToken::Diff && !plane.optional);
+    !requires_diff
+        || surviving_files
+            .iter()
+            .any(|file| intake.diffs.contains_key(file.as_str()))
 }
 
 fn resolve_pending_canon(
@@ -216,10 +231,11 @@ fn resolve_pending_canon(
         }
     }
 
-    let requires_diff = canon.as_ref().is_none_or(canon_requires_diff);
-    if (requires_diff && surviving_files.is_empty())
-        || (surviving_files.is_empty() && surviving_metadata.is_empty())
-    {
+    let file_planes_ok = match canon.as_ref() {
+        Some(c) => required_file_planes_satisfied(c, &surviving_files, env.intake),
+        None => !surviving_files.is_empty(),
+    };
+    if !file_planes_ok || (surviving_files.is_empty() && surviving_metadata.is_empty()) {
         return None;
     }
 

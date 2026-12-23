@@ -61,7 +61,7 @@ fn is_metadata_plane_present(plane: InspectToken, intake: &CaseloadIntake) -> bo
             .as_ref()
             .is_some_and(|v| !v.is_empty()),
         InspectToken::LinkedIssues => intake.linked_issues.as_ref().is_some_and(|v| !v.is_empty()),
-        InspectToken::Diff => false,
+        InspectToken::FileText | InspectToken::Diff => false,
     }
 }
 
@@ -105,26 +105,27 @@ pub(super) fn resolve_case_candidate_exhibits(
 
     let mut unique = BTreeSet::new();
     let canon_scope = canon.scope.as_deref().map(|s| CanonScope(s.to_string()));
+    let inspects_file_text = canon
+        .inspect
+        .iter()
+        .any(|p| p.token == InspectToken::FileText);
     let inspects_diff = canon.inspect.iter().any(|p| p.token == InspectToken::Diff);
 
-    if inspects_diff {
-        if !discovery.target_files.is_empty() {
-            for file in &discovery.target_files {
-                if scope_relative_path(file, canon_scope.as_ref()).is_some() {
-                    unique.insert(file.clone());
-                }
-            }
-        } else {
-            for file in intake.diffs.keys() {
-                if scope_relative_path(file, canon_scope.as_ref()).is_some() {
-                    unique.insert(file.clone());
-                }
-            }
+    let file_candidates: Vec<&str> = if inspects_file_text && !discovery.target_files.is_empty() {
+        discovery.target_files.iter().map(String::as_str).collect()
+    } else if inspects_file_text || inspects_diff {
+        intake.diffs.keys().map(String::as_str).collect()
+    } else {
+        Vec::new()
+    };
+    for file in file_candidates {
+        if scope_relative_path(file, canon_scope.as_ref()).is_some() {
+            unique.insert(file.to_string());
         }
     }
 
     for plane in &canon.inspect {
-        if plane.token != InspectToken::Diff && is_metadata_plane_present(plane.token, intake) {
+        if !plane.token.is_file_exhibit() && is_metadata_plane_present(plane.token, intake) {
             unique.insert(plane.token.as_str().to_string());
         }
     }
@@ -566,5 +567,64 @@ mod tests {
         assert!(!disabled.contains("    1 | ---"));
         assert!(!disabled.contains("Rationale: keep me visible."));
         assert!(disabled.contains("+   5 | new 5"));
+    }
+
+    #[test]
+    fn test_all_canons_candidate_exhibit_resolution_respects_file_text_vs_diff() {
+        let mut diffs = std::collections::BTreeMap::new();
+        diffs.insert(
+            "src/changed.rs".to_string(),
+            FileArtifact {
+                path: "src/changed.rs".to_string(),
+                status: crate::caseload::FileChangeStatus::Modified,
+                previous_path: None,
+                lines_added: 1,
+                lines_deleted: 0,
+                patch: Some("@@ -1,1 +1,1 @@\n-old\n+new".to_string()),
+                patch_omission_reason: None,
+                content: None,
+                content_omission_reason: None,
+            },
+        );
+        let mixed_intake = CaseloadIntake {
+            diffs,
+            target_paths: vec!["src/static.rs".to_string()],
+            ..CaseloadIntake::default()
+        };
+        let discovery = CaseloadDiscovery {
+            mode: DiscoveryMode::AllCanons,
+            target_files: vec!["src/changed.rs".to_string(), "src/static.rs".to_string()],
+            ..CaseloadDiscovery::default()
+        };
+
+        let file_text_canon = crate::canon::parse_canon(
+            "---\ninspect:\n  - file_text\n---\nStatic rule MUST hold.\n",
+            &crate::canon::ParseCanonOptions::with_source_ref(".canons/static.canon.md"),
+        )
+        .unwrap();
+        let diff_canon = crate::canon::parse_canon(
+            "---\ninspect:\n  - diff\n---\nDelta rule MUST hold.\n",
+            &crate::canon::ParseCanonOptions::with_source_ref(".canons/delta.canon.md"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            resolve_case_candidate_exhibits(
+                ".canons/static.canon.md",
+                &file_text_canon,
+                &mixed_intake,
+                &discovery,
+            ),
+            vec!["src/changed.rs".to_string(), "src/static.rs".to_string()]
+        );
+        assert_eq!(
+            resolve_case_candidate_exhibits(
+                ".canons/delta.canon.md",
+                &diff_canon,
+                &mixed_intake,
+                &discovery,
+            ),
+            vec!["src/changed.rs".to_string()]
+        );
     }
 }

@@ -534,7 +534,7 @@ mod tests {
     fn sample_workspace() -> WorkspaceSnapshot {
         WorkspaceSnapshot::new()
             .with_canon_markdown(
-                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ninspect:\n  - diff\n  - pr_title?\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ninspect:\n  - file_text\n  - pr_title?\n---\n# CLI Flags Kebab Case\n\nCLI flags MUST use kebab-case naming.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/cli-flags-kebab-case.md"),
             )
             .with_file_content(
@@ -1159,7 +1159,7 @@ mod tests {
             use crate::cli::telemetry::{StderrProgressSink, StderrTelemetryOptions};
 
             let ws = sample_workspace().with_canon_markdown(
-                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ninspect:\n  - diff\n---\n# CLI Help Grouping\n\nCLI flags MUST group by concern.\n",
+                "---\ntrigger-policy-chain:\n  - allow: \"src/cli/**\"\ninspect:\n  - file_text\n---\n# CLI Help Grouping\n\nCLI flags MUST group by concern.\n",
                 &ParseCanonOptions::with_source_ref(".canons/cli/cli-help-grouping.md"),
             );
 
