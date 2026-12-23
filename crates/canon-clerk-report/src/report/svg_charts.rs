@@ -249,6 +249,9 @@ mod tests {
             vet_exception_score: None,
             vet_construct_present_score: None,
             vet_exception_satisfied_score: None,
+            vet_diff_triggered_score: None,
+            vet_evidence_sufficient_score: None,
+            vet_revet_outcome: None,
             vetted: None,
             audit_score: None,
             audit_status: None,
@@ -385,6 +388,8 @@ mod tests {
             vet_exception: 0.40,
             vet_construct_present: 0.20,
             vet_exception_satisfied: 0.90,
+            vet_diff_triggered: 0.20,
+            vet_evidence_sufficient: 0.50,
             audit: 0.60,
         };
         let sections = render_score_sections(&model);

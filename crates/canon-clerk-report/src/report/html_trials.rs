@@ -22,6 +22,33 @@ use crate::caseload::CodeAnnotation;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
 use std::fmt::Write as _;
 
+fn write_trial_summary_meta(out: &mut String, c: &super::model::CanonLifecycle) {
+    if let Some(dk) = c.docket_score {
+        let _ = write!(out, "docket {dk:.2} ");
+    }
+    if let Some(vt) = c.vet_score {
+        let _ = write!(out, "&middot; vet {vt:.2} ");
+    }
+    if let Some(p) = c.vet_construct_present_score {
+        let _ = write!(out, "&middot; present {p:.2} ");
+    }
+    if let Some(s) = c.vet_exception_satisfied_score {
+        let _ = write!(out, "&middot; exc_sat {s:.2} ");
+    }
+    if let Some(d) = c.vet_diff_triggered_score {
+        let _ = write!(out, "&middot; diff {d:.2} ");
+    }
+    if let Some(e) = c.vet_evidence_sufficient_score {
+        let _ = write!(out, "&middot; ev {e:.2} ");
+    }
+    if let Some(r) = c.vet_revet_outcome {
+        let _ = write!(out, "&middot; pass2 {} ", r.as_str());
+    }
+    if let Some(ms) = c.audit_latency_ms {
+        let _ = write!(out, "&middot; {}", format_ms(ms));
+    }
+}
+
 pub(crate) fn write_trials_card(out: &mut String, model: &ReportModel) {
     let trials: Vec<&CanonLifecycle> = model
         .canons
@@ -51,21 +78,7 @@ pub(crate) fn write_trials_card(out: &mut String, model: &ReportModel) {
             fate_badge_html(c, &model.thresholds),
             escape_xml(&c.canon_path)
         );
-        if let Some(dk) = c.docket_score {
-            let _ = write!(out, "docket {dk:.2} ");
-        }
-        if let Some(vt) = c.vet_score {
-            let _ = write!(out, "&middot; vet {vt:.2} ");
-        }
-        if let Some(p) = c.vet_construct_present_score {
-            let _ = write!(out, "&middot; present {p:.2} ");
-        }
-        if let Some(s) = c.vet_exception_satisfied_score {
-            let _ = write!(out, "&middot; exc_sat {s:.2} ");
-        }
-        if let Some(ms) = c.audit_latency_ms {
-            let _ = write!(out, "&middot; {}", format_ms(ms));
-        }
+        write_trial_summary_meta(out, c);
         out.push_str("</div></summary><div class=\"trial-body\">");
 
         let admitted: Vec<&str> = c

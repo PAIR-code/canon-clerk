@@ -16,6 +16,32 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// Outcome of selective Pass 2 context-enriched re-vetting for a `vet` case
+/// (`docs/architecture/nodes/vet.md` §3).
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum VettingRevetOutcome {
+    /// Pass 2 context-enriched re-vetting cleared the case (`"vetted"`).
+    Cleared,
+    /// Pass 2 context-enriched re-vetting completed and the case remained `"contested"`.
+    RemainedContested,
+    /// Pass 2 was requested by low evidence sufficiency, but unified full-file context exceeded
+    /// the discriminative budget; failed closed to `"contested"`.
+    SkippedBudgetExceeded,
+}
+
+impl VettingRevetOutcome {
+    /// Returns the canonical wire representation (`"cleared"`, `"remained_contested"`, or
+    /// `"skipped_budget_exceeded"`).
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Cleared => "cleared",
+            Self::RemainedContested => "remained_contested",
+            Self::SkippedBudgetExceeded => "skipped_budget_exceeded",
+        }
+    }
+}
+
 /// Deterministically derived per-case prima facie compliance status (`docs/architecture/nodes/vet.md` §3).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
@@ -277,6 +303,15 @@ pub struct ExhibitVettingScores {
         deserialize_with = "deserialize_optional_vetting_score"
     )]
     pub exception_satisfied_score: Option<f64>,
+    /// Optional discriminative diff-triggered violation score in `[0.0, 1.0]` for this file exhibit;
+    /// emitted strictly on diff filings and omitted on snapshot filings or legacy caseloads.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_vetting_score",
+        deserialize_with = "deserialize_optional_vetting_score"
+    )]
+    pub diff_triggered_score: Option<f64>,
 }
 
 impl PartialEq for ExhibitVettingScores {
@@ -288,6 +323,8 @@ impl PartialEq for ExhibitVettingScores {
                 == other.construct_present_score.map(canonical_score_bits)
             && self.exception_satisfied_score.map(canonical_score_bits)
                 == other.exception_satisfied_score.map(canonical_score_bits)
+            && self.diff_triggered_score.map(canonical_score_bits)
+                == other.diff_triggered_score.map(canonical_score_bits)
     }
 }
 

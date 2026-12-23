@@ -15,8 +15,8 @@
 //! Data plane models for the `.vetting` namespace (`docs/architecture/nodes/vet.md` §3).
 
 pub use super::vetting_types::{
-    ContestedSpan, ExhibitVettingScores, VettingStatus, canonicalize_contested_spans,
-    normalize_vetting_score,
+    ContestedSpan, ExhibitVettingScores, VettingRevetOutcome, VettingStatus,
+    canonicalize_contested_spans, normalize_vetting_score,
 };
 use super::vetting_types::{
     canonical_score_bits, deserialize_optional_vetting_score, deserialize_sorted_contested_spans,
@@ -65,6 +65,29 @@ pub struct CanonVettingAssessment {
         deserialize_with = "deserialize_optional_vetting_score"
     )]
     pub exception_satisfied_score: Option<f64>,
+    /// Optional discriminative diff-triggered violation score in `[0.0, 1.0]` (disjunctive max
+    /// across slices/files); emitted strictly on diff filings and omitted on snapshot filings,
+    /// legacy caseloads, or oversized fail-safe contests.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_vetting_score",
+        deserialize_with = "deserialize_optional_vetting_score"
+    )]
+    pub diff_triggered_score: Option<f64>,
+    /// Optional discriminative Pass 1 evidence-sufficiency score in `[0.0, 1.0]` (conjunctive min
+    /// across Pass 1 slices); omitted on legacy caseloads or oversized fail-safe contests.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_vetting_score",
+        deserialize_with = "deserialize_optional_vetting_score"
+    )]
+    pub evidence_sufficient_score: Option<f64>,
+    /// Optional selective Pass 2 context-enriched re-vetting outcome; emitted strictly when
+    /// Pass 2 was triggered for this case and omitted on Pass-1-only cases or legacy caseloads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revet_outcome: Option<VettingRevetOutcome>,
     /// Deterministically derived prima facie compliance status (`"vetted"` or `"contested"`).
     pub vetting_status: VettingStatus,
     /// Deterministic per-file discriminative vetting scores keyed by admitted file exhibit path;
@@ -94,7 +117,7 @@ pub struct CanonVettingAssessment {
 impl CanonVettingAssessment {
     /// Returns the effective compliance score in `[0.0, 1.0]` for carrying a vetted case forward
     /// into downstream `audit` verdicts, reflecting the strongest clearing signal across direct
-    /// compliance, construct absence, and verified exception satisfaction.
+    /// compliance, construct absence, verified exception satisfaction, and diff-unaffected clearance.
     pub fn folded_compliance_score(&self) -> f64 {
         let mut score = self.vetting_score;
         if let Some(present) = self.construct_present_score {
@@ -102,6 +125,9 @@ impl CanonVettingAssessment {
         }
         if let Some(exc_sat) = self.exception_satisfied_score {
             score = score.max(exc_sat);
+        }
+        if let Some(diff_trig) = self.diff_triggered_score {
+            score = score.max((1.0 - diff_trig).clamp(0.0, 1.0));
         }
         if score == 0.0 { 0.0 } else { score }
     }
@@ -117,6 +143,11 @@ impl PartialEq for CanonVettingAssessment {
                 == other.construct_present_score.map(canonical_score_bits)
             && self.exception_satisfied_score.map(canonical_score_bits)
                 == other.exception_satisfied_score.map(canonical_score_bits)
+            && self.diff_triggered_score.map(canonical_score_bits)
+                == other.diff_triggered_score.map(canonical_score_bits)
+            && self.evidence_sufficient_score.map(canonical_score_bits)
+                == other.evidence_sufficient_score.map(canonical_score_bits)
+            && self.revet_outcome == other.revet_outcome
             && self.vetting_status == other.vetting_status
             && self.exhibit_scores == other.exhibit_scores
             && self.contested_exhibits == other.contested_exhibits
@@ -170,6 +201,22 @@ pub struct CaseloadVetting {
         deserialize_with = "deserialize_optional_vetting_score"
     )]
     pub exception_satisfied_threshold: Option<f64>,
+    /// Optional effective diff-unaffected clearance threshold in `[0.0, 1.0]` applied during `vet`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_vetting_score",
+        deserialize_with = "deserialize_optional_vetting_score"
+    )]
+    pub diff_triggered_threshold: Option<f64>,
+    /// Optional effective Pass 2 evidence-sufficiency promotion threshold in `[0.0, 1.0]` applied during `vet`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_vetting_score",
+        deserialize_with = "deserialize_optional_vetting_score"
+    )]
+    pub evidence_sufficient_threshold: Option<f64>,
 }
 
 impl PartialEq for CaseloadVetting {
@@ -185,6 +232,12 @@ impl PartialEq for CaseloadVetting {
             && self.exception_satisfied_threshold.map(canonical_score_bits)
                 == other
                     .exception_satisfied_threshold
+                    .map(canonical_score_bits)
+            && self.diff_triggered_threshold.map(canonical_score_bits)
+                == other.diff_triggered_threshold.map(canonical_score_bits)
+            && self.evidence_sufficient_threshold.map(canonical_score_bits)
+                == other
+                    .evidence_sufficient_threshold
                     .map(canonical_score_bits)
     }
 }
@@ -220,6 +273,8 @@ impl CaseloadVetting {
             exception_threshold: None,
             construct_present_threshold: None,
             exception_satisfied_threshold: None,
+            diff_triggered_threshold: None,
+            evidence_sufficient_threshold: None,
         }
     }
 
@@ -270,6 +325,33 @@ impl CaseloadVetting {
         self
     }
 
+    /// Attaches the effective diff-unaffected clearance threshold applied during `vet`.
+    ///
+    /// `diff_triggered_threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_diff_triggered_threshold(mut self, diff_triggered_threshold: f64) -> Self {
+        self.diff_triggered_threshold = Some(if diff_triggered_threshold == 0.0 {
+            0.0
+        } else {
+            diff_triggered_threshold
+        });
+        self
+    }
+
+    /// Attaches the effective Pass 2 evidence-sufficiency promotion threshold applied during `vet`.
+    ///
+    /// `evidence_sufficient_threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
+    pub fn with_evidence_sufficient_threshold(
+        mut self,
+        evidence_sufficient_threshold: f64,
+    ) -> Self {
+        self.evidence_sufficient_threshold = Some(if evidence_sufficient_threshold == 0.0 {
+            0.0
+        } else {
+            evidence_sufficient_threshold
+        });
+        self
+    }
+
     /// Returns `true` when zero active cases are contested (`contested_cases.is_empty()`).
     pub fn is_all_vetted(&self) -> bool {
         self.contested_cases.is_empty()
@@ -300,6 +382,29 @@ mod tests {
     mod serialization_and_determinism {
         use super::*;
 
+        fn make_basic_assessment(
+            summary: &str,
+            score: f64,
+            status: VettingStatus,
+            exhibits: Vec<String>,
+            spans: Vec<ContestedSpan>,
+        ) -> CanonVettingAssessment {
+            CanonVettingAssessment {
+                vetting_summary: summary.to_string(),
+                vetting_score: score,
+                exception_claim_score: None,
+                construct_present_score: None,
+                exception_satisfied_score: None,
+                diff_triggered_score: None,
+                evidence_sufficient_score: None,
+                revet_outcome: None,
+                vetting_status: status,
+                exhibit_scores: BTreeMap::new(),
+                contested_exhibits: exhibits,
+                contested_spans: spans,
+            }
+        }
+
         #[test]
         fn test_caseload_vetting_round_trip_and_lexicographical_partitioning() {
             let mut cases = BTreeMap::new();
@@ -312,6 +417,9 @@ mod tests {
                     exception_claim_score: Some(0.08),
                     construct_present_score: None,
                     exception_satisfied_score: None,
+                    diff_triggered_score: None,
+                    evidence_sufficient_score: None,
+                    revet_outcome: None,
                     vetting_status: VettingStatus::Vetted,
                     exhibit_scores: BTreeMap::new(),
                     contested_exhibits: Vec::new(),
@@ -328,6 +436,9 @@ mod tests {
                     exception_claim_score: Some(0.12),
                     construct_present_score: None,
                     exception_satisfied_score: None,
+                    diff_triggered_score: None,
+                    evidence_sufficient_score: None,
+                    revet_outcome: None,
                     vetting_status: VettingStatus::Contested,
                     exhibit_scores: BTreeMap::new(),
                     contested_exhibits: Vec::new(),
@@ -342,6 +453,9 @@ mod tests {
                     exception_claim_score: None,
                     construct_present_score: None,
                     exception_satisfied_score: None,
+                    diff_triggered_score: None,
+                    evidence_sufficient_score: None,
+                    revet_outcome: None,
                     vetting_status: VettingStatus::Vetted,
                     exhibit_scores: BTreeMap::new(),
                     contested_exhibits: Vec::new(),
@@ -412,6 +526,9 @@ mod tests {
                 exception_claim_score: None,
                 construct_present_score: None,
                 exception_satisfied_score: None,
+                diff_triggered_score: None,
+                evidence_sufficient_score: None,
+                revet_outcome: None,
                 vetting_status: VettingStatus::Contested,
                 exhibit_scores: BTreeMap::new(),
                 contested_exhibits: Vec::new(),
@@ -423,6 +540,9 @@ mod tests {
                 exception_claim_score: None,
                 construct_present_score: None,
                 exception_satisfied_score: None,
+                diff_triggered_score: None,
+                evidence_sufficient_score: None,
+                revet_outcome: None,
                 vetting_status: VettingStatus::Contested,
                 exhibit_scores: BTreeMap::new(),
                 contested_exhibits: Vec::new(),
@@ -442,39 +562,31 @@ mod tests {
             let mut cases = BTreeMap::new();
             cases.insert(
                 ".canons/vetted.md".to_string(),
-                CanonVettingAssessment {
-                    vetting_summary: "All slices cleared.".to_string(),
-                    vetting_score: 0.91,
-                    exception_claim_score: None,
-                    construct_present_score: None,
-                    exception_satisfied_score: None,
-                    vetting_status: VettingStatus::Vetted,
-                    exhibit_scores: BTreeMap::new(),
-                    contested_exhibits: vec!["src/should_be_cleared.rs".to_string()],
-                    contested_spans: vec![ContestedSpan {
+                make_basic_assessment(
+                    "All slices cleared.",
+                    0.91,
+                    VettingStatus::Vetted,
+                    vec!["src/should_be_cleared.rs".to_string()],
+                    vec![ContestedSpan {
                         path: "src/should_be_cleared.rs".to_string(),
                         start_line: 10,
                         end_line: 55,
                         score: 0.2,
                     }],
-                },
+                ),
             );
             cases.insert(
                 ".canons/partial.md".to_string(),
-                CanonVettingAssessment {
-                    vetting_summary: "1 of 3 slices contested.".to_string(),
-                    vetting_score: 0.34,
-                    exception_claim_score: None,
-                    construct_present_score: None,
-                    exception_satisfied_score: None,
-                    vetting_status: VettingStatus::Contested,
-                    exhibit_scores: BTreeMap::new(),
-                    contested_exhibits: vec![
+                make_basic_assessment(
+                    "1 of 3 slices contested.",
+                    0.34,
+                    VettingStatus::Contested,
+                    vec![
                         "src/z_mod.rs".to_string(),
                         "src/a_mod.rs".to_string(),
                         "src/z_mod.rs".to_string(),
                     ],
-                    contested_spans: vec![
+                    vec![
                         ContestedSpan {
                             path: "src/z_mod.rs".to_string(),
                             start_line: 90,
@@ -494,7 +606,7 @@ mod tests {
                             score: 0.18,
                         },
                     ],
-                },
+                ),
             );
 
             let vetting = CaseloadVetting::from_cases(cases);
@@ -602,6 +714,7 @@ mod tests {
                     exception_claim_score: Some(0.12),
                     construct_present_score: Some(0.88),
                     exception_satisfied_score: None,
+                    diff_triggered_score: None,
                 },
             );
             exhibit_scores.insert(
@@ -611,6 +724,7 @@ mod tests {
                     exception_claim_score: Some(0.03),
                     construct_present_score: Some(0.05),
                     exception_satisfied_score: Some(0.97),
+                    diff_triggered_score: None,
                 },
             );
             let with_exhibits = CanonVettingAssessment {
@@ -619,6 +733,9 @@ mod tests {
                 exception_claim_score: Some(0.12),
                 construct_present_score: Some(0.88),
                 exception_satisfied_score: Some(0.97),
+                diff_triggered_score: None,
+                evidence_sufficient_score: None,
+                revet_outcome: None,
                 vetting_status: VettingStatus::Contested,
                 exhibit_scores,
                 contested_exhibits: vec!["src/z.rs".to_string()],
@@ -643,6 +760,9 @@ mod tests {
                 exception_claim_score: Some(0.05),
                 construct_present_score: Some(0.85),
                 exception_satisfied_score: None,
+                diff_triggered_score: None,
+                evidence_sufficient_score: None,
+                revet_outcome: None,
                 vetting_status: VettingStatus::Vetted,
                 exhibit_scores: BTreeMap::new(),
                 contested_exhibits: Vec::new(),
@@ -656,6 +776,9 @@ mod tests {
                 exception_claim_score: Some(0.787),
                 construct_present_score: Some(0.08),
                 exception_satisfied_score: None,
+                diff_triggered_score: None,
+                evidence_sufficient_score: None,
+                revet_outcome: None,
                 vetting_status: VettingStatus::Vetted,
                 exhibit_scores: BTreeMap::new(),
                 contested_exhibits: Vec::new(),
@@ -669,12 +792,90 @@ mod tests {
                 exception_claim_score: Some(0.90),
                 construct_present_score: Some(0.90),
                 exception_satisfied_score: Some(0.96),
+                diff_triggered_score: None,
+                evidence_sufficient_score: None,
+                revet_outcome: None,
                 vetting_status: VettingStatus::Vetted,
                 exhibit_scores: BTreeMap::new(),
                 contested_exhibits: Vec::new(),
                 contested_spans: Vec::new(),
             };
             assert!((exception_cleared.folded_compliance_score() - 0.96).abs() < 1e-9);
+
+            let diff_unaffected = CanonVettingAssessment {
+                vetting_summary: "Diff unaffected.".to_string(),
+                vetting_score: 0.22,
+                exception_claim_score: Some(0.05),
+                construct_present_score: Some(0.90),
+                exception_satisfied_score: None,
+                diff_triggered_score: Some(0.06),
+                evidence_sufficient_score: Some(0.92),
+                revet_outcome: None,
+                vetting_status: VettingStatus::Vetted,
+                exhibit_scores: BTreeMap::new(),
+                contested_exhibits: Vec::new(),
+                contested_spans: Vec::new(),
+            };
+            assert!((diff_unaffected.folded_compliance_score() - 0.94).abs() < 1e-9);
+        }
+
+        #[test]
+        fn test_revet_outcome_and_pass1_pass2_fields_round_trip_and_bounds() {
+            let vetting = CaseloadVetting::from_cases(BTreeMap::from([(
+                ".canons/diff-rule.md".to_string(),
+                CanonVettingAssessment {
+                    vetting_summary: "Cleared in Pass 2.".to_string(),
+                    vetting_score: 0.91,
+                    exception_claim_score: Some(0.04),
+                    construct_present_score: Some(0.88),
+                    exception_satisfied_score: None,
+                    diff_triggered_score: Some(0.11),
+                    evidence_sufficient_score: Some(0.28),
+                    revet_outcome: Some(VettingRevetOutcome::Cleared),
+                    vetting_status: VettingStatus::Vetted,
+                    exhibit_scores: BTreeMap::from([(
+                        "src/app.rs".to_string(),
+                        ExhibitVettingScores {
+                            vetting_score: 0.91,
+                            exception_claim_score: Some(0.04),
+                            construct_present_score: Some(0.88),
+                            exception_satisfied_score: None,
+                            diff_triggered_score: Some(0.11),
+                        },
+                    )]),
+                    contested_exhibits: Vec::new(),
+                    contested_spans: Vec::new(),
+                },
+            )]))
+            .with_diff_triggered_threshold(0.20)
+            .with_evidence_sufficient_threshold(0.50);
+
+            let encoded = serde_json::to_string(&vetting).expect("serialize revet vetting");
+            assert!(encoded.contains(r#""revet_outcome":"cleared""#));
+            assert!(encoded.contains(r#""diff_triggered_score":0.11"#));
+            assert!(encoded.contains(r#""evidence_sufficient_score":0.28"#));
+            assert!(encoded.contains(r#""diff_triggered_threshold":0.2"#));
+            assert!(encoded.contains(r#""evidence_sufficient_threshold":0.5"#));
+
+            let decoded: CaseloadVetting =
+                serde_json::from_str(&encoded).expect("deserialize revet vetting");
+            assert_eq!(decoded, vetting);
+            assert_eq!(VettingRevetOutcome::Cleared.as_str(), "cleared");
+            assert_eq!(
+                VettingRevetOutcome::RemainedContested.as_str(),
+                "remained_contested"
+            );
+            assert_eq!(
+                VettingRevetOutcome::SkippedBudgetExceeded.as_str(),
+                "skipped_budget_exceeded"
+            );
+
+            for bad in [
+                r#"{"diff_triggered_threshold":1.2}"#,
+                r#"{"evidence_sufficient_threshold":-0.1}"#,
+            ] {
+                assert!(serde_json::from_str::<CaseloadVetting>(bad).is_err());
+            }
         }
     }
 

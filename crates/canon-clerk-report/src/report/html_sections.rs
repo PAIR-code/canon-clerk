@@ -318,6 +318,17 @@ fn vet_cell_html(c: &CanonLifecycle) -> String {
         tip_parts.push(format!("exc_sat {exc_sat:.3}"));
         sub_parts.push(format!("sat {exc_sat:.2}"));
     }
+    if let Some(diff_trig) = c.vet_diff_triggered_score {
+        tip_parts.push(format!("diff {diff_trig:.3}"));
+        sub_parts.push(format!("diff {diff_trig:.2}"));
+    }
+    if let Some(ev_suff) = c.vet_evidence_sufficient_score {
+        tip_parts.push(format!("evidence {ev_suff:.3}"));
+    }
+    if let Some(revet) = c.vet_revet_outcome {
+        tip_parts.push(format!("pass2 {}", revet.as_str()));
+        sub_parts.push(format!("p2 {}", revet.as_str()));
+    }
     let title_attr = if tip_parts.len() > 1 {
         format!(" title=\"{}\"", escape_xml(&tip_parts.join(" · ")))
     } else {

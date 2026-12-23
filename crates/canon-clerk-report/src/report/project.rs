@@ -208,26 +208,15 @@ fn project_canon(
     let vet_exception_score = vt.and_then(|x| x.exception_claim_score);
     let vet_construct_present_score = vt.and_then(|x| x.construct_present_score);
     let vet_exception_satisfied_score = vt.and_then(|x| x.exception_satisfied_score);
+    let vet_diff_triggered_score = vt.and_then(|x| x.diff_triggered_score);
+    let vet_evidence_sufficient_score = vt.and_then(|x| x.evidence_sufficient_score);
+    let vet_revet_outcome = vt.and_then(|x| x.revet_outcome);
     let vetted = vt.map(|x| x.vetting_status == VettingStatus::Vetted);
 
     let adj = adjudications.get(id).copied();
     let is_contested_audit = adj.is_some() && (vetted == Some(false) || caseload.vetting.is_none());
-    let audit_score = is_contested_audit
-        .then(|| adj.map(|a| a.compliance_score))
-        .flatten();
-    let audit_status = is_contested_audit.then(|| adj.map(|a| a.status)).flatten();
-    let audit_summary = is_contested_audit
-        .then(|| adj.map(|a| a.compliance_summary.clone()))
-        .flatten();
-    let audit_remediation = is_contested_audit
-        .then(|| {
-            adj.filter(|a| a.status == VerdictStatus::Fail)
-                .and_then(|a| a.remediation.as_deref())
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .map(ToString::to_string)
-        })
-        .flatten();
+    let (audit_score, audit_status, audit_summary, audit_remediation) =
+        project_audit_fields(adj, is_contested_audit);
     let annotations = adj.map(|a| a.annotations.clone()).unwrap_or_default();
 
     let fate = derive_fate(
@@ -256,6 +245,9 @@ fn project_canon(
         vet_exception_score,
         vet_construct_present_score,
         vet_exception_satisfied_score,
+        vet_diff_triggered_score,
+        vet_evidence_sufficient_score,
+        vet_revet_outcome,
         vetted,
         audit_score,
         audit_status,
@@ -265,6 +257,38 @@ fn project_canon(
         audit_latency_ms,
         audit_total_tokens,
     }
+}
+
+fn project_audit_fields(
+    adj: Option<&CanonAdjudication>,
+    is_contested_audit: bool,
+) -> (
+    Option<f64>,
+    Option<VerdictStatus>,
+    Option<String>,
+    Option<String>,
+) {
+    if !is_contested_audit {
+        return (None, None, None, None);
+    }
+    let Some(a) = adj else {
+        return (None, None, None, None);
+    };
+    let remediation = (a.status == VerdictStatus::Fail)
+        .then(|| {
+            a.remediation
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        })
+        .flatten()
+        .map(ToString::to_string);
+    (
+        Some(a.compliance_score),
+        Some(a.status),
+        Some(a.compliance_summary.clone()),
+        remediation,
+    )
 }
 
 fn derive_fate(
@@ -333,7 +357,9 @@ fn accumulate_funnel(lc: &CanonLifecycle, thresholds: &StageThresholds, funnel: 
                 .vet_clearance(thresholds)
                 .unwrap_or(VetClearance::DirectCompliance)
             {
-                VetClearance::ConstructAbsent => funnel.vet_de_facto_compliant += 1,
+                VetClearance::ConstructAbsent | VetClearance::DiffUnaffected => {
+                    funnel.vet_de_facto_compliant += 1;
+                }
                 VetClearance::VerifiedException => funnel.vet_exception_satisfied += 1,
                 VetClearance::DirectCompliance | VetClearance::Mixed => {
                     funnel.vet_prima_facie_compliant += 1;

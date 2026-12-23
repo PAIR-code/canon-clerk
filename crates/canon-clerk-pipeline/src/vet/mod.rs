@@ -15,7 +15,9 @@
 //! Core domain execution engine for the `vet` Caseload DAG stage (`docs/architecture/nodes/vet.md`).
 
 mod decision;
+mod exhibit_prep;
 mod prompts;
+mod revet;
 mod scoring;
 mod slices;
 
@@ -48,6 +50,12 @@ pub const DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD: f64 = 0.20;
 /// Default strict high-confidence statute-aware exception-satisfaction clearance threshold for `vet` (`docs/architecture/nodes/vet.md` §3).
 pub const DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD: f64 = 0.90;
 
+/// Default conservative low-confidence diff-unaffected clearance threshold for `vet` (`docs/architecture/nodes/vet.md` §3).
+pub const DEFAULT_VET_DIFF_TRIGGERED_THRESHOLD: f64 = 0.20;
+
+/// Default Pass 2 evidence-sufficiency promotion threshold for `vet` (`docs/architecture/nodes/vet.md` §3).
+pub const DEFAULT_VET_EVIDENCE_SUFFICIENT_THRESHOLD: f64 = 0.50;
+
 /// Default maximum concurrent in-flight per-case vetting calls during `vet`.
 pub const DEFAULT_VET_MAX_CONCURRENT_CALLS: usize = 4;
 
@@ -70,6 +78,10 @@ pub struct VetOptions {
     pub construct_present_threshold: f64,
     /// Statute-aware exception-satisfaction clearance threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD`]).
     pub exception_satisfied_threshold: f64,
+    /// Discriminative diff-unaffected clearance threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_DIFF_TRIGGERED_THRESHOLD`]).
+    pub diff_triggered_threshold: f64,
+    /// Discriminative Pass 2 evidence-sufficiency promotion threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_EVIDENCE_SUFFICIENT_THRESHOLD`]).
+    pub evidence_sufficient_threshold: f64,
     /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT`]).
     pub timeout: Duration,
     /// Optional maximum concurrent in-flight per-case vetting calls (`>= 1`; defaults to [`DEFAULT_VET_MAX_CONCURRENT_CALLS`]).
@@ -86,6 +98,8 @@ impl Default for VetOptions {
             exception_threshold: DEFAULT_VET_EXCEPTION_THRESHOLD,
             construct_present_threshold: DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD,
             exception_satisfied_threshold: DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD,
+            diff_triggered_threshold: DEFAULT_VET_DIFF_TRIGGERED_THRESHOLD,
+            evidence_sufficient_threshold: DEFAULT_VET_EVIDENCE_SUFFICIENT_THRESHOLD,
             timeout: DEFAULT_GENERATION_TIMEOUT,
             max_concurrent_calls: None,
             diff_head_lines: DEFAULT_DIFF_HEAD_LINES,
@@ -178,9 +192,10 @@ impl From<ProviderError> for VetError {
     }
 }
 
-struct PreparedVettingCase {
+struct PreparedVettingCase<'a> {
     canon_ref: String,
-    exceptions: Vec<String>,
+    canon: &'a Canon,
+    admitted_exhibits: Vec<&'a ExhibitAssessment>,
     discriminative_plan: DiscriminativeCasePlan,
 }
 
@@ -189,6 +204,8 @@ struct ValidatedVetThresholds {
     exception_threshold: f64,
     construct_present_threshold: f64,
     exception_satisfied_threshold: f64,
+    diff_triggered_threshold: f64,
+    evidence_sufficient_threshold: f64,
 }
 
 fn validate_vet_options(options: &VetOptions) -> Result<ValidatedVetThresholds, VetError> {
@@ -200,6 +217,11 @@ fn validate_vet_options(options: &VetOptions) -> Result<ValidatedVetThresholds, 
         .map_err(|detail| VetError::InvalidThreshold { detail })?;
     let exception_satisfied_threshold =
         normalize_vetting_score(options.exception_satisfied_threshold)
+            .map_err(|detail| VetError::InvalidThreshold { detail })?;
+    let diff_triggered_threshold = normalize_vetting_score(options.diff_triggered_threshold)
+        .map_err(|detail| VetError::InvalidThreshold { detail })?;
+    let evidence_sufficient_threshold =
+        normalize_vetting_score(options.evidence_sufficient_threshold)
             .map_err(|detail| VetError::InvalidThreshold { detail })?;
     if options.max_concurrent_calls == Some(0) {
         return Err(VetError::InvalidConcurrency {
@@ -213,6 +235,8 @@ fn validate_vet_options(options: &VetOptions) -> Result<ValidatedVetThresholds, 
         exception_threshold,
         construct_present_threshold,
         exception_satisfied_threshold,
+        diff_triggered_threshold,
+        evidence_sufficient_threshold,
     })
 }
 
@@ -225,6 +249,8 @@ fn attach_vet_thresholds(
         .with_exception_threshold(thresholds.exception_threshold)
         .with_construct_present_threshold(thresholds.construct_present_threshold)
         .with_exception_satisfied_threshold(thresholds.exception_satisfied_threshold)
+        .with_diff_triggered_threshold(thresholds.diff_triggered_threshold)
+        .with_evidence_sufficient_threshold(thresholds.evidence_sufficient_threshold)
 }
 
 /// Executes the pure `vet` domain stage against an in-memory [`WorkspaceSnapshot`] and
@@ -314,8 +340,13 @@ pub fn execute_vet(
             exception_threshold: thresholds.exception_threshold,
             construct_present_threshold: thresholds.construct_present_threshold,
             exception_satisfied_threshold: thresholds.exception_satisfied_threshold,
+            diff_triggered_threshold: thresholds.diff_triggered_threshold,
+            evidence_sufficient_threshold: thresholds.evidence_sufficient_threshold,
             concurrency_limit,
             timeout: options.timeout,
+            intake,
+            discovery,
+            workspace,
         },
         provider,
     )?;
@@ -333,7 +364,7 @@ fn prepare_vetting_cases<'a>(
     discovery: &CaseloadDiscovery,
     workspace: &WorkspaceSnapshot,
     diff_head_lines: usize,
-) -> Vec<PreparedVettingCase> {
+) -> Vec<PreparedVettingCase<'a>> {
     let profile = DecisionBudgetProfile::for_model(vet_model);
     active_entries
         .into_iter()
@@ -350,7 +381,8 @@ fn prepare_vetting_cases<'a>(
             );
             PreparedVettingCase {
                 canon_ref,
-                exceptions: canon.exceptions.clone(),
+                canon,
+                admitted_exhibits: admitted,
                 discriminative_plan,
             }
         })
@@ -462,6 +494,9 @@ mod tests {
                     0.05
                 } else if key == "governed_construct_present"
                     || key.starts_with("file_construct_present:")
+                    || key == "diff_triggered"
+                    || key.starts_with("file_diff_triggered:")
+                    || key == "evidence_sufficient"
                 {
                     0.95
                 } else {
@@ -1120,7 +1155,7 @@ mod tests {
             );
             assert_eq!(
                 reqs[0].questions.len(),
-                3 * (1 + 8),
+                3 * (1 + 8) + 1,
                 "fallback slice must retain whole-slice + per-file Noul questions"
             );
 
@@ -1235,7 +1270,7 @@ mod tests {
                     .any(|k| k.starts_with("span:") || k.starts_with("span_exception:")),
                 "char-budget fallback slice must not emit per-span Noul questions"
             );
-            assert_eq!(reqs[0].questions.len(), 3 * (1 + 2));
+            assert_eq!(reqs[0].questions.len(), 3 * (1 + 2) + 1);
 
             let assessment = &out.vetting.unwrap().cases[canon_ref];
             assert_eq!(assessment.vetting_status, VettingStatus::Contested);
@@ -1846,6 +1881,9 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                     for key in request.questions.keys() {
                         let val = if key == "governed_construct_present"
                             || key.starts_with("file_construct_present:")
+                            || key == "diff_triggered"
+                            || key.starts_with("file_diff_triggered:")
+                            || key == "evidence_sufficient"
                         {
                             0.95
                         } else if key == "claims_exception"
@@ -1894,6 +1932,367 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                 assessment.contested_exhibits,
                 vec!["src/slice_a.rs".to_string()],
                 "slice 2 cleared via verified exception so only slice 1 remains contested"
+            );
+        }
+
+        #[test]
+        fn test_diff_triggered_clears_preexisting_issue_on_diff_filings() {
+            let (ws, diff_caseload) = sample_fixture();
+
+            struct DiffUnaffectedProvider;
+            impl StructuredModelProvider for DiffUnaffectedProvider {
+                fn generate_structured(
+                    &self,
+                    _: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    unreachable!()
+                }
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    assert!(request.questions.contains_key("diff_triggered"));
+                    assert!(request.questions.contains_key("evidence_sufficient"));
+                    let mut scores = BTreeMap::new();
+                    for key in request.questions.keys() {
+                        let val = if key == "governed_construct_present"
+                            || key.starts_with("file_construct_present:")
+                            || key == "evidence_sufficient"
+                        {
+                            0.95
+                        } else if key == "diff_triggered" || key.starts_with("file_diff_triggered:")
+                        {
+                            0.07
+                        } else if key == "claims_exception"
+                            || key.starts_with("file_exception:")
+                            || key.starts_with("span_exception:")
+                        {
+                            0.04
+                        } else {
+                            0.18
+                        };
+                        scores.insert(key.clone(), val);
+                    }
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "gemini-decision-2".to_string(),
+                        latency: std::time::Duration::from_millis(10),
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+
+            let out = execute_vet(
+                &VetOptions::default(),
+                diff_caseload,
+                &ws,
+                &DiffUnaffectedProvider,
+            )
+            .expect("diff-unaffected vet");
+            let vetting = out.vetting.expect("vetting");
+            assert!(vetting.contested_cases.is_empty());
+            let case = &vetting.cases[".canons/cli/contested-rule.md"];
+            assert_eq!(case.vetting_status, VettingStatus::Vetted);
+            assert_eq!(case.diff_triggered_score, Some(0.07));
+            assert_eq!(case.evidence_sufficient_score, Some(0.95));
+            assert_eq!(case.revet_outcome, None);
+            assert!(case.vetting_summary.contains("diff unaffected"));
+        }
+
+        #[test]
+        fn test_snapshot_filing_omits_diff_triggered_and_skips_pass2_noop() {
+            let (ws, mut snap_caseload) = sample_fixture();
+            snap_caseload.intake.as_mut().unwrap().diffs.clear();
+            let calls = std::sync::Mutex::new(Vec::<DecisionRequest>::new());
+            struct SnapshotProvider<'a>(&'a std::sync::Mutex<Vec<DecisionRequest>>);
+            impl StructuredModelProvider for SnapshotProvider<'_> {
+                fn generate_structured(
+                    &self,
+                    _: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    unreachable!()
+                }
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    self.0.lock().unwrap().push(request.clone());
+                    assert!(!request.questions.contains_key("diff_triggered"));
+                    let mut scores = BTreeMap::new();
+                    for key in request.questions.keys() {
+                        let val = if key == "governed_construct_present"
+                            || key.starts_with("file_construct_present:")
+                        {
+                            0.95
+                        } else if key == "evidence_sufficient" {
+                            0.20
+                        } else if key == "claims_exception"
+                            || key.starts_with("file_exception:")
+                            || key.starts_with("span_exception:")
+                        {
+                            0.04
+                        } else {
+                            0.94
+                        };
+                        scores.insert(key.clone(), val);
+                    }
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "gemini-decision-2".to_string(),
+                        latency: std::time::Duration::from_millis(10),
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+            let snap_out = execute_vet(
+                &VetOptions::default(),
+                snap_caseload,
+                &ws,
+                &SnapshotProvider(&calls),
+            )
+            .expect("snapshot vet");
+            assert_eq!(
+                calls.lock().unwrap().len(),
+                2,
+                "single-slice snapshot filing must not invoke Pass 2 even when evidence_sufficient is low"
+            );
+            let snap_case = &snap_out.vetting.unwrap().cases[".canons/cli/clean-rule.md"];
+            assert_eq!(snap_case.diff_triggered_score, None);
+            assert_eq!(snap_case.revet_outcome, None);
+        }
+
+        fn base_overlay_revet_fixture() -> (&'static str, WorkspaceSnapshot, Caseload) {
+            let canon_ref = ".canons/cli/base-overlay-rule.md";
+            let canon_md = "---\ninspect: diff\n---\n# Base Overlay Rule\n\n## What\nEvery handler must call validate_input.\n";
+            let mut base_lines: Vec<String> = (1..=120)
+                .map(|i| format!("fn helper_{i}() -> usize {{ {i} }}"))
+                .collect();
+            base_lines.push("fn target_handler() { old_body(); }".to_string());
+            let base_file = format!("{}\n", base_lines.join("\n"));
+
+            let patch = "@@ -119,3 +119,3 @@\n fn helper_119() -> usize { 119 }\n fn helper_120() -> usize { 120 }\n-fn target_handler() { old_body(); }\n+fn target_handler() { validate_input(); }\n";
+            let canon =
+                crate::canon::parse_canon(canon_md, &ParseCanonOptions::with_source_ref(canon_ref))
+                    .expect("parse canon");
+            let mut ws = WorkspaceSnapshot::new()
+                .with_canon(canon_ref, canon)
+                .with_file_content("src/handler.rs", &base_file);
+
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    workspace_state: crate::caseload::WorkspaceState::Base,
+                    diffs: BTreeMap::from([(
+                        "src/handler.rs".to_string(),
+                        FileArtifact {
+                            path: "src/handler.rs".to_string(),
+                            previous_path: None,
+                            status: FileChangeStatus::Modified,
+                            lines_added: 1,
+                            lines_deleted: 1,
+                            patch: Some(patch.to_string()),
+                            patch_omission_reason: None,
+                            content: None,
+                            content_omission_reason: None,
+                        },
+                    )]),
+                    ..CaseloadIntake::default()
+                })
+                .with_discovery(CaseloadDiscovery {
+                    mode: DiscoveryMode::Triggered,
+                    candidate_canons: vec![canon_ref.to_string()],
+                    ..CaseloadDiscovery::default()
+                })
+                .with_validation(CaseloadValidation::default())
+                .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    CanonDocketAssessment {
+                        colorability_summary: "Colorable.".to_string(),
+                        colorability_score: 0.9,
+                        colorability_status: ColorabilityStatus::Docketed,
+                    },
+                )])))
+                .with_evidence(CaseloadEvidence::from_exhibits(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    vec![ExhibitAssessment {
+                        file_path: "src/handler.rs".to_string(),
+                        admissibility_summary: "Admitted.".to_string(),
+                        admissibility_score: 0.92,
+                        admissibility_status: AdmissibilityStatus::Admitted,
+                        chunks: Vec::new(),
+                    }],
+                )])));
+            crate::audit::materialize_base_diff_exhibits(
+                &["src/handler.rs".to_string()],
+                caseload.intake.as_ref().expect("intake"),
+                &mut ws,
+                None,
+            );
+            (canon_ref, ws, caseload)
+        }
+
+        #[test]
+        fn test_pass2_revet_promotes_low_evidence_clears_and_respects_base_overlay() {
+            let (canon_ref, ws, caseload) = base_overlay_revet_fixture();
+
+            let calls = std::sync::Mutex::new(Vec::<DecisionRequest>::new());
+            struct Pass2ClearProvider<'a>(&'a std::sync::Mutex<Vec<DecisionRequest>>);
+            impl StructuredModelProvider for Pass2ClearProvider<'_> {
+                fn generate_structured(
+                    &self,
+                    _: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    unreachable!()
+                }
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    let mut guard = self.0.lock().unwrap();
+                    let is_pass2 = !request.questions.contains_key("evidence_sufficient");
+                    guard.push(request.clone());
+                    let mut scores = BTreeMap::new();
+                    for key in request.questions.keys() {
+                        let val = if key == "governed_construct_present"
+                            || key.starts_with("file_construct_present:")
+                            || key == "diff_triggered"
+                            || key.starts_with("file_diff_triggered:")
+                        {
+                            0.92
+                        } else if key == "evidence_sufficient" {
+                            0.22
+                        } else if key == "claims_exception"
+                            || key.starts_with("file_exception:")
+                            || key.starts_with("span_exception:")
+                        {
+                            0.04
+                        } else if is_pass2 {
+                            0.95
+                        } else {
+                            0.35
+                        };
+                        scores.insert(key.clone(), val);
+                    }
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "gemini-decision-2".to_string(),
+                        latency: std::time::Duration::from_millis(10),
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+
+            let out = execute_vet(
+                &VetOptions {
+                    diff_head_lines: 10,
+                    ..VetOptions::default()
+                },
+                caseload,
+                &ws,
+                &Pass2ClearProvider(&calls),
+            )
+            .expect("pass 2 re-vet");
+            let recorded = calls.lock().unwrap();
+            assert_eq!(recorded.len(), 2, "must run Pass 1 and selective Pass 2");
+            assert!(
+                recorded[0].state.contains("elided"),
+                "Pass 1 with diff_head_lines=10 should elide lines 11..118"
+            );
+            assert!(
+                !recorded[1].state.contains("elided")
+                    && recorded[1].state.contains("fn helper_60()")
+                    && recorded[1]
+                        .state
+                        .contains("+ 121 | fn target_handler() { validate_input(); }"),
+                "Pass 2 must materialize full post-patch file via base overlay with diff markers preserved"
+            );
+            let assessment = &out.vetting.unwrap().cases[canon_ref];
+            assert_eq!(assessment.vetting_status, VettingStatus::Vetted);
+            assert_eq!(
+                assessment.revet_outcome,
+                Some(crate::caseload::VettingRevetOutcome::Cleared)
+            );
+            assert_eq!(assessment.evidence_sufficient_score, Some(0.22));
+            assert!(assessment.vetting_summary.contains("pass 2 re-vet cleared"));
+        }
+
+        #[test]
+        fn test_pass2_promotes_high_direct_low_evidence_and_fails_closed_on_overflow() {
+            let (ws, caseload) = sample_fixture();
+            // High direct (0.94) + low evidence_sufficient (0.18) -> promotes to Pass 2, which
+            // catches violation (remained_contested) on clean-rule and hits HTTP 400 overflow
+            // (skipped_budget_exceeded, failing closed to Contested) on contested-rule.
+            struct HighDirectPass2Provider;
+            impl StructuredModelProvider for HighDirectPass2Provider {
+                fn generate_structured(
+                    &self,
+                    _: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    unreachable!()
+                }
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    let is_pass2 = !request.questions.contains_key("evidence_sufficient");
+                    if is_pass2 && request.state.contains("contested-rule.md") {
+                        return Err(ProviderError::HttpStatus {
+                            model_specifier: request.model_specifier.clone(),
+                            status_code: 400,
+                            detail: "max_tokens_exceeded".to_string(),
+                            diagnostic: "HTTP 400 max_tokens_exceeded".to_string(),
+                        });
+                    }
+                    let mut scores = BTreeMap::new();
+                    for key in request.questions.keys() {
+                        let val = if key == "governed_construct_present"
+                            || key.starts_with("file_construct_present:")
+                            || key == "diff_triggered"
+                            || key.starts_with("file_diff_triggered:")
+                        {
+                            0.92
+                        } else if key == "evidence_sufficient" {
+                            0.18
+                        } else if key == "claims_exception"
+                            || key.starts_with("file_exception:")
+                            || key.starts_with("span_exception:")
+                        {
+                            0.04
+                        } else if is_pass2 {
+                            0.14
+                        } else {
+                            0.94
+                        };
+                        scores.insert(key.clone(), val);
+                    }
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "gemini-decision-2".to_string(),
+                        latency: std::time::Duration::from_millis(10),
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+
+            let out = execute_vet(
+                &VetOptions::default(),
+                caseload,
+                &ws,
+                &HighDirectPass2Provider,
+            )
+            .expect("high-direct low-evidence pass 2");
+            let vetting = out.vetting.unwrap();
+            let clean = &vetting.cases[".canons/cli/clean-rule.md"];
+            assert_eq!(clean.vetting_status, VettingStatus::Contested);
+            assert_eq!(
+                clean.revet_outcome,
+                Some(crate::caseload::VettingRevetOutcome::RemainedContested)
+            );
+
+            let overflow = &vetting.cases[".canons/cli/contested-rule.md"];
+            assert_eq!(overflow.vetting_status, VettingStatus::Contested);
+            assert_eq!(
+                overflow.revet_outcome,
+                Some(crate::caseload::VettingRevetOutcome::SkippedBudgetExceeded)
             );
         }
     }

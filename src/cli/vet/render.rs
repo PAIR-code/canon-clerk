@@ -326,6 +326,9 @@ mod sort_tests {
                 exception_claim_score: None,
                 construct_present_score: None,
                 exception_satisfied_score: None,
+                diff_triggered_score: None,
+                evidence_sufficient_score: None,
+                revet_outcome: None,
                 vetting_status: VettingStatus::Contested,
                 exhibit_scores: std::collections::BTreeMap::new(),
                 contested_exhibits: vec![],
@@ -368,6 +371,8 @@ mod sort_tests {
             exception_threshold: None,
             construct_present_threshold: None,
             exception_satisfied_threshold: None,
+            diff_triggered_threshold: None,
+            evidence_sufficient_threshold: None,
         });
         let wm = VetWatermarks::pre_populated(0.50, 0.50, 0.80);
         let env = BTreeMap::new();

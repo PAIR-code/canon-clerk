@@ -26,6 +26,8 @@ use std::fmt::Write as _;
 #[derive(Default)]
 struct VetGateBuckets {
     present: Vec<ScoreDot>,
+    diff_triggered: Vec<ScoreDot>,
+    evidence_sufficient: Vec<ScoreDot>,
     exception: Vec<ScoreDot>,
     exc_sat: Vec<ScoreDot>,
     direct: Vec<ScoreDot>,
@@ -39,6 +41,8 @@ struct VetUnitInput<'a> {
     exception: Option<f64>,
     present: Option<f64>,
     exc_sat: Option<f64>,
+    diff_triggered: Option<f64>,
+    evidence_sufficient: Option<f64>,
     outcome: VetJointOutcome,
     tip: String,
     trial_anchor: Option<String>,
@@ -63,7 +67,11 @@ impl VetJointOutcome {
     const fn decided_by_compliant_gate(self) -> bool {
         !matches!(
             self,
-            Self::Pass(VetClearance::ConstructAbsent | VetClearance::VerifiedException)
+            Self::Pass(
+                VetClearance::ConstructAbsent
+                    | VetClearance::VerifiedException
+                    | VetClearance::DiffUnaffected
+            )
         )
     }
 
@@ -105,7 +113,10 @@ fn classify_exhibit_vet_outcome(exhibit: &ExhibitEntry, model: &ReportModel) -> 
 fn format_vet_tip(canon: &CanonLifecycle, direct: f64, outcome: VetJointOutcome) -> String {
     let has_aux = canon.vet_exception_score.is_some()
         || canon.vet_construct_present_score.is_some()
-        || canon.vet_exception_satisfied_score.is_some();
+        || canon.vet_exception_satisfied_score.is_some()
+        || canon.vet_diff_triggered_score.is_some()
+        || canon.vet_evidence_sufficient_score.is_some()
+        || canon.vet_revet_outcome.is_some();
     if !has_aux {
         return format!("{} — vet {:.3}", canon.short_name, direct);
     }
@@ -118,6 +129,15 @@ fn format_vet_tip(canon: &CanonLifecycle, direct: f64, outcome: VetJointOutcome)
     }
     if let Some(exc_sat) = canon.vet_exception_satisfied_score {
         let _ = write!(tip, " · exc_sat {exc_sat:.3}");
+    }
+    if let Some(dt) = canon.vet_diff_triggered_score {
+        let _ = write!(tip, " · diff {dt:.3}");
+    }
+    if let Some(ev) = canon.vet_evidence_sufficient_score {
+        let _ = write!(tip, " · evidence {ev:.3}");
+    }
+    if let Some(revet) = canon.vet_revet_outcome {
+        let _ = write!(tip, " · pass2 {}", revet.as_str());
     }
     let _ = write!(tip, " ({})", outcome.label());
     tip
@@ -143,6 +163,9 @@ fn format_vet_exhibit_tip(
     }
     if let Some(exc_sat) = scores.exception_satisfied_score {
         let _ = write!(tip, " · exc_sat {exc_sat:.3}");
+    }
+    if let Some(dt) = scores.diff_triggered_score {
+        let _ = write!(tip, " · diff {dt:.3}");
     }
     let _ = write!(tip, " ({})", outcome.label());
     tip
@@ -188,6 +211,20 @@ fn push_vet_unit_dots(model: &ReportModel, unit: VetUnitInput<'_>, buckets: &mut
             "var(--success)",
         ));
     }
+    if let Some(diff_trig) = unit.diff_triggered {
+        buckets.diff_triggered.push(unit.dot(
+            diff_trig,
+            diff_trig < th.vet_diff_triggered,
+            "var(--success)",
+        ));
+    }
+    if let Some(ev_suff) = unit.evidence_sufficient {
+        buckets.evidence_sufficient.push(unit.dot(
+            ev_suff,
+            ev_suff < th.vet_evidence_sufficient,
+            "var(--warning)",
+        ));
+    }
 }
 
 fn build_vet_rows(model: &ReportModel, buckets: VetGateBuckets) -> Vec<PolarizationRow> {
@@ -202,6 +239,26 @@ fn build_vet_rows(model: &ReportModel, buckets: VetGateBuckets) -> Vec<Polarizat
             right_label: "present",
         },
         buckets.present,
+    );
+    push_non_empty_row(
+        &mut rows,
+        RowSpec {
+            name: "diff",
+            thresh: th.vet_diff_triggered,
+            left_label: "unaffected",
+            right_label: "triggered",
+        },
+        buckets.diff_triggered,
+    );
+    push_non_empty_row(
+        &mut rows,
+        RowSpec {
+            name: "evidence",
+            thresh: th.vet_evidence_sufficient,
+            left_label: "pass 2",
+            right_label: "sufficient",
+        },
+        buckets.evidence_sufficient,
     );
     push_non_empty_row(
         &mut rows,
@@ -267,6 +324,8 @@ pub(super) fn push_vet_exhibit_section(
                     exception: scores.exception_claim_score,
                     present: scores.construct_present_score,
                     exc_sat: scores.exception_satisfied_score,
+                    diff_triggered: scores.diff_triggered_score,
+                    evidence_sufficient: None,
                     outcome,
                     tip,
                     trial_anchor: anchor.clone(),
@@ -350,6 +409,8 @@ pub(super) fn push_vet_section(
                 exception: c.vet_exception_score,
                 present: c.vet_construct_present_score,
                 exc_sat: c.vet_exception_satisfied_score,
+                diff_triggered: c.vet_diff_triggered_score,
+                evidence_sufficient: c.vet_evidence_sufficient_score,
                 outcome,
                 tip,
                 trial_anchor: anchor,

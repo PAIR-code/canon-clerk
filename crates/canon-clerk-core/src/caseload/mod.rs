@@ -88,8 +88,8 @@ pub use verdict::{
     CanonAdjudication, CaseloadVerdict, VerdictStatus, normalize_compliance_score, sort_annotations,
 };
 pub use vetting::{
-    CanonVettingAssessment, CaseloadVetting, ContestedSpan, ExhibitVettingScores, VettingStatus,
-    canonicalize_contested_spans, normalize_vetting_score,
+    CanonVettingAssessment, CaseloadVetting, ContestedSpan, ExhibitVettingScores,
+    VettingRevetOutcome, VettingStatus, canonicalize_contested_spans, normalize_vetting_score,
 };
 
 use serde::{Deserialize, Serialize};
