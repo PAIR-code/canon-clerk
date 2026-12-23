@@ -8,7 +8,7 @@ trigger-policy-chain:
     file-type: prose
     semantic-class: doc:spec
 inspect:
-  - diff
+  - file_text
 tags:
   - living-specs
 ---

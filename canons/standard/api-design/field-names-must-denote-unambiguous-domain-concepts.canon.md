@@ -7,7 +7,7 @@ trigger-policy-chain:
     file-type: prose
     semantic-class: [doc:spec, diataxis:reference]
 inspect:
-  - diff
+  - file_text
 tags:
   - api-design
   - configuration

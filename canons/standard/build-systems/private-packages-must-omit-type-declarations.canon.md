@@ -4,7 +4,7 @@ trigger-policy-chain:
   - allow: "**/tsup.config.*"
   - allow: "**/tsconfig*.json"
 inspect:
-  - diff
+  - file_text
 tags:
   - build-systems
   - monorepo

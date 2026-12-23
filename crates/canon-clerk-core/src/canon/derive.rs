@@ -33,6 +33,7 @@ pub const DEFAULT_FALLBACK_ID: &str = "unnamed-canon";
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum InspectToken {
+    FileText,
     Diff,
     PrTitle,
     PrBody,
@@ -44,6 +45,7 @@ impl InspectToken {
     /// Parses a bare inspect token name (without a trailing `?` rider).
     pub fn parse_token(raw: &str) -> Option<Self> {
         match raw.trim() {
+            "file_text" => Some(Self::FileText),
             "diff" => Some(Self::Diff),
             "pr_title" => Some(Self::PrTitle),
             "pr_body" => Some(Self::PrBody),
@@ -56,12 +58,19 @@ impl InspectToken {
     /// Returns the canonical snake_case token name.
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::FileText => "file_text",
             Self::Diff => "diff",
             Self::PrTitle => "pr_title",
             Self::PrBody => "pr_body",
             Self::CommitMessages => "commit_messages",
             Self::LinkedIssues => "linked_issues",
         }
+    }
+
+    /// Returns `true` if this token selects a file-exhibit plane (`file_text` or `diff`),
+    /// and `false` for filing metadata planes (`pr_title`, `pr_body`, `commit_messages`, `linked_issues`).
+    pub fn is_file_exhibit(self) -> bool {
+        matches!(self, Self::FileText | Self::Diff)
     }
 }
 
@@ -74,10 +83,10 @@ pub struct InspectPlane {
     pub optional: bool,
 }
 
-/// Default `inspect` exhibit planes (`["diff", "pr_title?", "pr_body?"]`) per `SPEC.md` §4.1.
+/// Default `inspect` exhibit planes (`["file_text", "pr_title?", "pr_body?"]`) per `SPEC.md` §4.1.
 pub const DEFAULT_INSPECT_PLANES: &[InspectPlane] = &[
     InspectPlane {
-        token: InspectToken::Diff,
+        token: InspectToken::FileText,
         optional: false,
     },
     InspectPlane {

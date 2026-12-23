@@ -7,7 +7,7 @@ trigger-policy-chain:
     file-type: programming
     match-str: ["///", "//!", "/**", "\"\"\"", "'''"]
 inspect:
-  - diff
+  - file_text
 tags:
   - code-comments
 ---

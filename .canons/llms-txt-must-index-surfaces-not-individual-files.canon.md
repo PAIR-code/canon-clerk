@@ -4,7 +4,7 @@ trigger-policy-chain:
 references:
   - "llms.txt"
 inspect:
-  - diff
+  - file_text
 tags:
   - internal
   - repo-governance

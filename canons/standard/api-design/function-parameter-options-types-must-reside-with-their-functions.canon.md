@@ -3,7 +3,7 @@ trigger-policy-chain:
   - allow: all
     file-type: static-typed
 inspect:
-  - diff
+  - file_text
 tags:
   - api-design
   - typescript

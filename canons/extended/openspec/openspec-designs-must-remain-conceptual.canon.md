@@ -6,7 +6,7 @@ trigger-policy-chain:
 exists:
   - "openspec/**"
 inspect:
-  - diff
+  - file_text
 tags:
   - openspec
   - architecture

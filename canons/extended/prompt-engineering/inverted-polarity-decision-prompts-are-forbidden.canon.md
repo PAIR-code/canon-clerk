@@ -4,7 +4,7 @@ trigger-policy-chain:
     file-type: [programming, data, prose]
   - allow: "**/*.{jinja,j2,hbs,mustache,prompt}"
 inspect:
-  - diff
+  - file_text
 tags:
   - prompt-engineering
 ---

@@ -5,7 +5,7 @@ trigger-policy-chain:
     file-type: prose
     semantic-class: [doc:adr, doc:rfc, diataxis:explanation]
 inspect:
-  - diff
+  - file_text
 tags:
   - epistemic-rigor
 ---

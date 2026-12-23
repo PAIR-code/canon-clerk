@@ -4,7 +4,7 @@ trigger-policy-chain:
     file-type: shell
     match-regex: '\b(read|select|gum|fzf|dialog|whiptail)\b'
 inspect:
-  - diff
+  - file_text
 tags:
   - shell-scripts
 ---

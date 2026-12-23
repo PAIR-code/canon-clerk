@@ -12,7 +12,7 @@ trigger-policy-chain:
   - allow: "**/*.rs"
     match-str: ["#[ignore]"]
 inspect:
-  - diff
+  - file_text
 tags:
   - testing
   - ci

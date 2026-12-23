@@ -8,7 +8,7 @@ trigger-policy-chain:
     file-type: prose
     semantic-class: audience:human
 inspect:
-  - diff
+  - file_text
 tags:
   - technical-prose
 ---

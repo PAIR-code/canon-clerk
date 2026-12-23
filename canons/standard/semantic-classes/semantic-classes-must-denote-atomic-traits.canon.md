@@ -2,7 +2,7 @@
 trigger-policy-chain:
   - allow: "**/semantic-classes.yaml"
 inspect:
-  - diff
+  - file_text
 tags:
   - semantic-classes
 ---

@@ -670,12 +670,27 @@ Body text.";
         #[test]
         fn test_inspect_planes_required_and_optional_riders() {
             assert_eq!(derive_inspect(None), DEFAULT_INSPECT_PLANES);
+            assert_eq!(DEFAULT_INSPECT_PLANES[0].token, InspectToken::FileText);
+            assert!(!DEFAULT_INSPECT_PLANES[0].optional);
+            assert!(InspectToken::FileText.is_file_exhibit());
+            assert!(InspectToken::Diff.is_file_exhibit());
+            assert!(!InspectToken::PrTitle.is_file_exhibit());
+            assert_eq!(InspectToken::FileText.as_str(), "file_text");
+            assert_eq!(
+                serde_json::to_string(&InspectToken::FileText).unwrap(),
+                "\"file_text\""
+            );
 
             let custom: serde_yaml::Value =
-                serde_yaml::from_str("[\"diff?\", \"pr_body\", \"linked_issues?\"]").unwrap();
+                serde_yaml::from_str("[\"file_text\", \"diff?\", \"pr_body\", \"linked_issues?\"]")
+                    .unwrap();
             assert_eq!(
                 derive_inspect(Some(&custom)),
                 vec![
+                    InspectPlane {
+                        token: InspectToken::FileText,
+                        optional: false,
+                    },
                     InspectPlane {
                         token: InspectToken::Diff,
                         optional: true,

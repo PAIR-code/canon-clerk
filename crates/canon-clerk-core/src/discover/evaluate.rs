@@ -161,7 +161,11 @@ pub(super) fn evaluate_candidate_canon(
 
     let mut result =
         evaluate_bipartite_inspect(canon, ctx.intake, ctx.target_files, matched_files)?;
-    result.pending_semantic_classes = pending_semantic_classes;
+    let retained_set: BTreeSet<&str> = result.matched_files.iter().map(String::as_str).collect();
+    result.pending_semantic_classes = pending_semantic_classes
+        .into_iter()
+        .filter(|(file, _)| retained_set.contains(file.as_str()))
+        .collect();
     Some(result)
 }
 
@@ -261,7 +265,13 @@ fn evaluate_bipartite_inspect(
     target_files: &[String],
     matched_files: Vec<String>,
 ) -> Option<EvaluatedCanonMatch> {
-    let has_diff_match = !matched_files.is_empty();
+    let has_file_text_match = !matched_files.is_empty();
+    let matched_diff_files: Vec<String> = matched_files
+        .iter()
+        .filter(|file| intake.diffs.contains_key(file.as_str()))
+        .cloned()
+        .collect();
+    let has_diff_match = !matched_diff_files.is_empty();
     let has_pr_title = intake.pr_title.is_some();
     let has_pr_body = intake.pr_body.is_some();
     let has_commit_messages = intake
@@ -270,18 +280,29 @@ fn evaluate_bipartite_inspect(
         .is_some_and(|v| !v.is_empty());
     let has_linked_issues = intake.linked_issues.as_ref().is_some_and(|v| !v.is_empty());
 
+    let inspects_file_text = canon
+        .inspect
+        .iter()
+        .any(|p| p.token == InspectToken::FileText);
     let inspects_diff = canon.inspect.iter().any(|p| p.token == InspectToken::Diff);
+    let inspects_any_file = inspects_file_text || inspects_diff;
     let has_explicit_triggers = canon
         .raw_frontmatter
         .as_ref()
         .is_some_and(|fm| fm.contains_key("trigger-policy-chain"));
 
-    if !inspects_diff && has_explicit_triggers && !target_files.is_empty() && !has_diff_match {
+    if !inspects_any_file
+        && has_explicit_triggers
+        && !target_files.is_empty()
+        && !has_file_text_match
+    {
         return None;
     }
 
-    let retained_files = if inspects_diff {
+    let retained_files = if inspects_file_text {
         matched_files
+    } else if inspects_diff {
+        matched_diff_files
     } else {
         Vec::new()
     };
@@ -294,6 +315,7 @@ fn evaluate_bipartite_inspect(
 
     for plane in &canon.inspect {
         let available = match plane.token {
+            InspectToken::FileText => has_file_text_match,
             InspectToken::Diff => has_diff_match,
             InspectToken::PrTitle => has_pr_title,
             InspectToken::PrBody => has_pr_body,
@@ -305,14 +327,14 @@ fn evaluate_bipartite_inspect(
             return None;
         }
 
-        if available && plane.token != InspectToken::Diff {
+        if available && !plane.token.is_file_exhibit() {
             inspected_metadata.push(plane.token.as_str().to_string());
             match plane.token {
                 InspectToken::PrTitle => active_pr_title = true,
                 InspectToken::PrBody => active_pr_body = true,
                 InspectToken::CommitMessages => active_commit_messages = true,
                 InspectToken::LinkedIssues => active_linked_issues = true,
-                InspectToken::Diff => {}
+                InspectToken::FileText | InspectToken::Diff => {}
             }
         }
     }

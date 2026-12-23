@@ -3,7 +3,7 @@ trigger-policy-chain:
   - allow: all
     file-type: [test-code, ci-config]
 inspect:
-  - diff
+  - file_text
 tags:
   - testing
   - ci

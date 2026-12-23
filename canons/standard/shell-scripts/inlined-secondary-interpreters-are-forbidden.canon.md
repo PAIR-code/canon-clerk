@@ -4,7 +4,7 @@ trigger-policy-chain:
     file-type: shell
     match-regex: '\b(python[0-9.]*|pypy[0-9.]*|node|nodejs|deno|bun|ruby|perl|php|lua[0-9.]*|Rscript)\b'
 inspect:
-  - diff
+  - file_text
 tags:
   - shell-scripts
 ---

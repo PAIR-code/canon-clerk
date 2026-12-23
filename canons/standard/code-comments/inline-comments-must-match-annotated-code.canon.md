@@ -3,7 +3,7 @@ trigger-policy-chain:
   - allow: all
     file-type: programming
 inspect:
-  - diff
+  - file_text
 tags:
   - code-comments
 ---

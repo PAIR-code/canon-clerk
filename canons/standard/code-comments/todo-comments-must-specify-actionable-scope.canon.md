@@ -4,7 +4,7 @@ trigger-policy-chain:
     file-type: programming
     match-regex: "(?i)\\b(TODO|FIXME)\\b"
 inspect:
-  - diff
+  - file_text
 tags:
   - code-comments
 ---

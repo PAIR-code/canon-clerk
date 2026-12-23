@@ -61,7 +61,7 @@ fn is_metadata_plane_present(plane: InspectToken, intake: &CaseloadIntake) -> bo
             .as_ref()
             .is_some_and(|v| !v.is_empty()),
         InspectToken::LinkedIssues => intake.linked_issues.as_ref().is_some_and(|v| !v.is_empty()),
-        InspectToken::Diff => false,
+        InspectToken::FileText | InspectToken::Diff => false,
     }
 }
 
@@ -105,26 +105,27 @@ pub(super) fn resolve_case_candidate_exhibits(
 
     let mut unique = BTreeSet::new();
     let canon_scope = canon.scope.as_deref().map(|s| CanonScope(s.to_string()));
+    let inspects_file_text = canon
+        .inspect
+        .iter()
+        .any(|p| p.token == InspectToken::FileText);
     let inspects_diff = canon.inspect.iter().any(|p| p.token == InspectToken::Diff);
 
-    if inspects_diff {
-        if !discovery.target_files.is_empty() {
-            for file in &discovery.target_files {
-                if scope_relative_path(file, canon_scope.as_ref()).is_some() {
-                    unique.insert(file.clone());
-                }
-            }
-        } else {
-            for file in intake.diffs.keys() {
-                if scope_relative_path(file, canon_scope.as_ref()).is_some() {
-                    unique.insert(file.clone());
-                }
-            }
+    let file_candidates: Vec<&str> = if inspects_file_text && !discovery.target_files.is_empty() {
+        discovery.target_files.iter().map(String::as_str).collect()
+    } else if inspects_file_text || inspects_diff {
+        intake.diffs.keys().map(String::as_str).collect()
+    } else {
+        Vec::new()
+    };
+    for file in file_candidates {
+        if scope_relative_path(file, canon_scope.as_ref()).is_some() {
+            unique.insert(file.to_string());
         }
     }
 
     for plane in &canon.inspect {
-        if plane.token != InspectToken::Diff && is_metadata_plane_present(plane.token, intake) {
+        if !plane.token.is_file_exhibit() && is_metadata_plane_present(plane.token, intake) {
             unique.insert(plane.token.as_str().to_string());
         }
     }
@@ -471,100 +472,170 @@ pub(super) fn truncate_chars(text: &str, max_chars: usize, label: &str) -> Strin
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_append_linked_issue_items_renders_author_and_labels() {
-        let mut out = String::new();
-        append_linked_issue_items(
-            &mut out,
-            &[LinkedIssueContext {
-                number: 383,
-                title: Some("Ingest linked_issues".to_string()),
-                author: Some("jimbojw".to_string()),
-                labels: vec!["type: feat".to_string()],
-                body: Some("Body text".to_string()),
-                url: None,
-            }],
-        );
-        assert!(
-            out.contains(
+    mod exhibit_rendering {
+        use super::*;
+
+        #[test]
+        fn test_linked_issues_candidate_exhibit_renders_author_and_labels() {
+            let intake = CaseloadIntake {
+                linked_issues: Some(vec![LinkedIssueContext {
+                    number: 383,
+                    title: Some("Ingest linked_issues".to_string()),
+                    author: Some("jimbojw".to_string()),
+                    labels: vec!["type: feat".to_string()],
+                    body: Some("Body text".to_string()),
+                    url: None,
+                }]),
+                ..CaseloadIntake::default()
+            };
+            let chunks = render_candidate_exhibit_chunks(
+                "linked_issues",
+                &intake,
+                &WorkspaceSnapshot::default(),
+                crate::spans::DEFAULT_DIFF_HEAD_LINES,
+            );
+            assert_eq!(chunks.len(), 1);
+            let out = &chunks[0].rendered;
+            assert!(out.contains(
                 "- Issue #383: Ingest linked_issues (author: @jimbojw; labels: type: feat)"
-            )
-        );
-        assert!(out.contains("Body text"));
-    }
+            ));
+            assert!(out.contains("Body text"));
+        }
 
-    #[test]
-    fn test_commit_messages_candidate_exhibit_presence_and_rendering() {
-        let intake = CaseloadIntake {
-            commit_messages: Some(vec![crate::caseload::CommitMessageContext {
-                sha: Some("deadbeef1234".to_string()),
-                message: "feat(cli): support commit_messages".to_string(),
-            }]),
-            ..CaseloadIntake::default()
-        };
-        assert!(is_metadata_plane_present(
-            InspectToken::CommitMessages,
-            &intake
-        ));
-        assert!(is_metadata_id_present("commit_messages", &intake));
+        #[test]
+        fn test_commit_messages_candidate_exhibit_renders_sha_and_message() {
+            let intake = CaseloadIntake {
+                commit_messages: Some(vec![crate::caseload::CommitMessageContext {
+                    sha: Some("deadbeef1234".to_string()),
+                    message: "feat(cli): support commit_messages".to_string(),
+                }]),
+                ..CaseloadIntake::default()
+            };
+            let chunks = render_candidate_exhibit_chunks(
+                "commit_messages",
+                &intake,
+                &WorkspaceSnapshot::default(),
+                crate::spans::DEFAULT_DIFF_HEAD_LINES,
+            );
+            assert_eq!(chunks.len(), 1);
+            let rendered = &chunks[0].rendered;
+            assert!(rendered.contains("### Candidate Exhibit: `commit_messages`"));
+            assert!(rendered.contains("1. [deadbee] feat(cli): support commit_messages"));
+            assert!(rendered.contains("- Exact `file_path`: `commit_messages`"));
+        }
 
-        let chunks = render_candidate_exhibit_chunks(
-            "commit_messages",
-            &intake,
-            &WorkspaceSnapshot::default(),
-            crate::spans::DEFAULT_DIFF_HEAD_LINES,
-        );
-        assert_eq!(chunks.len(), 1);
-        let rendered = &chunks[0].rendered;
-        assert!(rendered.contains("### Candidate Exhibit: `commit_messages`"));
-        assert!(rendered.contains("1. [deadbee] feat(cli): support commit_messages"));
-        assert!(rendered.contains("- Exact `file_path`: `commit_messages`"));
-    }
-
-    #[test]
-    fn test_admit_diff_exhibit_expands_head_context_and_respects_zero_disable() {
-        let mut diffs = std::collections::BTreeMap::new();
-        diffs.insert(
-            "canons/standard/example.canon.md".to_string(),
-            FileArtifact {
-                path: "canons/standard/example.canon.md".to_string(),
-                status: crate::caseload::FileChangeStatus::Modified,
-                previous_path: None,
-                lines_added: 1,
-                lines_deleted: 1,
-                patch: Some("@@ -4,3 +4,3 @@\n line 4\n-old 5\n+new 5\n line 6".to_string()),
-                patch_omission_reason: None,
-                content: None,
-                content_omission_reason: None,
-            },
-        );
-        let intake = CaseloadIntake {
-            diffs,
-            ..CaseloadIntake::default()
-        };
-        let ws = WorkspaceSnapshot::new().with_file_content(
+        #[test]
+        fn test_admit_diff_exhibit_expands_head_context_and_respects_zero_disable() {
+            let mut diffs = std::collections::BTreeMap::new();
+            diffs.insert(
+                "canons/standard/example.canon.md".to_string(),
+                FileArtifact {
+                    path: "canons/standard/example.canon.md".to_string(),
+                    status: crate::caseload::FileChangeStatus::Modified,
+                    previous_path: None,
+                    lines_added: 1,
+                    lines_deleted: 1,
+                    patch: Some("@@ -4,3 +4,3 @@\n line 4\n-old 5\n+new 5\n line 6".to_string()),
+                    patch_omission_reason: None,
+                    content: None,
+                    content_omission_reason: None,
+                },
+            );
+            let intake = CaseloadIntake {
+                diffs,
+                ..CaseloadIntake::default()
+            };
+            let ws = WorkspaceSnapshot::new().with_file_content(
             "canons/standard/example.canon.md",
             "---\ntrigger-policy-chain:\n  - allow: \"**/*.md\"\nline 4\nnew 5\nline 6\n\nRationale: keep me visible.\n",
         );
 
-        let expanded_chunks = render_candidate_exhibit_chunks(
-            "canons/standard/example.canon.md",
-            &intake,
-            &ws,
-            crate::spans::DEFAULT_DIFF_HEAD_LINES,
-        );
-        assert_eq!(expanded_chunks.len(), 1);
-        let expanded = &expanded_chunks[0].rendered;
-        assert!(expanded.contains("    1 | ---"));
-        assert!(expanded.contains("+   5 | new 5"));
-        assert!(expanded.contains("    8 | Rationale: keep me visible."));
+            let expanded_chunks = render_candidate_exhibit_chunks(
+                "canons/standard/example.canon.md",
+                &intake,
+                &ws,
+                crate::spans::DEFAULT_DIFF_HEAD_LINES,
+            );
+            assert_eq!(expanded_chunks.len(), 1);
+            let expanded = &expanded_chunks[0].rendered;
+            assert!(expanded.contains("    1 | ---"));
+            assert!(expanded.contains("+   5 | new 5"));
+            assert!(expanded.contains("    8 | Rationale: keep me visible."));
 
-        let disabled_chunks =
-            render_candidate_exhibit_chunks("canons/standard/example.canon.md", &intake, &ws, 0);
-        assert_eq!(disabled_chunks.len(), 1);
-        let disabled = &disabled_chunks[0].rendered;
-        assert!(!disabled.contains("    1 | ---"));
-        assert!(!disabled.contains("Rationale: keep me visible."));
-        assert!(disabled.contains("+   5 | new 5"));
+            let disabled_chunks = render_candidate_exhibit_chunks(
+                "canons/standard/example.canon.md",
+                &intake,
+                &ws,
+                0,
+            );
+            assert_eq!(disabled_chunks.len(), 1);
+            let disabled = &disabled_chunks[0].rendered;
+            assert!(!disabled.contains("    1 | ---"));
+            assert!(!disabled.contains("Rationale: keep me visible."));
+            assert!(disabled.contains("+   5 | new 5"));
+        }
+    }
+
+    mod candidate_resolution {
+        use super::*;
+
+        #[test]
+        fn test_all_canons_candidate_exhibit_resolution_respects_file_text_vs_diff() {
+            let mut diffs = std::collections::BTreeMap::new();
+            diffs.insert(
+                "src/changed.rs".to_string(),
+                FileArtifact {
+                    path: "src/changed.rs".to_string(),
+                    status: crate::caseload::FileChangeStatus::Modified,
+                    previous_path: None,
+                    lines_added: 1,
+                    lines_deleted: 0,
+                    patch: Some("@@ -1,1 +1,1 @@\n-old\n+new".to_string()),
+                    patch_omission_reason: None,
+                    content: None,
+                    content_omission_reason: None,
+                },
+            );
+            let mixed_intake = CaseloadIntake {
+                diffs,
+                target_paths: vec!["src/static.rs".to_string()],
+                ..CaseloadIntake::default()
+            };
+            let discovery = CaseloadDiscovery {
+                mode: DiscoveryMode::AllCanons,
+                target_files: vec!["src/changed.rs".to_string(), "src/static.rs".to_string()],
+                ..CaseloadDiscovery::default()
+            };
+
+            let file_text_canon = crate::canon::parse_canon(
+                "---\ninspect:\n  - file_text\n---\nStatic rule MUST hold.\n",
+                &crate::canon::ParseCanonOptions::with_source_ref(".canons/static.canon.md"),
+            )
+            .unwrap();
+            let diff_canon = crate::canon::parse_canon(
+                "---\ninspect:\n  - diff\n---\nDelta rule MUST hold.\n",
+                &crate::canon::ParseCanonOptions::with_source_ref(".canons/delta.canon.md"),
+            )
+            .unwrap();
+
+            assert_eq!(
+                resolve_case_candidate_exhibits(
+                    ".canons/static.canon.md",
+                    &file_text_canon,
+                    &mixed_intake,
+                    &discovery,
+                ),
+                vec!["src/changed.rs".to_string(), "src/static.rs".to_string()]
+            );
+            assert_eq!(
+                resolve_case_candidate_exhibits(
+                    ".canons/delta.canon.md",
+                    &diff_canon,
+                    &mixed_intake,
+                    &discovery,
+                ),
+                vec!["src/changed.rs".to_string()]
+            );
+        }
     }
 }

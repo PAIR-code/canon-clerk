@@ -569,6 +569,28 @@ Items MUST be valid.";
             assert_eq!(meta.result, ValidationOutcome::Fail);
             assert_eq!(meta.error_count, 3); // id type, inspect token, exists type
             assert_eq!(meta.warning_count, 1); // unknown_key
+            let inspect_err = meta
+                .diagnostics
+                .iter()
+                .find(|d| d.message.contains("Invalid inspect token"))
+                .expect("invalid inspect token diagnostic");
+            assert!(inspect_err.message.contains("file_text"));
+            assert!(inspect_err.message.contains("inspect: [file_text]"));
+
+            let valid_file_text = "\
+---
+inspect:
+  - file_text
+  - pr_title?
+---
+Items MUST be valid.";
+            let ok_meta = lint_canon_source(
+                valid_file_text,
+                &ParseCanonOptions::with_source_ref(".canons/items-must-be-valid.md"),
+            );
+            assert_eq!(ok_meta.result, ValidationOutcome::Pass);
+            assert_eq!(ok_meta.error_count, 0);
+            assert_eq!(ok_meta.warning_count, 0);
         }
 
         #[test]

@@ -7,7 +7,7 @@ trigger-policy-chain:
   - allow: "**/{scripts,bin,tools,ci,hack}/**"
     file-type: programming
 inspect:
-  - diff
+  - file_text
 tags:
   - security
   - ci
