@@ -42,7 +42,7 @@ fn write_trial_summary_meta(out: &mut String, c: &super::model::CanonLifecycle) 
         let _ = write!(out, "&middot; ev {e:.2} ");
     }
     if let Some(r) = c.vet_revet_outcome {
-        let _ = write!(out, "&middot; pass2 {} ", r.as_str());
+        let _ = write!(out, "&middot; re-vet {} ", r.as_str());
     }
     if let Some(ms) = c.audit_latency_ms {
         let _ = write!(out, "&middot; {}", format_ms(ms));

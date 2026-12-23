@@ -42,11 +42,11 @@ pub(super) enum CaseClearanceProvenance {
     MixedPaths,
 }
 
-/// Exhaustive Pass 1 per-slice routing decision (`docs/architecture/nodes/vet.md` §4.3).
+/// Exhaustive initial-slice routing decision (`docs/architecture/nodes/vet.md` §4.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Pass1SliceRoute {
+pub(super) enum InitialSliceRoute {
     Vetted(ClearanceReason),
-    PromoteToPass2,
+    PromoteToRevet,
     Contested,
 }
 
@@ -85,7 +85,7 @@ pub(super) struct SliceEvaluation {
     pub(super) max_diff_triggered_score: Option<f64>,
     pub(super) evidence_sufficient_score: Option<f64>,
     pub(super) clearance: Option<ClearanceReason>,
-    pub(super) pass1_route: Pass1SliceRoute,
+    pub(super) initial_route: InitialSliceRoute,
     pub(super) model: String,
     pub(super) exhibit_scores: BTreeMap<String, ExhibitVettingScores>,
     pub(super) contested_files: Vec<String>,
@@ -163,30 +163,30 @@ fn evaluate_unit_clearance(
     None
 }
 
-fn route_pass1_slice(
+fn route_initial_slice(
     whole: UnitScores,
     contested_files_empty: bool,
-    pass2_can_add_context: bool,
+    revet_can_add_context: bool,
     params: &DiscriminativeVetParams<'_>,
-) -> Pass1SliceRoute {
-    // Priority 1: ConstructAbsent fast-clear skips Pass 2.
+) -> InitialSliceRoute {
+    // Priority 1: ConstructAbsent fast-clear skips enriched re-vetting.
     if contested_files_empty && whole.construct_present < params.construct_present_threshold {
-        return Pass1SliceRoute::Vetted(ClearanceReason::ConstructAbsent);
+        return InitialSliceRoute::Vetted(ClearanceReason::ConstructAbsent);
     }
-    // Priority 2: Low evidence sufficiency promotes to Pass 2 when Pass 2 can add context.
-    if pass2_can_add_context
+    // Priority 2: Low evidence sufficiency promotes to enriched re-vetting when it can add context.
+    if revet_can_add_context
         && whole
             .evidence_sufficient
             .is_some_and(|ev| ev < params.evidence_sufficient_threshold)
     {
-        return Pass1SliceRoute::PromoteToPass2;
+        return InitialSliceRoute::PromoteToRevet;
     }
-    // Priority 3: Remaining Pass 1 clearances (direct, verified exception, or diff-unaffected).
+    // Priority 3: Remaining initial-vet clearances (direct, verified exception, or diff-unaffected).
     if contested_files_empty && let Some(reason) = evaluate_unit_clearance(whole, params) {
-        return Pass1SliceRoute::Vetted(reason);
+        return InitialSliceRoute::Vetted(reason);
     }
-    // Priority 4: Contested (skip Pass 2 and bind straight over to `audit`).
-    Pass1SliceRoute::Contested
+    // Priority 4: Contested (skip enriched re-vetting and bind straight over to `audit`).
+    InitialSliceRoute::Contested
 }
 
 fn extract_file_scores(
@@ -246,7 +246,7 @@ pub(super) fn apply_hierarchical_fallback(
     exception_count: usize,
     whole: UnitScores,
     scores: &BTreeMap<String, f64>,
-    pass2_can_add_context: bool,
+    revet_can_add_context: bool,
     params: &DiscriminativeVetParams<'_>,
     model: String,
 ) -> SliceEvaluation {
@@ -315,15 +315,15 @@ pub(super) fn apply_hierarchical_fallback(
         diff_triggered: max_diff_triggered_score,
         ..whole
     };
-    let pass1_route = route_pass1_slice(
+    let initial_route = route_initial_slice(
         conservative_whole,
         contested_files.is_empty(),
-        pass2_can_add_context,
+        revet_can_add_context,
         params,
     );
-    let slice_clearance = match pass1_route {
-        Pass1SliceRoute::Vetted(reason) => Some(reason),
-        Pass1SliceRoute::PromoteToPass2 | Pass1SliceRoute::Contested => None,
+    let slice_clearance = match initial_route {
+        InitialSliceRoute::Vetted(reason) => Some(reason),
+        InitialSliceRoute::PromoteToRevet | InitialSliceRoute::Contested => None,
     };
 
     if slice_clearance.is_none() && contested_files.is_empty() {
@@ -338,7 +338,7 @@ pub(super) fn apply_hierarchical_fallback(
         max_diff_triggered_score,
         evidence_sufficient_score: whole.evidence_sufficient,
         clearance: slice_clearance,
-        pass1_route,
+        initial_route,
         model,
         exhibit_scores,
         contested_files,
@@ -442,9 +442,11 @@ pub(super) fn format_vetting_summary(
         })
         .unwrap_or_default();
     let revet_note = match input.revet_outcome {
-        Some(VettingRevetOutcome::Cleared) => " [pass 2 re-vet cleared]",
-        Some(VettingRevetOutcome::RemainedContested) => " [pass 2 re-vet contested]",
-        Some(VettingRevetOutcome::SkippedBudgetExceeded) => " [pass 2 skipped: budget exceeded]",
+        Some(VettingRevetOutcome::Cleared) => " [enriched re-vet cleared]",
+        Some(VettingRevetOutcome::RemainedContested) => " [enriched re-vet contested]",
+        Some(VettingRevetOutcome::SkippedBudgetExceeded) => {
+            " [enriched re-vet skipped: budget exceeded]"
+        }
         None => "",
     };
 

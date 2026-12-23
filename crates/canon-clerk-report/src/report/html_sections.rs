@@ -326,8 +326,8 @@ fn vet_cell_html(c: &CanonLifecycle) -> String {
         tip_parts.push(format!("evidence {ev_suff:.3}"));
     }
     if let Some(revet) = c.vet_revet_outcome {
-        tip_parts.push(format!("pass2 {}", revet.as_str()));
-        sub_parts.push(format!("p2 {}", revet.as_str()));
+        tip_parts.push(format!("re-vet {}", revet.as_str()));
+        sub_parts.push(format!("re-vet {}", revet.as_str()));
     }
     let title_attr = if tip_parts.len() > 1 {
         format!(" title=\"{}\"", escape_xml(&tip_parts.join(" · ")))

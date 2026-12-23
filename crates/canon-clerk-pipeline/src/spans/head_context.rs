@@ -82,7 +82,7 @@ pub(crate) fn expand_diff_patch_lines(input: DiffHeadExpandInput<'_>) -> Vec<Exh
 
 /// Expands a unified diff patch with the full post-patch file contents (merging `+`/`-` diff hunks
 /// across the entire file), bounded by `max_chars` to prevent minified-line blowups during
-/// `vet` Pass 2 context-enriched re-vetting (`docs/architecture/exhibits.md` §2).
+/// `vet` context-enriched re-vetting (`docs/architecture/exhibits.md` §2).
 pub(crate) fn expand_diff_patch_full_file(
     input: DiffHeadExpandInput<'_>,
     max_chars: usize,

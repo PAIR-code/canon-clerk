@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Selective Pass 2 context-enriched re-vetting for `vet` (`docs/architecture/nodes/vet.md` §4.3).
+//! Selective context-enriched re-vetting for `vet` (`docs/architecture/nodes/vet.md` §4.3).
 
 use super::decision::{DiscriminativeVetParams, SliceOutcome, evaluate_slice};
 use super::prompts::SliceNoulOptions;
 use super::scoring::ClearanceReason;
-use super::slices::build_pass2_revet_slice;
+use super::slices::build_enriched_revet_slice;
 use super::{PreparedVettingCase, VetError};
 use crate::caseload::{ContestedSpan, ExhibitVettingScores, VettingRevetOutcome, VettingStatus};
 use crate::provider::{DecisionBudgetProfile, StructuredModelProvider};
@@ -61,8 +61,9 @@ pub(super) fn merge_exhibit_scores(
     }
 }
 
-/// Mutable case-level Pass 1 accumulator updated in place when selective Pass 2 re-vetting runs.
-pub(super) struct Pass1CaseAccumulator {
+/// Mutable case-level initial-vetting accumulator updated in place when selective context-enriched
+/// re-vetting runs.
+pub(super) struct InitialCaseAccumulator {
     pub(super) min_score: f64,
     pub(super) max_exception_score: f64,
     pub(super) max_construct_present_score: f64,
@@ -78,12 +79,12 @@ pub(super) struct Pass1CaseAccumulator {
     pub(super) status: VettingStatus,
 }
 
-/// Runs selective Pass 2 full-file context-enriched re-vetting for a promoted case, mutating
+/// Runs selective full-file context-enriched re-vetting for a promoted case, mutating
 /// `acc` in place and returning the resulting [`VettingRevetOutcome`].
-pub(super) fn run_pass2_revet(
+pub(super) fn run_enriched_revet(
     case: &PreparedVettingCase<'_>,
     is_diff_filing: bool,
-    acc: &mut Pass1CaseAccumulator,
+    acc: &mut InitialCaseAccumulator,
     params: &DiscriminativeVetParams<'_>,
     provider: &dyn StructuredModelProvider,
 ) -> Result<VettingRevetOutcome, VetError> {
@@ -94,7 +95,7 @@ pub(super) fn run_pass2_revet(
     }
 
     let profile = DecisionBudgetProfile::for_model(params.vet_model);
-    let Some(enriched_slice) = build_pass2_revet_slice(
+    let Some(enriched_slice) = build_enriched_revet_slice(
         &case.canon_ref,
         case.canon,
         &case.admitted_exhibits,
@@ -108,7 +109,7 @@ pub(super) fn run_pass2_revet(
         return Ok(VettingRevetOutcome::SkippedBudgetExceeded);
     };
 
-    let pass2_noul_options = SliceNoulOptions {
+    let revet_noul_options = SliceNoulOptions {
         is_diff_filing,
         include_evidence_sufficient: false,
     };
@@ -116,7 +117,7 @@ pub(super) fn run_pass2_revet(
         &enriched_slice,
         &case.canon_ref,
         &case.canon.exceptions,
-        pass2_noul_options,
+        revet_noul_options,
         false,
         params,
         provider,
@@ -125,17 +126,17 @@ pub(super) fn run_pass2_revet(
             acc.status = VettingStatus::Contested;
             Ok(VettingRevetOutcome::SkippedBudgetExceeded)
         }
-        SliceOutcome::Scored(p2) => {
-            acc.min_score = p2.min_score;
-            acc.max_exception_score = p2.max_exception_score;
-            acc.max_construct_present_score = p2.max_construct_present_score;
-            acc.min_exception_satisfied_score = p2.exception_satisfied_score;
-            acc.max_diff_triggered_score = p2.max_diff_triggered_score;
-            acc.resolved_model = p2.model;
-            for (path, scores) in p2.exhibit_scores {
+        SliceOutcome::Scored(revet) => {
+            acc.min_score = revet.min_score;
+            acc.max_exception_score = revet.max_exception_score;
+            acc.max_construct_present_score = revet.max_construct_present_score;
+            acc.min_exception_satisfied_score = revet.exception_satisfied_score;
+            acc.max_diff_triggered_score = revet.max_diff_triggered_score;
+            acc.resolved_model = revet.model;
+            for (path, scores) in revet.exhibit_scores {
                 acc.exhibit_scores.insert(path, scores);
             }
-            if let Some(reason) = p2.clearance {
+            if let Some(reason) = revet.clearance {
                 acc.status = VettingStatus::Vetted;
                 acc.slice_clearances.push(reason);
                 acc.contested_file_paths.clear();
@@ -143,9 +144,9 @@ pub(super) fn run_pass2_revet(
                 Ok(VettingRevetOutcome::Cleared)
             } else {
                 acc.status = VettingStatus::Contested;
-                let p2_contested: BTreeSet<String> = p2.contested_files.into_iter().collect();
-                if !p2_contested.is_empty() {
-                    acc.contested_file_paths = p2_contested;
+                let revet_contested: BTreeSet<String> = revet.contested_files.into_iter().collect();
+                if !revet_contested.is_empty() {
+                    acc.contested_file_paths = revet_contested;
                     acc.contested_spans
                         .retain(|span| acc.contested_file_paths.contains(&span.path));
                 }

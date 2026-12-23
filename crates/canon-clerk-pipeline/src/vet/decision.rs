@@ -20,9 +20,9 @@ use super::prompts::{
     EVIDENCE_SUFFICIENT_QUESTION_KEY, EXCEPTION_QUESTION_KEY, SliceNoulOptions,
     build_slice_noul_items, exception_satisfied_question_key,
 };
-use super::revet::{Pass1CaseAccumulator, merge_exhibit_scores, run_pass2_revet};
+use super::revet::{InitialCaseAccumulator, merge_exhibit_scores, run_enriched_revet};
 use super::scoring::{
-    CaseSummaryInput, Pass1SliceRoute, SliceEvaluation, UnitScores, apply_hierarchical_fallback,
+    CaseSummaryInput, InitialSliceRoute, SliceEvaluation, UnitScores, apply_hierarchical_fallback,
     best_exception_satisfied, combine_clearance_provenance, format_vetting_summary,
 };
 use super::slices::{DiscriminativeCasePlan, VettingExhibitSlice};
@@ -123,22 +123,22 @@ fn oversized_contest_assessment() -> CanonVettingAssessment {
     }
 }
 
-struct Pass1RunResult {
-    acc: Pass1CaseAccumulator,
+struct InitialRunResult {
+    acc: InitialCaseAccumulator,
     min_evidence_sufficient_score: Option<f64>,
     contested_slices: usize,
-    any_promoted_to_pass2: bool,
+    any_promoted_to_revet: bool,
 }
 
-fn evaluate_pass1_slices(
+fn evaluate_initial_slices(
     case: &PreparedVettingCase<'_>,
     slices: &[VettingExhibitSlice],
     is_diff_filing: bool,
     params: &DiscriminativeVetParams<'_>,
     provider: &dyn StructuredModelProvider,
-) -> Result<Option<Pass1RunResult>, VetError> {
-    let pass2_can_add_context = is_diff_filing || slices.len() > 1;
-    let pass1_noul_options = SliceNoulOptions {
+) -> Result<Option<InitialRunResult>, VetError> {
+    let revet_can_add_context = is_diff_filing || slices.len() > 1;
+    let initial_noul_options = SliceNoulOptions {
         is_diff_filing,
         include_evidence_sufficient: true,
     };
@@ -152,7 +152,7 @@ fn evaluate_pass1_slices(
     let mut resolved_model = params.vet_model.to_string();
     let mut contested_slices = 0usize;
     let mut slice_clearances = Vec::with_capacity(slices.len());
-    let mut any_promoted_to_pass2 = false;
+    let mut any_promoted_to_revet = false;
     let mut promoted_slice_files = BTreeSet::new();
     let mut all_sliceable_paths = BTreeSet::new();
     let mut exhibit_scores: BTreeMap<String, ExhibitVettingScores> = BTreeMap::new();
@@ -167,8 +167,8 @@ fn evaluate_pass1_slices(
             slice,
             &case.canon_ref,
             &case.canon.exceptions,
-            pass1_noul_options,
-            pass2_can_add_context,
+            initial_noul_options,
+            revet_can_add_context,
             params,
             provider,
         )? {
@@ -193,14 +193,14 @@ fn evaluate_pass1_slices(
                     );
                 }
                 resolved_model = scored.model;
-                match scored.pass1_route {
-                    Pass1SliceRoute::Vetted(reason) => slice_clearances.push(reason),
-                    Pass1SliceRoute::PromoteToPass2 => {
-                        any_promoted_to_pass2 = true;
+                match scored.initial_route {
+                    InitialSliceRoute::Vetted(reason) => slice_clearances.push(reason),
+                    InitialSliceRoute::PromoteToRevet => {
+                        any_promoted_to_revet = true;
                         contested_slices += 1;
                         promoted_slice_files.extend(slice.file_paths.iter().cloned());
                     }
-                    Pass1SliceRoute::Contested => {
+                    InitialSliceRoute::Contested => {
                         contested_slices += 1;
                     }
                 }
@@ -212,8 +212,8 @@ fn evaluate_pass1_slices(
         }
     }
 
-    Ok(Some(Pass1RunResult {
-        acc: Pass1CaseAccumulator {
+    Ok(Some(InitialRunResult {
+        acc: InitialCaseAccumulator {
             min_score,
             max_exception_score,
             max_construct_present_score,
@@ -234,7 +234,7 @@ fn evaluate_pass1_slices(
         },
         min_evidence_sufficient_score,
         contested_slices,
-        any_promoted_to_pass2,
+        any_promoted_to_revet,
     }))
 }
 
@@ -251,17 +251,17 @@ fn evaluate_single_decision_case(
     }
 
     let is_diff_filing = !params.intake.diffs.is_empty();
-    let Some(Pass1RunResult {
+    let Some(InitialRunResult {
         mut acc,
         min_evidence_sufficient_score,
         contested_slices,
-        any_promoted_to_pass2,
-    }) = evaluate_pass1_slices(case, slices, is_diff_filing, params, provider)?
+        any_promoted_to_revet,
+    }) = evaluate_initial_slices(case, slices, is_diff_filing, params, provider)?
     else {
         return Ok(oversized_contest_assessment());
     };
-    let revet_outcome = if any_promoted_to_pass2 && !acc.all_sliceable_paths.is_empty() {
-        Some(run_pass2_revet(
+    let revet_outcome = if any_promoted_to_revet && !acc.all_sliceable_paths.is_empty() {
+        Some(run_enriched_revet(
             case,
             is_diff_filing,
             &mut acc,
@@ -337,7 +337,7 @@ pub(super) fn evaluate_slice(
     canon_ref: &str,
     exceptions: &[String],
     noul_options: SliceNoulOptions,
-    pass2_can_add_context: bool,
+    revet_can_add_context: bool,
     params: &DiscriminativeVetParams<'_>,
     provider: &dyn StructuredModelProvider,
 ) -> Result<SliceOutcome, VetError> {
@@ -403,7 +403,7 @@ pub(super) fn evaluate_slice(
         exceptions.len(),
         whole,
         &all_scores,
-        pass2_can_add_context,
+        revet_can_add_context,
         params,
         resolved_model,
     )))

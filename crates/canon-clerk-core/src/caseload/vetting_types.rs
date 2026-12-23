@@ -16,17 +16,17 @@
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// Outcome of selective Pass 2 context-enriched re-vetting for a `vet` case
+/// Outcome of selective context-enriched re-vetting for a `vet` case
 /// (`docs/architecture/nodes/vet.md` §3).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum VettingRevetOutcome {
-    /// Pass 2 context-enriched re-vetting cleared the case (`"vetted"`).
+    /// Context-enriched re-vetting cleared the case (`"vetted"`).
     Cleared,
-    /// Pass 2 context-enriched re-vetting completed and the case remained `"contested"`.
+    /// Context-enriched re-vetting completed and the case remained `"contested"`.
     RemainedContested,
-    /// Pass 2 was requested by low evidence sufficiency, but unified full-file context exceeded
-    /// the discriminative budget; failed closed to `"contested"`.
+    /// Context-enriched re-vetting was requested by low evidence sufficiency, but unified
+    /// full-file context exceeded the discriminative budget; failed closed to `"contested"`.
     SkippedBudgetExceeded,
 }
 

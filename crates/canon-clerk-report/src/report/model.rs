@@ -191,10 +191,10 @@ pub struct CanonLifecycle {
     /// Optional discriminative diff-triggered violation score from `vet` (diff filings only).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vet_diff_triggered_score: Option<f64>,
-    /// Optional discriminative Pass 1 evidence-sufficiency score from `vet`.
+    /// Optional discriminative initial-vetting evidence-sufficiency score from `vet`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vet_evidence_sufficient_score: Option<f64>,
-    /// Optional Pass 2 context-enriched re-vetting outcome from `vet`.
+    /// Optional context-enriched re-vetting outcome from `vet`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vet_revet_outcome: Option<VettingRevetOutcome>,
     /// Whether `vet` cleared (`true`) or contested (`false`) this case.

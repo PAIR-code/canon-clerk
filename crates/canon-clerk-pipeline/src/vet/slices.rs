@@ -114,7 +114,7 @@ pub(super) fn build_discriminative_case_plan(
         };
     }
 
-    let pass1_noul_options = SliceNoulOptions {
+    let initial_noul_options = SliceNoulOptions {
         is_diff_filing: !intake.diffs.is_empty(),
         include_evidence_sufficient: true,
     };
@@ -123,7 +123,7 @@ pub(super) fn build_discriminative_case_plan(
         &base_header,
         &all_prepared,
         &canon.exceptions,
-        pass1_noul_options,
+        initial_noul_options,
         profile,
         max_state_chars,
     ) {
@@ -172,7 +172,7 @@ pub(super) fn build_discriminative_case_plan(
             &shared_header,
             &group_items,
             &canon.exceptions,
-            pass1_noul_options,
+            initial_noul_options,
             SlicePosition {
                 index: slice_idx,
                 total: total_slices,
@@ -189,15 +189,15 @@ pub(super) fn build_discriminative_case_plan(
     DiscriminativeCasePlan::Slices(slices)
 }
 
-/// Assembles a single unified, full-file Pass 2 context-enriched slice for `target_file_paths`
+/// Assembles a single unified, full-file context-enriched re-vet slice for `target_file_paths`
 /// using the unbounded post-patch diff-merge overlay (`docs/architecture/exhibits.md` §2).
 ///
-/// Returns `None` when the unified Pass 2 `state` exceeds `profile`'s discriminative character ceiling.
+/// Returns `None` when the unified re-vet `state` exceeds `profile`'s discriminative character ceiling.
 #[allow(
     clippy::too_many_arguments,
-    reason = "Internal Pass 2 slice builder assembling shared case header and full-file post-patch exhibits"
+    reason = "Internal enriched re-vet slice builder assembling shared case header and full-file post-patch exhibits"
 )]
-pub(super) fn build_pass2_revet_slice(
+pub(super) fn build_enriched_revet_slice(
     canon_ref: &str,
     canon: &Canon,
     admitted_exhibits: &[&ExhibitAssessment],

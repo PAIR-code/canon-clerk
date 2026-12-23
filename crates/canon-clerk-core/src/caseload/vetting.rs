@@ -75,8 +75,8 @@ pub struct CanonVettingAssessment {
         deserialize_with = "deserialize_optional_vetting_score"
     )]
     pub diff_triggered_score: Option<f64>,
-    /// Optional discriminative Pass 1 evidence-sufficiency score in `[0.0, 1.0]` (conjunctive min
-    /// across Pass 1 slices); omitted on legacy caseloads or oversized fail-safe contests.
+    /// Optional discriminative initial-vetting evidence-sufficiency score in `[0.0, 1.0]`
+    /// (conjunctive min across initial slices); omitted on legacy caseloads or oversized fail-safe contests.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -84,8 +84,8 @@ pub struct CanonVettingAssessment {
         deserialize_with = "deserialize_optional_vetting_score"
     )]
     pub evidence_sufficient_score: Option<f64>,
-    /// Optional selective Pass 2 context-enriched re-vetting outcome; emitted strictly when
-    /// Pass 2 was triggered for this case and omitted on Pass-1-only cases or legacy caseloads.
+    /// Optional selective context-enriched re-vetting outcome; emitted strictly when
+    /// context-enriched re-vetting was triggered for this case and omitted otherwise or on legacy caseloads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revet_outcome: Option<VettingRevetOutcome>,
     /// Deterministically derived prima facie compliance status (`"vetted"` or `"contested"`).
@@ -209,7 +209,7 @@ pub struct CaseloadVetting {
         deserialize_with = "deserialize_optional_vetting_score"
     )]
     pub diff_triggered_threshold: Option<f64>,
-    /// Optional effective Pass 2 evidence-sufficiency promotion threshold in `[0.0, 1.0]` applied during `vet`.
+    /// Optional effective context-enriched re-vet promotion threshold in `[0.0, 1.0]` applied during `vet`.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -337,7 +337,7 @@ impl CaseloadVetting {
         self
     }
 
-    /// Attaches the effective Pass 2 evidence-sufficiency promotion threshold applied during `vet`.
+    /// Attaches the effective context-enriched re-vet promotion threshold applied during `vet`.
     ///
     /// `evidence_sufficient_threshold` must be a finite number in `[0.0, 1.0]` (`-0.0` is normalized to `0.0`).
     pub fn with_evidence_sufficient_threshold(
@@ -820,11 +820,11 @@ mod tests {
         }
 
         #[test]
-        fn test_revet_outcome_and_pass1_pass2_fields_round_trip_and_bounds() {
+        fn test_revet_outcome_and_gate_fields_round_trip_and_bounds() {
             let vetting = CaseloadVetting::from_cases(BTreeMap::from([(
                 ".canons/diff-rule.md".to_string(),
                 CanonVettingAssessment {
-                    vetting_summary: "Cleared in Pass 2.".to_string(),
+                    vetting_summary: "Cleared in enriched re-vet.".to_string(),
                     vetting_score: 0.91,
                     exception_claim_score: Some(0.04),
                     construct_present_score: Some(0.88),

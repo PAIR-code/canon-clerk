@@ -45,7 +45,7 @@ pub struct StageThresholds {
     pub vet_exception_satisfied: f64,
     /// Effective `vet` diff-unaffected clearance threshold in `[0.0, 1.0]`.
     pub vet_diff_triggered: f64,
-    /// Effective `vet` Pass 2 evidence-sufficiency promotion threshold in `[0.0, 1.0]`.
+    /// Effective `vet` context-enriched re-vet promotion threshold in `[0.0, 1.0]`.
     pub vet_evidence_sufficient: f64,
     /// Effective `audit` substantive compliance threshold in `[0.0, 1.0]`.
     pub audit: f64,

@@ -1614,7 +1614,7 @@ mod tests {
             assert!(html.contains(">diff</text>"));
             assert!(html.contains(">evidence</text>"));
             assert!(html.contains("vetted · diff unaffected"));
-            assert!(html.contains("pass2 cleared"));
+            assert!(html.contains("re-vet cleared"));
         }
     }
 }

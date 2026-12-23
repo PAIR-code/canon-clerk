@@ -137,7 +137,7 @@ fn format_vet_tip(canon: &CanonLifecycle, direct: f64, outcome: VetJointOutcome)
         let _ = write!(tip, " · evidence {ev:.3}");
     }
     if let Some(revet) = canon.vet_revet_outcome {
-        let _ = write!(tip, " · pass2 {}", revet.as_str());
+        let _ = write!(tip, " · re-vet {}", revet.as_str());
     }
     let _ = write!(tip, " ({})", outcome.label());
     tip
@@ -255,7 +255,7 @@ fn build_vet_rows(model: &ReportModel, buckets: VetGateBuckets) -> Vec<Polarizat
         RowSpec {
             name: "evidence",
             thresh: th.vet_evidence_sufficient,
-            left_label: "pass 2",
+            left_label: "re-vet",
             right_label: "sufficient",
         },
         buckets.evidence_sufficient,

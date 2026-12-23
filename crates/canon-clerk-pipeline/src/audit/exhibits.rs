@@ -190,7 +190,7 @@ pub(crate) fn extract_file_exhibit_lines(
 
 /// Extracts the full post-patch 1-based [`ExhibitLine`] stream for an admitted file exhibit,
 /// merging `+`/`-` diff hunks across the complete post-patch file up to `max_chars` (using the
-/// `--workspace-state base` overlay when applicable) for `vet` Pass 2 re-vetting.
+/// `--workspace-state base` overlay when applicable) for `vet` context-enriched re-vetting.
 pub(crate) fn extract_file_exhibit_lines_full_file(
     file_path: &str,
     intake: &CaseloadIntake,

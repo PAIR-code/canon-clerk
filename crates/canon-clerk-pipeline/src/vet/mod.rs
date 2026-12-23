@@ -53,7 +53,7 @@ pub const DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD: f64 = 0.90;
 /// Default conservative low-confidence diff-unaffected clearance threshold for `vet` (`docs/architecture/nodes/vet.md` §3).
 pub const DEFAULT_VET_DIFF_TRIGGERED_THRESHOLD: f64 = 0.20;
 
-/// Default Pass 2 evidence-sufficiency promotion threshold for `vet` (`docs/architecture/nodes/vet.md` §3).
+/// Default context-enriched re-vet promotion threshold for `vet` (`docs/architecture/nodes/vet.md` §3).
 pub const DEFAULT_VET_EVIDENCE_SUFFICIENT_THRESHOLD: f64 = 0.50;
 
 /// Default maximum concurrent in-flight per-case vetting calls during `vet`.
@@ -80,7 +80,7 @@ pub struct VetOptions {
     pub exception_satisfied_threshold: f64,
     /// Discriminative diff-unaffected clearance threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_DIFF_TRIGGERED_THRESHOLD`]).
     pub diff_triggered_threshold: f64,
-    /// Discriminative Pass 2 evidence-sufficiency promotion threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_EVIDENCE_SUFFICIENT_THRESHOLD`]).
+    /// Discriminative context-enriched re-vet promotion threshold in `[0.0, 1.0]` (defaults to [`DEFAULT_VET_EVIDENCE_SUFFICIENT_THRESHOLD`]).
     pub evidence_sufficient_threshold: f64,
     /// Per-request timeout ceiling (defaults to [`DEFAULT_GENERATION_TIMEOUT`]).
     pub timeout: Duration,
@@ -2000,7 +2000,7 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
         }
 
         #[test]
-        fn test_snapshot_filing_omits_diff_triggered_and_skips_pass2_noop() {
+        fn test_snapshot_filing_omits_diff_triggered_and_skips_revet_noop() {
             let (ws, mut snap_caseload) = sample_fixture();
             snap_caseload.intake.as_mut().unwrap().diffs.clear();
             let calls = std::sync::Mutex::new(Vec::<DecisionRequest>::new());
@@ -2054,7 +2054,7 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
             assert_eq!(
                 calls.lock().unwrap().len(),
                 2,
-                "single-slice snapshot filing must not invoke Pass 2 even when evidence_sufficient is low"
+                "single-slice snapshot filing must not invoke enriched re-vet even when evidence_sufficient is low"
             );
             let snap_case = &snap_out.vetting.unwrap().cases[".canons/cli/clean-rule.md"];
             assert_eq!(snap_case.diff_triggered_score, None);
@@ -2131,12 +2131,12 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
         }
 
         #[test]
-        fn test_pass2_revet_promotes_low_evidence_clears_and_respects_base_overlay() {
+        fn test_enriched_revet_promotes_low_evidence_clears_and_respects_base_overlay() {
             let (canon_ref, ws, caseload) = base_overlay_revet_fixture();
 
             let calls = std::sync::Mutex::new(Vec::<DecisionRequest>::new());
-            struct Pass2ClearProvider<'a>(&'a std::sync::Mutex<Vec<DecisionRequest>>);
-            impl StructuredModelProvider for Pass2ClearProvider<'_> {
+            struct RevetClearProvider<'a>(&'a std::sync::Mutex<Vec<DecisionRequest>>);
+            impl StructuredModelProvider for RevetClearProvider<'_> {
                 fn generate_structured(
                     &self,
                     _: &GenerationRequest,
@@ -2148,7 +2148,7 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                     request: &DecisionRequest,
                 ) -> Result<DecisionResponse, ProviderError> {
                     let mut guard = self.0.lock().unwrap();
-                    let is_pass2 = !request.questions.contains_key("evidence_sufficient");
+                    let is_revet = !request.questions.contains_key("evidence_sufficient");
                     guard.push(request.clone());
                     let mut scores = BTreeMap::new();
                     for key in request.questions.keys() {
@@ -2165,7 +2165,7 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                             || key.starts_with("span_exception:")
                         {
                             0.04
-                        } else if is_pass2 {
+                        } else if is_revet {
                             0.95
                         } else {
                             0.35
@@ -2188,14 +2188,18 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                 },
                 caseload,
                 &ws,
-                &Pass2ClearProvider(&calls),
+                &RevetClearProvider(&calls),
             )
-            .expect("pass 2 re-vet");
+            .expect("enriched re-vet");
             let recorded = calls.lock().unwrap();
-            assert_eq!(recorded.len(), 2, "must run Pass 1 and selective Pass 2");
+            assert_eq!(
+                recorded.len(),
+                2,
+                "must run initial slice vet and selective enriched re-vet"
+            );
             assert!(
                 recorded[0].state.contains("elided"),
-                "Pass 1 with diff_head_lines=10 should elide lines 11..118"
+                "initial slice vet with diff_head_lines=10 should elide lines 11..118"
             );
             assert!(
                 !recorded[1].state.contains("elided")
@@ -2203,7 +2207,7 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                     && recorded[1]
                         .state
                         .contains("+ 121 | fn target_handler() { validate_input(); }"),
-                "Pass 2 must materialize full post-patch file via base overlay with diff markers preserved"
+                "enriched re-vet must materialize full post-patch file via base overlay with diff markers preserved"
             );
             let assessment = &out.vetting.unwrap().cases[canon_ref];
             assert_eq!(assessment.vetting_status, VettingStatus::Vetted);
@@ -2212,17 +2216,21 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                 Some(crate::caseload::VettingRevetOutcome::Cleared)
             );
             assert_eq!(assessment.evidence_sufficient_score, Some(0.22));
-            assert!(assessment.vetting_summary.contains("pass 2 re-vet cleared"));
+            assert!(
+                assessment
+                    .vetting_summary
+                    .contains("enriched re-vet cleared")
+            );
         }
 
         #[test]
-        fn test_pass2_promotes_high_direct_low_evidence_and_fails_closed_on_overflow() {
+        fn test_enriched_revet_promotes_high_direct_low_evidence_and_fails_closed_on_overflow() {
             let (ws, caseload) = sample_fixture();
-            // High direct (0.94) + low evidence_sufficient (0.18) -> promotes to Pass 2, which
-            // catches violation (remained_contested) on clean-rule and hits HTTP 400 overflow
+            // High direct (0.94) + low evidence_sufficient (0.18) -> promotes to enriched re-vet,
+            // which catches violation (remained_contested) on clean-rule and hits HTTP 400 overflow
             // (skipped_budget_exceeded, failing closed to Contested) on contested-rule.
-            struct HighDirectPass2Provider;
-            impl StructuredModelProvider for HighDirectPass2Provider {
+            struct HighDirectRevetProvider;
+            impl StructuredModelProvider for HighDirectRevetProvider {
                 fn generate_structured(
                     &self,
                     _: &GenerationRequest,
@@ -2233,8 +2241,8 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                     &self,
                     request: &DecisionRequest,
                 ) -> Result<DecisionResponse, ProviderError> {
-                    let is_pass2 = !request.questions.contains_key("evidence_sufficient");
-                    if is_pass2 && request.state.contains("contested-rule.md") {
+                    let is_revet = !request.questions.contains_key("evidence_sufficient");
+                    if is_revet && request.state.contains("contested-rule.md") {
                         return Err(ProviderError::HttpStatus {
                             model_specifier: request.model_specifier.clone(),
                             status_code: 400,
@@ -2257,7 +2265,7 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                             || key.starts_with("span_exception:")
                         {
                             0.04
-                        } else if is_pass2 {
+                        } else if is_revet {
                             0.14
                         } else {
                             0.94
@@ -2277,9 +2285,9 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                 &VetOptions::default(),
                 caseload,
                 &ws,
-                &HighDirectPass2Provider,
+                &HighDirectRevetProvider,
             )
-            .expect("high-direct low-evidence pass 2");
+            .expect("high-direct low-evidence enriched re-vet");
             let vetting = out.vetting.unwrap();
             let clean = &vetting.cases[".canons/cli/clean-rule.md"];
             assert_eq!(clean.vetting_status, VettingStatus::Contested);
