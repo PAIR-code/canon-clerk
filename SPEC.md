@@ -106,7 +106,7 @@ All YAML frontmatter fields are _optional_. Default / Resolution Order describes
 | **`title`** | `string` | 1. Frontmatter `title:`<br>2. First `# Heading` in body<br>3. `id` value converted to Title Case | Human-readable title displayed in check run summaries and reports. |
 | **`trigger-policy-chain`** | `PolicyEntry[]` | 1. Frontmatter `trigger-policy-chain:`<br>2. `[{ allow: all }]` (all files) | Ordered, first-match-wins `allow`/`deny` path (and optional content) policy chain defining the file modifications that activate this canon for evaluation (implicit trailing `deny: all` when present). |
 | **`exists`** | `string[]` | 1. Frontmatter `exists:`<br>2. `[]` (empty list) | Path globs of files that MUST exist in the target state (PR `HEAD`, local workspace, or speculative plan) for this canon to run; missing matches skip evaluation. |
-| **`inspect`** | `string[]` | 1. Frontmatter `inspect:`<br>2. `["diff", "pr_title?", "pr_body?"]` | Context elements prepared at intake and supplied during evaluation (supports `?` optional rider). |
+| **`inspect`** | `string[]` | 1. Frontmatter `inspect:`<br>2. `["file_text", "pr_title?", "pr_body?"]` | Context elements prepared at intake and supplied during evaluation (supports `?` optional rider). |
 | **`tags`** | `string[]` | 1. Frontmatter `tags:`<br>2. `[]` (empty list) | Categorical labels used for topical organization, cataloging, and selective filtering. |
 | **`references`** | `string[]` | 1. Frontmatter `references:`<br>2. `[]` (empty list) | Path globs of persistent repository files read from disk and injected as grounding context. |
 
@@ -194,17 +194,22 @@ When optional metadata fields are omitted, implementations MUST resolve them acc
      * Entries occluded by earlier unconditional or set-covering entries across path, `file-type:`, `match-shebang:`, and `content-class:` (including pure extension globs such as `**/*.rs` occluded by `allow: all` + `file-type: programming`, and cross-axis implications such as `content-class: text` subsuming `match-shebang:` and UTF-8 content riders) SHOULD be flagged as unreachable warnings (`no-subsumed-globs`).
 
 4. **`inspect` Derivation:**
-   * If omitted, defaults to `["diff", "pr_title?", "pr_body?"]`.
+   * If omitted, defaults to `["file_text", "pr_title?", "pr_body?"]`.
+   * **Separation of Concerns:** `trigger-policy-chain:` governs file-level filtering (path globs, `file-type:`, `content-class: text | binary`, `match-shebang:`, content riders, and `semantic-class:`), whereas `inspect:` declares which **exhibit planes** must be available in the filing for the canon to apply.
    * Supported tokens include:
-     * `diff`: Unified git diff of changed files.
+     * `file_text`: UTF-8 text (RFC 3629) of matched target files, satisfied on both delta filings (unified diff hunks with optional head context) and static snapshot filings (materialized workspace files or bounded repository snapshots).
+     * `diff`: Unified diff hunks (POSIX `diff -u` / GNU diffutils format) of changed files, satisfied strictly when matched files are present as delta diff entries; unsatisfied on static snapshot filings so change-only canons are pruned without consuming model tokens.
      * `pr_title`: Pull request title text.
      * `pr_body`: Pull request description / body markdown.
      * `commit_messages`: Commit messages associated with the pull request.
      * `linked_issues`: Titles, bodies, and metadata of issues linked to or referenced by the pull request.
+   * **File-Exhibit Plane Resolution & Mixed Filings:**
+     * `file_text` is satisfied whenever at least one target file matches `trigger-policy-chain:`, regardless of whether the filing supplies unified diffs or static file snapshots. On delta filings, `file_text` canons evaluate against unified diff hunks (with head context) rather than forcing full-file dumps; on static snapshot filings, they evaluate against UTF-8 file snapshots.
+     * `diff` is satisfied strictly when at least one matched file is supplied as a unified diff entry. When a filing combines diff entries and non-diff target paths, a canon inspecting `diff` without `file_text` retains only matched files present as diff entries, whereas a canon inspecting `file_text` retains all matched files.
    * **Required vs. Optional Modifiers (`?` Rider):**
-     * **Required Plane (Default, e.g. `diff`, `pr_body`):** The filing MUST contain this exhibit plane for the canon to apply. A canon is pruned during discovery unless all of its declared required exhibit planes are satisfied in the intake filing.
+     * **Required Plane (Default, e.g. `file_text`, `diff`, `pr_body`):** The filing MUST contain this exhibit plane for the canon to apply. A canon is pruned during discovery unless all of its declared required exhibit planes are satisfied in the intake filing.
      * **Optional Plane (`?` Suffix, e.g. `pr_title?`, `pr_body?`):** An aspirational exhibit plane. If present in the intake filing, it is retained and admitted as evidence. If absent, the canon is NOT pruned and evaluates without that exhibit.
-     * **All-Optional Edge Case:** If all declared `inspect` tokens bear the `?` modifier (e.g. `[diff?, pr_body?]`), the canon requires at least one of the declared planes to be present in the intake filing.
+     * **All-Optional Edge Case:** If all declared `inspect` tokens bear the `?` modifier (e.g. `[file_text?, pr_body?]`), the canon requires at least one of the declared planes to be present in the intake filing.
    * **Runtime Resolution Semantics for `pr_title` and `pr_body`:**
      * In GitHub Actions and CI webhook environments, `pr_title` and `pr_body` evaluate to the active pull request title and body respectively.
      * In local CLI environments (e.g. evaluating uncommitted changes or a local branch prior to opening a PR), `pr_title` and `pr_body` MAY be supplied by explicit command line flag or other input mechanism.
@@ -553,5 +558,6 @@ Repositories, monorepo subtrees, and canon packs MAY define additional declarati
 To keep v1 focused while preserving clean forward compatibility, the following capabilities are deferred to future specification revisions and MUST NOT be accepted as silent no-ops in v1:
 
 * `tag:` and `inspect:` canon selectors, and fielded/plane exhibit queries (e.g., `plane=commit_messages`).
+* `file_bytes` exhibit plane for raw byte and multimodal file inspection (orthogonal to `content-class: text | binary` in `trigger-policy-chain:`).
 * `validate:` static lint rule severity overrides (`error` / `warn` / `off`).
 * `packs:` external rule pack mounting.
