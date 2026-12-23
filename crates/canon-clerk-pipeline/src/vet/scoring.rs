@@ -147,13 +147,10 @@ fn evaluate_unit_clearance(
         return Some(ClearanceReason::VerifiedException { clause_index });
     }
     // Conditional positive-existence detector (`diff_triggered`: "Assuming a violation exists, do
-    // the +/- diff lines contribute to or trigger it?") uses `< diff_triggered_threshold` (0.20)
+    // the +/- diff lines contribute to or trigger it?") uses `< diff_triggered_threshold`
     // to clear untouched pre-existing context on diff filings rather than an inverted
-    // double-negative, matching `construct_present` polarity. Empirical calibration
-    // (`google:gemini-decision-2`, PR #743's 30 active cases across 187 modified files + PR #746's
-    // `head_context.rs` true-positive violation) separated untouched pre-existing context slices
-    // (`0.016..0.043`) from diff-touched contested slices (`0.378..0.719`) and the true-positive
-    // violation (`0.556`) with a clean empty gap across `0.20`.
+    // double-negative, matching `construct_present` polarity so untouched context falls below
+    // the threshold while diff-contributed violations stay above it.
     if unit
         .diff_triggered
         .is_some_and(|score| score < params.diff_triggered_threshold)
