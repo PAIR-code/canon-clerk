@@ -1934,6 +1934,10 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                 "slice 2 cleared via verified exception so only slice 1 remains contested"
             );
         }
+    }
+
+    mod diff_triggered_gating {
+        use super::*;
 
         #[test]
         fn test_diff_triggered_clears_preexisting_issue_on_diff_filings() {
@@ -2060,6 +2064,75 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
             assert_eq!(snap_case.diff_triggered_score, None);
             assert_eq!(snap_case.revet_outcome, None);
         }
+
+        #[test]
+        fn test_hot_per_file_diff_triggered_blocks_whole_slice_diff_unaffected_clearance() {
+            let (ws, caseload) = sample_fixture();
+            // Whole-slice diff_triggered dilutes to 0.08 (< 0.20), while per-file diff_triggered
+            // is 0.27 (>= 0.20) and whole-slice direct is 0.67 (< 0.80) -> must stay Contested.
+            struct DilutedWholeDiffProvider;
+            impl StructuredModelProvider for DilutedWholeDiffProvider {
+                fn generate_structured(
+                    &self,
+                    _: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    unreachable!()
+                }
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    let mut scores = BTreeMap::new();
+                    for key in request.questions.keys() {
+                        let val = if key == "governed_construct_present"
+                            || key.starts_with("file_construct_present:")
+                            || key == "evidence_sufficient"
+                        {
+                            0.95
+                        } else if key == "diff_triggered" {
+                            0.08
+                        } else if key.starts_with("file_diff_triggered:") {
+                            0.27
+                        } else if key == "claims_exception"
+                            || key.starts_with("file_exception:")
+                            || key.starts_with("span_exception:")
+                        {
+                            0.04
+                        } else if key == "compliant" {
+                            0.67
+                        } else {
+                            0.84
+                        };
+                        scores.insert(key.clone(), val);
+                    }
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "gemini-decision-2".to_string(),
+                        latency: std::time::Duration::from_millis(10),
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+
+            let out = execute_vet(
+                &VetOptions::default(),
+                caseload,
+                &ws,
+                &DilutedWholeDiffProvider,
+            )
+            .expect("vet with diluted whole-slice diff_triggered");
+            let case = &out.vetting.unwrap().cases[".canons/cli/contested-rule.md"];
+            assert_eq!(
+                case.vetting_status,
+                VettingStatus::Contested,
+                "hot per-file diff_triggered (0.27) must block whole-slice DiffUnaffected clearance"
+            );
+            assert_eq!(case.diff_triggered_score, Some(0.27));
+        }
+    }
+
+    mod enriched_revet_promotion {
+        use super::*;
 
         fn base_overlay_revet_fixture() -> (&'static str, WorkspaceSnapshot, Caseload) {
             let canon_ref = ".canons/cli/base-overlay-rule.md";
@@ -2302,71 +2375,6 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                 overflow.revet_outcome,
                 Some(crate::caseload::VettingRevetOutcome::SkippedBudgetExceeded)
             );
-        }
-
-        #[test]
-        fn test_hot_per_file_diff_triggered_blocks_whole_slice_diff_unaffected_clearance() {
-            let (ws, caseload) = sample_fixture();
-            // Whole-slice diff_triggered dilutes to 0.08 (< 0.20), while per-file diff_triggered
-            // is 0.27 (>= 0.20) and whole-slice direct is 0.67 (< 0.80) -> must stay Contested.
-            struct DilutedWholeDiffProvider;
-            impl StructuredModelProvider for DilutedWholeDiffProvider {
-                fn generate_structured(
-                    &self,
-                    _: &GenerationRequest,
-                ) -> Result<GenerationResponse, ProviderError> {
-                    unreachable!()
-                }
-                fn evaluate_decisions(
-                    &self,
-                    request: &DecisionRequest,
-                ) -> Result<DecisionResponse, ProviderError> {
-                    let mut scores = BTreeMap::new();
-                    for key in request.questions.keys() {
-                        let val = if key == "governed_construct_present"
-                            || key.starts_with("file_construct_present:")
-                            || key == "evidence_sufficient"
-                        {
-                            0.85
-                        } else if key == "diff_triggered" {
-                            0.08
-                        } else if key.starts_with("file_diff_triggered:") {
-                            0.27
-                        } else if key == "claims_exception"
-                            || key.starts_with("file_exception:")
-                            || key.starts_with("span_exception:")
-                        {
-                            0.04
-                        } else if key == "compliant" {
-                            0.67
-                        } else {
-                            0.84
-                        };
-                        scores.insert(key.clone(), val);
-                    }
-                    Ok(DecisionResponse {
-                        scores,
-                        resolved_model: "gemini-decision-2".to_string(),
-                        latency: std::time::Duration::from_millis(10),
-                        usage: TokenUsage::default(),
-                    })
-                }
-            }
-
-            let out = execute_vet(
-                &VetOptions::default(),
-                caseload,
-                &ws,
-                &DilutedWholeDiffProvider,
-            )
-            .expect("vet with diluted whole-slice diff_triggered");
-            let case = &out.vetting.unwrap().cases[".canons/cli/contested-rule.md"];
-            assert_eq!(
-                case.vetting_status,
-                VettingStatus::Contested,
-                "hot per-file diff_triggered (0.27) must block whole-slice DiffUnaffected clearance"
-            );
-            assert_eq!(case.diff_triggered_score, Some(0.27));
         }
     }
 }
