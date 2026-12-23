@@ -3,7 +3,7 @@ trigger-policy-chain:
   - allow: ".github/workflows/**"
     match-str: "workflow_run"
 inspect:
-  - diff
+  - file_text
 tags:
   - repo-governance
   - ci

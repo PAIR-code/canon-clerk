@@ -31,7 +31,7 @@ trigger-policy-chain:
   - allow: ".github/workflows/*.{yml,yaml}"
     match-str: "zizmor: ignore"
 inspect:
-  - diff
+  - file_text
 tags:
   - static-analysis
   - security

@@ -2,7 +2,7 @@
 trigger-policy-chain:
   - allow: ".github/**"
 inspect:
-  - diff
+  - file_text
 tags:
   - internal
   - repo-governance

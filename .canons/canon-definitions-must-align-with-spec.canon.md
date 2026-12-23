@@ -4,7 +4,7 @@ trigger-policy-chain:
 references:
   - "{AGENTS,README,SPEC}.md"
 inspect:
-  - diff
+  - file_text
 tags:
   - internal
   - repo-governance

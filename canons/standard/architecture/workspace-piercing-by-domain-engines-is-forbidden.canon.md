@@ -21,7 +21,7 @@ trigger-policy-chain:
       - "os.LookupEnv"
       - "System.getenv"
 inspect:
-  - diff
+  - file_text
 tags:
   - architecture
 ---

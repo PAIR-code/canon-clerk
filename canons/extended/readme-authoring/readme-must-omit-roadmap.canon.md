@@ -2,7 +2,7 @@
 trigger-policy-chain:
   - allow: "README.md"
 inspect:
-  - diff
+  - file_text
 tags:
   - readme-authoring
 ---

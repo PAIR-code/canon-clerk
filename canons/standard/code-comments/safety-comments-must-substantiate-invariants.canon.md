@@ -6,7 +6,7 @@ trigger-policy-chain:
       - "(?i)\\b(SAFETY|INVARIANT)\\b"
       - "\\bunsafe\\b"
 inspect:
-  - diff
+  - file_text
 tags:
   - code-comments
 ---

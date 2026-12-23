@@ -2,7 +2,7 @@
 trigger-policy-chain:
   - allow: "docs/architecture/**/*.md"
 inspect:
-  - diff
+  - file_text
 tags:
   - internal
   - architecture

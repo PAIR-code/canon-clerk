@@ -5,7 +5,7 @@ trigger-policy-chain:
     file-type: prose
     semantic-class: [doc:spec, doc:rfc]
 inspect:
-  - diff
+  - file_text
 tags:
   - architecture
 ---

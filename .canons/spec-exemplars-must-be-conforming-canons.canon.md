@@ -4,7 +4,7 @@ trigger-policy-chain:
 references:
   - "canons/standard/canon-authoring/**"
 inspect:
-  - diff
+  - file_text
 tags:
   - internal
   - canon-authoring

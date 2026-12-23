@@ -4,7 +4,7 @@ trigger-policy-chain:
     file-type: shell
     match-str: "trap"
 inspect:
-  - diff
+  - file_text
 tags:
   - shell-scripts
 ---

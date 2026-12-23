@@ -3,7 +3,7 @@ trigger-policy-chain:
   - allow: "package.json"
   - allow: "Makefile"
 inspect:
-  - diff
+  - file_text
 tags:
   - build-systems
   - monorepo

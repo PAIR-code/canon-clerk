@@ -3,7 +3,7 @@ trigger-policy-chain:
   - allow: all
     file-type: shell
 inspect:
-  - diff
+  - file_text
 tags:
   - shell-scripts
 ---

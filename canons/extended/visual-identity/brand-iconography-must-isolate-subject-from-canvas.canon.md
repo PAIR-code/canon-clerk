@@ -3,7 +3,7 @@ trigger-policy-chain:
   - allow: "assets/**"
   - allow: "**/*.{png,svg,webp}"
 inspect:
-  - diff
+  - file_text
 tags:
   - visual-identity
 ---

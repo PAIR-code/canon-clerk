@@ -8,7 +8,7 @@ trigger-policy-chain:
   - allow: "**/*.rs"
     match-str: ["#[cfg(test)]", "#[test]"]
 inspect:
-  - diff
+  - file_text
 tags:
   - testing
   - cli

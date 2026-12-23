@@ -4,7 +4,7 @@ trigger-policy-chain:
     file-type: shell
     match-regex: '(\\033|\\e|\\x1[bB]|\\u001[bB]|\x1b|\btput\b)'
 inspect:
-  - diff
+  - file_text
 tags:
   - shell-scripts
 ---

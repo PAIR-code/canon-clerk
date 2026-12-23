@@ -6,7 +6,7 @@ references:
   - "SPEC.md"
   - "docs/architecture.md"
 inspect:
-  - diff
+  - file_text
 tags:
   - internal
   - repo-governance

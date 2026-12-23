@@ -2,7 +2,7 @@
 trigger-policy-chain:
   - allow: "**/*.canon.md"
 inspect:
-  - diff
+  - file_text
 tags:
   - canon-authoring
 ---

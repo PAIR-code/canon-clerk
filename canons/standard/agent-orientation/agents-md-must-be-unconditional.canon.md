@@ -2,7 +2,7 @@
 trigger-policy-chain:
   - allow: "**/AGENTS.md"
 inspect:
-  - diff
+  - file_text
 tags:
   - agent-orientation
 ---

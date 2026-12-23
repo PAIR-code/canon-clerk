@@ -6,7 +6,7 @@ trigger-policy-chain:
   - allow: all
     file-type: test-code
 inspect:
-  - diff
+  - file_text
 tags:
   - testing
   - architecture

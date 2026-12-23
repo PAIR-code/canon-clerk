@@ -8,7 +8,7 @@ trigger-policy-chain:
     file-type: prose
     semantic-class: diataxis:reference
 inspect:
-  - diff
+  - file_text
 tags:
   - diataxis
 ---
