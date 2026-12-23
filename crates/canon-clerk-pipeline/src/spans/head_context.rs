@@ -96,6 +96,11 @@ pub(crate) fn expand_diff_patch_full_file(
     )
 }
 
+struct HeadContextBudget {
+    max_lines: usize,
+    max_chars: usize,
+}
+
 fn expand_diff_patch_lines_bounded(
     input: DiffHeadExpandInput<'_>,
     max_chars: usize,
@@ -113,8 +118,13 @@ fn expand_diff_patch_lines_bounded(
         return parsed;
     }
 
-    let effective_head_limit =
-        compute_effective_head_limit(&file_lines, diff_head_lines, max_chars);
+    let effective_head_limit = compute_effective_head_limit(
+        &file_lines,
+        HeadContextBudget {
+            max_lines: diff_head_lines,
+            max_chars,
+        },
+    );
     if effective_head_limit == 0 {
         return parsed;
     }
@@ -187,17 +197,13 @@ pub(crate) fn format_diff_patch_with_head_context(input: DiffHeadExpandInput<'_>
     render_exhibit_lines(&lines)
 }
 
-fn compute_effective_head_limit(
-    file_lines: &[&str],
-    diff_head_lines: usize,
-    max_chars: usize,
-) -> usize {
-    let line_cap = diff_head_lines.min(file_lines.len());
+fn compute_effective_head_limit(file_lines: &[&str], budget: HeadContextBudget) -> usize {
+    let line_cap = budget.max_lines.min(file_lines.len());
     let mut cumulative_chars = 0usize;
     let mut count = 0usize;
     for line in file_lines.iter().take(line_cap) {
         let line_chars = line.chars().count().saturating_add(1);
-        if cumulative_chars.saturating_add(line_chars) > max_chars {
+        if cumulative_chars.saturating_add(line_chars) > budget.max_chars {
             break;
         }
         cumulative_chars = cumulative_chars.saturating_add(line_chars);
