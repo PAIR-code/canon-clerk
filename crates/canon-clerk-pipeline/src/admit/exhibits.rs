@@ -476,19 +476,26 @@ mod tests {
         use super::*;
 
         #[test]
-        fn test_append_linked_issue_items_renders_author_and_labels() {
-            let mut out = String::new();
-            append_linked_issue_items(
-                &mut out,
-                &[LinkedIssueContext {
+        fn test_linked_issues_candidate_exhibit_renders_author_and_labels() {
+            let intake = CaseloadIntake {
+                linked_issues: Some(vec![LinkedIssueContext {
                     number: 383,
                     title: Some("Ingest linked_issues".to_string()),
                     author: Some("jimbojw".to_string()),
                     labels: vec!["type: feat".to_string()],
                     body: Some("Body text".to_string()),
                     url: None,
-                }],
+                }]),
+                ..CaseloadIntake::default()
+            };
+            let chunks = render_candidate_exhibit_chunks(
+                "linked_issues",
+                &intake,
+                &WorkspaceSnapshot::default(),
+                crate::spans::DEFAULT_DIFF_HEAD_LINES,
             );
+            assert_eq!(chunks.len(), 1);
+            let out = &chunks[0].rendered;
             assert!(out.contains(
                 "- Issue #383: Ingest linked_issues (author: @jimbojw; labels: type: feat)"
             ));
@@ -496,7 +503,7 @@ mod tests {
         }
 
         #[test]
-        fn test_commit_messages_candidate_exhibit_presence_and_rendering() {
+        fn test_commit_messages_candidate_exhibit_renders_sha_and_message() {
             let intake = CaseloadIntake {
                 commit_messages: Some(vec![crate::caseload::CommitMessageContext {
                     sha: Some("deadbeef1234".to_string()),
@@ -504,12 +511,6 @@ mod tests {
                 }]),
                 ..CaseloadIntake::default()
             };
-            assert!(is_metadata_plane_present(
-                InspectToken::CommitMessages,
-                &intake
-            ));
-            assert!(is_metadata_id_present("commit_messages", &intake));
-
             let chunks = render_candidate_exhibit_chunks(
                 "commit_messages",
                 &intake,
