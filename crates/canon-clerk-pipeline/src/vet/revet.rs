@@ -23,6 +23,44 @@ use crate::caseload::{ContestedSpan, ExhibitVettingScores, VettingRevetOutcome, 
 use crate::provider::{DecisionBudgetProfile, StructuredModelProvider};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) fn merge_exhibit_scores(
+    target: &mut BTreeMap<String, ExhibitVettingScores>,
+    incoming: BTreeMap<String, ExhibitVettingScores>,
+) {
+    for (path, scores) in incoming {
+        target
+            .entry(path)
+            .and_modify(|existing| {
+                existing.vetting_score = existing.vetting_score.min(scores.vetting_score);
+                existing.exception_claim_score =
+                    match (existing.exception_claim_score, scores.exception_claim_score) {
+                        (Some(a), Some(b)) => Some(a.max(b)),
+                        (a, b) => a.or(b),
+                    };
+                existing.construct_present_score = match (
+                    existing.construct_present_score,
+                    scores.construct_present_score,
+                ) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
+                existing.exception_satisfied_score = match (
+                    existing.exception_satisfied_score,
+                    scores.exception_satisfied_score,
+                ) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                };
+                existing.diff_triggered_score =
+                    match (existing.diff_triggered_score, scores.diff_triggered_score) {
+                        (Some(a), Some(b)) => Some(a.max(b)),
+                        (a, b) => a.or(b),
+                    };
+            })
+            .or_insert(scores);
+    }
+}
+
 /// Mutable case-level Pass 1 accumulator updated in place when selective Pass 2 re-vetting runs.
 pub(super) struct Pass1CaseAccumulator {
     pub(super) min_score: f64,

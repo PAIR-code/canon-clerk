@@ -20,11 +20,10 @@ use super::prompts::{
     EVIDENCE_SUFFICIENT_QUESTION_KEY, EXCEPTION_QUESTION_KEY, SliceNoulOptions,
     build_slice_noul_items, exception_satisfied_question_key,
 };
-use super::revet::{Pass1CaseAccumulator, run_pass2_revet};
+use super::revet::{Pass1CaseAccumulator, merge_exhibit_scores, run_pass2_revet};
 use super::scoring::{
     CaseSummaryInput, Pass1SliceRoute, SliceEvaluation, UnitScores, apply_hierarchical_fallback,
     best_exception_satisfied, combine_clearance_provenance, format_vetting_summary,
-    merge_exhibit_scores,
 };
 use super::slices::{DiscriminativeCasePlan, VettingExhibitSlice};
 use super::{PreparedVettingCase, VetError};

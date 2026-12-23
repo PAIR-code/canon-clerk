@@ -68,17 +68,12 @@ Question: Is the Governing Canon Statute's governed construct or trigger conditi
 - Answer NO ONLY if the governed construct and trigger condition are completely absent/untouched in these exhibits.";
 
 const VET_DIFF_TRIGGERED_NOUL_INSTRUCTION: &str = "\
-Inspect the unified diff (`+`/`-` hunks) versus untouched context lines in the Admitted Exhibits in `state` \
-relative to the Governing Canon Statute's Normative Invariant (`What`).\n\
-- Focus strictly on whether the changes in the diff (`+`/`-` lines) introduce, modify, worsen, or trigger a violation \
-  of the Normative Invariant.\n\
-- For companion-update or omission invariants (e.g., 'when adding/changing X, also update Y'), the diff triggers a \
-  violation whenever the diff introduces or modifies trigger X without the required companion update.\n\
-- Untouched context lines (lines without `+` or `-` markers, including expanded top-of-file head context) that \
-  merely expose a pre-existing issue NOT introduced, modified, or triggered by the diff do NOT count as diff-triggered.\n\n\
-Question: Does the diff (`+`/`-` hunks) in `state` introduce, modify, or trigger a violation of the Governing Canon Statute's Normative Invariant?\n\
-- Answer YES if the diff's `+`/`-` changes introduce, modify, or trigger a violation (including an unfulfilled companion-update obligation).\n\
-- Answer NO ONLY if the diff's `+`/`-` changes themselves comply with the canon and any apparent violation exists solely in untouched pre-existing context.";
+Assuming a violation of the Governing Canon Statute's Normative Invariant (`What`) exists in `state`, \
+inspect the added (`+`) and removed (`-`) diff lines versus untouched context lines.\n\
+- Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff contributions.\n\n\
+Question: Assuming a violation exists in `state`, do the added (`+`) or removed (`-`) diff lines contribute to or trigger it?\n\
+- Answer YES if any `+` or `-` line introduces, modifies, worsens, or triggers the violation (including an unfulfilled companion-update obligation).\n\
+- Answer NO if the violation exists solely in untouched pre-existing context lines.";
 
 const VET_EVIDENCE_SUFFICIENT_NOUL_INSTRUCTION: &str = "\
 Inspect the Admitted Exhibits (and any Statutory Grounding References) currently shown in `state` \
@@ -160,16 +155,12 @@ fn file_construct_present_noul_instruction(file_path: &str) -> String {
 
 fn file_diff_triggered_noul_instruction(file_path: &str) -> String {
     format!(
-        "Inspect ONLY the unified diff (`+`/`-` hunks) versus untouched context lines in `{file_path}` \
-         in `state` relative to the Governing Canon Statute's Normative Invariant (`What`).\n\
-         Focus strictly on whether the `+`/`-` changes in `{file_path}` introduce, modify, worsen, or \
-         trigger a violation (including an unfulfilled companion-update obligation), ignoring pre-existing \
-         issues solely in untouched context lines.\n\
-         Question: Does the diff (`+`/`-` hunks) in `{file_path}` introduce, modify, or trigger a violation \
-         of the Governing Canon Statute's Normative Invariant?\n\
-         - Answer YES if the `+`/`-` changes in `{file_path}` introduce, modify, or trigger a violation.\n\
-         - Answer NO ONLY if the `+`/`-` changes in `{file_path}` comply and any apparent violation exists \
-         solely in untouched pre-existing context."
+        "Assuming a violation of the Governing Canon Statute's Normative Invariant (`What`) exists in `{file_path}` in `state`, \
+         inspect the added (`+`) and removed (`-`) diff lines versus untouched context lines.\n\
+         - Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff contributions.\n\
+         Question: Assuming a violation exists in `{file_path}`, do the added (`+`) or removed (`-`) diff lines contribute to or trigger it?\n\
+         - Answer YES if any `+` or `-` line in `{file_path}` introduces, modifies, worsens, or triggers the violation.\n\
+         - Answer NO if the violation exists solely in untouched pre-existing context lines."
     )
 }
 

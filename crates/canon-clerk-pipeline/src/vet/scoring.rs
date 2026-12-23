@@ -92,44 +92,6 @@ pub(super) struct SliceEvaluation {
     pub(super) contested_spans: Vec<ContestedSpan>,
 }
 
-pub(super) fn merge_exhibit_scores(
-    target: &mut BTreeMap<String, ExhibitVettingScores>,
-    incoming: BTreeMap<String, ExhibitVettingScores>,
-) {
-    for (path, scores) in incoming {
-        target
-            .entry(path)
-            .and_modify(|existing| {
-                existing.vetting_score = existing.vetting_score.min(scores.vetting_score);
-                existing.exception_claim_score =
-                    match (existing.exception_claim_score, scores.exception_claim_score) {
-                        (Some(a), Some(b)) => Some(a.max(b)),
-                        (a, b) => a.or(b),
-                    };
-                existing.construct_present_score = match (
-                    existing.construct_present_score,
-                    scores.construct_present_score,
-                ) {
-                    (Some(a), Some(b)) => Some(a.max(b)),
-                    (a, b) => a.or(b),
-                };
-                existing.exception_satisfied_score = match (
-                    existing.exception_satisfied_score,
-                    scores.exception_satisfied_score,
-                ) {
-                    (Some(a), Some(b)) => Some(a.min(b)),
-                    (a, b) => a.or(b),
-                };
-                existing.diff_triggered_score =
-                    match (existing.diff_triggered_score, scores.diff_triggered_score) {
-                        (Some(a), Some(b)) => Some(a.max(b)),
-                        (a, b) => a.or(b),
-                    };
-            })
-            .or_insert(scores);
-    }
-}
-
 pub(super) fn combine_clearance_provenance(reasons: &[ClearanceReason]) -> CaseClearanceProvenance {
     let Some(&first) = reasons.first() else {
         return CaseClearanceProvenance::DirectCompliance;
@@ -184,13 +146,14 @@ fn evaluate_unit_clearance(
     {
         return Some(ClearanceReason::VerifiedException { clause_index });
     }
-    // Positive-existence detector (`diff_triggered`) uses `< diff_triggered_threshold` (0.20) to
-    // clear untouched pre-existing context on diff filings rather than an inverted double-negative
-    // ("is the diff free of new violations?"), matching `construct_present` polarity. Empirical
-    // `scripts/bench-consistency.sh --stage vet --trials 5` calibration (`google:gemini-decision-2`,
-    // 30 active cases across 187 modified files) separated untouched pre-existing context slices
-    // (`0.014..0.038`, max `0.199` across 28 cleared cases) from contested slices (`0.303..0.782`)
-    // with 100.0% unanimous agreement (0/30 flaky, max stddev `0.0000`).
+    // Conditional positive-existence detector (`diff_triggered`: "Assuming a violation exists, do
+    // the +/- diff lines contribute to or trigger it?") uses `< diff_triggered_threshold` (0.20)
+    // to clear untouched pre-existing context on diff filings rather than an inverted
+    // double-negative, matching `construct_present` polarity. Empirical calibration
+    // (`google:gemini-decision-2`, PR #743's 30 active cases across 187 modified files + PR #746's
+    // `head_context.rs` true-positive violation) separated untouched pre-existing context slices
+    // (`0.016..0.043`) from diff-touched contested slices (`0.378..0.719`) and the true-positive
+    // violation (`0.556`) with a clean empty gap across `0.20`.
     if unit
         .diff_triggered
         .is_some_and(|score| score < params.diff_triggered_threshold)
@@ -287,8 +250,10 @@ pub(super) fn apply_hierarchical_fallback(
     params: &DiscriminativeVetParams<'_>,
     model: String,
 ) -> SliceEvaluation {
-    let mut min_score = whole.direct;
-    let mut max_exception_score = whole.exception_claim;
+    let mut bounds = SliceScoreBounds {
+        min_score: whole.direct,
+        max_exception_score: whole.exception_claim,
+    };
     let mut max_construct_present_score = whole.construct_present;
     let mut max_diff_triggered_score = whole.diff_triggered;
     let mut exhibit_scores = BTreeMap::new();
@@ -304,8 +269,8 @@ pub(super) fn apply_hierarchical_fallback(
         let file_diff_triggered_score = file_unit.diff_triggered;
         exhibit_scores.insert(file_path.clone(), persisted);
 
-        min_score = min_score.min(file_score);
-        max_exception_score = max_exception_score.max(file_exception_score);
+        bounds.min_score = bounds.min_score.min(file_score);
+        bounds.max_exception_score = bounds.max_exception_score.max(file_exception_score);
         max_construct_present_score = max_construct_present_score.max(file_construct_present_score);
         if let Some(dt) = file_diff_triggered_score {
             max_diff_triggered_score =
@@ -318,38 +283,15 @@ pub(super) fn apply_hierarchical_fallback(
                 .is_some_and(|(_, s)| s >= params.exception_satisfied_threshold)
             || file_diff_triggered_score.is_some_and(|d| d < params.diff_triggered_threshold);
 
-        let mut hot_spans_for_file = Vec::new();
-        for span in slice.spans.iter().filter(|s| &s.file_path == file_path) {
-            let span_score = scores.get(&span_question_key(&span.span_id)).copied();
-            let span_exception_score = scores
-                .get(&span_exception_question_key(&span.span_id))
-                .copied();
-            if let Some(direct) = span_score {
-                min_score = min_score.min(direct);
-            }
-            if let Some(exc) = span_exception_score {
-                max_exception_score = max_exception_score.max(exc);
-            }
-            if !file_cleared_by_non_direct {
-                let direct_hot = span_score.is_some_and(|s| s < params.threshold);
-                let exception_hot =
-                    span_exception_score.is_some_and(|e| e >= params.exception_threshold);
-                if direct_hot || exception_hot {
-                    let effective_direct = span_score.unwrap_or(file_score);
-                    let effective_score = if let Some(exc) = span_exception_score {
-                        effective_direct.min((1.0 - exc).clamp(0.0, 1.0))
-                    } else {
-                        effective_direct
-                    };
-                    hot_spans_for_file.push(ContestedSpan {
-                        path: span.file_path.clone(),
-                        start_line: span.start_line,
-                        end_line: span.end_line,
-                        score: effective_score,
-                    });
-                }
-            }
-        }
+        let hot_spans_for_file = collect_hot_spans_for_file(
+            slice,
+            file_path,
+            file_score,
+            file_cleared_by_non_direct,
+            scores,
+            params,
+            &mut bounds,
+        );
 
         if file_cleared_by_non_direct {
             continue;
@@ -365,8 +307,16 @@ pub(super) fn apply_hierarchical_fallback(
         }
     }
 
+    // Use conservative disjunctive maxima across whole-slice and per-file scores so a hot
+    // per-file construct_present or diff_triggered signal cannot be diluted away in multi-file
+    // slices when routing the whole slice.
+    let conservative_whole = UnitScores {
+        construct_present: max_construct_present_score,
+        diff_triggered: max_diff_triggered_score,
+        ..whole
+    };
     let pass1_route = route_pass1_slice(
-        whole,
+        conservative_whole,
         contested_files.is_empty(),
         pass2_can_add_context,
         params,
@@ -381,8 +331,8 @@ pub(super) fn apply_hierarchical_fallback(
     }
 
     SliceEvaluation {
-        min_score,
-        max_exception_score,
+        min_score: bounds.min_score,
+        max_exception_score: bounds.max_exception_score,
         max_construct_present_score,
         exception_satisfied_score: whole.exception_satisfied.map(|(_, s)| s),
         max_diff_triggered_score,
@@ -394,6 +344,55 @@ pub(super) fn apply_hierarchical_fallback(
         contested_files,
         contested_spans,
     }
+}
+
+struct SliceScoreBounds {
+    min_score: f64,
+    max_exception_score: f64,
+}
+
+fn collect_hot_spans_for_file(
+    slice: &VettingExhibitSlice,
+    file_path: &str,
+    file_score: f64,
+    file_cleared_by_non_direct: bool,
+    scores: &BTreeMap<String, f64>,
+    params: &DiscriminativeVetParams<'_>,
+    bounds: &mut SliceScoreBounds,
+) -> Vec<ContestedSpan> {
+    let mut hot_spans = Vec::new();
+    for span in slice.spans.iter().filter(|s| s.file_path == file_path) {
+        let span_score = scores.get(&span_question_key(&span.span_id)).copied();
+        let span_exception_score = scores
+            .get(&span_exception_question_key(&span.span_id))
+            .copied();
+        if let Some(direct) = span_score {
+            bounds.min_score = bounds.min_score.min(direct);
+        }
+        if let Some(exc) = span_exception_score {
+            bounds.max_exception_score = bounds.max_exception_score.max(exc);
+        }
+        if !file_cleared_by_non_direct {
+            let direct_hot = span_score.is_some_and(|s| s < params.threshold);
+            let exception_hot =
+                span_exception_score.is_some_and(|e| e >= params.exception_threshold);
+            if direct_hot || exception_hot {
+                let effective_direct = span_score.unwrap_or(file_score);
+                let effective_score = if let Some(exc) = span_exception_score {
+                    effective_direct.min((1.0 - exc).clamp(0.0, 1.0))
+                } else {
+                    effective_direct
+                };
+                hot_spans.push(ContestedSpan {
+                    path: span.file_path.clone(),
+                    start_line: span.start_line,
+                    end_line: span.end_line,
+                    score: effective_score,
+                });
+            }
+        }
+    }
+    hot_spans
 }
 
 pub(super) fn format_vetting_summary(
