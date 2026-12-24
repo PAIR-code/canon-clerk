@@ -22,6 +22,7 @@ mod markdown;
 mod markdown_links;
 mod markdown_sections;
 mod model;
+mod model_thresholds;
 mod project;
 mod svg_charts;
 mod svg_polarization_data;
@@ -130,6 +131,9 @@ mod tests {
                 exception_claim_score: Some(0.1),
                 construct_present_score: None,
                 exception_satisfied_score: None,
+                diff_triggered_score: None,
+                evidence_sufficient_score: None,
+                revet_outcome: None,
                 vetting_status: VettingStatus::Contested,
                 exhibit_scores: BTreeMap::new(),
                 contested_exhibits: vec!["src/app.rs".to_string()],
@@ -157,6 +161,8 @@ mod tests {
                 exception_threshold: None,
                 construct_present_threshold: None,
                 exception_satisfied_threshold: None,
+                diff_triggered_threshold: None,
+                evidence_sufficient_threshold: None,
             }),
             verdict: Some(CaseloadVerdict {
                 status: VerdictStatus::Fail,
@@ -829,6 +835,8 @@ mod tests {
                     vet_exception: 0.35,
                     vet_construct_present: 0.18,
                     vet_exception_satisfied: 0.88,
+                    vet_diff_triggered: 0.20,
+                    vet_evidence_sufficient: 0.50,
                     audit: 0.60,
                 }
             );
@@ -846,6 +854,9 @@ mod tests {
                         exception_claim_score: Some(0.04),
                         construct_present_score: Some(0.08),
                         exception_satisfied_score: None,
+                        diff_triggered_score: None,
+                        evidence_sufficient_score: None,
+                        revet_outcome: None,
                         vetting_status: VettingStatus::Vetted,
                         exhibit_scores: BTreeMap::new(),
                         contested_exhibits: Vec::new(),
@@ -1017,6 +1028,9 @@ mod tests {
                         exception_claim_score: Some(0.75),
                         construct_present_score: Some(0.85),
                         exception_satisfied_score: Some(0.40),
+                        diff_triggered_score: None,
+                        evidence_sufficient_score: None,
+                        revet_outcome: None,
                         vetting_status: VettingStatus::Vetted,
                         exhibit_scores: BTreeMap::new(),
                         contested_exhibits: Vec::new(),
@@ -1033,6 +1047,9 @@ mod tests {
                         exception_claim_score: Some(0.88),
                         construct_present_score: Some(0.90),
                         exception_satisfied_score: None,
+                        diff_triggered_score: None,
+                        evidence_sufficient_score: None,
+                        revet_outcome: None,
                         vetting_status: VettingStatus::Contested,
                         exhibit_scores: BTreeMap::new(),
                         contested_exhibits: Vec::new(),
@@ -1111,6 +1128,9 @@ mod tests {
                             exception_claim_score: exc,
                             construct_present_score: Some(0.90),
                             exception_satisfied_score: sat,
+                            diff_triggered_score: None,
+                            evidence_sufficient_score: None,
+                            revet_outcome: None,
                             vetting_status: VettingStatus::Contested,
                             exhibit_scores: BTreeMap::new(),
                             contested_exhibits: Vec::new(),
@@ -1270,6 +1290,7 @@ mod tests {
                     exception_claim_score: Some(0.10),
                     construct_present_score: Some(0.92),
                     exception_satisfied_score: Some(0.10),
+                    diff_triggered_score: None,
                 },
             );
             case.exhibit_scores.insert(
@@ -1279,6 +1300,7 @@ mod tests {
                     exception_claim_score: Some(0.05),
                     construct_present_score: Some(0.04),
                     exception_satisfied_score: Some(0.10),
+                    diff_triggered_score: None,
                 },
             );
             case.exhibit_scores.insert(
@@ -1288,6 +1310,7 @@ mod tests {
                     exception_claim_score: Some(0.88),
                     construct_present_score: Some(0.90),
                     exception_satisfied_score: Some(0.96),
+                    diff_triggered_score: None,
                 },
             );
             caseload
@@ -1553,6 +1576,45 @@ mod tests {
             let md = render_markdown(&model);
             assert!(!md.contains("| `classify` |"));
             assert!(!md.contains("### Semantic Exhibit Classification"));
+        }
+
+        #[test]
+        fn test_html_report_surfaces_diff_triggered_evidence_sufficient_and_revet_outcome() {
+            let mut caseload = sample_caseload();
+            if let Some(vetting) = caseload.vetting.as_mut() {
+                vetting.diff_triggered_threshold = Some(0.20);
+                vetting.evidence_sufficient_threshold = Some(0.50);
+                if let Some(case) = vetting.cases.get_mut("standard:test/rule-a") {
+                    case.vetting_score = 0.22;
+                    case.construct_present_score = Some(0.91);
+                    case.diff_triggered_score = Some(0.08);
+                    case.evidence_sufficient_score = Some(0.32);
+                    case.revet_outcome = Some(crate::caseload::VettingRevetOutcome::Cleared);
+                    case.vetting_status = VettingStatus::Vetted;
+                }
+                vetting.vetted_cases = vec!["standard:test/rule-a".to_string()];
+                vetting.contested_cases.clear();
+            }
+
+            let model = build_report_model(&caseload, None);
+            let rule_a = model
+                .canons
+                .iter()
+                .find(|c| c.canon_path == "standard:test/rule-a")
+                .expect("rule-a");
+            assert_eq!(rule_a.vet_diff_triggered_score, Some(0.08));
+            assert_eq!(rule_a.vet_evidence_sufficient_score, Some(0.32));
+            assert_eq!(
+                rule_a.vet_revet_outcome,
+                Some(crate::caseload::VettingRevetOutcome::Cleared)
+            );
+            assert_eq!(model.funnel.vet_de_facto_compliant, 1);
+
+            let html = render_html(&model);
+            assert!(html.contains(">diff</text>"));
+            assert!(html.contains(">evidence</text>"));
+            assert!(html.contains("vetted · diff unaffected"));
+            assert!(html.contains("re-vet cleared"));
         }
     }
 }

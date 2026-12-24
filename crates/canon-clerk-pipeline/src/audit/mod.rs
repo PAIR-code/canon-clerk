@@ -27,7 +27,8 @@ mod slices;
 pub use error::AuditError;
 pub use exhibits::resolve_canon_reference_paths;
 pub(crate) use exhibits::{
-    extract_file_exhibit_lines, format_file_exhibit_heading, is_metadata_plane_id,
+    extract_file_exhibit_lines, extract_file_exhibit_lines_full_file, format_file_exhibit_heading,
+    is_metadata_plane_id,
 };
 pub use reference_overlay::{
     ReferenceOverlayError, apply_base_diff_to_references, collect_base_reference_disk_paths,
@@ -871,6 +872,9 @@ mod tests {
                     exception_claim_score: None,
                     construct_present_score: None,
                     exception_satisfied_score: None,
+                    diff_triggered_score: None,
+                    evidence_sufficient_score: None,
+                    revet_outcome: None,
                     vetting_status: VettingStatus::Vetted,
                     exhibit_scores: BTreeMap::new(),
                     contested_exhibits: Vec::new(),
@@ -885,6 +889,9 @@ mod tests {
                     exception_claim_score: None,
                     construct_present_score: None,
                     exception_satisfied_score: None,
+                    diff_triggered_score: None,
+                    evidence_sufficient_score: None,
+                    revet_outcome: None,
                     vetting_status: VettingStatus::Contested,
                     exhibit_scores: BTreeMap::new(),
                     contested_exhibits: Vec::new(),
@@ -937,6 +944,9 @@ mod tests {
                         exception_claim_score: None,
                         construct_present_score: None,
                         exception_satisfied_score: None,
+                        diff_triggered_score: None,
+                        evidence_sufficient_score: None,
+                        revet_outcome: None,
                         vetting_status: VettingStatus::Vetted,
                         exhibit_scores: BTreeMap::new(),
                         contested_exhibits: Vec::new(),
@@ -967,6 +977,9 @@ mod tests {
                     exception_claim_score: Some(0.787),
                     construct_present_score: Some(0.08),
                     exception_satisfied_score: None,
+                    diff_triggered_score: None,
+                    evidence_sufficient_score: None,
+                    revet_outcome: None,
                     vetting_status: VettingStatus::Vetted,
                     exhibit_scores: BTreeMap::new(),
                     contested_exhibits: Vec::new(),
@@ -981,6 +994,9 @@ mod tests {
                     exception_claim_score: Some(0.88),
                     construct_present_score: Some(0.90),
                     exception_satisfied_score: Some(0.96),
+                    diff_triggered_score: None,
+                    evidence_sufficient_score: None,
+                    revet_outcome: None,
                     vetting_status: VettingStatus::Vetted,
                     exhibit_scores: BTreeMap::new(),
                     contested_exhibits: Vec::new(),
@@ -1021,6 +1037,9 @@ mod tests {
                 for key in request.questions.keys() {
                     let val = if key == "governed_construct_present"
                         || key.starts_with("file_construct_present:")
+                        || key == "diff_triggered"
+                        || key.starts_with("file_diff_triggered:")
+                        || key == "evidence_sufficient"
                     {
                         0.95
                     } else if key == "claims_exception"
@@ -1531,6 +1550,9 @@ mod tests {
                     exception_claim_score: None,
                     construct_present_score: None,
                     exception_satisfied_score: None,
+                    diff_triggered_score: None,
+                    evidence_sufficient_score: None,
+                    revet_outcome: None,
                     vetting_status: VettingStatus::Contested,
                     exhibit_scores: BTreeMap::new(),
                     contested_exhibits: Vec::new(),

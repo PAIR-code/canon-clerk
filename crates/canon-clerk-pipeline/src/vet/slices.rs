@@ -16,24 +16,22 @@
 //! (`docs/architecture/nodes/vet.md` §4.3).
 
 use super::decision::{max_discriminative_state_chars_for_profile, slice_fits_single_batch};
+use super::exhibit_prep::PreparedFileExhibit;
+use super::prompts::SliceNoulOptions;
 use crate::audit::{
-    RenderedFileExhibit, build_shared_case_header, extract_file_exhibit_lines,
-    format_file_exhibit_heading, format_pinned_reference_exhibits, is_metadata_plane_id,
-    pack_rendered_exhibit_slices, partition_and_render_file_exhibits,
+    RenderedFileExhibit, build_shared_case_header, format_pinned_reference_exhibits,
+    is_metadata_plane_id, pack_rendered_exhibit_slices, partition_and_render_file_exhibits,
     resolve_canon_reference_paths,
 };
 use crate::canon::Canon;
 use crate::caseload::{CaseloadDiscovery, CaseloadIntake, ExhibitAssessment};
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::DecisionBudgetProfile;
-use crate::spans::{
-    DiffHeadBudget, ExhibitLine, TiledSpan, render_fenced_spans, tile_exhibit_lines,
-};
+use crate::spans::DiffHeadBudget;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 const SLICE_FRAME_RESERVE_CHARS: usize = 256;
-const SPAN_FENCE_OVERHEAD_PER_SPAN: usize = 96;
 
 /// One topologically tiled span fenced inside a discriminative `vet` slice.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,128 +58,6 @@ pub(super) enum DiscriminativeCasePlan {
     Slices(Vec<VettingExhibitSlice>),
     /// Single exhibit or statutory reference set exceeds the discriminative window; escalate as `contested`.
     OversizedContest,
-}
-
-struct PreparedFileExhibit {
-    file_path: String,
-    heading: String,
-    fence_lang: &'static str,
-    lines: Vec<ExhibitLine>,
-    tiled_spans: Vec<TiledSpan>,
-    estimated_chars: usize,
-    estimated_unfenced_chars: usize,
-    fallback_body: Option<String>,
-}
-
-impl PreparedFileExhibit {
-    fn from_exhibit(
-        exhibit: &ExhibitAssessment,
-        intake: &CaseloadIntake,
-        workspace: &WorkspaceSnapshot,
-        diff_head_lines: usize,
-    ) -> Self {
-        let file_path = exhibit.file_path.clone();
-        let heading = format_file_exhibit_heading(&file_path, exhibit, intake);
-        if let Some((is_diff, lines)) =
-            extract_file_exhibit_lines(&file_path, intake, workspace, diff_head_lines)
-        {
-            let tiled_spans = tile_exhibit_lines(&file_path, &lines);
-            let lines_chars: usize = lines.iter().map(|l| l.rendered.len() + 1).sum();
-            let fence_overhead = if tiled_spans.len() > 1 {
-                tiled_spans
-                    .len()
-                    .saturating_mul(SPAN_FENCE_OVERHEAD_PER_SPAN)
-            } else {
-                0
-            };
-            let estimated_unfenced_chars = heading.len() + lines_chars + 32;
-            let estimated_chars = estimated_unfenced_chars + fence_overhead;
-            Self {
-                file_path,
-                heading,
-                fence_lang: if is_diff { "diff" } else { "text" },
-                lines,
-                tiled_spans,
-                estimated_chars,
-                estimated_unfenced_chars,
-                fallback_body: None,
-            }
-        } else {
-            let fallback = fallback_omission_note(&file_path, intake);
-            let estimated_chars = heading.len() + fallback.len() + 8;
-            Self {
-                file_path,
-                heading,
-                fence_lang: "text",
-                lines: Vec::new(),
-                tiled_spans: Vec::new(),
-                estimated_chars,
-                estimated_unfenced_chars: estimated_chars,
-                fallback_body: Some(fallback),
-            }
-        }
-    }
-
-    fn span_noul_count(&self) -> usize {
-        if self.tiled_spans.len() > 1 {
-            self.tiled_spans.len()
-        } else {
-            0
-        }
-    }
-
-    fn render_into(
-        &self,
-        out: &mut String,
-        next_span_num: &mut usize,
-        include_spans: bool,
-    ) -> Vec<VettingSpanTarget> {
-        let _ = writeln!(out, "{}", self.heading);
-        if let Some(ref note) = self.fallback_body {
-            let _ = writeln!(out, "{note}\n");
-            return Vec::new();
-        }
-        if include_spans && self.tiled_spans.len() > 1 {
-            let (fenced, descs) = render_fenced_spans(
-                &self.file_path,
-                &self.lines,
-                &self.tiled_spans,
-                next_span_num,
-            );
-            let _ = writeln!(out, "```{}\n{fenced}\n```\n", self.fence_lang);
-            descs
-                .into_iter()
-                .map(|(span_id, start_line, end_line)| VettingSpanTarget {
-                    span_id,
-                    file_path: self.file_path.clone(),
-                    start_line,
-                    end_line,
-                })
-                .collect()
-        } else {
-            let mut body = String::with_capacity(self.estimated_unfenced_chars);
-            for line in &self.lines {
-                let _ = writeln!(body, "{}", line.rendered);
-            }
-            if body.ends_with('\n') {
-                body.pop();
-            }
-            let _ = writeln!(out, "```{}\n{body}\n```\n", self.fence_lang);
-            Vec::new()
-        }
-    }
-}
-
-fn fallback_omission_note(file_path: &str, intake: &CaseloadIntake) -> String {
-    if let Some(artifact) = intake.diffs.get(file_path)
-        && let Some(reason) = artifact.patch_omission_reason
-    {
-        return format!(
-            "(Diff patch omitted: {reason:?}; anchor file-level annotations at line 1.)"
-        );
-    }
-    "(Target file materialized in workspace scope; anchor file-level annotations at line 1.)"
-        .to_string()
 }
 
 /// Builds a single-call or multi-slice discriminative `state` plan with adaptive topological span
@@ -238,10 +114,16 @@ pub(super) fn build_discriminative_case_plan(
         };
     }
 
+    let initial_noul_options = SliceNoulOptions {
+        is_diff_filing: !intake.diffs.is_empty(),
+        include_evidence_sufficient: true,
+    };
+
     if let Some(single_slice) = try_single_slice_plan(
         &base_header,
         &all_prepared,
         &canon.exceptions,
+        initial_noul_options,
         profile,
         max_state_chars,
     ) {
@@ -290,6 +172,7 @@ pub(super) fn build_discriminative_case_plan(
             &shared_header,
             &group_items,
             &canon.exceptions,
+            initial_noul_options,
             SlicePosition {
                 index: slice_idx,
                 total: total_slices,
@@ -304,6 +187,70 @@ pub(super) fn build_discriminative_case_plan(
     }
 
     DiscriminativeCasePlan::Slices(slices)
+}
+
+/// Assembles a single unified, full-file context-enriched re-vet slice for `target_file_paths`
+/// using the unbounded post-patch diff-merge overlay (`docs/architecture/exhibits.md` §2).
+///
+/// Returns `None` when the unified re-vet `state` exceeds `profile`'s discriminative character ceiling.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Internal enriched re-vet slice builder assembling shared case header and full-file post-patch exhibits"
+)]
+pub(super) fn build_enriched_revet_slice(
+    canon_ref: &str,
+    canon: &Canon,
+    admitted_exhibits: &[&ExhibitAssessment],
+    target_file_paths: &BTreeSet<String>,
+    intake: &CaseloadIntake,
+    discovery: &CaseloadDiscovery,
+    workspace: &WorkspaceSnapshot,
+    profile: DecisionBudgetProfile,
+) -> Option<VettingExhibitSlice> {
+    let max_state_chars = max_discriminative_state_chars_for_profile(profile);
+    let admitted_file_paths: BTreeSet<String> = admitted_exhibits
+        .iter()
+        .map(|e| e.file_path.as_str())
+        .filter(|id| !is_metadata_plane_id(id))
+        .map(ToString::to_string)
+        .collect();
+
+    let reference_paths = resolve_canon_reference_paths(canon, workspace);
+    let base_header = build_shared_case_header(
+        canon_ref,
+        canon,
+        admitted_exhibits,
+        &admitted_file_paths,
+        &reference_paths,
+        intake,
+        discovery,
+        workspace,
+    );
+
+    if base_header.len() + SLICE_FRAME_RESERVE_CHARS >= max_state_chars {
+        return None;
+    }
+    let body_budget = max_state_chars - base_header.len() - SLICE_FRAME_RESERVE_CHARS;
+
+    let target_prepared: Vec<PreparedFileExhibit> = admitted_exhibits
+        .iter()
+        .filter(|e| !is_metadata_plane_id(&e.file_path))
+        .filter(|e| target_file_paths.contains(&e.file_path))
+        .map(|e| PreparedFileExhibit::from_exhibit_full_file(e, intake, workspace, body_budget))
+        .collect();
+
+    if target_prepared.is_empty() {
+        return None;
+    }
+
+    let refs: Vec<&PreparedFileExhibit> = target_prepared.iter().collect();
+    let slice = render_slice_refs(
+        &base_header,
+        &refs,
+        SlicePosition { index: 0, total: 1 },
+        false,
+    );
+    (slice.state.len() <= max_state_chars).then_some(slice)
 }
 
 #[allow(
@@ -355,6 +302,7 @@ fn try_single_slice_plan(
     base_header: &str,
     all_prepared: &[PreparedFileExhibit],
     exceptions: &[String],
+    noul_options: SliceNoulOptions,
     profile: DecisionBudgetProfile,
     max_state_chars: usize,
 ) -> Option<VettingExhibitSlice> {
@@ -362,23 +310,25 @@ fn try_single_slice_plan(
         .iter()
         .map(PreparedFileExhibit::span_noul_count)
         .sum();
-    let per_unit_nouls = 3 + exceptions.len();
-    let single_slice_body_est: usize = if per_unit_nouls * (1 + all_prepared.len())
-        + 2 * total_all_spans
-        <= profile.max_nouls_per_call
-    {
-        all_prepared.iter().map(|p| p.estimated_chars).sum()
-    } else {
-        all_prepared
-            .iter()
-            .map(|p| p.estimated_unfenced_chars)
-            .sum()
-    };
+    let per_unit_nouls = 3 + usize::from(noul_options.is_diff_filing) + exceptions.len();
+    let extra_whole = usize::from(noul_options.include_evidence_sufficient);
+    let single_slice_body_est: usize =
+        if per_unit_nouls * (1 + all_prepared.len()) + extra_whole + 2 * total_all_spans
+            <= profile.max_nouls_per_call
+        {
+            all_prepared.iter().map(|p| p.estimated_chars).sum()
+        } else {
+            all_prepared
+                .iter()
+                .map(|p| p.estimated_unfenced_chars)
+                .sum()
+        };
     if base_header.len() + SLICE_FRAME_RESERVE_CHARS + single_slice_body_est <= max_state_chars {
         let slice = assemble_slice(
             base_header,
             all_prepared,
             exceptions,
+            noul_options,
             SlicePosition { index: 0, total: 1 },
             profile,
             max_state_chars,
@@ -394,6 +344,7 @@ fn assemble_slice(
     shared_header: &str,
     items: &[PreparedFileExhibit],
     exceptions: &[String],
+    noul_options: SliceNoulOptions,
     position: SlicePosition,
     profile: DecisionBudgetProfile,
     max_state_chars: usize,
@@ -403,6 +354,7 @@ fn assemble_slice(
         shared_header,
         &refs,
         exceptions,
+        noul_options,
         position,
         profile,
         max_state_chars,
@@ -413,18 +365,21 @@ fn assemble_slice_refs(
     shared_header: &str,
     items: &[&PreparedFileExhibit],
     exceptions: &[String],
+    noul_options: SliceNoulOptions,
     position: SlicePosition,
     profile: DecisionBudgetProfile,
     max_state_chars: usize,
 ) -> VettingExhibitSlice {
     let span_count: usize = items.iter().map(|i| i.span_noul_count()).sum();
-    let per_unit_nouls = 3 + exceptions.len();
+    let per_unit_nouls = 3 + usize::from(noul_options.is_diff_filing) + exceptions.len();
+    let extra_whole = usize::from(noul_options.include_evidence_sufficient);
     if span_count > 0
-        && per_unit_nouls * (1 + items.len()) + 2 * span_count <= profile.max_nouls_per_call
+        && per_unit_nouls * (1 + items.len()) + extra_whole + 2 * span_count
+            <= profile.max_nouls_per_call
     {
         let fenced = render_slice_refs(shared_header, items, position, true);
         if fenced.state.len() <= max_state_chars
-            && slice_fits_single_batch(&fenced, exceptions, profile)
+            && slice_fits_single_batch(&fenced, exceptions, noul_options, profile)
         {
             return fenced;
         }

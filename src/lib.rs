@@ -85,9 +85,10 @@ pub use caseload::{
     SampleDirectoryCoverage, SampleEntry, SampleSkipReason, SampleSkippedEntry, SampleStopReason,
     SampleStrategy, ScreeningOutcome, ScreeningScores, SurveyFile, SurveyOmissionReason,
     TYPESAFE_PROVIDER, ThinkingLevel, ValidationOutcome, ValidationResult, ValidationSubjectKind,
-    VerdictStatus, VettingStatus, WorkspaceState, canonicalize_contested_spans,
-    normalize_admissibility_score, normalize_colorability_score, normalize_compliance_score,
-    normalize_screening_score, normalize_unit_score, normalize_vetting_score, sort_annotations,
+    VerdictStatus, VettingRevetOutcome, VettingStatus, WorkspaceState,
+    canonicalize_contested_spans, normalize_admissibility_score, normalize_colorability_score,
+    normalize_compliance_score, normalize_screening_score, normalize_unit_score,
+    normalize_vetting_score, sort_annotations,
 };
 pub use census::{
     CensusError, CensusOptions, DEFAULT_CENSUS_MAX_FILES_NONZERO, ENV_CENSUS_MAX_DEPTH,

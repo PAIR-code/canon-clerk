@@ -20,6 +20,15 @@ use super::slices::{VettingExhibitSlice, VettingSpanTarget};
 pub(super) const COMPLIANCE_QUESTION_KEY: &str = "compliant";
 pub(super) const EXCEPTION_QUESTION_KEY: &str = "claims_exception";
 pub(super) const CONSTRUCT_PRESENT_QUESTION_KEY: &str = "governed_construct_present";
+pub(super) const DIFF_TRIGGERED_QUESTION_KEY: &str = "diff_triggered";
+pub(super) const EVIDENCE_SUFFICIENT_QUESTION_KEY: &str = "evidence_sufficient";
+
+/// Named configuration controlling which optional `Noul` families are packed for a `vet` slice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct SliceNoulOptions {
+    pub(super) is_diff_filing: bool,
+    pub(super) include_evidence_sufficient: bool,
+}
 
 const VET_NOUL_INSTRUCTION: &str = "\
 Evaluate the Admitted Exhibits (and any Statutory Grounding References) in `state` strictly \
@@ -58,6 +67,26 @@ Question: Is the Governing Canon Statute's governed construct or trigger conditi
 - Answer YES if the governed construct or trigger condition appears in or is modified by the Admitted Exhibits.\n\
 - Answer NO ONLY if the governed construct and trigger condition are completely absent/untouched in these exhibits.";
 
+const VET_DIFF_TRIGGERED_NOUL_INSTRUCTION: &str = "\
+Assuming a violation of the Governing Canon Statute's Normative Invariant (`What`) exists in `state`, \
+inspect the added (`+`) and removed (`-`) diff lines versus untouched context lines.\n\
+- Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff contributions.\n\n\
+Question: Assuming a violation exists in `state`, do the added (`+`) or removed (`-`) diff lines contribute to or trigger it?\n\
+- Answer YES if any `+` or `-` line introduces, modifies, worsens, or triggers the violation (including an unfulfilled companion-update obligation).\n\
+- Answer NO if the violation exists solely in untouched pre-existing context lines.";
+
+const VET_EVIDENCE_SUFFICIENT_NOUL_INSTRUCTION: &str = "\
+Inspect the Admitted Exhibits (and any Statutory Grounding References) currently shown in `state` \
+relative to the Governing Canon Statute's Normative Invariant (`What`).\n\
+- Assess whether the currently visible code, diff hunks, head context, and references provide enough information \
+  to determine compliance reliably, without guessing about elided lines, surrounding functions/modules, full file \
+  contents, or sibling files omitted from this slice.\n\
+- If the governed construct is clearly absent/untouched, or a violation or direct compliance is clearly visible \
+  within the shown lines, the evidence IS sufficient.\n\n\
+Question: Is the evidence currently shown in `state` sufficient to determine compliance with the Governing Canon Statute without needing additional surrounding code, full file contents, or other files?\n\
+- Answer YES if the shown exhibits and references are sufficient to determine compliance reliably.\n\
+- Answer NO if elided lines, surrounding code outside the shown hunks, full file contents, or other split files are needed to determine compliance.";
+
 pub(super) fn exception_satisfied_question_key(clause_index: usize) -> String {
     format!("exception_satisfied:{clause_index}")
 }
@@ -72,6 +101,10 @@ pub(super) fn file_exception_question_key(file_path: &str) -> String {
 
 pub(super) fn file_construct_present_question_key(file_path: &str) -> String {
     format!("file_construct_present:{file_path}")
+}
+
+pub(super) fn file_diff_triggered_question_key(file_path: &str) -> String {
+    format!("file_diff_triggered:{file_path}")
 }
 
 pub(super) fn file_exception_satisfied_question_key(
@@ -117,6 +150,17 @@ fn file_construct_present_noul_instruction(file_path: &str) -> String {
          Question: Is the Governing Canon Statute's governed construct or trigger condition present or touched in `{file_path}`?\n\
          - Answer YES if the governed construct or trigger condition appears in or is modified by `{file_path}`.\n\
          - Answer NO ONLY if the governed construct and trigger condition are completely absent/untouched in `{file_path}`."
+    )
+}
+
+fn file_diff_triggered_noul_instruction(file_path: &str) -> String {
+    format!(
+        "Assuming a violation of the Governing Canon Statute's Normative Invariant (`What`) exists in `{file_path}` in `state`, \
+         inspect the added (`+`) and removed (`-`) diff lines versus untouched context lines.\n\
+         - Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff contributions.\n\
+         Question: Assuming a violation exists in `{file_path}`, do the added (`+`) or removed (`-`) diff lines contribute to or trigger it?\n\
+         - Answer YES if any `+` or `-` line in `{file_path}` introduces, modifies, worsens, or triggers the violation.\n\
+         - Answer NO if the violation exists solely in untouched pre-existing context lines."
     )
 }
 
@@ -209,10 +253,13 @@ fn span_exception_noul_instruction(span: &VettingSpanTarget) -> String {
 pub(super) fn build_slice_noul_items(
     slice: &VettingExhibitSlice,
     exceptions: &[String],
+    options: SliceNoulOptions,
 ) -> Vec<(String, String)> {
-    let per_unit_nouls = 3 + exceptions.len();
-    let mut items =
-        Vec::with_capacity(per_unit_nouls * (1 + slice.file_paths.len()) + 2 * slice.spans.len());
+    let per_unit_nouls = 3 + usize::from(options.is_diff_filing) + exceptions.len();
+    let extra_whole = usize::from(options.include_evidence_sufficient);
+    let mut items = Vec::with_capacity(
+        per_unit_nouls * (1 + slice.file_paths.len()) + extra_whole + 2 * slice.spans.len(),
+    );
     items.push((
         COMPLIANCE_QUESTION_KEY.to_string(),
         VET_NOUL_INSTRUCTION.to_string(),
@@ -229,6 +276,18 @@ pub(super) fn build_slice_noul_items(
         items.push((
             exception_satisfied_question_key(idx),
             exception_satisfied_noul_instruction(idx, clause),
+        ));
+    }
+    if options.is_diff_filing {
+        items.push((
+            DIFF_TRIGGERED_QUESTION_KEY.to_string(),
+            VET_DIFF_TRIGGERED_NOUL_INSTRUCTION.to_string(),
+        ));
+    }
+    if options.include_evidence_sufficient {
+        items.push((
+            EVIDENCE_SUFFICIENT_QUESTION_KEY.to_string(),
+            VET_EVIDENCE_SUFFICIENT_NOUL_INSTRUCTION.to_string(),
         ));
     }
     for file_path in &slice.file_paths {
@@ -248,6 +307,12 @@ pub(super) fn build_slice_noul_items(
             items.push((
                 file_exception_satisfied_question_key(idx, file_path),
                 file_exception_satisfied_noul_instruction(idx, clause, file_path),
+            ));
+        }
+        if options.is_diff_filing {
+            items.push((
+                file_diff_triggered_question_key(file_path),
+                file_diff_triggered_noul_instruction(file_path),
             ));
         }
     }

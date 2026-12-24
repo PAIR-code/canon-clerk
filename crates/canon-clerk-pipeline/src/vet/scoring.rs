@@ -17,12 +17,12 @@
 
 use super::decision::DiscriminativeVetParams;
 use super::prompts::{
-    file_construct_present_question_key, file_exception_question_key,
-    file_exception_satisfied_question_key, file_question_key, span_exception_question_key,
-    span_question_key,
+    file_construct_present_question_key, file_diff_triggered_question_key,
+    file_exception_question_key, file_exception_satisfied_question_key, file_question_key,
+    span_exception_question_key, span_question_key,
 };
 use super::slices::VettingExhibitSlice;
-use crate::caseload::{ContestedSpan, ExhibitVettingScores, VettingStatus};
+use crate::caseload::{ContestedSpan, ExhibitVettingScores, VettingRevetOutcome, VettingStatus};
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,7 @@ pub(super) enum ClearanceReason {
     ConstructAbsent,
     DirectCompliance,
     VerifiedException { clause_index: usize },
+    DiffUnaffected,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,16 @@ pub(super) enum CaseClearanceProvenance {
     DirectCompliance,
     ConstructAbsent,
     VerifiedException { clause_index: usize },
+    DiffUnaffected,
     MixedPaths,
+}
+
+/// Exhaustive initial-slice routing decision (`docs/architecture/nodes/vet.md` §4.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum InitialSliceRoute {
+    Vetted(ClearanceReason),
+    PromoteToRevet,
+    Contested,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -46,16 +56,21 @@ pub(super) struct UnitScores {
     pub(super) exception_claim: f64,
     pub(super) construct_present: f64,
     pub(super) exception_satisfied: Option<(usize, f64)>,
+    pub(super) diff_triggered: Option<f64>,
+    pub(super) evidence_sufficient: Option<f64>,
 }
 
 pub(super) struct CaseSummaryInput<'a> {
     pub(super) status: VettingStatus,
     pub(super) provenance: Option<CaseClearanceProvenance>,
+    pub(super) revet_outcome: Option<VettingRevetOutcome>,
     pub(super) resolved_model: &'a str,
     pub(super) min_direct: f64,
     pub(super) max_exception: f64,
     pub(super) max_construct_present: f64,
     pub(super) min_exception_satisfied: Option<f64>,
+    pub(super) max_diff_triggered: Option<f64>,
+    pub(super) min_evidence_sufficient: Option<f64>,
     pub(super) total_slices: usize,
     pub(super) contested_slices: usize,
     pub(super) contested_exhibits: &'a [String],
@@ -67,7 +82,10 @@ pub(super) struct SliceEvaluation {
     pub(super) max_exception_score: f64,
     pub(super) max_construct_present_score: f64,
     pub(super) exception_satisfied_score: Option<f64>,
+    pub(super) max_diff_triggered_score: Option<f64>,
+    pub(super) evidence_sufficient_score: Option<f64>,
     pub(super) clearance: Option<ClearanceReason>,
+    pub(super) initial_route: InitialSliceRoute,
     pub(super) model: String,
     pub(super) exhibit_scores: BTreeMap<String, ExhibitVettingScores>,
     pub(super) contested_files: Vec<String>,
@@ -85,6 +103,7 @@ pub(super) fn combine_clearance_provenance(reasons: &[ClearanceReason]) -> CaseC
             ClearanceReason::VerifiedException { clause_index } => {
                 CaseClearanceProvenance::VerifiedException { clause_index }
             }
+            ClearanceReason::DiffUnaffected => CaseClearanceProvenance::DiffUnaffected,
         }
     } else {
         CaseClearanceProvenance::MixedPaths
@@ -127,7 +146,44 @@ fn evaluate_unit_clearance(
     {
         return Some(ClearanceReason::VerifiedException { clause_index });
     }
+    // Conditional positive-existence detector (`diff_triggered`: "Assuming a violation exists, do
+    // the +/- diff lines contribute to or trigger it?") uses `< diff_triggered_threshold`
+    // to clear untouched pre-existing context on diff filings rather than an inverted
+    // double-negative, matching `construct_present` polarity so untouched context falls below
+    // the threshold while diff-contributed violations stay above it.
+    if unit
+        .diff_triggered
+        .is_some_and(|score| score < params.diff_triggered_threshold)
+    {
+        return Some(ClearanceReason::DiffUnaffected);
+    }
     None
+}
+
+fn route_initial_slice(
+    whole: UnitScores,
+    contested_files_empty: bool,
+    revet_can_add_context: bool,
+    params: &DiscriminativeVetParams<'_>,
+) -> InitialSliceRoute {
+    // Priority 1: ConstructAbsent fast-clear skips enriched re-vetting.
+    if contested_files_empty && whole.construct_present < params.construct_present_threshold {
+        return InitialSliceRoute::Vetted(ClearanceReason::ConstructAbsent);
+    }
+    // Priority 2: Low evidence sufficiency promotes to enriched re-vetting when it can add context.
+    if revet_can_add_context
+        && whole
+            .evidence_sufficient
+            .is_some_and(|ev| ev < params.evidence_sufficient_threshold)
+    {
+        return InitialSliceRoute::PromoteToRevet;
+    }
+    // Priority 3: Remaining initial-vet clearances (direct, verified exception, or diff-unaffected).
+    if contested_files_empty && let Some(reason) = evaluate_unit_clearance(whole, params) {
+        return InitialSliceRoute::Vetted(reason);
+    }
+    // Priority 4: Contested (skip enriched re-vetting and bind straight over to `audit`).
+    InitialSliceRoute::Contested
 }
 
 fn extract_file_scores(
@@ -152,17 +208,24 @@ fn extract_file_scores(
         file_exception_satisfied_question_key(idx, file_path)
     })
     .or(whole.exception_satisfied);
+    let diff_triggered = scores
+        .get(&file_diff_triggered_question_key(file_path))
+        .copied()
+        .or(whole.diff_triggered);
     let unit = UnitScores {
         direct,
         exception_claim,
         construct_present,
         exception_satisfied,
+        diff_triggered,
+        evidence_sufficient: whole.evidence_sufficient,
     };
     let persisted = ExhibitVettingScores {
         vetting_score: direct,
         exception_claim_score: Some(exception_claim),
         construct_present_score: Some(construct_present),
         exception_satisfied_score: exception_satisfied.map(|(_, s)| s),
+        diff_triggered_score: diff_triggered,
     };
     (unit, persisted)
 }
@@ -180,12 +243,16 @@ pub(super) fn apply_hierarchical_fallback(
     exception_count: usize,
     whole: UnitScores,
     scores: &BTreeMap<String, f64>,
+    revet_can_add_context: bool,
     params: &DiscriminativeVetParams<'_>,
     model: String,
 ) -> SliceEvaluation {
-    let mut min_score = whole.direct;
-    let mut max_exception_score = whole.exception_claim;
+    let mut bounds = SliceScoreBounds {
+        min_score: whole.direct,
+        max_exception_score: whole.exception_claim,
+    };
     let mut max_construct_present_score = whole.construct_present;
+    let mut max_diff_triggered_score = whole.diff_triggered;
     let mut exhibit_scores = BTreeMap::new();
     let mut contested_files = Vec::new();
     let mut contested_spans = Vec::new();
@@ -196,51 +263,34 @@ pub(super) fn apply_hierarchical_fallback(
         let file_exception_score = file_unit.exception_claim;
         let file_construct_present_score = file_unit.construct_present;
         let file_exception_satisfied = file_unit.exception_satisfied;
+        let file_diff_triggered_score = file_unit.diff_triggered;
         exhibit_scores.insert(file_path.clone(), persisted);
 
-        min_score = min_score.min(file_score);
-        max_exception_score = max_exception_score.max(file_exception_score);
+        bounds.min_score = bounds.min_score.min(file_score);
+        bounds.max_exception_score = bounds.max_exception_score.max(file_exception_score);
         max_construct_present_score = max_construct_present_score.max(file_construct_present_score);
-
-        let file_cleared_by_absence_or_exception = file_construct_present_score
-            < params.construct_present_threshold
-            || file_exception_satisfied
-                .is_some_and(|(_, s)| s >= params.exception_satisfied_threshold);
-
-        let mut hot_spans_for_file = Vec::new();
-        for span in slice.spans.iter().filter(|s| &s.file_path == file_path) {
-            let span_score = scores.get(&span_question_key(&span.span_id)).copied();
-            let span_exception_score = scores
-                .get(&span_exception_question_key(&span.span_id))
-                .copied();
-            if let Some(direct) = span_score {
-                min_score = min_score.min(direct);
-            }
-            if let Some(exc) = span_exception_score {
-                max_exception_score = max_exception_score.max(exc);
-            }
-            if !file_cleared_by_absence_or_exception {
-                let direct_hot = span_score.is_some_and(|s| s < params.threshold);
-                let exception_hot =
-                    span_exception_score.is_some_and(|e| e >= params.exception_threshold);
-                if direct_hot || exception_hot {
-                    let effective_direct = span_score.unwrap_or(file_score);
-                    let effective_score = if let Some(exc) = span_exception_score {
-                        effective_direct.min((1.0 - exc).clamp(0.0, 1.0))
-                    } else {
-                        effective_direct
-                    };
-                    hot_spans_for_file.push(ContestedSpan {
-                        path: span.file_path.clone(),
-                        start_line: span.start_line,
-                        end_line: span.end_line,
-                        score: effective_score,
-                    });
-                }
-            }
+        if let Some(dt) = file_diff_triggered_score {
+            max_diff_triggered_score =
+                Some(max_diff_triggered_score.map_or(dt, |prev| prev.max(dt)));
         }
 
-        if file_cleared_by_absence_or_exception {
+        let file_cleared_by_non_direct = file_construct_present_score
+            < params.construct_present_threshold
+            || file_exception_satisfied
+                .is_some_and(|(_, s)| s >= params.exception_satisfied_threshold)
+            || file_diff_triggered_score.is_some_and(|d| d < params.diff_triggered_threshold);
+
+        let hot_spans_for_file = collect_hot_spans_for_file(
+            slice,
+            file_path,
+            file_score,
+            file_cleared_by_non_direct,
+            scores,
+            params,
+            &mut bounds,
+        );
+
+        if file_cleared_by_non_direct {
             continue;
         }
 
@@ -254,11 +304,23 @@ pub(super) fn apply_hierarchical_fallback(
         }
     }
 
-    let whole_clearance = evaluate_unit_clearance(whole, params);
-    let slice_clearance = if contested_files.is_empty() {
-        whole_clearance
-    } else {
-        None
+    // Use conservative disjunctive maxima across whole-slice and per-file scores so a hot
+    // per-file construct_present or diff_triggered signal cannot be diluted away in multi-file
+    // slices when routing the whole slice.
+    let conservative_whole = UnitScores {
+        construct_present: max_construct_present_score,
+        diff_triggered: max_diff_triggered_score,
+        ..whole
+    };
+    let initial_route = route_initial_slice(
+        conservative_whole,
+        contested_files.is_empty(),
+        revet_can_add_context,
+        params,
+    );
+    let slice_clearance = match initial_route {
+        InitialSliceRoute::Vetted(reason) => Some(reason),
+        InitialSliceRoute::PromoteToRevet | InitialSliceRoute::Contested => None,
     };
 
     if slice_clearance.is_none() && contested_files.is_empty() {
@@ -266,16 +328,68 @@ pub(super) fn apply_hierarchical_fallback(
     }
 
     SliceEvaluation {
-        min_score,
-        max_exception_score,
+        min_score: bounds.min_score,
+        max_exception_score: bounds.max_exception_score,
         max_construct_present_score,
         exception_satisfied_score: whole.exception_satisfied.map(|(_, s)| s),
+        max_diff_triggered_score,
+        evidence_sufficient_score: whole.evidence_sufficient,
         clearance: slice_clearance,
+        initial_route,
         model,
         exhibit_scores,
         contested_files,
         contested_spans,
     }
+}
+
+struct SliceScoreBounds {
+    min_score: f64,
+    max_exception_score: f64,
+}
+
+fn collect_hot_spans_for_file(
+    slice: &VettingExhibitSlice,
+    file_path: &str,
+    file_score: f64,
+    file_cleared_by_non_direct: bool,
+    scores: &BTreeMap<String, f64>,
+    params: &DiscriminativeVetParams<'_>,
+    bounds: &mut SliceScoreBounds,
+) -> Vec<ContestedSpan> {
+    let mut hot_spans = Vec::new();
+    for span in slice.spans.iter().filter(|s| s.file_path == file_path) {
+        let span_score = scores.get(&span_question_key(&span.span_id)).copied();
+        let span_exception_score = scores
+            .get(&span_exception_question_key(&span.span_id))
+            .copied();
+        if let Some(direct) = span_score {
+            bounds.min_score = bounds.min_score.min(direct);
+        }
+        if let Some(exc) = span_exception_score {
+            bounds.max_exception_score = bounds.max_exception_score.max(exc);
+        }
+        if !file_cleared_by_non_direct {
+            let direct_hot = span_score.is_some_and(|s| s < params.threshold);
+            let exception_hot =
+                span_exception_score.is_some_and(|e| e >= params.exception_threshold);
+            if direct_hot || exception_hot {
+                let effective_direct = span_score.unwrap_or(file_score);
+                let effective_score = if let Some(exc) = span_exception_score {
+                    effective_direct.min((1.0 - exc).clamp(0.0, 1.0))
+                } else {
+                    effective_direct
+                };
+                hot_spans.push(ContestedSpan {
+                    path: span.file_path.clone(),
+                    start_line: span.start_line,
+                    end_line: span.end_line,
+                    score: effective_score,
+                });
+            }
+        }
+    }
+    hot_spans
 }
 
 pub(super) fn format_vetting_summary(
@@ -306,6 +420,32 @@ pub(super) fn format_vetting_summary(
             )
         })
         .unwrap_or_default();
+    let diff_trig_note = input
+        .max_diff_triggered
+        .map(|s| {
+            format!(
+                ", diff_triggered {s:.3} vs {:.2}",
+                params.diff_triggered_threshold
+            )
+        })
+        .unwrap_or_default();
+    let ev_suff_note = input
+        .min_evidence_sufficient
+        .map(|s| {
+            format!(
+                ", evidence_sufficient {s:.3} vs {:.2}",
+                params.evidence_sufficient_threshold
+            )
+        })
+        .unwrap_or_default();
+    let revet_note = match input.revet_outcome {
+        Some(VettingRevetOutcome::Cleared) => " [enriched re-vet cleared]",
+        Some(VettingRevetOutcome::RemainedContested) => " [enriched re-vet contested]",
+        Some(VettingRevetOutcome::SkippedBudgetExceeded) => {
+            " [enriched re-vet skipped: budget exceeded]"
+        }
+        None => "",
+    };
 
     let model = input.resolved_model;
     let direct = input.min_direct;
@@ -319,28 +459,35 @@ pub(super) fn format_vetting_summary(
                 .unwrap_or(CaseClearanceProvenance::DirectCompliance)
             {
                 CaseClearanceProvenance::DirectCompliance => format!(
-                    "Prima facie compliant via discriminative vetting{slice_note} (`{model}`: direct {direct:.3} >= {:.2}, exception {exc:.3} < {:.2}, construct_present {present:.3}{exc_sat_note}).",
+                    "Prima facie compliant via discriminative vetting{slice_note}{revet_note} (`{model}`: direct {direct:.3} >= {:.2}, exception {exc:.3} < {:.2}, construct_present {present:.3}{exc_sat_note}{diff_trig_note}{ev_suff_note}).",
                     params.threshold, params.exception_threshold
                 ),
                 CaseClearanceProvenance::ConstructAbsent => format!(
-                    "Prima facie compliant (governed construct absent) via discriminative vetting{slice_note} (`{model}`: construct_present {present:.3} < {:.2}, direct {direct:.3}, exception {exc:.3}{exc_sat_note}).",
+                    "Prima facie compliant (governed construct absent) via discriminative vetting{slice_note}{revet_note} (`{model}`: construct_present {present:.3} < {:.2}, direct {direct:.3}, exception {exc:.3}{exc_sat_note}{diff_trig_note}{ev_suff_note}).",
                     params.construct_present_threshold
                 ),
                 CaseClearanceProvenance::VerifiedException { clause_index } => {
                     let clause_num = clause_index + 1;
                     let exc_sat = input.min_exception_satisfied.unwrap_or(0.0);
                     format!(
-                        "Prima facie compliant (Exception #{clause_num} satisfied) via discriminative vetting{slice_note} (`{model}`: exception_satisfied {exc_sat:.3} >= {:.2}, direct {direct:.3}, exception {exc:.3}, construct_present {present:.3}).",
+                        "Prima facie compliant (Exception #{clause_num} satisfied) via discriminative vetting{slice_note}{revet_note} (`{model}`: exception_satisfied {exc_sat:.3} >= {:.2}, direct {direct:.3}, exception {exc:.3}, construct_present {present:.3}{diff_trig_note}{ev_suff_note}).",
                         params.exception_satisfied_threshold
                     )
                 }
+                CaseClearanceProvenance::DiffUnaffected => {
+                    let diff_trig = input.max_diff_triggered.unwrap_or(0.0);
+                    format!(
+                        "Prima facie compliant (diff unaffected) via discriminative vetting{slice_note}{revet_note} (`{model}`: diff_triggered {diff_trig:.3} < {:.2}, direct {direct:.3}, exception {exc:.3}, construct_present {present:.3}{exc_sat_note}{ev_suff_note}).",
+                        params.diff_triggered_threshold
+                    )
+                }
                 CaseClearanceProvenance::MixedPaths => format!(
-                    "Prima facie compliant (multi-path slice clearance) via discriminative vetting{slice_note} (`{model}`: direct {direct:.3}, exception {exc:.3}, construct_present {present:.3}{exc_sat_note})."
+                    "Prima facie compliant (multi-path slice clearance) via discriminative vetting{slice_note}{revet_note} (`{model}`: direct {direct:.3}, exception {exc:.3}, construct_present {present:.3}{exc_sat_note}{diff_trig_note}{ev_suff_note})."
                 ),
             }
         }
         VettingStatus::Contested => format!(
-            "Contested via discriminative vetting{slice_note}{span_note} (`{model}`: direct {direct:.3} vs {:.2}, exception {exc:.3} vs {:.2}, construct_present {present:.3} vs {:.2}{exc_sat_note}); bound over for substantive `audit`.",
+            "Contested via discriminative vetting{slice_note}{span_note}{revet_note} (`{model}`: direct {direct:.3} vs {:.2}, exception {exc:.3} vs {:.2}, construct_present {present:.3} vs {:.2}{exc_sat_note}{diff_trig_note}{ev_suff_note}); bound over for substantive `audit`.",
             params.threshold, params.exception_threshold, params.construct_present_threshold
         ),
     }

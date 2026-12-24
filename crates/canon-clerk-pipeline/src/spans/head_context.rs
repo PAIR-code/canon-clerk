@@ -77,6 +77,34 @@ pub(crate) fn render_exhibit_lines(lines: &[ExhibitLine]) -> String {
 /// `post_patch_content` is absent/empty, the patch has no hunks, or line 1 alone exceeds
 /// [`MAX_HEAD_CONTEXT_CHARS`].
 pub(crate) fn expand_diff_patch_lines(input: DiffHeadExpandInput<'_>) -> Vec<ExhibitLine> {
+    expand_diff_patch_lines_bounded(input, MAX_HEAD_CONTEXT_CHARS)
+}
+
+/// Expands a unified diff patch with the full post-patch file contents (merging `+`/`-` diff hunks
+/// across the entire file), bounded by `max_chars` to prevent minified-line blowups during
+/// `vet` context-enriched re-vetting (`docs/architecture/exhibits.md` §2).
+pub(crate) fn expand_diff_patch_full_file(
+    input: DiffHeadExpandInput<'_>,
+    max_chars: usize,
+) -> Vec<ExhibitLine> {
+    expand_diff_patch_lines_bounded(
+        DiffHeadExpandInput {
+            budget: DiffHeadBudget(usize::MAX),
+            ..input
+        },
+        max_chars,
+    )
+}
+
+struct HeadContextBudget {
+    max_lines: usize,
+    max_chars: usize,
+}
+
+fn expand_diff_patch_lines_bounded(
+    input: DiffHeadExpandInput<'_>,
+    max_chars: usize,
+) -> Vec<ExhibitLine> {
     let parsed = parse_unified_patch_lines(input.patch);
     let diff_head_lines = input.budget.lines();
     if diff_head_lines == 0 {
@@ -90,7 +118,13 @@ pub(crate) fn expand_diff_patch_lines(input: DiffHeadExpandInput<'_>) -> Vec<Exh
         return parsed;
     }
 
-    let effective_head_limit = compute_effective_head_limit(&file_lines, diff_head_lines);
+    let effective_head_limit = compute_effective_head_limit(
+        &file_lines,
+        HeadContextBudget {
+            max_lines: diff_head_lines,
+            max_chars,
+        },
+    );
     if effective_head_limit == 0 {
         return parsed;
     }
@@ -163,13 +197,13 @@ pub(crate) fn format_diff_patch_with_head_context(input: DiffHeadExpandInput<'_>
     render_exhibit_lines(&lines)
 }
 
-fn compute_effective_head_limit(file_lines: &[&str], diff_head_lines: usize) -> usize {
-    let line_cap = diff_head_lines.min(file_lines.len());
+fn compute_effective_head_limit(file_lines: &[&str], budget: HeadContextBudget) -> usize {
+    let line_cap = budget.max_lines.min(file_lines.len());
     let mut cumulative_chars = 0usize;
     let mut count = 0usize;
     for line in file_lines.iter().take(line_cap) {
         let line_chars = line.chars().count().saturating_add(1);
-        if cumulative_chars.saturating_add(line_chars) > MAX_HEAD_CONTEXT_CHARS {
+        if cumulative_chars.saturating_add(line_chars) > budget.max_chars {
             break;
         }
         cumulative_chars = cumulative_chars.saturating_add(line_chars);

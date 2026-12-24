@@ -14,17 +14,11 @@
 
 //! Pure deterministic view-model projection over `Caseload` and optional `TelemetryEvent` logs.
 
+pub use super::model_thresholds::{ExecutedStages, StageThresholds};
 use super::telemetry_join::TelemetrySummary;
-use crate::admit::DEFAULT_ADMIT_THRESHOLD;
-use crate::audit::DEFAULT_AUDIT_THRESHOLD;
 use crate::caseload::{
-    Caseload, CaseloadClassification, CodeAnnotation, DEFAULT_CLASSIFY_THRESHOLD,
-    ExhibitChunkAssessment, ExhibitVettingScores, VerdictStatus,
-};
-use crate::docket::DEFAULT_DOCKET_THRESHOLD;
-use crate::vet::{
-    DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD, DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD,
-    DEFAULT_VET_EXCEPTION_THRESHOLD, DEFAULT_VET_THRESHOLD,
+    CaseloadClassification, CodeAnnotation, ExhibitChunkAssessment, ExhibitVettingScores,
+    VerdictStatus, VettingRevetOutcome,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -136,6 +130,12 @@ impl ExhibitEntry {
         {
             return Some(VetClearance::VerifiedException);
         }
+        if scores
+            .diff_triggered_score
+            .is_some_and(|dt| dt < thresholds.vet_diff_triggered)
+        {
+            return Some(VetClearance::DiffUnaffected);
+        }
         Some(VetClearance::Mixed)
     }
 
@@ -188,6 +188,15 @@ pub struct CanonLifecycle {
     /// Optional statute-aware exception-satisfaction score from `vet`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vet_exception_satisfied_score: Option<f64>,
+    /// Optional discriminative diff-triggered violation score from `vet` (diff filings only).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vet_diff_triggered_score: Option<f64>,
+    /// Optional discriminative initial-vetting evidence-sufficiency score from `vet`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vet_evidence_sufficient_score: Option<f64>,
+    /// Optional context-enriched re-vetting outcome from `vet`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vet_revet_outcome: Option<VettingRevetOutcome>,
     /// Whether `vet` cleared (`true`) or contested (`false`) this case.
     pub vetted: Option<bool>,
     /// Substantive `audit` compliance score, if adjudicated in `audit`.
@@ -219,6 +228,8 @@ pub(crate) enum VetClearance {
     DirectCompliance,
     /// Cleared via verified declared exception (`vet_exception_satisfied_score >= vet_exception_satisfied`).
     VerifiedException,
+    /// Cleared on a diff filing because the diff did not trigger a violation (`vet_diff_triggered_score < vet_diff_triggered`).
+    DiffUnaffected,
     /// Vetted case where no single aggregate gate fired (e.g., multi-slice mixed clearance paths).
     Mixed,
 }
@@ -229,6 +240,7 @@ impl VetClearance {
         match self {
             Self::ConstructAbsent => "vetted · absent",
             Self::VerifiedException => "vetted · exc sat",
+            Self::DiffUnaffected => "vetted · diff unaffected",
             Self::DirectCompliance | Self::Mixed => "vetted",
         }
     }
@@ -272,6 +284,12 @@ impl CanonLifecycle {
             .is_some_and(|sat| sat >= thresholds.vet_exception_satisfied)
         {
             return Some(VetClearance::VerifiedException);
+        }
+        if self
+            .vet_diff_triggered_score
+            .is_some_and(|dt| dt < thresholds.vet_diff_triggered)
+        {
+            return Some(VetClearance::DiffUnaffected);
         }
         Some(VetClearance::Mixed)
     }
@@ -352,111 +370,6 @@ pub struct FunnelCounts {
     pub audit_exception_passed: usize,
     /// Unverified-exception contested trials that failed `audit`.
     pub audit_exception_failed: usize,
-}
-
-/// Resolved effective decision thresholds for heuristic pipeline stages,
-/// preferring values persisted on `Caseload` and falling back to stage defaults
-/// when projecting legacy caseloads.
-#[derive(Serialize, Debug, Clone, Copy, PartialEq)]
-pub struct StageThresholds {
-    /// Effective `classify` semantic classification threshold in `[0.0, 1.0]`.
-    pub classify: f64,
-    /// Effective `docket` colorability threshold in `[0.0, 1.0]`.
-    pub docket: f64,
-    /// Effective `admit` admissibility threshold in `[0.0, 1.0]`.
-    pub admit: f64,
-    /// Effective `vet` direct-compliance threshold in `[0.0, 1.0]`.
-    pub vet: f64,
-    /// Effective `vet` exception-claim escalation threshold in `[0.0, 1.0]`.
-    pub vet_exception: f64,
-    /// Effective `vet` governed-construct absence clearance threshold in `[0.0, 1.0]`.
-    pub vet_construct_present: f64,
-    /// Effective `vet` statute-aware exception-satisfaction clearance threshold in `[0.0, 1.0]`.
-    pub vet_exception_satisfied: f64,
-    /// Effective `audit` substantive compliance threshold in `[0.0, 1.0]`.
-    pub audit: f64,
-}
-
-impl StageThresholds {
-    pub(super) fn from_caseload(caseload: &Caseload) -> Self {
-        Self {
-            classify: caseload
-                .classification
-                .as_ref()
-                .map_or(DEFAULT_CLASSIFY_THRESHOLD, |x| x.threshold),
-            docket: caseload
-                .docket
-                .as_ref()
-                .and_then(|x| x.threshold)
-                .unwrap_or(DEFAULT_DOCKET_THRESHOLD),
-            admit: caseload
-                .evidence
-                .as_ref()
-                .and_then(|x| x.threshold)
-                .unwrap_or(DEFAULT_ADMIT_THRESHOLD),
-            vet: caseload
-                .vetting
-                .as_ref()
-                .and_then(|x| x.threshold)
-                .unwrap_or(DEFAULT_VET_THRESHOLD),
-            vet_exception: caseload
-                .vetting
-                .as_ref()
-                .and_then(|x| x.exception_threshold)
-                .unwrap_or(DEFAULT_VET_EXCEPTION_THRESHOLD),
-            vet_construct_present: caseload
-                .vetting
-                .as_ref()
-                .and_then(|x| x.construct_present_threshold)
-                .unwrap_or(DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD),
-            vet_exception_satisfied: caseload
-                .vetting
-                .as_ref()
-                .and_then(|x| x.exception_satisfied_threshold)
-                .unwrap_or(DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD),
-            audit: caseload
-                .verdict
-                .as_ref()
-                .and_then(|x| x.threshold)
-                .unwrap_or(DEFAULT_AUDIT_THRESHOLD),
-        }
-    }
-}
-
-impl Default for StageThresholds {
-    fn default() -> Self {
-        Self::from_caseload(&Caseload::default())
-    }
-}
-
-/// Pipeline stages recorded as executed in the projected `Caseload`.
-#[derive(Serialize, Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ExecutedStages {
-    /// Whether the `discover` stage executed.
-    pub discover: bool,
-    /// Whether the `classify` stage executed.
-    pub classify: bool,
-    /// Whether the `docket` stage executed.
-    pub docket: bool,
-    /// Whether the `admit` stage executed.
-    pub admit: bool,
-    /// Whether the `vet` stage executed.
-    pub vet: bool,
-    /// Whether the `audit` stage executed.
-    pub audit: bool,
-}
-
-impl ExecutedStages {
-    pub(super) fn from_caseload(caseload: &Caseload) -> Self {
-        Self {
-            discover: caseload.discovery.is_some(),
-            classify: caseload.classification.is_some(),
-            docket: caseload.docket.is_some(),
-            admit: caseload.evidence.is_some(),
-            vet: caseload.vetting.is_some(),
-            audit: caseload.verdict.is_some(),
-        }
-    }
 }
 
 /// Pure, deterministic view-model projected from a `Caseload` and optional `TelemetryEvent` slice.

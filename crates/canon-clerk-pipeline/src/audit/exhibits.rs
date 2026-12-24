@@ -24,8 +24,9 @@ use crate::caseload::{
 };
 use crate::discover::{GlobPattern, WorkspaceSnapshot, normalize_workspace_path};
 use crate::spans::{
-    DiffHeadBudget, DiffHeadExpandInput, ExhibitLine, expand_diff_patch_lines,
-    parse_snapshot_lines, render_breadcrumb_skeleton, render_exhibit_lines,
+    DiffHeadBudget, DiffHeadExpandInput, ExhibitLine, expand_diff_patch_full_file,
+    expand_diff_patch_lines, parse_snapshot_lines, render_breadcrumb_skeleton,
+    render_exhibit_lines,
 };
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -169,6 +170,47 @@ pub(crate) fn extract_file_exhibit_lines(
                     post_patch_content: post_patch,
                     budget: DiffHeadBudget(diff_head_lines),
                 }),
+            ));
+        }
+        let content = non_blank(artifact.content.as_deref()).or_else(|| {
+            workspace
+                .file_contents
+                .get(&artifact.path)
+                .and_then(|s| non_blank(Some(s.as_str())))
+        });
+        return content.map(|text| (false, parse_snapshot_lines(text)));
+    }
+
+    workspace
+        .file_contents
+        .get(file_path)
+        .and_then(|s| non_blank(Some(s.as_str())))
+        .map(|text| (false, parse_snapshot_lines(text)))
+}
+
+/// Extracts the full post-patch 1-based [`ExhibitLine`] stream for an admitted file exhibit,
+/// merging `+`/`-` diff hunks across the complete post-patch file up to `max_chars` (using the
+/// `--workspace-state base` overlay when applicable) for `vet` context-enriched re-vetting.
+pub(crate) fn extract_file_exhibit_lines_full_file(
+    file_path: &str,
+    intake: &CaseloadIntake,
+    workspace: &WorkspaceSnapshot,
+    max_chars: usize,
+) -> Option<(bool, Vec<ExhibitLine>)> {
+    if let Some(artifact) = intake.diffs.get(file_path) {
+        if let Some(patch) = non_blank(artifact.patch.as_deref()) {
+            let post_patch = resolve_diff_post_patch_content(artifact, intake, workspace);
+            return Some((
+                true,
+                expand_diff_patch_full_file(
+                    DiffHeadExpandInput {
+                        path: &artifact.path,
+                        patch,
+                        post_patch_content: post_patch,
+                        budget: DiffHeadBudget(usize::MAX),
+                    },
+                    max_chars,
+                ),
             ));
         }
         let content = non_blank(artifact.content.as_deref()).or_else(|| {
