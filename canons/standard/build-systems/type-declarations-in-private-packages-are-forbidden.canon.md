@@ -10,7 +10,7 @@ tags:
   - monorepo
   - typescript
 ---
-TypeScript declaration file (`.d.ts`) emission and `package.json` `types` entries are forbidden in private or unpublished monorepo packages.
+TypeScript declaration outputs are forbidden in private or unpublished monorepo packages.
 
 Exception: An internal package MAY emit declaration files IFF it is consumed across package boundaries as a pre-compiled external dependency rather than via workspace source path resolution.
 
