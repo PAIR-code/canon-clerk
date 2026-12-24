@@ -9,8 +9,6 @@ inspect:
 tags:
   - cli
 ---
-Interactive CLI prompts MUST be disabled in non-interactive or automated environments.
-
 Precedent: Command Line Interface Guidelines (clig.dev §Interactivity).
 
 Rationale: Interactive stdin prompts hang unattended CI jobs and automated pipelines indefinitely.
