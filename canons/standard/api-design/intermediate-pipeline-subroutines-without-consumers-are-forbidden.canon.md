@@ -7,9 +7,11 @@ inspect:
 tags:
   - api-design
 ---
-Intermediate stages of an execution pipeline MUST NOT be exposed as public domain exports unless they have distinct, documented external consumers beyond the orchestrator itself.
+Intermediate stages of an execution pipeline MUST NOT be exposed as public domain exports.
 
-Exception: Low-level utility packages MAY export atomic operations IFF those primitives are documented and tested as standalone public utilities independent of any enclosing pipeline orchestrator.
+Exception: An intermediate pipeline stage MAY be exposed as a public export IF it has distinct, documented external consumers beyond the pipeline orchestrator.
+
+Exception: A low-level utility package MAY export an atomic operation IF that primitive is documented and tested as a standalone public utility independent of any enclosing pipeline orchestrator.
 
 Precedent: Domain-Driven Design (Evans); YAGNI ("You Aren't Gonna Need It").
 

@@ -11,7 +11,9 @@ tags:
 ---
 References to externally defined groups, tracks, or taxonomies in non-authoritative living specification documents MUST cite the canonical concept name and hyperlink rather than re-enumerating members inline.
 
-Exception: A living specification MAY enumerate specific members inline IFF it is the single authoritative document defining that taxonomy or topology, OR it specifies behavior, interfaces, or contrasts that apply strictly to the named subset.
+Exception: A living specification MAY enumerate specific members inline IF it is the single authoritative document defining that taxonomy or topology.
+
+Exception: A living specification MAY enumerate specific members inline IF it specifies behavior, interfaces, or contrasts that apply strictly to the named subset.
 
 Precedent: Information Hiding (Parnas, 1972); Law of Demeter (Lieberherr et al., 1988); Topic-Based Authoring & Single-Sourcing (OASIS DITA); ISO/IEC Directives Part 2 (Normative References).
 

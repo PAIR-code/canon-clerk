@@ -7,10 +7,12 @@ inspect:
 tags:
   - api-design
 ---
-Duplicate instances of the same inline default literal value are FORBIDDEN across module or package boundaries. Configurable defaults and fallback matching patterns MUST be defined once as an exported constant from their governing module and imported at call sites.
+Duplicate inline default literal values MUST NOT be repeated across module or package boundaries.
 
-Exception: Non-magic primitive literals representing fundamental programmatic identities (such as `0` for initial index baselines, `""` for empty string accumulators, or boolean sentinels) MAY appear inline IFF the value represents a universal language idiom rather than a configurable domain threshold or default option.
+Exception: Primitive literals representing universal language idioms MAY appear inline IFF the literal denotes an intrinsic identity value rather than a configurable domain default or threshold.
 
 Precedent: Single Source of Truth (SSOT); DRY (Hunt & Thomas, *The Pragmatic Programmer*).
 
 Rationale: Duplicating default literal values causes configuration drift across CLI option definitions, runtime evaluators, and test fixtures when defaults evolve.
+
+**Remediation:** Define each configurable default or fallback pattern once as an exported constant in its governing module and import it at call sites.

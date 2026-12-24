@@ -7,9 +7,9 @@ inspect:
 tags:
   - security
 ---
-Source code routines that read or load file-based credentials from the host filesystem MUST inspect file mode permissions and refuse to read credentials (failing fast or ignoring insecure files) if permissions allow group or world read access on POSIX platforms.
+Routines reading file-based credentials on POSIX platforms MUST verify file permissions and reject files readable by group or world.
 
-Exception: Operating systems lacking native POSIX permission semantics (such as Windows) MAY bypass octal mode verification IFF file operations fail safe and preserve platform access control.
+Exception: Routines executing on operating systems lacking native POSIX permission semantics MAY bypass octal mode verification IFF file operations fail safe and preserve platform access control.
 
 Precedent: OpenSSH and GnuPG credential permission enforcement.
 
