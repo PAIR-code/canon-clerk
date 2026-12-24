@@ -931,7 +931,7 @@ mod tests {
             .expect("discovery");
             assert!(
                 disc_standard.candidate_canons.contains(
-                    &"standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations"
+                    &"standard:canon-authoring/multi-obligation-canon-invariants-are-forbidden"
                         .to_string()
                 )
             );
@@ -955,7 +955,7 @@ mod tests {
             .expect("discovery");
             assert!(
                 disc_local.candidate_canons.contains(
-                    &"standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations"
+                    &"standard:canon-authoring/multi-obligation-canon-invariants-are-forbidden"
                         .to_string()
                 )
             );
@@ -1353,7 +1353,8 @@ mod tests {
                     all_canons: true,
                     canon_patterns: vec![
                         ".canons/architecture/foo.canon.md".to_string(),
-                        "standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations".to_string(),
+                        "standard:canon-authoring/multi-obligation-canon-invariants-are-forbidden"
+                            .to_string(),
                     ],
                     include_standard_canons: true,
                     ..DiscoverOptions::default()
@@ -1368,7 +1369,7 @@ mod tests {
                 explicit_disc.candidate_canons,
                 vec![
                     ".canons/architecture/foo.canon.md".to_string(),
-                    "standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations"
+                    "standard:canon-authoring/multi-obligation-canon-invariants-are-forbidden"
                         .to_string(),
                 ]
             );
