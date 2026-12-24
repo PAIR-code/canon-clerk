@@ -538,18 +538,18 @@ Body text.";
         #[test]
         fn test_standard_and_pack_realm_sourcing() {
             let standard = resolve_source_info(
-                "standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations.canon.md",
+                "standard:canon-authoring/multi-obligation-canon-invariants-are-forbidden.canon.md",
             )
             .unwrap();
             assert_eq!(standard.source_kind, CanonSourceKind::Standard);
             assert_eq!(standard.file_path, None);
             assert_eq!(
                 standard.diagnostic_path,
-                "canon-authoring/canon-invariants-must-omit-conjunctive-obligations"
+                "canon-authoring/multi-obligation-canon-invariants-are-forbidden"
             );
             assert_eq!(
                 derive_id(None, Some(&standard)),
-                "canon-invariants-must-omit-conjunctive-obligations"
+                "multi-obligation-canon-invariants-are-forbidden"
             );
 
             let pack = resolve_source_info("security:auth/tokens-must-expire.canon.md").unwrap();

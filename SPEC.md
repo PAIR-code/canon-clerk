@@ -64,7 +64,7 @@ Canons evaluate from five sourcing tiers:
 1. **Local Workspace Canons:**  
    Authored directly in the subject repository (e.g. `.canons/agent-orientation/agents-md-must-be-unconditional.canon.md` or `packages/ui/.canons/prs-must-verify-accessibility.canon.md`). Identified by workspace-relative file paths, preserving native IDE link clickability and terminal editor jumps. Default-on under workspace policy fall-through.
 2. **Standard Canons (`standard:`):**  
-   Core standard canons shipped with a conformant implementation (e.g. `standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations`). Provided out-of-the-box and default-on for instant baseline codex validation without requiring downstream repositories to re-author universal engineering rules.
+   Core standard canons shipped with a conformant implementation (e.g. `standard:canon-authoring/multi-obligation-canon-invariants-are-forbidden`). Provided out-of-the-box and default-on for instant baseline codex validation without requiring downstream repositories to re-author universal engineering rules.
 3. **Extended Opt-In Canons (`extended:`):**  
    Curated, first-party canons shipped alongside `standard:` by a conformant implementation (e.g. `extended:readme-authoring/readme-must-lead-with-what-and-why`), covering opinionated, domain-specific, higher-blast-radius, or competing-school-of-thought rule packs. Unlike `standard:` canons, `extended:` canons are **disabled by default** (falling through to implicit `deny` in `canon-policy-chain:`) and are activated explicitly via `.canons/policy-chains.yaml` or CLI `--canon`. Domain names MUST be disjoint between `standard:` and `extended:` to eliminate cross-realm ambiguity.
 4. **Library Canons (Rule Packs):**  
@@ -125,7 +125,7 @@ When optional metadata fields are omitted, implementations MUST resolve them acc
    * **Diagnostic Path:** Implementations SHOULD report the path relative to the nearest enclosing `.canons/` directory or pack root (e.g. `agent-orientation/agents-md-must-be-unconditional`, `auth/tokens-must-expire`) in diagnostic outputs, logs, and triage summaries to guide human and AI agent triage.
    * *Example (Local Implicit):* `.canons/prs-must-include-tests.canon.md` -> `prs-must-include-tests`
    * *Example (Nested Local Implicit):* `.canons/auth/tokens-must-expire.canon.md` -> `tokens-must-expire` (diagnostic path: `auth/tokens-must-expire`)
-   * *Example (Standard Implicit):* `standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations` -> `canon-invariants-must-omit-conjunctive-obligations` (diagnostic path: `canon-authoring/canon-invariants-must-omit-conjunctive-obligations`)
+   * *Example (Standard Implicit):* `standard:canon-authoring/multi-obligation-canon-invariants-are-forbidden` -> `multi-obligation-canon-invariants-are-forbidden` (diagnostic path: `canon-authoring/multi-obligation-canon-invariants-are-forbidden`)
    * *Example (Extended Implicit):* `extended:readme-authoring/readme-must-lead-with-what-and-why` -> `readme-must-lead-with-what-and-why` (diagnostic path: `readme-authoring/readme-must-lead-with-what-and-why`)
    * *Example (Inline Implicit):* `inline:security/no-eval` -> `no-eval` (diagnostic path: `security/no-eval`)
    * *Example (Pack Implicit):* `security:auth/tokens-must-expire` -> `tokens-must-expire` (diagnostic path: `auth/tokens-must-expire`)
@@ -404,7 +404,7 @@ Unlike static linters, canon evaluators do not employ a deterministic pre-parser
    Within Canon Clerk, canon identity and uniqueness are governed by their source-qualified reference (workspace-relative path for local canons, `standard:<path>` for standard rules, `extended:<path>` for opt-in shipped rules, or `<pack-alias>:<path>` for library canons):
    * Within a single directory or pack root, filesystem uniqueness structurally prevents identical paths.
    * Canons sharing identical filenames or derived `id`s across disparate sources (e.g. `standard:auth/tokens-must-expire` vs local `.canons/auth/tokens-must-expire.canon.md`) or disjoint monorepo scopes (e.g. `packages/auth/.canons/tokens-must-expire.canon.md` vs `packages/billing/.canons/tokens-must-expire.canon.md`) represent distinct statutory authorities and do NOT collide.
-   * In user-facing reports, summaries, and CLI outputs where bare `id`s would be ambiguous within an active evaluation run, implementations SHOULD qualify the display name using the canon's diagnostic path or source-qualified reference (e.g. `auth/tokens-must-expire`, `standard:canon-authoring/canon-invariants-must-omit-conjunctive-obligations`, `security:auth/tokens-must-expire`).
+   * In user-facing reports, summaries, and CLI outputs where bare `id`s would be ambiguous within an active evaluation run, implementations SHOULD qualify the display name using the canon's diagnostic path or source-qualified reference (e.g. `auth/tokens-must-expire`, `standard:canon-authoring/multi-obligation-canon-invariants-are-forbidden`, `security:auth/tokens-must-expire`).
 
 ---
 
