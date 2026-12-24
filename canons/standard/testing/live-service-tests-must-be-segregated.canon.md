@@ -9,7 +9,7 @@ tags:
   - ci
   - monorepo
 ---
-Non-hermetic integration test suites requiring external network access, ambient host credentials, or third-party service quotas MUST NOT execute as part of routine commit-stage verification or default pull request CI gates, and MUST reside in isolated execution tiers.
+Non-hermetic integration tests requiring live external services or ambient credentials MUST be segregated into isolated execution tiers outside routine commit-stage verification and default pull request CI gates.
 
 Precedent: Martin Fowler (*Continuous Integration*; *Continuous Delivery* commit stage).
 

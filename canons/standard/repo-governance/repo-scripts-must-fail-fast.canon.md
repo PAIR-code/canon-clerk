@@ -14,7 +14,9 @@ tags:
 ---
 Repository and CI automation scripts MUST terminate immediately with a non-zero exit status on unhandled command or subprocess failures rather than continuing execution with partial or corrupt state.
 
-Exception: A script MAY suppress immediate exit for a specific command IFF it explicitly inspects that command's exit status and either propagates a non-zero exit status on failure or downgrades the failure only when the caller explicitly opted into degraded or offline execution via a dedicated flag or environment variable.
+Exception: A script MAY suppress immediate exit for a specific command IF it explicitly inspects that command's exit status and propagates a non-zero exit status on failure.
+
+Exception: A script MAY suppress immediate exit for a specific command IF it explicitly inspects that command's exit status and degrades only under an explicit caller opt-in flag or environment variable.
 
 Precedent: POSIX.1-2017 (`set -e`); Python `subprocess` (`check=True`).
 

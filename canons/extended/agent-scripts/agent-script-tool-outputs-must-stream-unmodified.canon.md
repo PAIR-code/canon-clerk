@@ -5,8 +5,10 @@ trigger-policy-chain:
 tags:
   - agent-scripts
 ---
-Agent skill scripts MUST serve as lightweight plumbing conduits that directly stream underlying tool outputs to stdout/stderr, and MUST NOT synthesize custom reporting dashboards or re-format standard tool output.
+Agent skill scripts MUST stream unmodified underlying tool outputs directly to stdout and stderr rather than synthesizing custom reporting dashboards or re-formatting output.
 
-Exception: Scripts MAY redirect unmodified tool output to a temporary file IFF required to enforce output-size shunting bounds without re-formatting or summarizing it: failing or final steps emit either the unmodified output or a raw tail with the temporary file path, while passing intermediate steps in multi-step scripts MAY emit only the temporary file path (or a bounded raw tail with the path).
+Exception: A failing or final script step MAY redirect unmodified tool output to a temporary file IF enforcing output-size shunting bounds and emitting a raw tail alongside the temporary file path.
+
+Exception: A passing intermediate step in a multi-step script MAY redirect unmodified tool output to a temporary file IF enforcing output-size shunting bounds and emitting the temporary file path.
 
 Rationale: AI coding assistants read standard CLI output natively; re-parsing tool outputs into bespoke dashboards adds latency, creates maintenance overhead, and corrodes agent confidence in the output, whereas keeping passing intermediate shunted steps compact preserves stdout budget for final verdicts in multi-step scripts.
