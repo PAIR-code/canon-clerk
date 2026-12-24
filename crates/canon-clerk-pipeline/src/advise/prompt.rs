@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Grounded prompt assembly, deduplicated `references:` resolution, and dynamic-enum JSON Schema
-//! builder for `advise` (`docs/architecture/nodes/advise.md` §4).
+//! Grounded prompt assembly, deduplicated `references:` resolution, and constant-size (`O(1)`)
+//! JSON Schema builder for `advise` (`docs/architecture/nodes/advise.md` §4).
 
 use crate::audit::resolve_canon_reference_paths;
 use crate::caseload::{
@@ -53,7 +53,7 @@ Advisory Rules:
    - `guidance`: theme-clustered checklists ONLY for a small set of remaining non-obvious, issue-specific invariants NOT already covered in `risks` or `omissions`. NEVER repeat a canon or requirement already explained in `risks` or `omissions`. Leave `guidance` empty if `risks` and `omissions` already cover the actionable delta.
    - `suppressed_baseline_canons`: aggressively collapse universal PR/git/commit-hygiene baselines (`feat-commits`, `feat-prs`, `git-workflow/*`, generic PR-title/description rules) AND routine ambient coding/doc/test hygiene (`code-comments/*`, generic `testing/*`, generic `api-design/*` or prose style rules) UNLESS the proposal specifically puts them at risk. Keep collapsed canons out of `risks`, `omissions`, and `guidance`.
 5. Strict `canon_path` Grounding:
-   - Every `canon_path` cited in `risks`, `omissions`, `guidance`, and `suppressed_baseline_canons` MUST be copied verbatim from `## Applicable Governing Canons`.
+   - Every `canon_path` cited in `risks`, `omissions`, `guidance`, and `suppressed_baseline_canons` MUST be copied verbatim from `## Applicable Governing Canons` (preserve `.canon.md` suffixes on local `.canons/` paths, e.g. `.canons/foo.canon.md`).
    - NEVER invent, guess, or cite dismissed or unlisted canon paths.";
 
 /// Assembled `advise` user prompt alongside deterministic reference-grounding provenance.
@@ -298,7 +298,7 @@ fn truncate_on_char_boundary(input: &str, max_chars: usize) -> (String, bool, us
 pub(super) fn build_advise_schema() -> Value {
     let canon_path_item = json!({
         "type": "string",
-        "description": "Exact applicable canon_path copied verbatim from `## Applicable Governing Canons`."
+        "description": "Exact applicable canon_path copied verbatim from `## Applicable Governing Canons` (preserve `.canon.md` suffixes on local `.canons/` paths)."
     });
 
     json!({
