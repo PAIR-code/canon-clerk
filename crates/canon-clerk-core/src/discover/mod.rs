@@ -1353,7 +1353,8 @@ mod tests {
                     all_canons: true,
                     canon_patterns: vec![
                         ".canons/architecture/foo.canon.md".to_string(),
-                        "standard:canon-authoring/multi-obligation-canon-invariants-are-forbidden".to_string(),
+                        "standard:canon-authoring/multi-obligation-canon-invariants-are-forbidden"
+                            .to_string(),
                     ],
                     include_standard_canons: true,
                     ..DiscoverOptions::default()
