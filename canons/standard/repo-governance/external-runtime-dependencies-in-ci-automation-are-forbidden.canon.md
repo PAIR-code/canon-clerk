@@ -12,7 +12,7 @@ tags:
   - repo-governance
   - ci
 ---
-Repository automation scripts and CI workflows MUST execute solely against preinstalled host toolchains and language standard libraries without acquiring or vendoring external runtime dependencies.
+Acquiring or vendoring external runtime dependencies beyond preinstalled host toolchains and language standard libraries is forbidden in repository automation scripts and CI workflows.
 
 Exception: CI workflows MAY install or cache dependencies declared in the project's primary build manifest IF the workflow step executes product builds, tests, or lints against that manifest.
 

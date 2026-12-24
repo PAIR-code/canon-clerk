@@ -12,7 +12,7 @@ inspect:
 tags:
   - technical-prose
 ---
-Human-facing technical prose MUST state facts, rationale, and instructions directly rather than padding sections with self-referential meta-discourse that narrates what the document or section is about to discuss.
+Self-referential meta-discourse that narrates what a document or section is about to discuss is forbidden in human-facing technical prose.
 
 Exception: A multi-document landing page or long-form guide MAY include a brief navigational signpost IFF it directs the reader to distinct sibling documents or prerequisite sections rather than summarizing the immediately following paragraph.
 

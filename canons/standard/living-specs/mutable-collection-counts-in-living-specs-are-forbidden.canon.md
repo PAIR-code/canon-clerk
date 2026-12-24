@@ -9,7 +9,7 @@ inspect:
 tags:
   - living-specs
 ---
-References to extensible or externally defined collections in living specification documents MUST omit hardcoded item counts, whether written as numerals or number words.
+Hardcoded item counts, whether written as numerals or number words, are forbidden when referencing extensible or externally defined collections in living specification documents.
 
 Exception: A living specification MAY state a concrete count IF it expresses a fixed structural or protocol invariant.
 

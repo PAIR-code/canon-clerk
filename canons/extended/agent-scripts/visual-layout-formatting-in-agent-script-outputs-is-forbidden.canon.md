@@ -5,6 +5,6 @@ trigger-policy-chain:
 tags:
   - agent-scripts
 ---
-Agent skill scripts MUST NOT introduce decorative horizontal dividers, section banners, or space-padded columnar alignment (`column -t`). Output MUST remain unpadded delimiter-separated values, JSON, or unadorned key-value lines.
+Rationale: Whitespace padding, section banners, and punctuation divider rules consume excessive LLM context tokens on syntactic noise without improving model comprehension.
 
-Rationale: Whitespace padding and punctuation divider rules consume excessive LLM context tokens on syntactic noise without improving model comprehension.
+**Remediation:** Emit unpadded delimiter-separated values, JSON, or unadorned key-value lines instead of `column -t` or ASCII dividers.
