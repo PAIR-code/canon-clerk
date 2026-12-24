@@ -40,6 +40,7 @@ concurrency
 configuration
 git-workflow
 living-specs
+naming
 parser-design
 repo-governance
 security
