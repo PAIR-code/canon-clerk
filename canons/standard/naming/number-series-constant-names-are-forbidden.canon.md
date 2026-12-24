@@ -16,6 +16,4 @@ Exception: A constant name MAY include a numeral IF it belongs to a domain-defin
 
 Exception: A constant name MAY include a numeral IF the declaration exists exclusively within test code.
 
-Precedent: Robert C. Martin, *Clean Code* (Ch. 2, "Make Meaningful Distinctions" — Number-Series Naming); Steve McConnell, *Code Complete* (Ch. 11, "The Power of Variable Names"); Domain-Driven Design *Ubiquitous Language* (Evans).
-
-Rationale: Arbitrary numeric suffixes on constants hide which domain threshold, stage, or configuration each value governs, turning reference sites into opaque positional lookups on cold read.
+Precedent: Robert C. Martin, *Clean Code* (Ch. 2, "Make Meaningful Distinctions" — Number-Series Naming); Steve McConnell, *Code Complete* (Ch. 11, "The Power of Variable Names"); Domain-Driven Design *Ubiquitous Language* (Evans); Connascence of Position (Page-Jones).
