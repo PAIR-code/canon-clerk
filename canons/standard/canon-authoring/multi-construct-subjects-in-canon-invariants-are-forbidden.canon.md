@@ -10,6 +10,6 @@ Exception: A canon invariant's grammatical subject MAY join multiple syntactic t
 
 Precedent: ISO/IEC/IEEE 29148 (Singular Requirements); Canon Format Specification (§2, Atomic).
 
-Rationale: Enumerating distinct governed constructs in a single invariant subject masks separate construct-scoped rules as one umbrella policy, inducing uneven attention and false-positive screening in forward-pass decision models.
+Rationale: Enumerating distinct governed constructs in a single invariant subject masks separate construct-scoped rules as one umbrella policy, inducing uneven attention and false-positive applicability.
 
 **Remediation:** Split distinct governed constructs into separate construct-scoped `.canon.md` files (or propose a split during review), or replace the enumeration with a single precise domain term when one cohesive concept governs every listed construct identically.
