@@ -22,10 +22,11 @@ use super::prompts::{
 };
 use super::revet::{InitialCaseAccumulator, merge_exhibit_scores, run_enriched_revet};
 use super::scoring::{
-    CaseSummaryInput, InitialSliceRoute, SliceEvaluation, UnitScores, apply_hierarchical_fallback,
-    best_exception_satisfied, combine_clearance_provenance, format_vetting_summary,
+    InitialSliceRoute, SliceEvaluation, UnitScores, apply_hierarchical_fallback,
+    best_exception_satisfied, combine_clearance_provenance,
 };
 use super::slices::{DiscriminativeCasePlan, VettingExhibitSlice};
+use super::summary::{CaseSummaryInput, format_vetting_summary};
 use super::{PreparedVettingCase, VetError};
 use crate::caseload::{
     CanonVettingAssessment, CaseloadDiscovery, CaseloadIntake, ExhibitVettingScores, VettingStatus,
