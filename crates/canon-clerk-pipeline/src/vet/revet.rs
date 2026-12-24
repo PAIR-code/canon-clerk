@@ -16,7 +16,7 @@
 
 use super::decision::{DiscriminativeVetParams, SliceOutcome, evaluate_slice};
 use super::prompts::SliceNoulOptions;
-use super::scoring::ClearanceReason;
+use super::scoring::CaseClearanceProvenance;
 use super::slices::build_enriched_revet_slice;
 use super::{PreparedVettingCase, VetError};
 use crate::caseload::{ContestedSpan, ExhibitVettingScores, VettingRevetOutcome, VettingStatus};
@@ -70,7 +70,7 @@ pub(super) struct InitialCaseAccumulator {
     pub(super) min_exception_satisfied_score: Option<f64>,
     pub(super) max_diff_triggered_score: Option<f64>,
     pub(super) resolved_model: String,
-    pub(super) slice_clearances: Vec<ClearanceReason>,
+    pub(super) slice_clearances: Vec<CaseClearanceProvenance>,
     pub(super) exhibit_scores: BTreeMap<String, ExhibitVettingScores>,
     pub(super) contested_file_paths: BTreeSet<String>,
     pub(super) contested_spans: Vec<ContestedSpan>,

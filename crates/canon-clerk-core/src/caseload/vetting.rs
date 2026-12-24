@@ -114,21 +114,44 @@ pub struct CanonVettingAssessment {
     pub contested_spans: Vec<ContestedSpan>,
 }
 
+fn fold_exhibit_compliance_score(exhibit: &ExhibitVettingScores) -> f64 {
+    let mut score = exhibit.vetting_score;
+    if let Some(present) = exhibit.construct_present_score {
+        score = score.max((1.0 - present).clamp(0.0, 1.0));
+    }
+    if let Some(exc_sat) = exhibit.exception_satisfied_score {
+        score = score.max(exc_sat);
+    }
+    if let Some(diff_trig) = exhibit.diff_triggered_score {
+        score = score.max((1.0 - diff_trig).clamp(0.0, 1.0));
+    }
+    if score == 0.0 { 0.0 } else { score }
+}
+
 impl CanonVettingAssessment {
     /// Returns the effective compliance score in `[0.0, 1.0]` for carrying a vetted case forward
-    /// into downstream `audit` verdicts, reflecting the strongest clearing signal across direct
-    /// compliance, construct absence, verified exception satisfaction, and diff-unaffected clearance.
+    /// into downstream `audit` verdicts, reflecting the conjunctive minimum across per-exhibit
+    /// strongest clearing signals (`exhibit_scores`) when populated, or falling back to case-level
+    /// aggregate scores when `exhibit_scores` is empty.
     pub fn folded_compliance_score(&self) -> f64 {
-        let mut score = self.vetting_score;
-        if let Some(present) = self.construct_present_score {
-            score = score.max((1.0 - present).clamp(0.0, 1.0));
-        }
-        if let Some(exc_sat) = self.exception_satisfied_score {
-            score = score.max(exc_sat);
-        }
-        if let Some(diff_trig) = self.diff_triggered_score {
-            score = score.max((1.0 - diff_trig).clamp(0.0, 1.0));
-        }
+        let score = if !self.exhibit_scores.is_empty() {
+            self.exhibit_scores
+                .values()
+                .map(fold_exhibit_compliance_score)
+                .fold(1.0_f64, f64::min)
+        } else {
+            let mut fallback = self.vetting_score;
+            if let Some(present) = self.construct_present_score {
+                fallback = fallback.max((1.0 - present).clamp(0.0, 1.0));
+            }
+            if let Some(exc_sat) = self.exception_satisfied_score {
+                fallback = fallback.max(exc_sat);
+            }
+            if let Some(diff_trig) = self.diff_triggered_score {
+                fallback = fallback.max((1.0 - diff_trig).clamp(0.0, 1.0));
+            }
+            fallback
+        };
         if score == 0.0 { 0.0 } else { score }
     }
 }
@@ -817,6 +840,85 @@ mod tests {
                 contested_spans: Vec::new(),
             };
             assert!((diff_unaffected.folded_compliance_score() - 0.94).abs() < 1e-9);
+        }
+
+        #[test]
+        fn test_folded_compliance_score_folds_per_exhibit_mixed_paths() {
+            let mixed_diff_and_direct = CanonVettingAssessment {
+                vetting_summary: "Mixed paths.".to_string(),
+                vetting_score: 0.476,
+                exception_claim_score: Some(0.011),
+                construct_present_score: Some(0.971),
+                exception_satisfied_score: None,
+                diff_triggered_score: Some(0.888),
+                evidence_sufficient_score: Some(0.901),
+                revet_outcome: None,
+                vetting_status: VettingStatus::Vetted,
+                exhibit_scores: BTreeMap::from([
+                    (
+                        "src/renamed.rs".to_string(),
+                        ExhibitVettingScores {
+                            vetting_score: 0.476,
+                            exception_claim_score: Some(0.011),
+                            construct_present_score: Some(0.95),
+                            exception_satisfied_score: None,
+                            diff_triggered_score: Some(0.038),
+                        },
+                    ),
+                    (
+                        "src/edited.rs".to_string(),
+                        ExhibitVettingScores {
+                            vetting_score: 0.92,
+                            exception_claim_score: Some(0.01),
+                            construct_present_score: Some(0.971),
+                            exception_satisfied_score: None,
+                            diff_triggered_score: Some(0.888),
+                        },
+                    ),
+                ]),
+                contested_exhibits: Vec::new(),
+                contested_spans: Vec::new(),
+            };
+            // min(max(0.476, 1 - 0.95, 1 - 0.038), max(0.92, 1 - 0.971, 1 - 0.888)) = min(0.962, 0.92) = 0.92
+            assert!((mixed_diff_and_direct.folded_compliance_score() - 0.92).abs() < 1e-9);
+
+            let mixed_absent_and_exception = CanonVettingAssessment {
+                vetting_summary: "Mixed absent + exception.".to_string(),
+                vetting_score: 0.15,
+                exception_claim_score: Some(0.85),
+                construct_present_score: Some(0.92),
+                exception_satisfied_score: Some(0.10),
+                diff_triggered_score: None,
+                evidence_sufficient_score: Some(0.95),
+                revet_outcome: None,
+                vetting_status: VettingStatus::Vetted,
+                exhibit_scores: BTreeMap::from([
+                    (
+                        "src/absent.rs".to_string(),
+                        ExhibitVettingScores {
+                            vetting_score: 0.15,
+                            exception_claim_score: Some(0.05),
+                            construct_present_score: Some(0.08),
+                            exception_satisfied_score: Some(0.10),
+                            diff_triggered_score: None,
+                        },
+                    ),
+                    (
+                        "src/excused.rs".to_string(),
+                        ExhibitVettingScores {
+                            vetting_score: 0.25,
+                            exception_claim_score: Some(0.85),
+                            construct_present_score: Some(0.92),
+                            exception_satisfied_score: Some(0.96),
+                            diff_triggered_score: None,
+                        },
+                    ),
+                ]),
+                contested_exhibits: Vec::new(),
+                contested_spans: Vec::new(),
+            };
+            // min(1 - 0.08, 0.96) = 0.92
+            assert!((mixed_absent_and_exception.folded_compliance_score() - 0.92).abs() < 1e-9);
         }
 
         #[test]

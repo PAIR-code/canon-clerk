@@ -20,6 +20,7 @@ mod prompts;
 mod revet;
 mod scoring;
 mod slices;
+mod summary;
 
 use crate::canon::Canon;
 use crate::caseload::{
@@ -2128,6 +2129,171 @@ Exception: Test modules annotated with `#[cfg(test)]` MAY call unwrap.\n";
                 "hot per-file diff_triggered (0.27) must block whole-slice DiffUnaffected clearance"
             );
             assert_eq!(case.diff_triggered_score, Some(0.27));
+        }
+
+        fn mixed_path_diff_fixture() -> (&'static str, WorkspaceSnapshot, Caseload) {
+            let canon_ref = ".canons/cli/mixed-path-rule.md";
+            let canon_md = "---\ninspect: diff\n---\n# Mixed Path Rule\n\n## What\nCanons must stay reusable.\n";
+            let canon =
+                crate::canon::parse_canon(canon_md, &ParseCanonOptions::with_source_ref(canon_ref))
+                    .expect("parse canon");
+            let ws = WorkspaceSnapshot::new()
+                .with_canon(canon_ref, canon)
+                .with_file_content("src/renamed.rs", "// pre-existing context\n")
+                .with_file_content("src/edited.rs", "fn updated() {}\n");
+
+            let caseload = Caseload::new()
+                .with_intake(CaseloadIntake {
+                    diffs: BTreeMap::from([
+                        (
+                            "src/renamed.rs".to_string(),
+                            FileArtifact {
+                                path: "src/renamed.rs".to_string(),
+                                previous_path: Some("src/old_name.rs".to_string()),
+                                status: FileChangeStatus::Renamed,
+                                lines_added: 0,
+                                lines_deleted: 0,
+                                patch: Some("@@ -1 +1 @@\n // pre-existing context\n".to_string()),
+                                patch_omission_reason: None,
+                                content: None,
+                                content_omission_reason: None,
+                            },
+                        ),
+                        (
+                            "src/edited.rs".to_string(),
+                            FileArtifact {
+                                path: "src/edited.rs".to_string(),
+                                previous_path: None,
+                                status: FileChangeStatus::Modified,
+                                lines_added: 1,
+                                lines_deleted: 0,
+                                patch: Some("@@ -0,0 +1 @@\n+fn updated() {}\n".to_string()),
+                                patch_omission_reason: None,
+                                content: None,
+                                content_omission_reason: None,
+                            },
+                        ),
+                    ]),
+                    ..CaseloadIntake::default()
+                })
+                .with_discovery(CaseloadDiscovery {
+                    mode: DiscoveryMode::Triggered,
+                    candidate_canons: vec![canon_ref.to_string()],
+                    ..CaseloadDiscovery::default()
+                })
+                .with_validation(CaseloadValidation::default())
+                .with_docket(CaseloadDocket::from_cases(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    CanonDocketAssessment {
+                        colorability_summary: "Colorable.".to_string(),
+                        colorability_score: 0.92,
+                        colorability_status: ColorabilityStatus::Docketed,
+                    },
+                )])))
+                .with_evidence(CaseloadEvidence::from_exhibits(BTreeMap::from([(
+                    canon_ref.to_string(),
+                    vec![
+                        ExhibitAssessment {
+                            file_path: "src/renamed.rs".to_string(),
+                            admissibility_summary: "Admitted.".to_string(),
+                            admissibility_score: 0.90,
+                            admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
+                        },
+                        ExhibitAssessment {
+                            file_path: "src/edited.rs".to_string(),
+                            admissibility_summary: "Admitted.".to_string(),
+                            admissibility_score: 0.90,
+                            admissibility_status: AdmissibilityStatus::Admitted,
+                            chunks: Vec::new(),
+                        },
+                    ],
+                )])));
+            (canon_ref, ws, caseload)
+        }
+
+        #[test]
+        fn test_mixed_path_slice_reports_mixed_paths_and_carries_forward_as_pass_in_audit() {
+            let (canon_ref, ws, caseload) = mixed_path_diff_fixture();
+
+            struct MixedPathProvider;
+            impl StructuredModelProvider for MixedPathProvider {
+                fn generate_structured(
+                    &self,
+                    _: &GenerationRequest,
+                ) -> Result<GenerationResponse, ProviderError> {
+                    unreachable!("audit must not invoke generator for vetted cases")
+                }
+                fn evaluate_decisions(
+                    &self,
+                    request: &DecisionRequest,
+                ) -> Result<DecisionResponse, ProviderError> {
+                    let mut scores = BTreeMap::new();
+                    for key in request.questions.keys() {
+                        let val = if key == "compliant" {
+                            0.88
+                        } else if key == "file:src/renamed.rs" {
+                            0.476
+                        } else if key == "file:src/edited.rs" {
+                            0.92
+                        } else if key == "diff_triggered"
+                            || key == "file_diff_triggered:src/edited.rs"
+                        {
+                            0.888
+                        } else if key == "file_diff_triggered:src/renamed.rs" {
+                            0.038
+                        } else if key == "governed_construct_present"
+                            || key.starts_with("file_construct_present:")
+                        {
+                            0.971
+                        } else if key == "evidence_sufficient" {
+                            0.901
+                        } else if key == "claims_exception"
+                            || key.starts_with("file_exception:")
+                            || key.starts_with("span_exception:")
+                        {
+                            0.011
+                        } else {
+                            0.90
+                        };
+                        scores.insert(key.clone(), val);
+                    }
+                    Ok(DecisionResponse {
+                        scores,
+                        resolved_model: "gemini-decision-2".to_string(),
+                        latency: std::time::Duration::from_millis(10),
+                        usage: TokenUsage::default(),
+                    })
+                }
+            }
+
+            let vetted = execute_vet(&VetOptions::default(), caseload, &ws, &MixedPathProvider)
+                .expect("vet mixed-path slice");
+            let case = &vetted.vetting.as_ref().expect("vetting").cases[canon_ref];
+            assert_eq!(case.vetting_status, VettingStatus::Vetted);
+            assert!(
+                case.vetting_summary.contains("multi-path slice clearance"),
+                "expected multi-path provenance summary, got: {}",
+                case.vetting_summary
+            );
+            assert!(
+                !case.vetting_summary.contains("direct 0.476 >="),
+                "must not emit contradictory direct threshold claim, got: {}",
+                case.vetting_summary
+            );
+
+            let audited = crate::audit::execute_audit(
+                &crate::audit::AuditOptions::default(),
+                vetted,
+                &ws,
+                &MixedPathProvider,
+            )
+            .expect("audit fold-forward of mixed-path vetted case");
+            let verdict = audited.verdict.expect("verdict");
+            assert_eq!(verdict.status, crate::caseload::VerdictStatus::Pass);
+            assert_eq!(verdict.passed_count(), 1);
+            assert_eq!(verdict.failed_count(), 0);
+            assert!((verdict.adjudications[0].compliance_score - 0.92).abs() < 1e-9);
         }
     }
 
