@@ -7,7 +7,7 @@ tags:
   - internal
   - repo-governance
 ---
-Markdown links and unlinked path references in `SPEC.md` MUST NOT target downstream repository files or internal source directories.
+Downstream repository file links and internal source path references are forbidden in `SPEC.md`.
 
 Exception: Path references in `SPEC.md` MAY name workspace paths IFF those paths are normative user-facing conventions defined by the specification itself rather than repository-internal implementation files.
 

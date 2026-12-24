@@ -6,7 +6,7 @@ inspect:
 tags:
   - readme-authoring
 ---
-The repository `README.md` MUST NOT contain roadmap sections, milestone schedules, or future phase projections.
+Roadmap sections and future milestone schedules are forbidden in the repository `README.md`.
 
 Precedent: Diátaxis documentation framework.
 

@@ -10,7 +10,7 @@ tags:
   - monorepo
   - typescript
 ---
-Monorepo packages marked `private: true` or not published to a registry as consumption libraries MUST NOT emit TypeScript declaration files (`.d.ts`) or declare a `types` field in `package.json`.
+TypeScript declaration outputs are forbidden in private or unpublished monorepo packages.
 
 Exception: An internal package MAY emit declaration files IFF it is consumed across package boundaries as a pre-compiled external dependency rather than via workspace source path resolution.
 

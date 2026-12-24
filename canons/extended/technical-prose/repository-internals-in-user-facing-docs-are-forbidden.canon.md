@@ -12,7 +12,7 @@ inspect:
 tags:
   - technical-prose
 ---
-User-facing technical documentation MUST omit repository-internal implementation details, change history, and contributor-only tooling that external users cannot invoke or inspect through the product's public interface.
+Repository-internal implementation details that external users cannot invoke or inspect through the product's public interface are forbidden in user-facing technical documentation.
 
 Exception: User-facing documentation MAY reference internal architecture or contributor workflows IFF the document explicitly targets contributors or links out to dedicated contributor documentation.
 
