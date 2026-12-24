@@ -9,7 +9,7 @@ inspect:
 tags:
   - cli
 ---
-CLI commands running in non-interactive or automated environments MUST disable interactive prompts and terminal control animations.
+Interactive prompts and terminal control animations in CLI commands MUST be disabled when running in non-interactive or automated environments.
 
 Precedent: NO_COLOR standard (no-color.org); Command Line Interface Guidelines (clig.dev §Interactivity).
 
