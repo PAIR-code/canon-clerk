@@ -677,5 +677,109 @@ mod tests {
                 adv.suppressed_baseline_canons
             );
         }
+
+        #[test]
+        fn test_canonicalizes_omitted_canon_md_suffix_for_projected_local_canons() {
+            let (workspace, caseload) = salient_and_baseline_fixture();
+            let provider = RecordingGenerator::succeeding(json!({
+                "summary": "Canonicalized local canon citations.",
+                "risks": [{
+                    "title": "Kebab-case flag",
+                    "detail": "Use kebab-case.",
+                    "canon_paths": [".canons/salient", ".canons/salient.canon.md"]
+                }],
+                "omissions": [{
+                    "title": "Doc update",
+                    "detail": "Update docs.",
+                    "artifact_paths": ["README.md"],
+                    "canon_paths": [".canons/extra-salient"]
+                }],
+                "guidance": [{
+                    "theme": "CLI",
+                    "directives": [{
+                        "guidance": "Follow CLI rules.",
+                        "canon_paths": [".canons/salient"]
+                    }]
+                }],
+                "suppressed_baseline_canons": [".canons/extra-salient"]
+            }));
+
+            let out = execute_advise(&AdviseOptions::default(), caseload, &workspace, &provider)
+                .expect("omitted .canon.md suffix on projected local canons must canonicalize");
+            let adv = out.advisory.expect("advisory populated");
+            assert_eq!(adv.risks[0].canon_paths, vec![".canons/salient.canon.md"]);
+            assert_eq!(
+                adv.omissions[0].canon_paths,
+                vec![".canons/extra-salient.canon.md"]
+            );
+            assert_eq!(
+                adv.guidance[0].directives[0].canon_paths,
+                vec![".canons/salient.canon.md"]
+            );
+            assert_eq!(
+                adv.suppressed_baseline_canons,
+                vec![
+                    ".canons/baseline.canon.md",
+                    ".canons/extra-salient.canon.md"
+                ]
+            );
+            assert_eq!(
+                adv.provenance.cited_canons,
+                vec![".canons/extra-salient.canon.md", ".canons/salient.canon.md"]
+            );
+        }
+
+        #[test]
+        fn test_rejects_omitted_canon_md_suffix_for_dismissed_and_unprojected_baseline_canons() {
+            let (workspace, caseload) = salient_and_baseline_fixture();
+            let baseline_provider = RecordingGenerator::succeeding(json!({
+                "summary": "Bad.",
+                "risks": [{
+                    "title": "Unprojected baseline without suffix",
+                    "detail": "Should be rejected.",
+                    "canon_paths": [".canons/baseline"]
+                }],
+                "omissions": [],
+                "guidance": [],
+                "suppressed_baseline_canons": []
+            }));
+            let baseline_err = execute_advise(
+                &AdviseOptions::default(),
+                caseload,
+                &workspace,
+                &baseline_provider,
+            )
+            .expect_err("must reject suffix-stripped unprojected Pass-2 baseline canon");
+            assert!(
+                baseline_err
+                    .to_string()
+                    .contains("unprojected Pass-2 baseline")
+            );
+
+            let dismissed_caseload = base_caseload(&[".canons/cli-kebab.canon.md"]);
+            let dismissed_provider = RecordingGenerator::succeeding(json!({
+                "summary": "Bad.",
+                "risks": [{
+                    "title": "Dismissed without suffix",
+                    "detail": "Should be rejected.",
+                    "canon_paths": [".canons/dismissed"]
+                }],
+                "omissions": [],
+                "guidance": [],
+                "suppressed_baseline_canons": []
+            }));
+            let dismissed_err = execute_advise(
+                &AdviseOptions::default(),
+                dismissed_caseload,
+                &WorkspaceSnapshot::new(),
+                &dismissed_provider,
+            )
+            .expect_err("must reject suffix-stripped dismissed canon");
+            assert!(
+                dismissed_err
+                    .to_string()
+                    .contains("unknown or non-applicable")
+            );
+        }
     }
 }

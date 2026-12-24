@@ -15,6 +15,7 @@
 //! Constrained structured response decoder and strict `canon_path` grounding validator for `advise`
 //! (`docs/architecture/nodes/advise.md` §3–§4).
 
+use crate::canon::CANON_FILE_EXT;
 use crate::caseload::{
     AdvisoryGuidanceGroup, AdvisoryGuidanceItem, AdvisoryOmission, AdvisoryProvenance,
     AdvisoryRisk, CaseloadAdvisory, InquiryKind,
@@ -24,7 +25,8 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 
 struct DecodeContext<'a> {
-    applicable: &'a BTreeSet<String>,
+    projected: &'a BTreeSet<String>,
+    pass2_baseline: &'a BTreeSet<String>,
     model_specifier: &'a str,
 }
 
@@ -62,6 +64,19 @@ impl DecodeContext<'_> {
             })
     }
 
+    fn resolve_in_set<'a>(set: &'a BTreeSet<String>, raw: &str) -> Option<&'a str> {
+        if let Some(exact) = set.get(raw) {
+            return Some(exact.as_str());
+        }
+        if !raw.ends_with(CANON_FILE_EXT) {
+            let suffixed = format!("{raw}{CANON_FILE_EXT}");
+            if let Some(canonical) = set.get(&suffixed) {
+                return Some(canonical.as_str());
+            }
+        }
+        None
+    }
+
     fn decode_canon_path_array(
         &self,
         obj: &Map<String, Value>,
@@ -88,13 +103,19 @@ impl DecodeContext<'_> {
                         loc.container, loc.field
                     ))
                 })?;
-            if !self.applicable.contains(raw) {
+            let Some(canonical) = Self::resolve_in_set(self.projected, raw) else {
+                if Self::resolve_in_set(self.pass2_baseline, raw).is_some() {
+                    return Err(self.schema_err(format!(
+                        "`{}.{}[{idx}]` cites unprojected Pass-2 baseline canon `{raw}` (not in projected salient set)",
+                        loc.container, loc.field
+                    )));
+                }
                 return Err(self.schema_err(format!(
-                    "`{}.{}[{idx}]` cites unknown or non-applicable canon `{raw}` (not in `.apprisal` applicable set)",
+                    "`{}.{}[{idx}]` cites unknown or non-applicable canon `{raw}` (not in `.apprisal` projected set)",
                     loc.container, loc.field
                 )));
-            }
-            set.insert(raw.to_string());
+            };
+            set.insert(canonical.to_string());
         }
         Ok(set.into_iter().collect())
     }
@@ -292,9 +313,11 @@ impl DecodeContext<'_> {
     }
 }
 
-/// Decodes and validates a structured `advise` response payload, rejecting any `canon_path`
-/// outside `projected_canons`, merging `pass2_baseline_canons` into `suppressed_baseline_canons`,
-/// and deterministically computing [`AdvisoryProvenance`] against `applicable_canons`.
+/// Decodes and validates a structured `advise` response payload, canonicalizing an omitted
+/// `.canon.md` suffix when the exact suffixed path belongs to `projected_canons`, rejecting any
+/// `canon_path` outside `projected_canons`, merging `pass2_baseline_canons` into
+/// `suppressed_baseline_canons`, and deterministically computing [`AdvisoryProvenance`] against
+/// `applicable_canons`.
 #[allow(
     clippy::too_many_arguments,
     reason = "Decoder threads projected/applicable/baseline canon sets alongside provenance metadata"
@@ -311,7 +334,8 @@ pub(super) fn decode_advisory(
     model_specifier: &str,
 ) -> Result<CaseloadAdvisory, ProviderError> {
     let ctx = DecodeContext {
-        applicable: projected_canons,
+        projected: projected_canons,
+        pass2_baseline: pass2_baseline_canons,
         model_specifier,
     };
     let obj = payload
