@@ -2,6 +2,7 @@
 trigger-policy-chain:
   - allow: all
     file-type: programming
+    match-regex: "[A-Za-z_][A-Za-z0-9_]*[0-9]"
 inspect:
   - file_text
 tags:
