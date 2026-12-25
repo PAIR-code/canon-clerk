@@ -624,6 +624,31 @@ Code MUST stay clean.
 ";
             assert_eq!(warning_titles(occluded_glob), vec!["no-subsumed-globs"]);
 
+            // Role-trait occlusion: canon before **/*.canon.md
+            let occluded_canon = "\
+---
+trigger-policy-chain:
+  - allow: all
+    file-type: canon
+  - allow: \"**/*.canon.md\"
+---
+Canons MUST stay crisp.
+";
+            assert_eq!(warning_titles(occluded_canon), vec!["no-subsumed-globs"]);
+
+            // Orthogonal role trait: deny canon before allow prose has zero warnings
+            let orthogonal_canon_prose = "\
+---
+trigger-policy-chain:
+  - deny: all
+    file-type: canon
+  - allow: all
+    file-type: prose
+---
+Prose MUST stay clear.
+";
+            assert!(warning_titles(orthogonal_canon_prose).is_empty());
+
             // Ordered correctly (go + match-str before programming + match-str) has zero warnings
             let ordered_ok = "\
 ---

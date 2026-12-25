@@ -56,6 +56,11 @@ fn file_types_cover_later(
         {
             return true;
         }
+        if catalog.glob_implies_canon(&later.pattern)
+            && catalog.subsumes_set(earlier_types, &["canon".to_string()])
+        {
+            return true;
+        }
     }
     false
 }
