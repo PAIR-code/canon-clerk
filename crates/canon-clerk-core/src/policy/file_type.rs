@@ -52,10 +52,44 @@ pub fn infer_glob_file_types(pattern: &str) -> Option<Vec<String>> {
     FileTypeCatalog::embedded().infer_glob_file_types(pattern)
 }
 
+impl FileTypeCatalog {
+    /// Returns `true` when `pattern` unconditionally targets files classified as `ci-config`,
+    /// and `false` otherwise.
+    pub fn glob_implies_ci_config(&self, pattern: &str) -> bool {
+        let trimmed = pattern.trim().trim_start_matches("./");
+        if trimmed == "**/Jenkinsfile" {
+            return true;
+        }
+        if trimmed.contains(['*', '?', '[', '{']) {
+            return false;
+        }
+        self.matches_tags(trimmed, &["ci-config".to_string()], &mut || None)
+    }
+
+    /// Returns `true` when `pattern` unconditionally targets files classified as `canon`,
+    /// and `false` otherwise.
+    pub fn glob_implies_canon(&self, pattern: &str) -> bool {
+        if !self.contains("canon") {
+            return false;
+        }
+        let trimmed = pattern.trim().trim_start_matches("./");
+        let Some(basename) = trimmed.rsplit('/').next() else {
+            return false;
+        };
+        !basename.contains(['{', '}']) && basename.ends_with(crate::canon::CANON_FILE_EXT)
+    }
+}
+
 /// Returns `true` when `pattern` unconditionally targets files classified as `ci-config`
-/// (e.g., literal CI config paths such as `.gitlab-ci.yml` or `Jenkinsfile`).
+/// (e.g., literal CI config paths such as `.gitlab-ci.yml` or `Jenkinsfile`), and `false` otherwise.
 pub fn glob_implies_ci_config(pattern: &str) -> bool {
     FileTypeCatalog::embedded().glob_implies_ci_config(pattern)
+}
+
+/// Returns `true` when `pattern` unconditionally targets files classified as `canon`
+/// (e.g., `**/*.canon.md` or `.canons/rule.canon.md`), and `false` otherwise.
+pub fn glob_implies_canon(pattern: &str) -> bool {
+    FileTypeCatalog::embedded().glob_implies_canon(pattern)
 }
 
 /// Evaluates whether `scope_rel_path` matches any canonical tag in `required_tags` (`SPEC.md` §4.2.3).
@@ -186,11 +220,12 @@ mod tests {
             let catalog = FileTypeCatalog::embedded();
             assert!(catalog.contains("rust"));
             assert!(catalog.contains("programming"));
+            assert!(catalog.contains("canon"));
             assert!(catalog.contains("ci-config"));
             assert!(catalog.contains("test-code"));
             assert!(!catalog.contains("text"));
             assert!(!catalog.contains("binary"));
-            assert_eq!(catalog.slugs().count(), 61);
+            assert_eq!(catalog.slugs().count(), 62);
         }
 
         #[test]
@@ -617,6 +652,72 @@ file-types:
             assert!(file_type_subsumes("test-code", "test-code"));
             assert!(!file_type_subsumes("programming", "test-code"));
             assert!(!file_type_subsumes("test-code", "rust"));
+        }
+    }
+
+    mod canon_trait {
+        use super::*;
+
+        #[test]
+        fn test_canon_role_trait_matching_and_aliases() {
+            let canon = vec!["canon".to_string()];
+            assert!(is_valid_file_type("canon"));
+            for alias in ["canons", "canon-file"] {
+                assert_eq!(suggest_file_type(alias), Some("canon"));
+            }
+
+            for path in [
+                ".canons/rule.canon.md",
+                "canons/standard/api-design/rule.canon.md",
+                "packages/web/.canons/local.canon.md",
+                "rule.canon.md",
+                "rule.canon.MD",
+            ] {
+                let mut io_called = false;
+                assert!(
+                    matches_file_types(path, &canon, &mut || {
+                        io_called = true;
+                        None
+                    }),
+                    "expected canon match for {path}"
+                );
+                assert!(!io_called, "canon must not trigger I/O for {path}");
+            }
+
+            for path in [
+                "README.md",
+                ".canons/README.md",
+                ".canons/policy-chains.yaml",
+                "docs/canon.md",
+                "src/canon.rs",
+            ] {
+                assert!(
+                    !matches_file_types(path, &canon, &mut || None),
+                    "unexpected canon match for {path}"
+                );
+            }
+        }
+
+        #[test]
+        fn test_canon_role_trait_orthogonality_and_glob_implication() {
+            // Orthogonal composition: .canon.md files still match markdown and prose.
+            for tag in ["canon", "markdown", "prose"] {
+                assert!(matches_file_types(
+                    ".canons/rule.canon.md",
+                    &[tag.to_string()],
+                    &mut || None
+                ));
+            }
+            assert!(file_type_subsumes("canon", "canon"));
+            assert!(!file_type_subsumes("prose", "canon"));
+            assert!(!file_type_subsumes("markdown", "canon"));
+            assert!(!file_type_subsumes("canon", "markdown"));
+
+            assert!(glob_implies_canon("**/*.canon.md"));
+            assert!(glob_implies_canon("canons/**/*.canon.md"));
+            assert!(glob_implies_canon(".canons/rule.canon.md"));
+            assert!(!glob_implies_canon("**/*.md"));
+            assert!(!glob_implies_canon("canons/**"));
         }
     }
 }

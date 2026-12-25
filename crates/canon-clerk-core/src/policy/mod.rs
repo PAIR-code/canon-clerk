@@ -35,9 +35,9 @@ mod survey;
 
 pub use content_matcher::{CompiledContentMatcher, ContentMatcher};
 pub use file_type::{
-    MAX_BINARY_SNIFF_BYTES, file_type_set_subsumes, file_type_subsumes, glob_implies_ci_config,
-    infer_glob_file_types, is_binary_bytes, is_valid_file_type, matches_file_types,
-    matches_file_types_with_provider, suggest_file_type,
+    MAX_BINARY_SNIFF_BYTES, file_type_set_subsumes, file_type_subsumes, glob_implies_canon,
+    glob_implies_ci_config, infer_glob_file_types, is_binary_bytes, is_valid_file_type,
+    matches_file_types, matches_file_types_with_provider, suggest_file_type,
 };
 pub use file_type_catalog::{
     EMBEDDED_FILE_TYPES_YAML, FileTypeCatalog, FileTypeCatalogError, FileTypeLayer,

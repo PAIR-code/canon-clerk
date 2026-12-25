@@ -463,19 +463,6 @@ impl FileTypeCatalog {
         Some(slugs)
     }
 
-    /// Returns `true` when `pattern` unconditionally targets files classified as `ci-config`,
-    /// and `false` otherwise.
-    pub fn glob_implies_ci_config(&self, pattern: &str) -> bool {
-        let trimmed = pattern.trim().trim_start_matches("./");
-        if trimmed == "**/Jenkinsfile" {
-            return true;
-        }
-        if trimmed.contains(['*', '?', '[', '{']) {
-            return false;
-        }
-        self.matches_tags(trimmed, &["ci-config".to_string()], &mut || None)
-    }
-
     /// Returns the compiled scoped chain for `slug`, if defined in this catalog.
     pub(super) fn chain_for(&self, slug: &str) -> Option<&ScopedFileTypeChain> {
         self.chains.get(slug)
