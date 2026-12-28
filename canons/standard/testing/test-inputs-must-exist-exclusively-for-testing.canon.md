@@ -7,9 +7,9 @@ inspect:
 tags:
   - testing
 ---
-Data and file inputs supplied to unit and integration tests MUST exist solely to exercise the system under test, serving no other build, runtime, documentation, or governance role in the repository.
+Test inputs consumed by unit and integration tests, including compile-time embedded assets, MUST exist solely to exercise the system under test and serve no runtime, build, documentation, or governance role.
 
-Exception: Repository-conformance tests MAY inspect live project files as the subject under test IFF enforcing a repository-wide structural invariant for which no standalone CLI linter or CI check exists.
+Exception: Repository-conformance tests MAY inspect a live production artifact IFF that artifact itself is the subject under test being verified for structural conformance.
 
 Precedent: Gerard Meszaros (*xUnit Test Patterns*: *Shared Fixture* and *Fresh Fixture*).
 
