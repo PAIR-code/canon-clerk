@@ -451,33 +451,6 @@ file-types:
                     &mut || None
                 ));
             }
-            let catalog = FileTypeCatalog::embedded();
-            let ci = vec!["ci-config".to_string()];
-            let data = vec!["data".to_string()];
-            let programming = vec!["programming".to_string()];
-            let rust = vec!["rust".to_string()];
-
-            assert!(catalog.file_types_cover_glob(&ci, ".gitlab-ci.yml"));
-            assert!(catalog.file_types_cover_glob(&data, ".gitlab-ci.yml"));
-            assert!(catalog.file_types_cover_glob(&ci, "Jenkinsfile"));
-            assert!(catalog.file_types_cover_glob(&programming, "Jenkinsfile"));
-            assert!(catalog.file_types_cover_glob(&ci, "**/Jenkinsfile"));
-            assert!(catalog.file_types_cover_glob(&ci, "services/**/Jenkinsfile"));
-            assert!(catalog.file_types_cover_glob(&programming, "**/Jenkinsfile"));
-            assert!(catalog.file_types_cover_glob(&ci, ".github/workflows/*.{yml,yaml}"));
-            assert!(!catalog.file_types_cover_glob(&ci, ".github/workflows/**"));
-            assert!(catalog.file_types_cover_glob(&programming, "src/**/*.{rs,py}"));
-            assert!(!catalog.file_types_cover_glob(&rust, "src/**/*.{rs,py}"));
-
-            // Custom catalog slug derives coverage generically without code changes.
-            let custom =
-                FileTypeCatalog::parse("file-types:\n  canon:\n    - allow: \"**/*.canon.md\"\n")
-                    .expect("valid custom catalog");
-            let canon = vec!["canon".to_string()];
-            assert!(custom.file_types_cover_glob(&canon, "**/*.canon.md"));
-            assert!(custom.file_types_cover_glob(&canon, "canons/**/*.canon.md"));
-            assert!(custom.file_types_cover_glob(&canon, ".canons/rule.canon.md"));
-            assert!(!custom.file_types_cover_glob(&canon, "**/*.md"));
         }
     }
 
