@@ -17,7 +17,7 @@
 
 use super::file_type_catalog::FileTypeCatalog;
 use super::leaf_modifiers::{matches_content_class_bytes, matches_shebang_bytes};
-use super::path_chain::PolicyAction;
+use super::path_chain::{PathPolicySelector, PolicyAction};
 use super::path_chain_eval::FileExhibitContentProvider;
 use std::borrow::Cow;
 use std::path::Path;
@@ -114,6 +114,76 @@ impl FileTypeCatalog {
             .filter(|slug| self.eval_chain_static(slug, workspace_rel_path) == StaticEval::Allow)
             .map(str::to_string)
             .collect()
+    }
+
+    /// Returns `true` when every file matching `pattern` is statically guaranteed by this catalog
+    /// to carry at least one `file-type` tag subsumed by `earlier_types`, and `false` otherwise.
+    pub(crate) fn file_types_cover_glob(&self, earlier_types: &[String], pattern: &str) -> bool {
+        if earlier_types.is_empty() {
+            return false;
+        }
+        let trimmed = pattern.trim().trim_start_matches("./");
+        if trimmed.is_empty() {
+            return false;
+        }
+
+        if !trimmed.contains(['*', '?', '[', '{']) {
+            let static_tags = self.classify_path_static(trimmed);
+            if static_tags
+                .iter()
+                .any(|tag| earlier_types.iter().any(|e| self.subsumes(e, tag)))
+            {
+                return true;
+            }
+        }
+
+        if self
+            .glob_rule_implied_slugs(trimmed)
+            .any(|slug| earlier_types.iter().any(|e| self.subsumes(e, slug)))
+        {
+            return true;
+        }
+
+        if let Some(inferred) = self.infer_glob_file_types(trimmed)
+            && self.subsumes_set(earlier_types, &inferred)
+        {
+            return true;
+        }
+
+        false
+    }
+
+    fn glob_rule_implied_slugs<'a>(&'a self, trimmed: &'a str) -> impl Iterator<Item = &'a str> {
+        self.chains().iter().filter_map(move |(slug, chain)| {
+            if chain.defining_scope.is_some() {
+                return None;
+            }
+            for rule in &chain.rules {
+                if rule.action == PolicyAction::Deny {
+                    break;
+                }
+                if rule.file_types.is_some()
+                    || rule.match_shebang.is_some()
+                    || rule.content_class.is_some()
+                    || rule.content_matcher.is_some()
+                {
+                    continue;
+                }
+                if let PathPolicySelector::Glob(glob) = &rule.selector {
+                    let rule_pat = glob.as_str().trim().trim_start_matches("./");
+                    let matches_rule = rule_pat == trimmed
+                        || rule_pat.strip_prefix("**/").is_some_and(|rest| {
+                            trimmed.ends_with(rest)
+                                && trimmed.len() > rest.len()
+                                && trimmed.as_bytes()[trimmed.len() - rest.len() - 1] == b'/'
+                        });
+                    if matches_rule {
+                        return Some(slug.as_str());
+                    }
+                }
+            }
+            None
+        })
     }
 
     /// Returns all canonical `file-type:` slugs that match `workspace_rel_path` using static rules

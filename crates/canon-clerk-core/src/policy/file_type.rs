@@ -52,12 +52,6 @@ pub fn infer_glob_file_types(pattern: &str) -> Option<Vec<String>> {
     FileTypeCatalog::embedded().infer_glob_file_types(pattern)
 }
 
-/// Returns `true` when `pattern` unconditionally targets files classified as `ci-config`
-/// (e.g., literal CI config paths such as `.gitlab-ci.yml` or `Jenkinsfile`).
-pub fn glob_implies_ci_config(pattern: &str) -> bool {
-    FileTypeCatalog::embedded().glob_implies_ci_config(pattern)
-}
-
 /// Evaluates whether `scope_rel_path` matches any canonical tag in `required_tags` (`SPEC.md` §4.2.3).
 pub fn matches_file_types<F>(
     scope_rel_path: &str,
@@ -457,10 +451,33 @@ file-types:
                     &mut || None
                 ));
             }
-            assert!(glob_implies_ci_config(".gitlab-ci.yml"));
-            assert!(glob_implies_ci_config("Jenkinsfile"));
-            assert!(glob_implies_ci_config("**/Jenkinsfile"));
-            assert!(!glob_implies_ci_config(".github/workflows/**"));
+            let catalog = FileTypeCatalog::embedded();
+            let ci = vec!["ci-config".to_string()];
+            let data = vec!["data".to_string()];
+            let programming = vec!["programming".to_string()];
+            let rust = vec!["rust".to_string()];
+
+            assert!(catalog.file_types_cover_glob(&ci, ".gitlab-ci.yml"));
+            assert!(catalog.file_types_cover_glob(&data, ".gitlab-ci.yml"));
+            assert!(catalog.file_types_cover_glob(&ci, "Jenkinsfile"));
+            assert!(catalog.file_types_cover_glob(&programming, "Jenkinsfile"));
+            assert!(catalog.file_types_cover_glob(&ci, "**/Jenkinsfile"));
+            assert!(catalog.file_types_cover_glob(&ci, "services/**/Jenkinsfile"));
+            assert!(catalog.file_types_cover_glob(&programming, "**/Jenkinsfile"));
+            assert!(catalog.file_types_cover_glob(&ci, ".github/workflows/*.{yml,yaml}"));
+            assert!(!catalog.file_types_cover_glob(&ci, ".github/workflows/**"));
+            assert!(catalog.file_types_cover_glob(&programming, "src/**/*.{rs,py}"));
+            assert!(!catalog.file_types_cover_glob(&rust, "src/**/*.{rs,py}"));
+
+            // Custom catalog slug derives coverage generically without code changes.
+            let custom =
+                FileTypeCatalog::parse("file-types:\n  canon:\n    - allow: \"**/*.canon.md\"\n")
+                    .expect("valid custom catalog");
+            let canon = vec!["canon".to_string()];
+            assert!(custom.file_types_cover_glob(&canon, "**/*.canon.md"));
+            assert!(custom.file_types_cover_glob(&canon, "canons/**/*.canon.md"));
+            assert!(custom.file_types_cover_glob(&canon, ".canons/rule.canon.md"));
+            assert!(!custom.file_types_cover_glob(&canon, "**/*.md"));
         }
     }
 

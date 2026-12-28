@@ -288,7 +288,9 @@ mod output_ergonomics_and_edge_cases {
         let temp = TempDir::new().expect("tempdir");
         let root = temp.path();
         write_file(root, "src/lib.rs", b"pub fn hi() {}\n");
-        write_file(root, "bad.txt", &[0xff, 0xfe]);
+        let mut bad_bytes = vec![b'a'; 8192];
+        bad_bytes.extend_from_slice(&[0xff, 0xfe]);
+        write_file(root, "bad.txt", &bad_bytes);
 
         let args = parse_sample_args(&["canon-clerk", "sample"]);
         let sink = RecordingTelemetrySink::new();

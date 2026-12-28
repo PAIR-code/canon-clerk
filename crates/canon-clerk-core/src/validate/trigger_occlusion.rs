@@ -45,19 +45,7 @@ fn file_types_cover_later(
     if let Some(later_types) = later.file_types.as_deref() {
         return catalog.subsumes_set(earlier_types, later_types);
     }
-    if !later.is_all() {
-        if let Some(inferred) = catalog.infer_glob_file_types(&later.pattern)
-            && catalog.subsumes_set(earlier_types, &inferred)
-        {
-            return true;
-        }
-        if catalog.glob_implies_ci_config(&later.pattern)
-            && catalog.subsumes_set(earlier_types, &["ci-config".to_string()])
-        {
-            return true;
-        }
-    }
-    false
+    !later.is_all() && catalog.file_types_cover_glob(earlier_types, &later.pattern)
 }
 
 /// Returns `true` when `earlier` strictly subsumes `later` across all constrained dimensions.
