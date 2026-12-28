@@ -7,8 +7,6 @@ inspect:
 tags:
   - architecture
 ---
-Hardcoded declarative catalog entry identifiers in application code are forbidden.
-
 Exception: Application code MAY reference a specific catalog entry identifier IF the identifier is a specification-mandated protocol sentinel defined outside the catalog schema.
 
 Exception: Application code MAY reference a specific catalog entry identifier IF serving as a bootstrap fallback when catalog data is unavailable.
