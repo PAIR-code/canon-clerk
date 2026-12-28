@@ -10,6 +10,6 @@ A `Remediation` directive that merely translates the invariant into an imperativ
 
 Precedent: Canon Format Specification (§5).
 
-Rationale: Tautological remediation restates compliance without assisting the contributor while inflating prompt context.
+Rationale: Tautological remediation restates compliance without assisting the author while inflating prompt context.
 
-**Remediation:** Direct the contributor to specific documentation anchors, CLI commands, templates, or refactoring strategies, or omit the directive if remediation is self-explanatory.
+**Remediation:** Omit the `Remediation` directive when compliance is self-explanatory from the invariant; retain it only to state a non-obvious refactoring strategy or branching decision criterion.
