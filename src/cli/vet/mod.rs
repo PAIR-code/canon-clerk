@@ -14,11 +14,13 @@
 
 //! CLI driving adapter for the `canon-clerk vet` subcommand (`docs/architecture/nodes/vet.md` §5).
 
+mod finalize;
 pub mod guards;
 mod render;
+mod stage_steps;
 pub(crate) mod stages;
 
-use crate::caseload::{Caseload, CaseloadDocket, CaseloadEvidence, CaseloadVetting};
+use crate::caseload::Caseload;
 use crate::cli::CliError;
 use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, DiffContextArgs, FilingSourceArgs, ProviderConfigArgs,
@@ -30,17 +32,19 @@ use crate::cli::closure::{
 };
 use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::{RejectedUnqualifiedTuningArgs, VetNodeModelArgs};
-use crate::cli::provenance::StageDisposition;
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
 use clap::{Args, ValueEnum};
+use finalize::{
+    finalize_vetting_and_exit_code, finish_zero_candidate_vet, handle_validation_failure,
+};
 use guards::{
     can_fast_forward_completed_vet, enforce_filing_and_case_guard,
     ensure_stage_prefixed_threshold_flags, resolve_and_validate_vet_cli_params,
 };
-use render::{VetWatermarks, render_vet_output};
-use stages::{VetCascadeThresholds, execute_jit_configure_docket_admit_and_vet};
+use render::VetWatermarks;
+use stages::execute_jit_configure_docket_admit_and_vet;
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{Read, Write};
@@ -108,6 +112,15 @@ pub struct VetArgs {
         help = "Maximum concurrent in-flight per-case vetting calls (default: 4; fallback env: CANON_CLERK_VET_CONCURRENCY)"
     )]
     pub vet_concurrency: Option<usize>,
+
+    /// Upstream maximum concurrent in-flight per-case `dismiss` calls (default: `4`; env: `CANON_CLERK_DISMISS_CONCURRENCY`).
+    #[arg(
+        long = "dismiss-concurrency",
+        value_name = "COUNT",
+        help_heading = "Dismiss Options",
+        help = "Maximum concurrent upstream dismiss calls (default: 4; fallback env: CANON_CLERK_DISMISS_CONCURRENCY)"
+    )]
+    pub dismiss_concurrency: Option<usize>,
 
     /// Upstream evidentiary admissibility score threshold in `[0.0, 1.0]` (default: `0.5`; env: `CANON_CLERK_ADMIT_THRESHOLD`).
     #[arg(
@@ -409,6 +422,7 @@ fn run_vet_core(
         configure: outcome.configure_disp,
         docket: outcome.docket_disp,
         admit: outcome.admit_disp,
+        dismiss: outcome.dismiss_disp,
         vet: outcome.vet_disp,
         total_workspace_canons,
         docket_threshold: thresholds.docket_threshold,
@@ -418,90 +432,11 @@ fn run_vet_core(
     finalize_vetting_and_exit_code(args, outcome.caseload, &wm, env, stdout)
 }
 
-fn finalize_vetting_and_exit_code(
-    args: &VetArgs,
-    caseload: Caseload,
-    wm: &VetWatermarks,
-    env: &BTreeMap<String, String>,
-    stdout: &mut dyn Write,
-) -> Result<Caseload, CliError> {
-    args.io.write_output_caseload(&caseload)?;
-    render_vet_output(args, &caseload, wm, env, stdout)?;
-    if caseload
-        .vetting
-        .as_ref()
-        .is_some_and(|v| !v.is_all_vetted())
-    {
-        return Err(CliError::silent(1));
-    }
-    Ok(caseload)
-}
-
-fn finish_zero_candidate_vet(
-    args: &VetArgs,
-    caseload: Caseload,
-    intake_disp: StageDisposition,
-    total_workspace_canons: Option<usize>,
-    thresholds: VetCascadeThresholds,
-    env: &BTreeMap<String, String>,
-    stdout: &mut dyn Write,
-) -> Result<Caseload, CliError> {
-    let enriched = caseload
-        .with_docket(CaseloadDocket::default())
-        .with_evidence(CaseloadEvidence::default())
-        .with_vetting(CaseloadVetting::default());
-    let wm = VetWatermarks {
-        intake: intake_disp,
-        discover: StageDisposition::ZeroCandidateShortCircuit,
-        validate: StageDisposition::SkippedZeroCandidates,
-        configure: StageDisposition::SkippedZeroCandidates,
-        docket: StageDisposition::SkippedZeroCandidates,
-        admit: StageDisposition::SkippedZeroCandidates,
-        vet: StageDisposition::SkippedZeroCandidates,
-        total_workspace_canons,
-        docket_threshold: thresholds.docket_threshold,
-        admit_threshold: thresholds.admit_threshold,
-        vet_threshold: thresholds.vet_threshold,
-    };
-    finalize_vetting_and_exit_code(args, enriched, &wm, env, stdout)
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Internal CLI helper formatting validation failure provenance watermarks across the 7-stage vet closure"
-)]
-fn handle_validation_failure(
-    args: &VetArgs,
-    caseload: &Caseload,
-    intake_disp: StageDisposition,
-    discover_disp: StageDisposition,
-    total_workspace_canons: Option<usize>,
-    thresholds: VetCascadeThresholds,
-    env: &BTreeMap<String, String>,
-    stdout: &mut dyn Write,
-) -> Result<Caseload, CliError> {
-    args.io.write_output_caseload(caseload)?;
-    let wm = VetWatermarks {
-        intake: intake_disp,
-        discover: discover_disp,
-        validate: StageDisposition::ValidationFailed,
-        configure: StageDisposition::SkippedValidationFailed,
-        docket: StageDisposition::SkippedValidationFailed,
-        admit: StageDisposition::SkippedValidationFailed,
-        vet: StageDisposition::SkippedValidationFailed,
-        total_workspace_canons,
-        docket_threshold: thresholds.docket_threshold,
-        admit_threshold: thresholds.admit_threshold,
-        vet_threshold: thresholds.vet_threshold,
-    };
-    render_vet_output(args, caseload, &wm, env, stdout)?;
-    Err(CliError::silent(1))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::canon::ParseCanonOptions;
+    use crate::caseload::CaseloadVetting;
     use crate::caseload::{DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, HeuristicNode};
     use crate::configure::{ENV_GEMINI_API_KEY, ENV_TYPESAFE_API_KEY};
     use crate::provider::{
@@ -538,8 +473,11 @@ mod tests {
                 let s = if key == "compliant" {
                     self.compliance_score
                 } else if key == "claims_exception"
-                    || key.starts_with("file_exception:")
-                    || key.starts_with("span_exception:")
+                    || key.starts_with("file_claims_exception:")
+                    || key.starts_with("exception_claimed:")
+                    || key.starts_with("file_exception_claimed:")
+                    || key.starts_with("exception_satisfied:")
+                    || key.starts_with("file_exception_satisfied:")
                 {
                     0.05
                 } else {
@@ -734,6 +672,7 @@ mod tests {
                     PipelineStage::Configure,
                     PipelineStage::Docket,
                     PipelineStage::Admit,
+                    PipelineStage::Dismiss,
                     PipelineStage::Vet,
                 ]
             );
@@ -799,10 +738,6 @@ mod tests {
             crate::caseload::CanonVettingAssessment {
                 vetting_summary: summary.to_string(),
                 vetting_score: score,
-                exception_claim_score: None,
-                construct_present_score: None,
-                exception_satisfied_score: None,
-                diff_triggered_score: None,
                 evidence_sufficient_score: None,
                 revet_outcome: None,
                 vetting_status: status,
@@ -935,10 +870,6 @@ mod tests {
                     CanonVettingAssessment {
                         vetting_summary: "CamelCase flag suspected.".to_string(),
                         vetting_score: 0.38,
-                        exception_claim_score: None,
-                        construct_present_score: None,
-                        exception_satisfied_score: None,
-                        diff_triggered_score: None,
                         evidence_sufficient_score: None,
                         revet_outcome: None,
                         vetting_status: VettingStatus::Contested,

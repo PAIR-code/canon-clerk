@@ -294,11 +294,13 @@ pub(crate) fn clear_stage_and_downstream(
         BenchmarkStage::Docket => {
             caseload.docket = None;
             caseload.evidence = None;
+            caseload.dismissal = None;
             caseload.vetting = None;
             caseload.verdict = None;
         }
         BenchmarkStage::Admit => {
             caseload.evidence = None;
+            caseload.dismissal = None;
             caseload.vetting = None;
             caseload.verdict = None;
         }

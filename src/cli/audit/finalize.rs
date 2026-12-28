@@ -240,6 +240,7 @@ pub(super) fn finalize_cascade_result(
                 configure: outcome.configure_disp,
                 docket: outcome.docket_disp,
                 admit: outcome.admit_disp,
+                dismiss: outcome.dismiss_disp,
                 vet: outcome.vet_disp,
                 audit: outcome.audit_disp,
                 total_workspace_canons,
@@ -378,6 +379,10 @@ pub(super) fn try_pre_populated_short_circuit(
     audit_threshold: f64,
 ) -> Option<AuditCascadeOutcome> {
     if vetting_pre_populated
+        && !caseload
+            .dismissal
+            .as_ref()
+            .is_some_and(|dm| !dm.escalated_cases.is_empty())
         && let Some(vetting) = caseload.vetting.as_ref()
         && vetting.is_all_vetted()
     {
@@ -396,6 +401,11 @@ pub(super) fn try_pre_populated_short_circuit(
         } else {
             StageDisposition::SkippedAllVetted
         };
+        let dis_disp = if caseload.dismissal.is_some() {
+            StageDisposition::PrePopulated
+        } else {
+            StageDisposition::SkippedAllVetted
+        };
         return Some(AuditCascadeOutcome {
             caseload: caseload
                 .clone()
@@ -403,6 +413,7 @@ pub(super) fn try_pre_populated_short_circuit(
             configure_disp: cfg_disp,
             docket_disp: doc_disp,
             admit_disp: adm_disp,
+            dismiss_disp: dis_disp,
             vet_disp: StageDisposition::PrePopulated,
             audit_disp: StageDisposition::SkippedAllVetted,
         });
@@ -429,6 +440,7 @@ pub(super) fn try_pre_populated_short_circuit(
             configure_disp: cfg_disp,
             docket_disp: doc_disp,
             admit_disp: StageDisposition::PrePopulated,
+            dismiss_disp: StageDisposition::SkippedZeroEvidence,
             vet_disp: StageDisposition::SkippedZeroEvidence,
             audit_disp: StageDisposition::SkippedZeroEvidence,
         });
@@ -454,6 +466,7 @@ pub(super) fn try_pre_populated_short_circuit(
             configure_disp: cfg_disp,
             docket_disp: StageDisposition::PrePopulated,
             admit_disp: StageDisposition::SkippedEmptyDocket,
+            dismiss_disp: StageDisposition::SkippedEmptyDocket,
             vet_disp: StageDisposition::SkippedEmptyDocket,
             audit_disp: StageDisposition::SkippedEmptyDocket,
         });

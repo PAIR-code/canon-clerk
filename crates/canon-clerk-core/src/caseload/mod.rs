@@ -20,6 +20,7 @@ mod census;
 mod classification;
 mod config;
 mod discovery;
+mod dismissal;
 mod docket;
 mod evidence;
 mod intake;
@@ -55,6 +56,10 @@ pub use config::{
     TYPESAFE_PROVIDER, ThinkingLevel,
 };
 pub use discovery::{ActiveExhibits, CaseloadDiscovery, DiscoveryMode};
+pub use dismissal::{
+    CanonDismissalAssessment, CaseDismissalDisposition, CaseloadDismissal, DismissalReason,
+    ExceptionClauseScores, ExhibitDismissalAssessment, ExhibitDisposition,
+};
 pub use docket::{
     CanonDocketAssessment, CaseloadDocket, ColorabilityStatus, normalize_colorability_score,
 };
@@ -149,7 +154,10 @@ pub struct Caseload {
     /// Evidence: Micro triage admitted and excluded exhibits per active case.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub evidence: Option<CaseloadEvidence>,
-    /// Vetting: Prima facie compliance vetting assessments and vetted/contested case partition.
+    /// Dismissal: Pre-trial procedural dismissal and exemption screening dispositions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dismissal: Option<CaseloadDismissal>,
+    /// Vetting: Prima facie merits compliance vetting assessments and vetted/contested case partition.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vetting: Option<CaseloadVetting>,
     /// Verdict: Final compliance decrees and line annotations.
@@ -182,6 +190,7 @@ impl Caseload {
             classification: None,
             docket: None,
             evidence: None,
+            dismissal: None,
             vetting: None,
             verdict: None,
         }
@@ -320,6 +329,12 @@ impl Caseload {
     /// Returns a new `Caseload` with the `.evidence` namespace populated, preserving all other stage fields.
     pub fn with_evidence(mut self, evidence: CaseloadEvidence) -> Self {
         self.evidence = Some(evidence);
+        self
+    }
+
+    /// Returns a new `Caseload` with the `.dismissal` namespace populated, preserving all other stage fields.
+    pub fn with_dismissal(mut self, dismissal: CaseloadDismissal) -> Self {
+        self.dismissal = Some(dismissal);
         self
     }
 

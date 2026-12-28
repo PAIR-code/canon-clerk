@@ -24,8 +24,9 @@ use crate::cli::CliError;
 use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
     StageDisposition, write_admit_provenance, write_audit_provenance,
-    write_closure_configure_provenance, write_discover_provenance, write_docket_provenance,
-    write_filing_intake_provenance, write_validate_provenance, write_vet_provenance,
+    write_closure_configure_provenance, write_discover_provenance, write_dismiss_provenance,
+    write_docket_provenance, write_filing_intake_provenance, write_validate_provenance,
+    write_vet_provenance,
 };
 use crate::cli::telemetry::resolve_verbose_flag;
 use crate::github::GithubCheckTarget;
@@ -43,6 +44,7 @@ pub(super) struct AuditWatermarks {
     pub configure: StageDisposition,
     pub docket: StageDisposition,
     pub admit: StageDisposition,
+    pub dismiss: StageDisposition,
     pub vet: StageDisposition,
     pub audit: StageDisposition,
     pub total_workspace_canons: Option<usize>,
@@ -64,6 +66,7 @@ impl AuditWatermarks {
             configure: StageDisposition::PrePopulated,
             docket: StageDisposition::PrePopulated,
             admit: StageDisposition::PrePopulated,
+            dismiss: StageDisposition::PrePopulated,
             vet: if vet_was_present {
                 StageDisposition::PrePopulated
             } else {
@@ -90,6 +93,7 @@ impl AuditWatermarks {
             configure: StageDisposition::SkippedZeroCandidates,
             docket: StageDisposition::SkippedZeroCandidates,
             admit: StageDisposition::SkippedZeroCandidates,
+            dismiss: StageDisposition::SkippedZeroCandidates,
             vet: StageDisposition::SkippedZeroCandidates,
             audit: StageDisposition::SkippedZeroCandidates,
             total_workspace_canons,
@@ -113,6 +117,7 @@ impl AuditWatermarks {
             configure: StageDisposition::SkippedValidationFailed,
             docket: StageDisposition::SkippedValidationFailed,
             admit: StageDisposition::SkippedValidationFailed,
+            dismiss: StageDisposition::SkippedValidationFailed,
             vet: StageDisposition::SkippedValidationFailed,
             audit: StageDisposition::SkippedValidationFailed,
             total_workspace_canons,
@@ -328,6 +333,7 @@ fn write_seven_stage_provenance(
         &[
             HeuristicNode::Docket,
             HeuristicNode::Admit,
+            HeuristicNode::Dismiss,
             HeuristicNode::Vet,
             HeuristicNode::Audit,
         ],
@@ -346,6 +352,7 @@ fn write_seven_stage_provenance(
         wm.admit_threshold,
         out,
     )?;
+    write_dismiss_provenance(caseload.dismissal.as_ref(), wm.dismiss, out)?;
     write_vet_provenance(
         caseload.vetting.as_ref(),
         caseload.evidence.as_ref(),

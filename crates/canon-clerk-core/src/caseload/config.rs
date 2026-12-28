@@ -51,7 +51,7 @@ pub const DEFAULT_PROBE_THINKING_LEVEL: ThinkingLevel = ThinkingLevel::Low;
 
 /// Heuristic evaluation DAG node governed by per-node model and operational cascades (`configure.md` §3–4).
 ///
-/// Variant ordering matches canonical DAG stage progression (`screen` → `apprise` → `advise` → `classify` → `docket` → `admit` → `vet` → `audit`).
+/// Variant ordering matches canonical DAG stage progression (`screen` → `apprise` → `advise` → `classify` → `docket` → `admit` → `dismiss` → `vet` → `audit`).
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum HeuristicNode {
@@ -67,21 +67,24 @@ pub enum HeuristicNode {
     Docket,
     /// Micro evidentiary relevance triage (`admit`).
     Admit,
-    /// Prima facie compliance vetting (`vet`).
+    /// Pre-trial procedural dismissal and exemption screening (`dismiss`).
+    Dismiss,
+    /// Prima facie merits compliance vetting (`vet`).
     Vet,
     /// Substantive judicial adjudication (`audit`).
     Audit,
 }
 
 impl HeuristicNode {
-    /// All eight heuristic DAG nodes in canonical stage progression order.
-    pub const ALL: [Self; 8] = [
+    /// All nine heuristic DAG nodes in canonical stage progression order.
+    pub const ALL: [Self; 9] = [
         Self::Screen,
         Self::Apprise,
         Self::Advise,
         Self::Classify,
         Self::Docket,
         Self::Admit,
+        Self::Dismiss,
         Self::Vet,
         Self::Audit,
     ];
@@ -95,6 +98,7 @@ impl HeuristicNode {
             Self::Classify => "classify",
             Self::Docket => "docket",
             Self::Admit => "admit",
+            Self::Dismiss => "dismiss",
             Self::Vet => "vet",
             Self::Audit => "audit",
         }
@@ -109,6 +113,7 @@ impl HeuristicNode {
             Self::Classify => "--classify-model",
             Self::Docket => "--docket-model",
             Self::Admit => "--admit-model",
+            Self::Dismiss => "--dismiss-model",
             Self::Vet => "--vet-model",
             Self::Audit => "--audit-model",
         }
@@ -123,6 +128,7 @@ impl HeuristicNode {
             Self::Classify => "CANON_CLERK_CLASSIFY_MODEL",
             Self::Docket => "CANON_CLERK_DOCKET_MODEL",
             Self::Admit => "CANON_CLERK_ADMIT_MODEL",
+            Self::Dismiss => "CANON_CLERK_DISMISS_MODEL",
             Self::Vet => "CANON_CLERK_VET_MODEL",
             Self::Audit => "CANON_CLERK_AUDIT_MODEL",
         }
@@ -156,6 +162,7 @@ impl FromStr for HeuristicNode {
             "classify" => Ok(Self::Classify),
             "docket" => Ok(Self::Docket),
             "admit" => Ok(Self::Admit),
+            "dismiss" => Ok(Self::Dismiss),
             "vet" => Ok(Self::Vet),
             "audit" => Ok(Self::Audit),
             _ => Err(s.to_string()),
@@ -338,6 +345,7 @@ impl Default for CaseloadConfig {
             HeuristicNode::Classify,
             HeuristicNode::Docket,
             HeuristicNode::Admit,
+            HeuristicNode::Dismiss,
             HeuristicNode::Vet,
         ] {
             nodes.insert(
@@ -371,7 +379,7 @@ mod tests {
             let default_cfg = CaseloadConfig::default();
             let json = serde_json::to_string(&default_cfg).expect("serialize default config");
             let expected = format!(
-                r#"{{"provider":"{DEFAULT_PROVIDER}","nodes":{{"screen":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"apprise":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"advise":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}},"classify":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"docket":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"admit":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"vet":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"audit":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}}}}}}"#
+                r#"{{"provider":"{DEFAULT_PROVIDER}","nodes":{{"screen":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"apprise":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"advise":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}},"classify":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"docket":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"admit":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"dismiss":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"vet":{{"model":"{DEFAULT_GOOGLE_DISCRIMINATOR_MODEL}"}},"audit":{{"model":"{DEFAULT_GOOGLE_GENERATOR_MODEL}"}}}}}}"#
             );
             assert_eq!(json, expected);
             assert!(!json.contains("reasoning_budget"));

@@ -25,9 +25,11 @@ use crate::caseload::{
 };
 use crate::cli::CliError;
 use crate::cli::admit::guards::resolve_admit_concurrency;
+use crate::cli::dismiss::resolve_dismiss_concurrency;
 use crate::cli::docket::guards::{resolve_docket_batch_size, resolve_docket_concurrency};
 use crate::cli::vet::guards::resolve_vet_concurrency;
 use crate::configure::StoredConfig;
+use crate::dismiss::DismissOptions;
 use crate::docket::DocketOptions;
 use crate::provider::{DEFAULT_GENERATION_TIMEOUT, default_timeout_for_model};
 use crate::vet::VetOptions;
@@ -38,6 +40,7 @@ pub(super) struct ResolvedStageOptions {
     pub(super) explicit_docket_batch_size: Option<usize>,
     pub(super) docket_concurrency: Option<usize>,
     pub(super) admit_opts: AdmitOptions,
+    pub(super) dismiss_opts: DismissOptions,
     pub(super) vet_opts: VetOptions,
     pub(super) audit_opts: AuditOptions,
 }
@@ -73,6 +76,21 @@ impl ResolvedStageOptions {
             model: admit_model.to_string(),
             timeout: explicit_timeout.unwrap_or_else(|| default_timeout_for_model(admit_model)),
             ..self.admit_opts.clone()
+        }
+    }
+
+    pub(super) fn dismiss_opts(
+        &self,
+        cfg_snapshot: &CaseloadConfig,
+        explicit_timeout: Option<Duration>,
+    ) -> DismissOptions {
+        let dismiss_model = cfg_snapshot
+            .model_for(HeuristicNode::Dismiss)
+            .unwrap_or(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
+        DismissOptions {
+            model: dismiss_model.to_string(),
+            timeout: explicit_timeout.unwrap_or_else(|| default_timeout_for_model(dismiss_model)),
+            ..self.dismiss_opts.clone()
         }
     }
 
@@ -113,6 +131,7 @@ impl ResolvedStageOptions {
 pub(super) fn compute_required_nodes(
     docket_pre_populated: bool,
     evidence_pre_populated: bool,
+    dismissal_pre_populated: bool,
     vetting_pre_populated: bool,
 ) -> Vec<HeuristicNode> {
     let mut nodes = Vec::new();
@@ -121,6 +140,9 @@ pub(super) fn compute_required_nodes(
     }
     if !evidence_pre_populated {
         nodes.push(HeuristicNode::Admit);
+    }
+    if !dismissal_pre_populated && !vetting_pre_populated {
+        nodes.push(HeuristicNode::Dismiss);
     }
     if !vetting_pre_populated {
         nodes.push(HeuristicNode::Vet);
@@ -145,6 +167,16 @@ pub(super) fn build_stage_options(
             max_concurrent_calls: resolve_admit_concurrency(args.admit_concurrency, env, stored)?,
             diff_head_lines,
             ..AdmitOptions::default()
+        },
+        dismiss_opts: DismissOptions {
+            timeout: DEFAULT_GENERATION_TIMEOUT,
+            max_concurrent_calls: resolve_dismiss_concurrency(
+                args.dismiss_concurrency,
+                env,
+                stored,
+            )?,
+            diff_head_lines,
+            ..DismissOptions::default()
         },
         vet_opts: VetOptions {
             threshold: thresholds.vet_threshold,

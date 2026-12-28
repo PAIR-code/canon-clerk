@@ -62,6 +62,8 @@ pub enum PipelineStage {
     Docket,
     /// Cascade Spine: Micro evidentiary relevance screening (`admissibility_score`).
     Admit,
+    /// Cascade Spine: Pre-trial procedural dismissal and exemption screening.
+    Dismiss,
     /// Cascade Spine: Prima facie compliance vetting (`vetting_score`).
     Vet,
     /// Cascade Spine: Substantive per-case compliance adjudication (`compliance_score`).
@@ -86,6 +88,7 @@ impl PipelineStage {
             Self::Classify => "classify",
             Self::Docket => "docket",
             Self::Admit => "admit",
+            Self::Dismiss => "dismiss",
             Self::Vet => "vet",
             Self::Audit => "audit",
         }
@@ -103,6 +106,7 @@ impl PipelineStage {
                 | Self::Classify
                 | Self::Docket
                 | Self::Admit
+                | Self::Dismiss
                 | Self::Vet
                 | Self::Audit
         )

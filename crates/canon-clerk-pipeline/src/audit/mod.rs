@@ -138,16 +138,22 @@ fn validate_audit_options(options: &AuditOptions) -> Result<f64, AuditError> {
     Ok(threshold)
 }
 
-fn partition_vetted_and_trial_refs<'a>(
-    vetting: Option<&'a crate::caseload::CaseloadVetting>,
-    evidence: &'a crate::caseload::CaseloadEvidence,
+fn partition_vetted_and_trial_refs(
+    dismissal: Option<&crate::caseload::CaseloadDismissal>,
+    vetting: Option<&crate::caseload::CaseloadVetting>,
+    evidence: &crate::caseload::CaseloadEvidence,
     threshold: f64,
-) -> (Vec<CanonAdjudication>, &'a [String]) {
+) -> (Vec<CanonAdjudication>, Vec<String>) {
+    let escalated_set: BTreeSet<&str> = dismissal
+        .map(|dm| dm.escalated_cases.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+
     match vetting {
         Some(vt) => {
             let carried = vt
                 .vetted_cases
                 .iter()
+                .filter(|canon_ref| !escalated_set.contains(canon_ref.as_str()))
                 .filter_map(|canon_ref| {
                     vt.cases.get(canon_ref).map(|a| {
                         let compliance_score = a.folded_compliance_score();
@@ -162,16 +168,50 @@ fn partition_vetted_and_trial_refs<'a>(
                     })
                 })
                 .collect();
-            (carried, vt.contested_cases.as_slice())
+            let mut trial_refs: BTreeSet<String> = vt.contested_cases.iter().cloned().collect();
+            for canon_ref in escalated_set {
+                trial_refs.insert(canon_ref.to_string());
+            }
+            (carried, trial_refs.into_iter().collect())
         }
-        None => (Vec::new(), evidence.active_cases.as_slice()),
+        None => {
+            if let Some(dm) = dismissal {
+                let mut trial_refs: BTreeSet<String> = dm.retained_cases.iter().cloned().collect();
+                for canon_ref in &dm.escalated_cases {
+                    trial_refs.insert(canon_ref.clone());
+                }
+                (Vec::new(), trial_refs.into_iter().collect())
+            } else {
+                (Vec::new(), evidence.active_cases.clone())
+            }
+        }
     }
 }
 
 fn contested_exhibit_subset_for(
+    dismissal: Option<&crate::caseload::CaseloadDismissal>,
     vetting: Option<&crate::caseload::CaseloadVetting>,
     canon_ref: &str,
 ) -> Option<BTreeSet<String>> {
+    if let Some(dm_case) = dismissal.and_then(|dm| dm.cases.get(canon_ref)) {
+        let mut surviving: BTreeSet<String> = dm_case.escalated_exhibits.iter().cloned().collect();
+        match vetting.and_then(|vt| vt.cases.get(canon_ref)) {
+            Some(vt_case) => {
+                if vt_case.vetting_status == crate::caseload::VettingStatus::Contested {
+                    if !vt_case.contested_exhibits.is_empty() {
+                        surviving.extend(vt_case.contested_exhibits.iter().cloned());
+                    } else {
+                        surviving.extend(dm_case.retained_exhibits.iter().cloned());
+                    }
+                }
+            }
+            None => {
+                surviving.extend(dm_case.retained_exhibits.iter().cloned());
+            }
+        }
+        return (!surviving.is_empty()).then_some(surviving);
+    }
+
     let assessment = vetting?.cases.get(canon_ref)?;
     if assessment.contested_exhibits.is_empty() {
         None
@@ -233,11 +273,15 @@ pub fn execute_audit(
         return Ok(caseload.with_verdict(CaseloadVerdict::default().with_threshold(threshold)));
     }
 
-    let (mut adjudications, trial_canon_refs) =
-        partition_vetted_and_trial_refs(caseload.vetting.as_ref(), evidence, threshold);
+    let (mut adjudications, trial_canon_refs) = partition_vetted_and_trial_refs(
+        caseload.dismissal.as_ref(),
+        caseload.vetting.as_ref(),
+        evidence,
+        threshold,
+    );
 
     let mut active_trials = Vec::new();
-    for canon_ref in trial_canon_refs {
+    for canon_ref in &trial_canon_refs {
         let canon =
             workspace
                 .canons
@@ -247,8 +291,11 @@ pub fn execute_audit(
                 })?;
         let admitted = evidence.admitted_exhibits_for(canon_ref);
         if !admitted.is_empty() {
-            let contested_subset =
-                contested_exhibit_subset_for(caseload.vetting.as_ref(), canon_ref);
+            let contested_subset = contested_exhibit_subset_for(
+                caseload.dismissal.as_ref(),
+                caseload.vetting.as_ref(),
+                canon_ref,
+            );
             let contested_spans = contested_spans_by_file_for(caseload.vetting.as_ref(), canon_ref);
             active_trials.push((
                 canon_ref.clone(),
@@ -869,10 +916,6 @@ mod tests {
                     vetting_summary: "Prima facie compliant via discriminative vetting."
                         .to_string(),
                     vetting_score: 0.96,
-                    exception_claim_score: None,
-                    construct_present_score: None,
-                    exception_satisfied_score: None,
-                    diff_triggered_score: None,
                     evidence_sufficient_score: None,
                     revet_outcome: None,
                     vetting_status: VettingStatus::Vetted,
@@ -886,10 +929,6 @@ mod tests {
                 CanonVettingAssessment {
                     vetting_summary: "Contested: missing README update.".to_string(),
                     vetting_score: 0.14,
-                    exception_claim_score: None,
-                    construct_present_score: None,
-                    exception_satisfied_score: None,
-                    diff_triggered_score: None,
                     evidence_sufficient_score: None,
                     revet_outcome: None,
                     vetting_status: VettingStatus::Contested,
@@ -941,10 +980,6 @@ mod tests {
                     CanonVettingAssessment {
                         vetting_summary: "Vetted.".to_string(),
                         vetting_score: 0.95,
-                        exception_claim_score: None,
-                        construct_present_score: None,
-                        exception_satisfied_score: None,
-                        diff_triggered_score: None,
                         evidence_sufficient_score: None,
                         revet_outcome: None,
                         vetting_status: VettingStatus::Vetted,
@@ -965,55 +1000,78 @@ mod tests {
         }
 
         #[test]
-        fn test_audit_folds_construct_absent_and_exception_satisfied_vetted_cases_as_pass() {
+        fn test_audit_drops_dismissed_cases_and_trials_escalated_cases() {
+            use crate::caseload::{
+                CanonDismissalAssessment, CaseDismissalDisposition, CaseloadDismissal,
+                DismissalReason,
+            };
+
             let ws = sample_workspace();
-            let mut vetting_cases = BTreeMap::new();
-            vetting_cases.insert(
+            let mut dismissal_cases = BTreeMap::new();
+            dismissal_cases.insert(
                 ".canons/cli/cli-flags-kebab-case.canon.md".to_string(),
-                CanonVettingAssessment {
-                    vetting_summary: "Prima facie compliant (governed construct absent)."
-                        .to_string(),
-                    vetting_score: 0.103,
-                    exception_claim_score: Some(0.787),
+                CanonDismissalAssessment {
+                    dismissal_summary: "Dismissed (construct absent).".to_string(),
+                    disposition: CaseDismissalDisposition::Dismissed,
+                    dismissal_reason: Some(DismissalReason::ConstructAbsent),
+                    matched_exception_clause: None,
                     construct_present_score: Some(0.08),
-                    exception_satisfied_score: None,
                     diff_triggered_score: None,
-                    evidence_sufficient_score: None,
-                    revet_outcome: None,
-                    vetting_status: VettingStatus::Vetted,
-                    exhibit_scores: BTreeMap::new(),
-                    contested_exhibits: Vec::new(),
-                    contested_spans: Vec::new(),
+                    exception_claim_score: Some(0.05),
+                    exception_satisfied_score: None,
+                    exception_clauses: Vec::new(),
+                    exhibits: BTreeMap::new(),
+                    dismissed_exhibits: vec!["src/cli/audit.rs".to_string()],
+                    retained_exhibits: Vec::new(),
+                    escalated_exhibits: Vec::new(),
                 },
             );
-            vetting_cases.insert(
+            dismissal_cases.insert(
                 ".canons/readme/feat-updates-readme.canon.md".to_string(),
-                CanonVettingAssessment {
-                    vetting_summary: "Prima facie compliant (Exception #1 satisfied).".to_string(),
-                    vetting_score: 0.25,
-                    exception_claim_score: Some(0.88),
-                    construct_present_score: Some(0.90),
-                    exception_satisfied_score: Some(0.96),
+                CanonDismissalAssessment {
+                    dismissal_summary: "Escalated (unsanctioned exception).".to_string(),
+                    disposition: CaseDismissalDisposition::Escalated,
+                    dismissal_reason: None,
+                    matched_exception_clause: None,
+                    construct_present_score: Some(0.95),
                     diff_triggered_score: None,
-                    evidence_sufficient_score: None,
-                    revet_outcome: None,
-                    vetting_status: VettingStatus::Vetted,
-                    exhibit_scores: BTreeMap::new(),
-                    contested_exhibits: Vec::new(),
-                    contested_spans: Vec::new(),
+                    exception_claim_score: Some(0.92),
+                    exception_satisfied_score: None,
+                    exception_clauses: Vec::new(),
+                    exhibits: BTreeMap::new(),
+                    dismissed_exhibits: Vec::new(),
+                    retained_exhibits: Vec::new(),
+                    escalated_exhibits: vec!["src/cli/audit.rs".to_string()],
                 },
             );
 
-            let mut caseload =
-                sample_admitted_caseload().with_vetting(CaseloadVetting::from_cases(vetting_cases));
-            caseload.config = None;
-            let zero_provider = RoutingAuditProvider::empty();
-            let out = execute_audit(&AuditOptions::default(), caseload, &ws, &zero_provider)
-                .expect("audit fold-forward of construct-absent and exception-satisfied cases");
-            assert!(zero_provider.captured_requests().is_empty());
+            let caseload = sample_admitted_caseload()
+                .with_dismissal(CaseloadDismissal::from_cases(dismissal_cases))
+                .with_vetting(CaseloadVetting::default());
+            let mut routes = BTreeMap::new();
+            routes.insert(
+                ".canons/readme/feat-updates-readme.canon.md".to_string(),
+                Ok(json!({
+                    "compliance_summary": "Unsanctioned exception rejected.",
+                    "compliance_score": 0.10,
+                    "annotations": []
+                })),
+            );
+            let provider = RoutingAuditProvider::new(routes);
+            let out = execute_audit(&AuditOptions::default(), caseload, &ws, &provider)
+                .expect("audit with dismissal");
+            assert_eq!(provider.captured_requests().len(), 1);
             let verdict = out.verdict.expect("verdict");
-            assert_eq!(verdict.passed_count(), 2);
-            assert_eq!(verdict.failed_count(), 0);
+            assert_eq!(
+                verdict.adjudications.len(),
+                1,
+                "dismissed case must be dropped from verdict.adjudications"
+            );
+            assert_eq!(
+                verdict.adjudications[0].canon_path,
+                ".canons/readme/feat-updates-readme.canon.md"
+            );
+            assert_eq!(verdict.failed_count(), 1);
         }
 
         struct DualStageMockProvider {
@@ -1547,10 +1605,6 @@ mod tests {
                 CanonVettingAssessment {
                     vetting_summary: "Localized unwrap violation.".to_string(),
                     vetting_score: 0.12,
-                    exception_claim_score: None,
-                    construct_present_score: None,
-                    exception_satisfied_score: None,
-                    diff_triggered_score: None,
                     evidence_sufficient_score: None,
                     revet_outcome: None,
                     vetting_status: VettingStatus::Contested,

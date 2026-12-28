@@ -155,18 +155,6 @@ fn format_vet_exhibit_tip(
         short_path(exhibit_path),
         scores.vetting_score
     );
-    if let Some(exc) = scores.exception_claim_score {
-        let _ = write!(tip, " · exc {exc:.3}");
-    }
-    if let Some(present) = scores.construct_present_score {
-        let _ = write!(tip, " · present {present:.3}");
-    }
-    if let Some(exc_sat) = scores.exception_satisfied_score {
-        let _ = write!(tip, " · exc_sat {exc_sat:.3}");
-    }
-    if let Some(dt) = scores.diff_triggered_score {
-        let _ = write!(tip, " · diff {dt:.3}");
-    }
     let _ = write!(tip, " ({})", outcome.label());
     tip
 }
@@ -321,10 +309,10 @@ pub(super) fn push_vet_exhibit_section(
                     exhibit_path: &ex.exhibit_path,
                     radius: 4.0,
                     direct: scores.vetting_score,
-                    exception: scores.exception_claim_score,
-                    present: scores.construct_present_score,
-                    exc_sat: scores.exception_satisfied_score,
-                    diff_triggered: scores.diff_triggered_score,
+                    exception: None,
+                    present: None,
+                    exc_sat: None,
+                    diff_triggered: None,
                     evidence_sufficient: None,
                     outcome,
                     tip,

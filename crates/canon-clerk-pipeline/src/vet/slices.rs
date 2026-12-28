@@ -31,11 +31,11 @@ use crate::spans::DiffHeadBudget;
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-const SLICE_FRAME_RESERVE_CHARS: usize = 256;
+pub(crate) const SLICE_FRAME_RESERVE_CHARS: usize = 256;
 
 /// One topologically tiled span fenced inside a discriminative `vet` slice.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct VettingSpanTarget {
+pub(crate) struct VettingSpanTarget {
     pub(super) span_id: String,
     pub(super) file_path: String,
     pub(super) start_line: usize,
@@ -45,15 +45,15 @@ pub(super) struct VettingSpanTarget {
 /// One context-budgeted discriminative `state` slice paired with the sliceable file paths and
 /// localized span targets fenced inside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct VettingExhibitSlice {
-    pub(super) state: String,
-    pub(super) file_paths: Vec<String>,
-    pub(super) spans: Vec<VettingSpanTarget>,
+pub(crate) struct VettingExhibitSlice {
+    pub(crate) state: String,
+    pub(crate) file_paths: Vec<String>,
+    pub(crate) spans: Vec<VettingSpanTarget>,
 }
 
 /// Execution plan for evaluating one active case within a discriminative context ceiling.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum DiscriminativeCasePlan {
+pub(crate) enum DiscriminativeCasePlan {
     /// One or more context-budgeted `state` slices whose conjunctive minimum score governs the case.
     Slices(Vec<VettingExhibitSlice>),
     /// Single exhibit or statutory reference set exceeds the discriminative window; escalate as `contested`.
@@ -115,14 +115,12 @@ pub(super) fn build_discriminative_case_plan(
     }
 
     let initial_noul_options = SliceNoulOptions {
-        is_diff_filing: !intake.diffs.is_empty(),
         include_evidence_sufficient: true,
     };
 
     if let Some(single_slice) = try_single_slice_plan(
         &base_header,
         &all_prepared,
-        &canon.exceptions,
         initial_noul_options,
         profile,
         max_state_chars,
@@ -171,7 +169,6 @@ pub(super) fn build_discriminative_case_plan(
         let slice = assemble_slice_refs(
             &shared_header,
             &group_items,
-            &canon.exceptions,
             initial_noul_options,
             SlicePosition {
                 index: slice_idx,
@@ -257,7 +254,7 @@ pub(super) fn build_enriched_revet_slice(
     clippy::too_many_arguments,
     reason = "Internal multi-slice header planner threading shared header, exhibits, references, workspace, budget, and diff head-context limit"
 )]
-fn prepare_multi_slice_header_and_files(
+pub(crate) fn prepare_multi_slice_header_and_files(
     mut header: String,
     admitted_exhibits: &[&ExhibitAssessment],
     reference_paths: &[String],
@@ -293,15 +290,14 @@ fn prepare_multi_slice_header_and_files(
 }
 
 #[derive(Debug, Clone, Copy)]
-struct SlicePosition {
-    index: usize,
-    total: usize,
+pub(crate) struct SlicePosition {
+    pub(crate) index: usize,
+    pub(crate) total: usize,
 }
 
 fn try_single_slice_plan(
     base_header: &str,
     all_prepared: &[PreparedFileExhibit],
-    exceptions: &[String],
     noul_options: SliceNoulOptions,
     profile: DecisionBudgetProfile,
     max_state_chars: usize,
@@ -310,12 +306,9 @@ fn try_single_slice_plan(
         .iter()
         .map(PreparedFileExhibit::span_noul_count)
         .sum();
-    let per_unit_nouls = 3 + usize::from(noul_options.is_diff_filing) + exceptions.len();
     let extra_whole = usize::from(noul_options.include_evidence_sufficient);
     let single_slice_body_est: usize =
-        if per_unit_nouls * (1 + all_prepared.len()) + extra_whole + 2 * total_all_spans
-            <= profile.max_nouls_per_call
-        {
+        if (1 + all_prepared.len()) + extra_whole + total_all_spans <= profile.max_nouls_per_call {
             all_prepared.iter().map(|p| p.estimated_chars).sum()
         } else {
             all_prepared
@@ -327,7 +320,6 @@ fn try_single_slice_plan(
         let slice = assemble_slice(
             base_header,
             all_prepared,
-            exceptions,
             noul_options,
             SlicePosition { index: 0, total: 1 },
             profile,
@@ -343,7 +335,6 @@ fn try_single_slice_plan(
 fn assemble_slice(
     shared_header: &str,
     items: &[PreparedFileExhibit],
-    exceptions: &[String],
     noul_options: SliceNoulOptions,
     position: SlicePosition,
     profile: DecisionBudgetProfile,
@@ -353,7 +344,6 @@ fn assemble_slice(
     assemble_slice_refs(
         shared_header,
         &refs,
-        exceptions,
         noul_options,
         position,
         profile,
@@ -364,22 +354,18 @@ fn assemble_slice(
 fn assemble_slice_refs(
     shared_header: &str,
     items: &[&PreparedFileExhibit],
-    exceptions: &[String],
     noul_options: SliceNoulOptions,
     position: SlicePosition,
     profile: DecisionBudgetProfile,
     max_state_chars: usize,
 ) -> VettingExhibitSlice {
     let span_count: usize = items.iter().map(|i| i.span_noul_count()).sum();
-    let per_unit_nouls = 3 + usize::from(noul_options.is_diff_filing) + exceptions.len();
     let extra_whole = usize::from(noul_options.include_evidence_sufficient);
-    if span_count > 0
-        && per_unit_nouls * (1 + items.len()) + extra_whole + 2 * span_count
-            <= profile.max_nouls_per_call
+    if span_count > 0 && (1 + items.len()) + extra_whole + span_count <= profile.max_nouls_per_call
     {
         let fenced = render_slice_refs(shared_header, items, position, true);
         if fenced.state.len() <= max_state_chars
-            && slice_fits_single_batch(&fenced, exceptions, noul_options, profile)
+            && slice_fits_single_batch(&fenced, noul_options, profile)
         {
             return fenced;
         }
@@ -387,7 +373,7 @@ fn assemble_slice_refs(
     render_slice_refs(shared_header, items, position, false)
 }
 
-fn render_slice_refs(
+pub(crate) fn render_slice_refs(
     shared_header: &str,
     items: &[&PreparedFileExhibit],
     position: SlicePosition,

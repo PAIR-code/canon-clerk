@@ -111,50 +111,22 @@ impl ExhibitEntry {
             return None;
         }
         let scores = self.vet_scores.as_ref()?;
-        if scores
-            .construct_present_score
-            .is_some_and(|present| present < thresholds.vet_construct_present)
-        {
-            return Some(VetClearance::ConstructAbsent);
+        if scores.vetting_score >= thresholds.vet {
+            Some(VetClearance::DirectCompliance)
+        } else {
+            Some(VetClearance::Mixed)
         }
-        if scores.vetting_score >= thresholds.vet
-            && scores
-                .exception_claim_score
-                .is_none_or(|exc| exc < thresholds.vet_exception)
-        {
-            return Some(VetClearance::DirectCompliance);
-        }
-        if scores
-            .exception_satisfied_score
-            .is_some_and(|sat| sat >= thresholds.vet_exception_satisfied)
-        {
-            return Some(VetClearance::VerifiedException);
-        }
-        if scores
-            .diff_triggered_score
-            .is_some_and(|dt| dt < thresholds.vet_diff_triggered)
-        {
-            return Some(VetClearance::DiffUnaffected);
-        }
-        Some(VetClearance::Mixed)
     }
 
     /// Derives per-exhibit `vet` contestation provenance when `self.vet_contested == Some(true)`.
-    pub(crate) fn vet_contestation(&self, thresholds: &StageThresholds) -> Option<VetContestation> {
+    pub(crate) fn vet_contestation(
+        &self,
+        _thresholds: &StageThresholds,
+    ) -> Option<VetContestation> {
         if self.vet_contested != Some(true) {
             return None;
         }
-        let scores = self.vet_scores.as_ref()?;
-        let direct_ok = scores.vetting_score >= thresholds.vet;
-        let exception_claimed = scores
-            .exception_claim_score
-            .is_some_and(|exc| exc >= thresholds.vet_exception);
-        let exception_unverified = scores
-            .exception_satisfied_score
-            .is_none_or(|sat| sat < thresholds.vet_exception_satisfied);
-        if direct_ok && exception_claimed && exception_unverified {
-            return Some(VetContestation::UnverifiedException);
-        }
+        let _scores = self.vet_scores.as_ref()?;
         Some(VetContestation::InsufficientEvidence)
     }
 }

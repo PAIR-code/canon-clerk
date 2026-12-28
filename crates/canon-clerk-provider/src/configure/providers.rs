@@ -82,6 +82,7 @@ impl ProviderCapability {
             | HeuristicNode::Classify
             | HeuristicNode::Docket
             | HeuristicNode::Admit
+            | HeuristicNode::Dismiss
             | HeuristicNode::Vet => match self.default_discriminator {
                 Some(disc) => Some(disc),
                 None => self.default_generator,
@@ -179,6 +180,7 @@ impl ProviderProfile {
             | HeuristicNode::Classify
             | HeuristicNode::Docket
             | HeuristicNode::Admit
+            | HeuristicNode::Dismiss
             | HeuristicNode::Vet => self.default_discriminator.as_deref(),
             HeuristicNode::Advise | HeuristicNode::Audit => self.default_generator.as_deref(),
         }

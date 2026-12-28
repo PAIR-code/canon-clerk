@@ -23,8 +23,8 @@ use crate::cli::CliError;
 use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
     StageDisposition, write_admit_provenance, write_closure_configure_provenance,
-    write_discover_provenance, write_docket_provenance, write_filing_intake_provenance,
-    write_validate_provenance, write_vet_provenance,
+    write_discover_provenance, write_dismiss_provenance, write_docket_provenance,
+    write_filing_intake_provenance, write_validate_provenance, write_vet_provenance,
 };
 use crate::cli::telemetry::resolve_verbose_flag;
 use std::collections::BTreeMap;
@@ -39,6 +39,7 @@ pub(super) struct VetWatermarks {
     pub configure: StageDisposition,
     pub docket: StageDisposition,
     pub admit: StageDisposition,
+    pub dismiss: StageDisposition,
     pub vet: StageDisposition,
     pub total_workspace_canons: Option<usize>,
     pub docket_threshold: f64,
@@ -59,6 +60,7 @@ impl VetWatermarks {
             configure: StageDisposition::PrePopulated,
             docket: StageDisposition::PrePopulated,
             admit: StageDisposition::PrePopulated,
+            dismiss: StageDisposition::PrePopulated,
             vet: StageDisposition::PrePopulated,
             total_workspace_canons: None,
             docket_threshold,
@@ -174,6 +176,7 @@ fn render_stylish_output(
         &[
             HeuristicNode::Docket,
             HeuristicNode::Admit,
+            HeuristicNode::Dismiss,
             HeuristicNode::Vet,
         ],
         wm.configure,
@@ -191,6 +194,7 @@ fn render_stylish_output(
         wm.admit_threshold,
         stdout,
     )?;
+    write_dismiss_provenance(caseload.dismissal.as_ref(), wm.dismiss, stdout)?;
     write_vet_provenance(
         caseload.vetting.as_ref(),
         caseload.evidence.as_ref(),
@@ -323,10 +327,6 @@ mod sort_tests {
             |summary: &str, score: f64, spans: Vec<ContestedSpan>| CanonVettingAssessment {
                 vetting_summary: summary.to_string(),
                 vetting_score: score,
-                exception_claim_score: None,
-                construct_present_score: None,
-                exception_satisfied_score: None,
-                diff_triggered_score: None,
                 evidence_sufficient_score: None,
                 revet_outcome: None,
                 vetting_status: VettingStatus::Contested,
@@ -368,10 +368,6 @@ mod sort_tests {
             vetted_cases: vec![],
             contested_cases,
             threshold: Some(0.80),
-            exception_threshold: None,
-            construct_present_threshold: None,
-            exception_satisfied_threshold: None,
-            diff_triggered_threshold: None,
             evidence_sufficient_threshold: None,
         });
         let wm = VetWatermarks::pre_populated(0.50, 0.50, 0.80);

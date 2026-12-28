@@ -19,6 +19,7 @@ pub mod advise;
 pub mod apprise;
 pub mod audit;
 pub mod classify;
+pub mod dismiss;
 pub mod docket;
 pub mod screen;
 pub mod spans;
@@ -47,6 +48,12 @@ pub use classify::{
     DEFAULT_CLASSIFY_THRESHOLD, ENV_CLASSIFY_CONCURRENCY, ENV_CLASSIFY_THRESHOLD, execute_classify,
     execute_classify_with_catalog, needs_pipeline_classification,
 };
+pub use dismiss::{
+    DEFAULT_DISMISS_CONSTRUCT_PRESENT_THRESHOLD, DEFAULT_DISMISS_DIFF_TRIGGERED_THRESHOLD,
+    DEFAULT_DISMISS_EXCEPTION_CLAIM_THRESHOLD, DEFAULT_DISMISS_EXCEPTION_SATISFIED_THRESHOLD,
+    DEFAULT_DISMISS_MAX_CONCURRENT_CALLS, DismissError, DismissOptions, ENV_DISMISS_CONCURRENCY,
+    execute_dismiss,
+};
 pub use docket::{
     DEFAULT_DOCKET_MAX_CONCURRENT_CALLS, DEFAULT_DOCKET_THRESHOLD, DocketError, DocketOptions,
     ENV_DOCKET_BATCH_SIZE, ENV_DOCKET_CONCURRENCY, ENV_DOCKET_THRESHOLD, execute_docket,
@@ -56,6 +63,6 @@ pub use screen::{
 };
 pub use spans::{DEFAULT_DIFF_HEAD_LINES, ENV_DIFF_HEAD_LINES, MAX_HEAD_CONTEXT_CHARS};
 pub use vet::{
-    DEFAULT_VET_EXCEPTION_THRESHOLD, DEFAULT_VET_MAX_CONCURRENT_CALLS, DEFAULT_VET_THRESHOLD,
-    ENV_VET_CONCURRENCY, ENV_VET_THRESHOLD, VetError, VetOptions, execute_vet,
+    DEFAULT_VET_MAX_CONCURRENT_CALLS, DEFAULT_VET_THRESHOLD, ENV_VET_CONCURRENCY,
+    ENV_VET_THRESHOLD, VetError, VetOptions, execute_vet,
 };

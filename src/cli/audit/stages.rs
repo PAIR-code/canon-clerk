@@ -14,18 +14,20 @@
 
 //! Guarded Branch A, JIT Branch B, and `docket` → `admit` → `vet` → `audit` execution steps for `canon-clerk audit`.
 
-use super::finalize::{fold_vetted_to_verdict, try_pre_populated_short_circuit};
+use super::finalize::try_pre_populated_short_circuit;
 use super::guards::{has_admit_cli_overrides, has_docket_cli_overrides, has_vet_cli_overrides};
 use super::stage_options::{build_stage_options, compute_required_nodes};
+use super::stage_steps::{
+    execute_admit_step, execute_dismiss_step, execute_docket_step, execute_vet_and_audit_tail,
+};
 use super::{AuditArgs, OnMissingCredentials};
-use crate::admit::{AdmitOptions, execute_admit};
-use crate::audit::{AuditOptions, execute_audit};
-use crate::caseload::{Caseload, CaseloadEvidence, CaseloadVerdict};
+use crate::admit::AdmitOptions;
+use crate::audit::AuditOptions;
+use crate::caseload::{Caseload, CaseloadDismissal, CaseloadEvidence, CaseloadVerdict};
 use crate::cli::CliError;
 use crate::cli::closure::ClosureBackend;
 use crate::cli::hydration::{
     materialize_base_workspace_references, populate_live_case_and_reference_snapshots,
-    populate_live_target_snapshots,
 };
 use crate::cli::provenance::StageDisposition;
 use crate::cli::runners::{resolve_closure_branch_b_options, run_branch_b_configure_checked};
@@ -34,10 +36,11 @@ use crate::configure::{
     resolve_provider_connections,
 };
 use crate::discover::WorkspaceSnapshot;
-use crate::docket::{DocketOptions, execute_docket};
+use crate::dismiss::DismissOptions;
+use crate::docket::DocketOptions;
 use crate::provider::{MultiModelProvider, StructuredModelProvider};
-use crate::telemetry::{PipelineStage, TelemetrySession};
-use crate::vet::{VetOptions, execute_vet};
+use crate::telemetry::TelemetrySession;
+use crate::vet::VetOptions;
 use std::collections::BTreeMap;
 
 pub(super) enum AuditCascadeResult {
@@ -53,6 +56,7 @@ pub(super) struct AuditCascadeOutcome {
     pub(super) configure_disp: StageDisposition,
     pub(super) docket_disp: StageDisposition,
     pub(super) admit_disp: StageDisposition,
+    pub(super) dismiss_disp: StageDisposition,
     pub(super) vet_disp: StageDisposition,
     pub(super) audit_disp: StageDisposition,
 }
@@ -68,6 +72,7 @@ pub(crate) struct AuditCascadeThresholds {
 struct PrePopulatedFlags {
     docket: bool,
     evidence: bool,
+    dismissal: bool,
     vetting: bool,
 }
 
@@ -83,10 +88,13 @@ impl PrePopulatedFlags {
             && !has_admit_cli_overrides(args)
             && !has_docket_cli_overrides(args)
             && !provider_changed;
+        let dismissal =
+            caseload.dismissal.is_some() && evidence && args.models.dismiss_model.is_none();
         let vetting = caseload.vetting.is_some() && evidence && !has_vet_cli_overrides(args);
         Self {
             docket,
             evidence,
+            dismissal,
             vetting,
         }
     }
@@ -129,7 +137,7 @@ fn required_nodes_with_classify(
     caseload: &Caseload,
     pre: &PrePopulatedFlags,
 ) -> Vec<crate::caseload::HeuristicNode> {
-    let mut nodes = compute_required_nodes(pre.docket, pre.evidence, pre.vetting);
+    let mut nodes = compute_required_nodes(pre.docket, pre.evidence, pre.dismissal, pre.vetting);
     if !pre.docket
         && !pre.evidence
         && !pre.vetting
@@ -198,6 +206,7 @@ pub(super) fn execute_jit_configure_docket_admit_and_audit(
     let docket_opts =
         stage_opts.docket_opts(&cfg_snapshot, thresholds.docket_threshold, explicit_timeout);
     let admit_opts = stage_opts.admit_opts(&cfg_snapshot, explicit_timeout);
+    let dismiss_opts = stage_opts.dismiss_opts(&cfg_snapshot, explicit_timeout);
     let vet_opts = stage_opts.vet_opts(&cfg_snapshot, explicit_timeout);
     let audit_opts = stage_opts.audit_opts(&cfg_snapshot, explicit_timeout);
     let live_instance;
@@ -244,7 +253,13 @@ pub(super) fn execute_jit_configure_docket_admit_and_audit(
         configured,
         configure_disp,
         pre,
-        (&docket_opts, &admit_opts, &vet_opts, &audit_opts),
+        (
+            &docket_opts,
+            &admit_opts,
+            &dismiss_opts,
+            &vet_opts,
+            &audit_opts,
+        ),
         snapshot,
         backend,
         active_provider,
@@ -301,13 +316,19 @@ fn execute_configured_spine(
     configured: Caseload,
     configure_disp: StageDisposition,
     pre: PrePopulatedFlags,
-    stage_opts: (&DocketOptions, &AdmitOptions, &VetOptions, &AuditOptions),
+    stage_opts: (
+        &DocketOptions,
+        &AdmitOptions,
+        &DismissOptions,
+        &VetOptions,
+        &AuditOptions,
+    ),
     snapshot: &mut WorkspaceSnapshot,
     backend: &ClosureBackend<'_>,
     provider: &dyn StructuredModelProvider,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<AuditCascadeOutcome, CliError> {
-    let (docket_opts, admit_opts, vet_opts, audit_opts) = stage_opts;
+    let (docket_opts, admit_opts, dismiss_opts, vet_opts, audit_opts) = stage_opts;
 
     let (after_docket, docket_disp) = execute_docket_step(
         configured,
@@ -327,30 +348,26 @@ fn execute_configured_spine(
         return Ok(AuditCascadeOutcome {
             caseload: after_docket
                 .with_evidence(CaseloadEvidence::default())
+                .with_dismissal(CaseloadDismissal::default())
                 .with_verdict(CaseloadVerdict::default()),
             configure_disp,
             docket_disp,
             admit_disp: StageDisposition::SkippedEmptyDocket,
+            dismiss_disp: StageDisposition::SkippedEmptyDocket,
             vet_disp: StageDisposition::SkippedEmptyDocket,
             audit_disp: StageDisposition::SkippedEmptyDocket,
         });
     }
 
-    let (after_admit, admit_disp) = if pre.evidence {
-        (after_docket, StageDisposition::PrePopulated)
-    } else {
-        let mut cleared = after_docket;
-        cleared.evidence = None;
-        cleared.vetting = None;
-        populate_live_target_snapshots(&cleared, snapshot, backend, admit_opts.diff_head_lines);
-        let admitted = telemetry
-            .run_stage(PipelineStage::Admit, |scope| {
-                let instrumented = scope.instrument_provider(provider);
-                execute_admit(admit_opts, cleared, snapshot, &instrumented)
-            })
-            .map_err(|err| CliError::usage(err.to_string()))?;
-        (admitted, StageDisposition::Executed)
-    };
+    let (after_admit, admit_disp) = execute_admit_step(
+        after_docket,
+        pre.evidence,
+        admit_opts,
+        snapshot,
+        backend,
+        provider,
+        telemetry,
+    )?;
 
     if after_admit
         .evidence
@@ -358,10 +375,13 @@ fn execute_configured_spine(
         .is_some_and(|ev| ev.active_cases.is_empty())
     {
         return Ok(AuditCascadeOutcome {
-            caseload: after_admit.with_verdict(CaseloadVerdict::default()),
+            caseload: after_admit
+                .with_dismissal(CaseloadDismissal::default())
+                .with_verdict(CaseloadVerdict::default()),
             configure_disp,
             docket_disp,
             admit_disp,
+            dismiss_disp: StageDisposition::SkippedZeroEvidence,
             vet_disp: StageDisposition::SkippedZeroEvidence,
             audit_disp: StageDisposition::SkippedZeroEvidence,
         });
@@ -373,93 +393,27 @@ fn execute_configured_spine(
         backend,
         vet_opts.diff_head_lines,
     )?;
-    let (after_vet, vet_disp) = execute_vet_step(
+
+    let (after_dismiss, dismiss_disp) = execute_dismiss_step(
         after_admit,
-        pre.vetting,
-        vet_opts,
+        pre.dismissal || pre.vetting,
+        dismiss_opts,
         snapshot,
         provider,
         telemetry,
     )?;
 
-    if let Some(vetting) = after_vet.vetting.as_ref()
-        && vetting.is_all_vetted()
-    {
-        let verdict = fold_vetted_to_verdict(vetting, audit_opts.threshold);
-        return Ok(AuditCascadeOutcome {
-            caseload: after_vet.with_verdict(verdict),
-            configure_disp,
-            docket_disp,
-            admit_disp,
-            vet_disp,
-            audit_disp: StageDisposition::SkippedAllVetted,
-        });
-    }
-
-    let after_audit = telemetry
-        .run_stage(PipelineStage::Audit, |scope| {
-            let instrumented = scope.instrument_provider(provider);
-            execute_audit(audit_opts, after_vet, snapshot, &instrumented)
-        })
-        .map_err(|err| CliError::usage(err.to_string()))?;
-
-    Ok(AuditCascadeOutcome {
-        caseload: after_audit,
+    execute_vet_and_audit_tail(
+        after_dismiss,
         configure_disp,
         docket_disp,
         admit_disp,
-        vet_disp,
-        audit_disp: StageDisposition::Executed,
-    })
-}
-
-fn execute_docket_step(
-    configured: Caseload,
-    skip_docket: bool,
-    docket_opts: &DocketOptions,
-    snapshot: &WorkspaceSnapshot,
-    provider: &dyn StructuredModelProvider,
-    telemetry: &TelemetrySession<'_>,
-) -> Result<(Caseload, StageDisposition), CliError> {
-    if skip_docket {
-        let disp = if configured.docket.is_some() {
-            StageDisposition::PrePopulated
-        } else {
-            StageDisposition::SkippedZeroEvidence
-        };
-        return Ok((configured, disp));
-    }
-    let mut cleared = configured;
-    cleared.docket = None;
-    cleared.evidence = None;
-    cleared.vetting = None;
-    let docketed = telemetry
-        .run_stage(PipelineStage::Docket, |scope| {
-            let instrumented = scope.instrument_provider(provider);
-            execute_docket(docket_opts, cleared, snapshot, &instrumented)
-        })
-        .map_err(|err| CliError::usage(err.to_string()))?;
-    Ok((docketed, StageDisposition::Executed))
-}
-
-fn execute_vet_step(
-    after_admit: Caseload,
-    vetting_pre_populated: bool,
-    vet_opts: &VetOptions,
-    snapshot: &WorkspaceSnapshot,
-    provider: &dyn StructuredModelProvider,
-    telemetry: &TelemetrySession<'_>,
-) -> Result<(Caseload, StageDisposition), CliError> {
-    if vetting_pre_populated {
-        return Ok((after_admit, StageDisposition::PrePopulated));
-    }
-    let mut cleared = after_admit;
-    cleared.vetting = None;
-    let vetted = telemetry
-        .run_stage(PipelineStage::Vet, |scope| {
-            let instrumented = scope.instrument_provider(provider);
-            execute_vet(vet_opts, cleared, snapshot, &instrumented)
-        })
-        .map_err(|err| CliError::usage(err.to_string()))?;
-    Ok((vetted, StageDisposition::Executed))
+        dismiss_disp,
+        pre.vetting,
+        vet_opts,
+        audit_opts,
+        snapshot,
+        provider,
+        telemetry,
+    )
 }
