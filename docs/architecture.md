@@ -23,7 +23,7 @@ flowchart TD
     validate --> classify["classify (lazy semantic)"]
     configure --> classify
     classify --> docket
-    docket --> admit --> vet --> audit
+    docket --> admit --> dismiss --> vet --> audit
 
     intake --> screen["screen (inquiry firewall)"]
     survey --> screen
@@ -67,7 +67,8 @@ Comprehensive specifications for each imperative verb stage:
 - **[classify](architecture/nodes/classify.md):** Lazy amortized semantic exhibit classification resolving `semantic-class:` trigger modifiers against the built-in `canons/semantic-classes.yaml` catalog merged downward with workspace-scoped `<scope>/.canons/semantic-classes.yaml` catalogs (Adjudication Track; also runnable standalone over `{intake, configure, classify}`).
 - **[docket](architecture/nodes/docket.md):** Macro triage establishing subject-matter jurisdiction (`colorability_score >= 0.5`) over in-flight changes (Adjudication Track).
 - **[admit](architecture/nodes/admit.md):** Micro triage establishing evidentiary admissibility (`admissibility_score >= 0.5`) per active case (Adjudication Track).
-- **[vet](architecture/nodes/vet.md):** Pre-trial prima facie compliance vetting (`vetting_score >= 0.8`) clearing uncontested cases and binding contested cases over for trial (Adjudication Track).
+- **[dismiss](architecture/nodes/dismiss.md):** Pre-trial procedural dismissal and exemption screening dropping non-applicable, diff-unaffected, or sanctioned-exception exhibits and escalating unsanctioned exception claims directly to `audit` (Adjudication Track).
+- **[vet](architecture/nodes/vet.md):** Pre-trial prima facie merits compliance vetting (`vetting_score >= 0.8`) clearing uncontested cases and binding contested cases over for trial (Adjudication Track).
 - **[audit](architecture/nodes/audit.md):** Generative substantive adjudication rendering decrees, evaluating exceptions, and generating line annotations for contested cases (Adjudication Track).
 - **[screen](architecture/nodes/screen.md):** Pre-apprise prospective inquiry firewall and eligibility screener gating `good_faith`, `in_scope` (grounded in `.survey`), `actionable`, and inquiry `kind` (Advisory Track).
 - **[apprise](architecture/nodes/apprise.md):** Prospective design-time procedural notice identifying governing canons intersecting prospective intent (Advisory Track).
@@ -90,6 +91,7 @@ Comprehensive specifications for each imperative verb stage:
 | `classify` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens (lazy; 0 calls if unreferenced) | Multi-label `scores >= --classify-threshold` (symmetric default); exits 0 if all canons pruned; fails fast (exit 2) on invalid scoped `semantic-classes.yaml` or unknown slug |
 | `docket` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `colorability_score >= 0.5`; exits 0 if empty |
 | `admit` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `admissibility_score >= 0.5`; exits 0 if no exhibits |
+| `dismiss` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Construct absent, diff-unaffected, or sanctioned `Exception` $\implies$ dismissed; unsanctioned exception $\implies$ escalated to `audit`; else retained for `vet` |
 | `vet` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `vetting_score >= 0.8` $\implies$ vetted (0), else contested (1) |
 | `audit` | Adjudication Track | [`Generator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, contested only | `compliance_score >= 0.5` $\implies$ pass (0), else fail (1) |
 | `screen` | Advisory Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Screens `outcome` & `kind`; standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
