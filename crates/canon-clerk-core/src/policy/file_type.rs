@@ -52,12 +52,6 @@ pub fn infer_glob_file_types(pattern: &str) -> Option<Vec<String>> {
     FileTypeCatalog::embedded().infer_glob_file_types(pattern)
 }
 
-/// Returns `true` when `pattern` unconditionally targets files classified as `ci-config`
-/// (e.g., literal CI config paths such as `.gitlab-ci.yml` or `Jenkinsfile`).
-pub fn glob_implies_ci_config(pattern: &str) -> bool {
-    FileTypeCatalog::embedded().glob_implies_ci_config(pattern)
-}
-
 /// Evaluates whether `scope_rel_path` matches any canonical tag in `required_tags` (`SPEC.md` §4.2.3).
 pub fn matches_file_types<F>(
     scope_rel_path: &str,
@@ -457,10 +451,6 @@ file-types:
                     &mut || None
                 ));
             }
-            assert!(glob_implies_ci_config(".gitlab-ci.yml"));
-            assert!(glob_implies_ci_config("Jenkinsfile"));
-            assert!(glob_implies_ci_config("**/Jenkinsfile"));
-            assert!(!glob_implies_ci_config(".github/workflows/**"));
         }
     }
 

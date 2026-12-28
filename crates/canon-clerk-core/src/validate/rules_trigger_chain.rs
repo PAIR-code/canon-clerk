@@ -493,7 +493,8 @@ fn make_annotation(
 #[cfg(test)]
 mod tests {
     use crate::canon::ParseCanonOptions;
-    use crate::validate::lint_canon_source;
+    use crate::policy::FileTypeCatalog;
+    use crate::validate::{lint_canon_source, lint_canon_source_with_catalog};
 
     fn warning_titles(raw: &str) -> Vec<String> {
         let opts = ParseCanonOptions::with_source_ref(".canons/items-must-hold.canon.md");
@@ -638,6 +639,68 @@ trigger-policy-chain:
 Code MUST stay clean.
 ";
             assert!(warning_titles(ordered_ok).is_empty());
+        }
+
+        #[test]
+        fn test_catalog_driven_glob_occlusion_for_literals_rules_and_braces() {
+            let chain_doc = |earlier_ft: &str, later_glob: &str| {
+                format!(
+                    "---\ntrigger-policy-chain:\n  - allow: all\n    file-type: {earlier_ft}\n  - allow: \"{later_glob}\"\n---\nCode MUST stay clean.\n"
+                )
+            };
+
+            for (earlier_ft, later_glob) in [
+                ("ci-config", ".gitlab-ci.yml"),
+                ("data", ".gitlab-ci.yml"),
+                ("ci-config", "Jenkinsfile"),
+                ("programming", "Jenkinsfile"),
+                ("ci-config", "**/Jenkinsfile"),
+                ("ci-config", "services/**/Jenkinsfile"),
+                ("programming", "**/Jenkinsfile"),
+                ("ci-config", ".github/workflows/*.{yml,yaml}"),
+                ("programming", "src/**/*.{rs,py}"),
+            ] {
+                assert_eq!(
+                    warning_titles(&chain_doc(earlier_ft, later_glob)),
+                    vec!["no-subsumed-globs"],
+                    "expected `{earlier_ft}` to occlude `{later_glob}`"
+                );
+            }
+
+            for (earlier_ft, later_glob) in [
+                ("ci-config", ".github/workflows/**"),
+                ("rust", "src/**/*.{rs,py}"),
+            ] {
+                assert!(
+                    warning_titles(&chain_doc(earlier_ft, later_glob)).is_empty(),
+                    "did not expect `{earlier_ft}` to occlude `{later_glob}`"
+                );
+            }
+
+            // Custom catalog slug derives occlusion generically without code changes.
+            let custom =
+                FileTypeCatalog::parse("file-types:\n  canon:\n    - allow: \"**/*.canon.md\"\n")
+                    .expect("valid custom catalog");
+            let opts = ParseCanonOptions::with_source_ref(".canons/items-must-hold.canon.md");
+            let custom_titles = |later_glob: &str| -> Vec<String> {
+                lint_canon_source_with_catalog(&chain_doc("canon", later_glob), &opts, &custom)
+                    .diagnostics
+                    .into_iter()
+                    .filter_map(|d| d.title)
+                    .collect()
+            };
+            for occluded in [
+                "**/*.canon.md",
+                "canons/**/*.canon.md",
+                ".canons/rule.canon.md",
+            ] {
+                assert_eq!(
+                    custom_titles(occluded),
+                    vec!["no-subsumed-globs"],
+                    "expected custom `canon` slug to occlude `{occluded}`"
+                );
+            }
+            assert!(custom_titles("**/*.md").is_empty());
         }
     }
 

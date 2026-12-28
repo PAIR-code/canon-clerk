@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Zero-open file-type classification, selective 8 KiB peeking, and top-level directory rollups.
+//! Bounded 8 KiB peeking, catalog-driven file-type classification, and top-level directory rollups.
 
 use super::walk::{WalkedFile, classify_io_error_reason};
 use crate::caseload::{
@@ -27,7 +27,6 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
-const KNOWN_BINARY_FILE_TYPES: &[&str] = &["archive", "font", "image", "pdf", "wasm"];
 const BYTES_PER_ESTIMATED_TOKEN: u64 = 4;
 
 pub(super) struct ClassifiedInventory {
@@ -41,8 +40,8 @@ pub(super) struct ClassifiedInventory {
     pub(super) binary_bytes: u64,
 }
 
-/// Classifies walked files using zero-open static `FileTypeCatalog` rules and selective 8 KiB
-/// prefix peeking for ambiguous files, then computes sorted top-level directory rollups.
+/// Classifies walked files using bounded 8 KiB prefix peeking and scope-resolved
+/// `FileTypeCatalog` rules, then computes sorted top-level directory rollups.
 pub(super) fn classify_and_rollup(
     walked_files: Vec<WalkedFile>,
     registry: &WorkspaceFileTypeRegistry,
@@ -80,7 +79,7 @@ pub(super) fn classify_and_rollup(
                 tracing::warn!(
                     path = %file.rel_path,
                     reason = %reason,
-                    "census skipped ambiguous file that failed 8 KiB prefix peek"
+                    "census skipped file that failed 8 KiB prefix peek"
                 );
                 inaccessible_entries.push(CensusInaccessibleEntry {
                     path: file.rel_path,
@@ -124,27 +123,6 @@ fn classify_single_file(
         .parent()
         .filter(|p| !p.as_os_str().is_empty());
     let catalog = registry.catalog_for_scope(scope_dir);
-    let static_tags = catalog.classify_path_static(&file.rel_path);
-
-    if !static_tags.is_empty() {
-        let content_class = if static_tags
-            .iter()
-            .any(|tag| KNOWN_BINARY_FILE_TYPES.contains(&tag.as_str()))
-        {
-            ContentClass::Binary
-        } else {
-            ContentClass::Text
-        };
-        return Ok(CensusEntry {
-            path: file.rel_path.clone(),
-            bytes: file.bytes,
-            estimated_tokens: estimate_tokens_for_class(file.bytes, content_class),
-            content_class,
-            file_types: static_tags,
-            shebang: None,
-        });
-    }
-
     let head = read_prefix_bytes(&file.abs_path, MAX_BINARY_SNIFF_BYTES)?;
     let content_class = if is_binary_bytes(&head) {
         ContentClass::Binary

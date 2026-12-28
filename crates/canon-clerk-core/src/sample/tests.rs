@@ -248,11 +248,12 @@ mod budgets_and_backfill {
 
         write_fixture(root, "a.rs", b"fn a() {}\n");
         write_fixture(root, "b.rs", b"fn b() {}\n");
-        // Known text extension `.txt` containing invalid UTF-8 bytes.
-        write_fixture(root, "bad.txt", &[0xff, 0xfe, 0xfd]);
+        write_fixture(root, "bad.txt", b"ok\n");
         write_fixture(root, "vanished.rs", b"fn gone() {}\n");
 
         let caseload = census_dir(root);
+        // Corrupt `bad.txt` with invalid UTF-8 after census so sample exercises lazy-read NonUtf8.
+        write_fixture(root, "bad.txt", &[0xff, 0xfe, 0xfd]);
         fs::remove_file(root.join("vanished.rs")).expect("remove file after census");
 
         let opts = SampleOptions {

@@ -328,11 +328,12 @@ mod tests {
             write_file(
                 root,
                 ".canons/file-types.yaml",
-                b"file-types:\n  wgsl-shader:\n    - allow: \"**/*.wgsl\"\n",
+                b"file-types:\n  wgsl-shader:\n    - allow: \"**/*.wgsl\"\n  model-weights:\n    - allow: \"**/*.weights\"\n",
             );
             write_file(root, "src/lib.rs", b"pub fn alpha() {}\n");
             write_file(root, "shaders/tri.wgsl", b"@vertex fn main() {}\n");
             write_file(root, "assets/logo.png", b"\x89PNG\r\n\x1a\n\x00\x00");
+            write_file(root, "assets/net.weights", b"\x00\x01\x02\x03binary");
 
             let out = execute_census_on_disk(&Caseload::new(), root, &CensusOptions::default())
                 .expect("census succeeds");
@@ -362,6 +363,11 @@ mod tests {
             assert_eq!(logo.content_class, ContentClass::Binary);
             assert_eq!(logo.estimated_tokens, None);
             assert_eq!(logo.file_types, vec!["image"]);
+
+            let weights = by_path("assets/net.weights");
+            assert_eq!(weights.content_class, ContentClass::Binary);
+            assert_eq!(weights.estimated_tokens, None);
+            assert_eq!(weights.file_types, vec!["model-weights"]);
 
             let rollup_dirs: Vec<&str> = census
                 .directory_rollups
@@ -640,8 +646,7 @@ mod tests {
 
         #[cfg(unix)]
         #[test]
-        fn skips_broken_symlinks_inaccessible_dirs_and_unreadable_ambiguous_files_while_zero_opening_known_text()
-         {
+        fn skips_broken_symlinks_inaccessible_dirs_and_unreadable_files() {
             use std::os::unix::fs::{PermissionsExt, symlink};
 
             let temp = TempDir::new().expect("tempdir");
@@ -682,8 +687,7 @@ mod tests {
 
             let census = result.expect("census succeeds").census.expect("census");
             let paths: Vec<&str> = census.entries.iter().map(|e| e.path.as_str()).collect();
-            // `known_unreadable.rs` is classified zero-open via `.rs` extension!
-            assert_eq!(paths, vec!["known_unreadable.rs", "ok.rs"]);
+            assert_eq!(paths, vec!["ok.rs"]);
 
             let inacc: Vec<(&str, CensusEntryKind, CensusInaccessibleReason)> = census
                 .inaccessible_entries
@@ -702,6 +706,11 @@ mod tests {
                         "dangling_link",
                         CensusEntryKind::Symlink,
                         CensusInaccessibleReason::BrokenSymlink
+                    ),
+                    (
+                        "known_unreadable.rs",
+                        CensusEntryKind::File,
+                        CensusInaccessibleReason::PermissionDenied
                     ),
                     (
                         "locked_dir",
