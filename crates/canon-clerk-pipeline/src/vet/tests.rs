@@ -143,134 +143,144 @@ fn sample_fixture(files: &[&str]) -> (Caseload, WorkspaceSnapshot) {
     (caseload, workspace)
 }
 
-#[test]
-fn test_vet_rejects_generative_model() {
-    let (caseload, workspace) = sample_fixture(&["src/a.rs"]);
-    let provider = StubVetProvider::new(BTreeMap::new());
-    let err = execute_vet(
-        &VetOptions {
-            model: DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
-            ..VetOptions::default()
-        },
-        caseload,
-        &workspace,
-        &provider,
-    )
-    .expect_err("generative model rejected");
-    assert!(matches!(err, VetError::UnsupportedGenerativeModel { .. }));
+mod guardrails {
+    use super::*;
+
+    #[test]
+    fn test_vet_rejects_generative_model() {
+        let (caseload, workspace) = sample_fixture(&["src/a.rs"]);
+        let provider = StubVetProvider::new(BTreeMap::new());
+        let err = execute_vet(
+            &VetOptions {
+                model: DEFAULT_GOOGLE_GENERATOR_MODEL.to_string(),
+                ..VetOptions::default()
+            },
+            caseload,
+            &workspace,
+            &provider,
+        )
+        .expect_err("generative model rejected");
+        assert!(matches!(err, VetError::UnsupportedGenerativeModel { .. }));
+    }
 }
 
-#[test]
-fn test_vet_merits_clearance_and_partial_file_contestation() {
-    let (caseload, workspace) = sample_fixture(&["src/clean.rs", "src/bad.rs"]);
-    let mut scores = BTreeMap::new();
-    scores.insert("compliant".to_string(), 0.30);
-    scores.insert("evidence_sufficient".to_string(), 0.95);
-    scores.insert("file:src/clean.rs".to_string(), 0.95);
-    scores.insert("file:src/bad.rs".to_string(), 0.25);
+mod merits_vetting {
+    use super::*;
 
-    let provider = StubVetProvider::new(scores);
-    let out =
-        execute_vet(&VetOptions::default(), caseload, &workspace, &provider).expect("vet succeeds");
-    let vetting = out.vetting.expect("vetting populated");
-    assert_eq!(vetting.contested_cases, vec![".canons/rule.canon.md"]);
-    let case = &vetting.cases[".canons/rule.canon.md"];
-    assert_eq!(case.vetting_status, VettingStatus::Contested);
-    assert_eq!(case.contested_exhibits, vec!["src/bad.rs"]);
-    // Verify vet only sends merits nouls (no exception/construct/diff_triggered nouls).
-    let reqs = provider.requests.lock().expect("lock");
-    assert_eq!(reqs.len(), 1);
-    assert!(reqs[0].questions.contains_key("compliant"));
-    assert!(reqs[0].questions.contains_key("evidence_sufficient"));
-    assert!(!reqs[0].questions.contains_key("claims_exception"));
-    assert!(!reqs[0].questions.contains_key("governed_construct_present"));
-    assert!(!reqs[0].questions.contains_key("diff_triggered"));
+    #[test]
+    fn test_vet_merits_clearance_and_partial_file_contestation() {
+        let (caseload, workspace) = sample_fixture(&["src/clean.rs", "src/bad.rs"]);
+        let mut scores = BTreeMap::new();
+        scores.insert("compliant".to_string(), 0.30);
+        scores.insert("evidence_sufficient".to_string(), 0.95);
+        scores.insert("file:src/clean.rs".to_string(), 0.95);
+        scores.insert("file:src/bad.rs".to_string(), 0.25);
+
+        let provider = StubVetProvider::new(scores);
+        let out = execute_vet(&VetOptions::default(), caseload, &workspace, &provider)
+            .expect("vet succeeds");
+        let vetting = out.vetting.expect("vetting populated");
+        assert_eq!(vetting.contested_cases, vec![".canons/rule.canon.md"]);
+        let case = &vetting.cases[".canons/rule.canon.md"];
+        assert_eq!(case.vetting_status, VettingStatus::Contested);
+        assert_eq!(case.contested_exhibits, vec!["src/bad.rs"]);
+        let reqs = provider.requests.lock().expect("lock");
+        assert_eq!(reqs.len(), 1);
+        assert!(reqs[0].questions.contains_key("compliant"));
+        assert!(reqs[0].questions.contains_key("evidence_sufficient"));
+        assert!(!reqs[0].questions.contains_key("claims_exception"));
+        assert!(!reqs[0].questions.contains_key("governed_construct_present"));
+        assert!(!reqs[0].questions.contains_key("diff_triggered"));
+    }
+
+    #[test]
+    fn test_vet_promotes_to_enriched_revet_when_evidence_insufficient() {
+        let (caseload, workspace) = sample_fixture(&["src/a.rs"]);
+        let mut initial = BTreeMap::new();
+        initial.insert("compliant".to_string(), 0.90);
+        initial.insert("evidence_sufficient".to_string(), 0.20);
+        initial.insert("file:src/a.rs".to_string(), 0.90);
+
+        let mut revet = BTreeMap::new();
+        revet.insert("compliant".to_string(), 0.94);
+        revet.insert("file:src/a.rs".to_string(), 0.94);
+
+        let provider = StubVetProvider::with_revet(initial, revet);
+        let out = execute_vet(&VetOptions::default(), caseload, &workspace, &provider)
+            .expect("vet succeeds");
+        let vetting = out.vetting.expect("vetting");
+        let case = &vetting.cases[".canons/rule.canon.md"];
+        assert_eq!(case.vetting_status, VettingStatus::Vetted);
+        assert_eq!(case.revet_outcome, Some(VettingRevetOutcome::Cleared));
+        assert_eq!(provider.requests.lock().expect("lock").len(), 2);
+    }
 }
 
-#[test]
-fn test_vet_promotes_to_enriched_revet_when_evidence_insufficient() {
-    let (caseload, workspace) = sample_fixture(&["src/a.rs"]);
-    let mut initial = BTreeMap::new();
-    initial.insert("compliant".to_string(), 0.90);
-    initial.insert("evidence_sufficient".to_string(), 0.20);
-    initial.insert("file:src/a.rs".to_string(), 0.90);
+mod dismissal_handoff {
+    use super::*;
 
-    let mut revet = BTreeMap::new();
-    revet.insert("compliant".to_string(), 0.94);
-    revet.insert("file:src/a.rs".to_string(), 0.94);
+    #[test]
+    fn test_vet_consumes_only_dismissal_retained_cases_and_exhibits() {
+        let (caseload, workspace) = sample_fixture(&["src/dismissed.rs", "src/retained.rs"]);
+        let mut dismissal_cases = BTreeMap::new();
+        dismissal_cases.insert(
+            ".canons/rule.canon.md".to_string(),
+            CanonDismissalAssessment {
+                dismissal_summary: "1 retained, 1 dismissed.".to_string(),
+                disposition: CaseDismissalDisposition::Retained,
+                dismissal_reason: None,
+                matched_exception_clause: None,
+                construct_present_score: Some(0.9),
+                diff_triggered_score: Some(0.9),
+                exception_claim_score: Some(0.05),
+                exception_satisfied_score: None,
+                exception_clauses: Vec::new(),
+                exhibits: BTreeMap::new(),
+                dismissed_exhibits: vec!["src/dismissed.rs".to_string()],
+                retained_exhibits: vec!["src/retained.rs".to_string()],
+                escalated_exhibits: Vec::new(),
+            },
+        );
+        let caseload = caseload.with_dismissal(CaseloadDismissal::from_cases(dismissal_cases));
+        let provider = StubVetProvider::new(BTreeMap::new());
+        let out = execute_vet(&VetOptions::default(), caseload, &workspace, &provider)
+            .expect("vet succeeds");
+        let vetting = out.vetting.expect("vetting");
+        assert_eq!(vetting.vetted_cases, vec![".canons/rule.canon.md"]);
+        let reqs = provider.requests.lock().expect("lock");
+        assert!(reqs[0].questions.contains_key("file:src/retained.rs"));
+        assert!(!reqs[0].questions.contains_key("file:src/dismissed.rs"));
 
-    let provider = StubVetProvider::with_revet(initial, revet);
-    let out =
-        execute_vet(&VetOptions::default(), caseload, &workspace, &provider).expect("vet succeeds");
-    let vetting = out.vetting.expect("vetting");
-    let case = &vetting.cases[".canons/rule.canon.md"];
-    assert_eq!(case.vetting_status, VettingStatus::Vetted);
-    assert_eq!(case.revet_outcome, Some(VettingRevetOutcome::Cleared));
-    assert_eq!(provider.requests.lock().expect("lock").len(), 2);
-}
-
-#[test]
-fn test_vet_consumes_only_dismissal_retained_cases_and_exhibits() {
-    let (caseload, workspace) = sample_fixture(&["src/dismissed.rs", "src/retained.rs"]);
-    let mut dismissal_cases = BTreeMap::new();
-    dismissal_cases.insert(
-        ".canons/rule.canon.md".to_string(),
-        CanonDismissalAssessment {
-            dismissal_summary: "1 retained, 1 dismissed.".to_string(),
-            disposition: CaseDismissalDisposition::Retained,
-            dismissal_reason: None,
-            matched_exception_clause: None,
-            construct_present_score: Some(0.9),
-            diff_triggered_score: Some(0.9),
-            exception_claim_score: Some(0.05),
-            exception_satisfied_score: None,
-            exception_clauses: Vec::new(),
-            exhibits: BTreeMap::new(),
-            dismissed_exhibits: vec!["src/dismissed.rs".to_string()],
-            retained_exhibits: vec!["src/retained.rs".to_string()],
-            escalated_exhibits: Vec::new(),
-        },
-    );
-    let caseload = caseload.with_dismissal(CaseloadDismissal::from_cases(dismissal_cases));
-    let provider = StubVetProvider::new(BTreeMap::new());
-    let out =
-        execute_vet(&VetOptions::default(), caseload, &workspace, &provider).expect("vet succeeds");
-    let vetting = out.vetting.expect("vetting");
-    assert_eq!(vetting.vetted_cases, vec![".canons/rule.canon.md"]);
-    let reqs = provider.requests.lock().expect("lock");
-    assert!(reqs[0].questions.contains_key("file:src/retained.rs"));
-    assert!(!reqs[0].questions.contains_key("file:src/dismissed.rs"));
-
-    // All-dismissed caseload short-circuits vet with 0 model calls.
-    let (caseload2, workspace2) = sample_fixture(&["src/dismissed.rs"]);
-    let mut all_dismissed = BTreeMap::new();
-    all_dismissed.insert(
-        ".canons/rule.canon.md".to_string(),
-        CanonDismissalAssessment {
-            dismissal_summary: "Dismissed.".to_string(),
-            disposition: CaseDismissalDisposition::Dismissed,
-            dismissal_reason: Some(DismissalReason::ConstructAbsent),
-            matched_exception_clause: None,
-            construct_present_score: Some(0.05),
-            diff_triggered_score: None,
-            exception_claim_score: Some(0.02),
-            exception_satisfied_score: None,
-            exception_clauses: Vec::new(),
-            exhibits: BTreeMap::new(),
-            dismissed_exhibits: vec!["src/dismissed.rs".to_string()],
-            retained_exhibits: Vec::new(),
-            escalated_exhibits: Vec::new(),
-        },
-    );
-    let caseload2 = caseload2.with_dismissal(CaseloadDismissal::from_cases(all_dismissed));
-    let zero_provider = StubVetProvider::new(BTreeMap::new());
-    let out2 = execute_vet(
-        &VetOptions::default(),
-        caseload2,
-        &workspace2,
-        &zero_provider,
-    )
-    .expect("vet short-circuits");
-    assert!(zero_provider.requests.lock().expect("lock").is_empty());
-    assert!(out2.vetting.expect("vetting").cases.is_empty());
+        let (caseload2, workspace2) = sample_fixture(&["src/dismissed.rs"]);
+        let mut all_dismissed = BTreeMap::new();
+        all_dismissed.insert(
+            ".canons/rule.canon.md".to_string(),
+            CanonDismissalAssessment {
+                dismissal_summary: "Dismissed.".to_string(),
+                disposition: CaseDismissalDisposition::Dismissed,
+                dismissal_reason: Some(DismissalReason::ConstructAbsent),
+                matched_exception_clause: None,
+                construct_present_score: Some(0.05),
+                diff_triggered_score: None,
+                exception_claim_score: Some(0.02),
+                exception_satisfied_score: None,
+                exception_clauses: Vec::new(),
+                exhibits: BTreeMap::new(),
+                dismissed_exhibits: vec!["src/dismissed.rs".to_string()],
+                retained_exhibits: Vec::new(),
+                escalated_exhibits: Vec::new(),
+            },
+        );
+        let caseload2 = caseload2.with_dismissal(CaseloadDismissal::from_cases(all_dismissed));
+        let zero_provider = StubVetProvider::new(BTreeMap::new());
+        let out2 = execute_vet(
+            &VetOptions::default(),
+            caseload2,
+            &workspace2,
+            &zero_provider,
+        )
+        .expect("vet short-circuits");
+        assert!(zero_provider.requests.lock().expect("lock").is_empty());
+        assert!(out2.vetting.expect("vetting").cases.is_empty());
+    }
 }

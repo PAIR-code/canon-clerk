@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.census`, `.sample`, `.probe`, `.screening`, `.apprisal`, `.advisory`, `.classification`, `.docket`, `.evidence`, `.vetting`, `.verdict`).
+//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.census`, `.sample`, `.probe`, `.screening`, `.apprisal`, `.advisory`, `.classification`, `.docket`, `.evidence`, `.dismissal`, `.vetting`, `.verdict`).
 
 mod advisory;
 mod apprisal;

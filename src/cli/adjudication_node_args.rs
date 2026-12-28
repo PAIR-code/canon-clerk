@@ -170,7 +170,7 @@ impl AdmitNodeModelArgs {
 /// Closure-scoped `[docket, admit, dismiss]` model argument group for `canon-clerk dismiss`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct DismissNodeModelArgs {
-    /// Canonical `<provider>:<model>` override for `dismiss` (env: `CANON_CLERK_DISMISS_MODEL`).
+    /// Canonical `<provider>:<model>` override for `dismiss` (when omitted, falls back to `CANON_CLERK_DISMISS_MODEL`, `nodes.dismiss.model`, then the active provider's default discriminator).
     #[arg(
         long = "dismiss-model",
         value_name = "PROVIDER:MODEL",
@@ -179,7 +179,7 @@ pub struct DismissNodeModelArgs {
     )]
     pub dismiss_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for upstream `admit` (env: `CANON_CLERK_ADMIT_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `admit` (when omitted, falls back to `CANON_CLERK_ADMIT_MODEL`, `nodes.admit.model`, then the active provider's default discriminator).
     #[arg(
         long = "admit-model",
         value_name = "PROVIDER:MODEL",
@@ -188,7 +188,7 @@ pub struct DismissNodeModelArgs {
     )]
     pub admit_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for upstream `docket` (env: `CANON_CLERK_DOCKET_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `docket` (when omitted, falls back to `CANON_CLERK_DOCKET_MODEL`, `nodes.docket.model`, then the active provider's default discriminator).
     #[arg(
         long = "docket-model",
         value_name = "PROVIDER:MODEL",
@@ -197,7 +197,7 @@ pub struct DismissNodeModelArgs {
     )]
     pub docket_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for upstream `classify` (env: `CANON_CLERK_CLASSIFY_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `classify` (when omitted, falls back to `CANON_CLERK_CLASSIFY_MODEL`, `nodes.classify.model`, then the active provider's default discriminator).
     #[arg(
         long = "classify-model",
         value_name = "PROVIDER:MODEL",
@@ -220,6 +220,10 @@ pub struct DismissNodeModelArgs {
 
 impl DismissNodeModelArgs {
     /// Validates closure scoping and returns the map of explicit node model overrides.
+    ///
+    /// # Errors
+    ///
+    /// Returns a usage [`CliError`] (exit code `2`) if any out-of-closure `--<node>-model` flag is supplied.
     pub fn resolve_node_models(&self) -> Result<BTreeMap<HeuristicNode, String>, CliError> {
         for (flag, val) in [
             ("--screen-model", &self.rejected_screen_model),

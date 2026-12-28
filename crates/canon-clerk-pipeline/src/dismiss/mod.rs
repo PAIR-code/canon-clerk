@@ -72,7 +72,8 @@ pub struct DismissOptions {
     pub exception_satisfied_threshold: f64,
     /// Per-request timeout ceiling.
     pub timeout: Duration,
-    /// Optional maximum concurrent in-flight per-case calls (`>= 1`).
+    /// Optional maximum concurrent in-flight per-case calls (`>= 1`); when `None`, falls back to
+    /// the active model's default concurrency cap (or `DEFAULT_DISMISS_MAX_CONCURRENT_CALLS`).
     pub max_concurrent_calls: Option<usize>,
     /// Post-image head-context line budget for modified diff exhibits (`0` disables).
     pub diff_head_lines: usize,
@@ -218,6 +219,13 @@ fn attach_dismiss_thresholds(
 
 /// Executes the pure `dismiss` domain stage against an in-memory [`WorkspaceSnapshot`] and
 /// hexagonal [`StructuredModelProvider`] (`docs/architecture/nodes/dismiss.md` §4).
+///
+/// # Errors
+///
+/// Returns [`DismissError`] if any threshold or concurrency option is invalid, a required
+/// upstream caseload namespace (`.intake`, `.discovery`, `.evidence`) is missing, static canon
+/// validation failed, a generative model is bound to `dismiss`, an active canon is absent from
+/// `workspace`, or the provider fails.
 pub fn execute_dismiss(
     options: &DismissOptions,
     caseload: Caseload,
@@ -445,107 +453,113 @@ mod tests {
         (caseload, workspace)
     }
 
-    #[test]
-    fn test_per_exhibit_three_way_routing_dismissed_retained_and_escalated() {
-        let canon_src = "\
+    mod three_way_routing {
+        use super::*;
+
+        #[test]
+        fn test_per_exhibit_three_way_routing_dismissed_retained_and_escalated() {
+            let canon_src = "\
 # No Unwrap\n\n\
 Code MUST NOT call `.unwrap()`.\n\n\
 ## Exception\n\n\
 Test modules MAY call `.unwrap()`.\n";
-        let (caseload, workspace) = base_fixture(
-            canon_src,
-            &["src/absent.rs", "src/clean.rs", "src/waiver.rs"],
-        );
+            let (caseload, workspace) = base_fixture(
+                canon_src,
+                &["src/absent.rs", "src/clean.rs", "src/waiver.rs"],
+            );
 
-        let mut scores = BTreeMap::new();
-        // Whole-slice defaults
-        scores.insert("governed_construct_present".to_string(), 0.90);
-        scores.insert("diff_triggered".to_string(), 0.90);
-        scores.insert("claims_exception".to_string(), 0.10);
-        scores.insert("exception_claimed:0".to_string(), 0.10);
-        scores.insert("exception_satisfied:0".to_string(), 0.10);
+            let mut scores = BTreeMap::new();
+            scores.insert("governed_construct_present".to_string(), 0.90);
+            scores.insert("diff_triggered".to_string(), 0.90);
+            scores.insert("claims_exception".to_string(), 0.10);
+            scores.insert("exception_claimed:0".to_string(), 0.10);
+            scores.insert("exception_satisfied:0".to_string(), 0.10);
 
-        // src/absent.rs -> Dismissed (ConstructAbsent)
-        scores.insert("file_construct_present:src/absent.rs".to_string(), 0.05);
-        scores.insert("file_diff_triggered:src/absent.rs".to_string(), 0.05);
-        scores.insert("file_claims_exception:src/absent.rs".to_string(), 0.02);
-        scores.insert("file_exception_claimed:0:src/absent.rs".to_string(), 0.02);
-        scores.insert("file_exception_satisfied:0:src/absent.rs".to_string(), 0.02);
+            scores.insert("file_construct_present:src/absent.rs".to_string(), 0.05);
+            scores.insert("file_diff_triggered:src/absent.rs".to_string(), 0.05);
+            scores.insert("file_claims_exception:src/absent.rs".to_string(), 0.02);
+            scores.insert("file_exception_claimed:0:src/absent.rs".to_string(), 0.02);
+            scores.insert("file_exception_satisfied:0:src/absent.rs".to_string(), 0.02);
 
-        // src/clean.rs -> Retained
-        scores.insert("file_construct_present:src/clean.rs".to_string(), 0.90);
-        scores.insert("file_diff_triggered:src/clean.rs".to_string(), 0.80);
-        scores.insert("file_claims_exception:src/clean.rs".to_string(), 0.05);
-        scores.insert("file_exception_claimed:0:src/clean.rs".to_string(), 0.05);
-        scores.insert("file_exception_satisfied:0:src/clean.rs".to_string(), 0.05);
+            scores.insert("file_construct_present:src/clean.rs".to_string(), 0.90);
+            scores.insert("file_diff_triggered:src/clean.rs".to_string(), 0.80);
+            scores.insert("file_claims_exception:src/clean.rs".to_string(), 0.05);
+            scores.insert("file_exception_claimed:0:src/clean.rs".to_string(), 0.05);
+            scores.insert("file_exception_satisfied:0:src/clean.rs".to_string(), 0.05);
 
-        // src/waiver.rs -> Escalated (UnsanctionedException: claimed clause 0, not satisfied)
-        scores.insert("file_construct_present:src/waiver.rs".to_string(), 0.95);
-        scores.insert("file_diff_triggered:src/waiver.rs".to_string(), 0.90);
-        scores.insert("file_claims_exception:src/waiver.rs".to_string(), 0.40);
-        scores.insert("file_exception_claimed:0:src/waiver.rs".to_string(), 0.88);
-        scores.insert("file_exception_satisfied:0:src/waiver.rs".to_string(), 0.15);
+            scores.insert("file_construct_present:src/waiver.rs".to_string(), 0.95);
+            scores.insert("file_diff_triggered:src/waiver.rs".to_string(), 0.90);
+            scores.insert("file_claims_exception:src/waiver.rs".to_string(), 0.40);
+            scores.insert("file_exception_claimed:0:src/waiver.rs".to_string(), 0.88);
+            scores.insert("file_exception_satisfied:0:src/waiver.rs".to_string(), 0.15);
 
-        let provider = StubDismissProvider { scores };
-        let result = execute_dismiss(&DismissOptions::default(), caseload, &workspace, &provider)
-            .expect("dismiss succeeds");
-        let dismissal = result.dismissal.expect("dismissal populated");
-        let case = &dismissal.cases[".canons/rule.canon.md"];
+            let provider = StubDismissProvider { scores };
+            let result =
+                execute_dismiss(&DismissOptions::default(), caseload, &workspace, &provider)
+                    .expect("dismiss succeeds");
+            let dismissal = result.dismissal.expect("dismissal populated");
+            let case = &dismissal.cases[".canons/rule.canon.md"];
 
-        assert_eq!(case.disposition, CaseDismissalDisposition::Retained);
-        assert_eq!(case.dismissed_exhibits, vec!["src/absent.rs"]);
-        assert_eq!(case.retained_exhibits, vec!["src/clean.rs"]);
-        assert_eq!(case.escalated_exhibits, vec!["src/waiver.rs"]);
-        assert_eq!(
-            case.exhibits["src/absent.rs"].disposition,
-            ExhibitDisposition::Dismissed
-        );
-        assert_eq!(
-            case.exhibits["src/absent.rs"].dismissal_reason,
-            Some(DismissalReason::ConstructAbsent)
-        );
-        assert_eq!(
-            case.exhibits["src/waiver.rs"].disposition,
-            ExhibitDisposition::Escalated
-        );
-        assert!(dismissal.dismissed_cases.is_empty());
-        assert_eq!(dismissal.retained_cases, vec![".canons/rule.canon.md"]);
-        assert_eq!(dismissal.escalated_cases, vec![".canons/rule.canon.md"]);
+            assert_eq!(case.disposition, CaseDismissalDisposition::Retained);
+            assert_eq!(case.dismissed_exhibits, vec!["src/absent.rs"]);
+            assert_eq!(case.retained_exhibits, vec!["src/clean.rs"]);
+            assert_eq!(case.escalated_exhibits, vec!["src/waiver.rs"]);
+            assert_eq!(
+                case.exhibits["src/absent.rs"].disposition,
+                ExhibitDisposition::Dismissed
+            );
+            assert_eq!(
+                case.exhibits["src/absent.rs"].dismissal_reason,
+                Some(DismissalReason::ConstructAbsent)
+            );
+            assert_eq!(
+                case.exhibits["src/waiver.rs"].disposition,
+                ExhibitDisposition::Escalated
+            );
+            assert!(dismissal.dismissed_cases.is_empty());
+            assert_eq!(dismissal.retained_cases, vec![".canons/rule.canon.md"]);
+            assert_eq!(dismissal.escalated_cases, vec![".canons/rule.canon.md"]);
+        }
     }
 
-    #[test]
-    fn test_sanctioned_exception_dismisses_case_and_records_clause_number() {
-        let canon_src = "\
+    mod sanctioned_exceptions {
+        use super::*;
+
+        #[test]
+        fn test_sanctioned_exception_dismisses_case_and_records_clause_number() {
+            let canon_src = "\
 # No Unwrap\n\n\
 Code MUST NOT call `.unwrap()`.\n\n\
 ## Exception\n\n\
 Test modules MAY call `.unwrap()`.\n";
-        let (caseload, workspace) = base_fixture(canon_src, &["src/tests.rs"]);
+            let (caseload, workspace) = base_fixture(canon_src, &["src/tests.rs"]);
 
-        let mut scores = BTreeMap::new();
-        scores.insert("governed_construct_present".to_string(), 0.92);
-        scores.insert("diff_triggered".to_string(), 0.85);
-        scores.insert("claims_exception".to_string(), 0.90);
-        scores.insert("exception_claimed:0".to_string(), 0.91);
-        scores.insert("exception_satisfied:0".to_string(), 0.95);
-        scores.insert("file_construct_present:src/tests.rs".to_string(), 0.92);
-        scores.insert("file_diff_triggered:src/tests.rs".to_string(), 0.85);
-        scores.insert("file_claims_exception:src/tests.rs".to_string(), 0.90);
-        scores.insert("file_exception_claimed:0:src/tests.rs".to_string(), 0.91);
-        scores.insert("file_exception_satisfied:0:src/tests.rs".to_string(), 0.95);
+            let mut scores = BTreeMap::new();
+            scores.insert("governed_construct_present".to_string(), 0.92);
+            scores.insert("diff_triggered".to_string(), 0.85);
+            scores.insert("claims_exception".to_string(), 0.90);
+            scores.insert("exception_claimed:0".to_string(), 0.91);
+            scores.insert("exception_satisfied:0".to_string(), 0.95);
+            scores.insert("file_construct_present:src/tests.rs".to_string(), 0.92);
+            scores.insert("file_diff_triggered:src/tests.rs".to_string(), 0.85);
+            scores.insert("file_claims_exception:src/tests.rs".to_string(), 0.90);
+            scores.insert("file_exception_claimed:0:src/tests.rs".to_string(), 0.91);
+            scores.insert("file_exception_satisfied:0:src/tests.rs".to_string(), 0.95);
 
-        let provider = StubDismissProvider { scores };
-        let result = execute_dismiss(&DismissOptions::default(), caseload, &workspace, &provider)
-            .expect("dismiss succeeds");
-        let dismissal = result.dismissal.expect("dismissal populated");
-        assert!(dismissal.is_all_dismissed());
-        assert_eq!(dismissal.dismissed_cases, vec![".canons/rule.canon.md"]);
-        let case = &dismissal.cases[".canons/rule.canon.md"];
-        assert_eq!(case.disposition, CaseDismissalDisposition::Dismissed);
-        assert_eq!(
-            case.dismissal_reason,
-            Some(DismissalReason::SanctionedException)
-        );
-        assert_eq!(case.matched_exception_clause, Some(1));
+            let provider = StubDismissProvider { scores };
+            let result =
+                execute_dismiss(&DismissOptions::default(), caseload, &workspace, &provider)
+                    .expect("dismiss succeeds");
+            let dismissal = result.dismissal.expect("dismissal populated");
+            assert!(dismissal.is_all_dismissed());
+            assert_eq!(dismissal.dismissed_cases, vec![".canons/rule.canon.md"]);
+            let case = &dismissal.cases[".canons/rule.canon.md"];
+            assert_eq!(case.disposition, CaseDismissalDisposition::Dismissed);
+            assert_eq!(
+                case.dismissal_reason,
+                Some(DismissalReason::SanctionedException)
+            );
+            assert_eq!(case.matched_exception_clause, Some(1));
+        }
     }
 }

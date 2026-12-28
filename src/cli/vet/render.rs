@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Terminal 7-stage Funnel Provenance receipt and `stylish`/`compact`/`json` output formatters for `canon-clerk vet`.
+//! Terminal 8-stage Funnel Provenance receipt and `stylish`/`compact`/`json` output formatters for `canon-clerk vet`.
 
 use super::{VetArgs, VetFormat};
 use crate::caseload::{
@@ -30,7 +30,7 @@ use crate::cli::telemetry::resolve_verbose_flag;
 use std::collections::BTreeMap;
 use std::io::Write;
 
-/// Complete provenance watermarks across the 7-stage `[intake, discover, validate, configure, docket, admit, vet]` closure.
+/// Complete provenance watermarks across the 8-stage `[intake, discover, validate, configure, docket, admit, dismiss, vet]` closure.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct VetWatermarks {
     pub intake: StageDisposition,

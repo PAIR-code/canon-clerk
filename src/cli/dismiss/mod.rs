@@ -53,7 +53,8 @@ pub enum DismissFormat {
 #[derive(Args, Debug, Clone, Default, PartialEq)]
 #[command(
     about = "Pre-trial procedural dismissal and exemption screening prior to compliance vetting",
-    long_about = "Pre-Trial Procedural Dismissal & Exemption Screening stage of the Caseload DAG (Adjudication Track). Executes the guarded [intake, discover, validate, configure, docket, admit, dismiss] closure to drop non-applicable, diff-unaffected, or sanctioned-exception exhibits, escalate unsanctioned exception claims directly to `audit`, and retain remaining exhibits for `vet`."
+    long_about = "Pre-Trial Procedural Dismissal & Exemption Screening stage of the Caseload DAG (Adjudication Track). Executes the guarded [intake, discover, validate, configure, docket, admit, dismiss] closure to drop non-applicable, diff-unaffected, or sanctioned-exception exhibits, escalate unsanctioned exception claims directly to `audit`, and retain remaining exhibits for `vet`.",
+    after_long_help = "Examples:\n  git diff origin/main | canon-clerk dismiss --diff -\n  canon-clerk dismiss src/cli src/vet\n  canon-clerk dismiss --caseload caseload-admit.json --json"
 )]
 pub struct DismissArgs {
     #[command(flatten)]
@@ -192,6 +193,12 @@ pub(crate) fn resolve_dismiss_concurrency(
 }
 
 /// Executes `canon-clerk dismiss` against the current workspace on disk with live providers.
+///
+/// # Errors
+///
+/// Returns a [`CliError`] with exit code `2` on invalid flags, missing filing input, missing
+/// provider credentials, or model provider errors, and exit code `1` on canon validation failure
+/// or workspace I/O errors.
 pub fn run_dismiss_live_with_telemetry(
     args: &DismissArgs,
     stdin: &mut dyn Read,
@@ -215,6 +222,12 @@ pub fn run_dismiss_live_with_telemetry(
 }
 
 /// Executes `canon-clerk dismiss` hermetically against an in-memory snapshot and provider.
+///
+/// # Errors
+///
+/// Returns a [`CliError`] with exit code `2` on invalid flags, missing filing input, missing
+/// provider credentials, or model provider errors, and exit code `1` on canon validation failure
+/// or output serialization errors.
 pub fn run_dismiss_with_snapshot_and_provider(
     args: &DismissArgs,
     env: &BTreeMap<String, String>,

@@ -16,14 +16,18 @@
 
 use super::stages::DismissPrefixState;
 use super::{DismissArgs, DismissFormat};
-use crate::caseload::{CaseDismissalDisposition, Caseload, HeuristicNode};
+use crate::caseload::{
+    CanonDismissalAssessment, CaseDismissalDisposition, Caseload, HeuristicNode,
+};
 use crate::cli::CliError;
+use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
     StageDisposition, write_admit_provenance, write_closure_configure_provenance,
     write_discover_provenance, write_dismiss_provenance, write_docket_provenance,
     write_filing_intake_provenance, write_validate_provenance,
 };
 use crate::telemetry::TelemetrySession;
+use std::cmp::Ordering;
 use std::io::Write;
 
 pub(super) struct DismissWatermarks {
@@ -95,7 +99,7 @@ pub(super) fn emit_dismiss_output(
         }
         DismissFormat::Compact => {
             if let Some(dm) = caseload.dismissal.as_ref() {
-                for (canon_ref, case) in &dm.cases {
+                for (canon_ref, case) in sorted_dismissal_entries(&dm.cases, args.sort) {
                     let reason = case.dismissal_reason.map_or("-", |r| r.as_str());
                     writeln!(
                         stdout,
@@ -148,7 +152,7 @@ pub(super) fn emit_dismiss_output(
                     dm.retained_cases.len(),
                     dm.escalated_cases.len()
                 );
-                for (canon_ref, case) in &dm.cases {
+                for (canon_ref, case) in sorted_dismissal_entries(&dm.cases, args.sort) {
                     if case.disposition != CaseDismissalDisposition::Dismissed {
                         let _ = writeln!(
                             stdout,
@@ -163,4 +167,28 @@ pub(super) fn emit_dismiss_output(
         }
     }
     Ok(caseload.clone())
+}
+
+fn sorted_dismissal_entries(
+    cases: &std::collections::BTreeMap<String, CanonDismissalAssessment>,
+    sort: SortOrder,
+) -> Vec<(&String, &CanonDismissalAssessment)> {
+    let mut rows: Vec<(&String, &CanonDismissalAssessment)> = cases.iter().collect();
+    match sort {
+        SortOrder::Canon => rows.sort_by_key(|(a, _)| *a),
+        SortOrder::ScoreAsc => rows.sort_by(|(a_ref, a), (b_ref, b)| {
+            a.construct_present_score
+                .unwrap_or(1.0)
+                .total_cmp(&b.construct_present_score.unwrap_or(1.0))
+                .then_with(|| a_ref.cmp(b_ref))
+        }),
+        SortOrder::ScoreDesc => rows.sort_by(|(a_ref, a), (b_ref, b)| {
+            b.construct_present_score
+                .unwrap_or(1.0)
+                .total_cmp(&a.construct_present_score.unwrap_or(1.0))
+                .then_with(|| a_ref.cmp(b_ref))
+                .then(Ordering::Equal)
+        }),
+    }
+    rows
 }

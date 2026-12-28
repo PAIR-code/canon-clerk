@@ -19,7 +19,7 @@ use crate::cli::CliError;
 use clap::Args;
 use std::collections::BTreeMap;
 
-/// Full 8-node `--<node>-model` argument group for `configure`, `probe`, and `consistency_bench`.
+/// Full 9-node `--<node>-model` argument group for `configure`, `probe`, and `consistency_bench`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct AllNodeModelArgs {
     /// Canonical `<provider>:<model>` override for `screen` (when omitted, falls back to `CANON_CLERK_SCREEN_MODEL`, `nodes.screen.model`, then the active provider's default discriminator).
