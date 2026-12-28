@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Guarded Branch A, JIT Branch B, and `docket` → `admit` → `vet` execution steps for `canon-clerk vet`.
+//! Guarded Branch A, JIT Branch B, and `docket` → `admit` → `dismiss` → `vet` execution steps for `canon-clerk vet`.
 
 use super::VetArgs;
 use super::guards::{has_admit_cli_overrides, has_docket_cli_overrides, resolve_vet_concurrency};
@@ -123,23 +123,25 @@ fn try_pre_populated_short_circuit(
     None
 }
 
-fn build_vet_required_nodes(
-    caseload: &Caseload,
-    docket_pre_populated: bool,
-    evidence_pre_populated: bool,
-    dismissal_pre_populated: bool,
-) -> Vec<HeuristicNode> {
+#[derive(Debug, Clone, Copy)]
+struct VetPrePopulatedStages {
+    docket: bool,
+    evidence: bool,
+    dismissal: bool,
+}
+
+fn build_vet_required_nodes(caseload: &Caseload, pre: VetPrePopulatedStages) -> Vec<HeuristicNode> {
     let mut required_nodes = Vec::new();
-    if !docket_pre_populated && !evidence_pre_populated {
+    if !pre.docket && !pre.evidence {
         if crate::classify::needs_pipeline_classification(caseload) {
             required_nodes.push(HeuristicNode::Classify);
         }
         required_nodes.push(HeuristicNode::Docket);
     }
-    if !evidence_pre_populated {
+    if !pre.evidence {
         required_nodes.push(HeuristicNode::Admit);
     }
-    if !dismissal_pre_populated {
+    if !pre.dismissal {
         required_nodes.push(HeuristicNode::Dismiss);
     }
     required_nodes.push(HeuristicNode::Vet);
@@ -182,12 +184,12 @@ pub(super) fn execute_jit_configure_docket_admit_and_vet(
 
     materialize_base_workspace_references(&caseload, snapshot, backend)?;
 
-    let required_nodes = build_vet_required_nodes(
-        &caseload,
-        docket_pre_populated,
-        evidence_pre_populated,
-        dismissal_pre_populated,
-    );
+    let pre = VetPrePopulatedStages {
+        docket: docket_pre_populated,
+        evidence: evidence_pre_populated,
+        dismissal: dismissal_pre_populated,
+    };
+    let required_nodes = build_vet_required_nodes(&caseload, pre);
 
     let configure_options = resolve_closure_branch_b_options(
         &args.provider,
@@ -244,11 +246,7 @@ pub(super) fn execute_jit_configure_docket_admit_and_vet(
     execute_configured_vet_spine(
         configured,
         configure_disp,
-        (
-            docket_pre_populated,
-            evidence_pre_populated,
-            dismissal_pre_populated,
-        ),
+        pre,
         (&docket_opts, &admit_opts, &dismiss_opts, &vet_opts),
         snapshot,
         backend,
@@ -264,14 +262,15 @@ pub(super) fn execute_jit_configure_docket_admit_and_vet(
 fn execute_configured_vet_spine(
     configured: Caseload,
     configure_disp: StageDisposition,
-    pre: (bool, bool, bool),
+    pre: VetPrePopulatedStages,
     stage_opts: (&DocketOptions, &AdmitOptions, &DismissOptions, &VetOptions),
     snapshot: &mut WorkspaceSnapshot,
     backend: &ClosureBackend<'_>,
     provider: &dyn StructuredModelProvider,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<VetCascadeOutcome, CliError> {
-    let (docket_pre_populated, evidence_pre_populated, dismissal_pre_populated) = pre;
+    let (docket_pre_populated, evidence_pre_populated, dismissal_pre_populated) =
+        (pre.docket, pre.evidence, pre.dismissal);
     let (docket_opts, admit_opts, dismiss_opts, vet_opts) = stage_opts;
 
     let (after_docket, docket_disp) = execute_vet_docket_step(

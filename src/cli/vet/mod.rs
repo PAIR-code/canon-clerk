@@ -68,7 +68,7 @@ Examples:
 /// Output presentation format for `canon-clerk vet`.
 #[derive(ValueEnum, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum VetFormat {
-    /// Human-readable 7-stage Pipeline Funnel Provenance receipt, Vetting Gate summary, and contested cases.
+    /// Human-readable 8-stage Pipeline Funnel Provenance receipt, Vetting Gate summary, and contested cases.
     #[default]
     Stylish,
     /// Full cumulative `Caseload` JSON envelope.
@@ -81,7 +81,7 @@ pub enum VetFormat {
 #[derive(Args, Debug, Clone, Default, PartialEq)]
 #[command(
     about = "Prima facie compliance vetting: clear uncontested compliant cases prior to judicial audit",
-    long_about = "Prima Facie Compliance Vetting stage of the Caseload DAG (Cascade Spine). Executes the guarded [intake, discover, validate, configure, docket, admit, vet] closure to clear high-confidence compliant cases (`vetted`) on the papers while flagging disputed cases (`contested`, exit 1) for substantive judicial `audit`.",
+    long_about = "Prima Facie Compliance Vetting stage of the Caseload DAG (Cascade Spine). Executes the guarded [intake, discover, validate, configure, docket, admit, dismiss, vet] closure to clear high-confidence compliant cases (`vetted`) on the papers while flagging disputed cases (`contested`, exit 1) for substantive judicial `audit`.",
     after_help = VET_EXAMPLES
 )]
 pub struct VetArgs {

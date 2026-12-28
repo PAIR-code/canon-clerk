@@ -17,7 +17,8 @@
 
 use super::prompts::build_dismiss_noul_items;
 use super::scoring::{
-    DismissSliceEvaluation, DismissThresholds, extract_whole_scores, score_dismiss_slice,
+    DismissSliceEvaluation, DismissThresholds, WholeScoreContext, extract_whole_scores,
+    score_dismiss_slice,
 };
 use super::{DismissError, PreparedDismissCase};
 use crate::audit::is_metadata_plane_id;
@@ -198,19 +199,19 @@ fn evaluate_single_case(
         &acc.whole_clauses,
     );
 
-    let dismissal_summary = format_dismissal_summary(
+    let dismissal_summary = format_dismissal_summary(&DismissalSummaryInput {
         disposition,
-        dismissal_reason,
-        matched_exception_clause,
-        &acc.resolved_model,
-        acc.max_construct_present,
-        acc.max_diff_triggered,
-        acc.max_exception_claim,
-        acc.min_exception_satisfied,
-        dismissed_exhibits.len(),
-        retained_exhibits.len(),
-        escalated_exhibits.len(),
-    );
+        reason: dismissal_reason,
+        matched_clause: matched_exception_clause,
+        model: &acc.resolved_model,
+        construct_present: acc.max_construct_present,
+        diff_triggered: acc.max_diff_triggered,
+        exception_claim: acc.max_exception_claim,
+        exception_satisfied: acc.min_exception_satisfied,
+        dismissed_count: dismissed_exhibits.len(),
+        retained_count: retained_exhibits.len(),
+        escalated_count: escalated_exhibits.len(),
+    });
 
     let exception_clauses = if exception_count == 0 {
         Vec::new()
@@ -313,15 +314,11 @@ fn merge_clause_scores(
     }
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Internal single-case dismiss evaluator threading canon metadata, exhibits, thresholds, provider, and budget profile"
-)]
-fn format_dismissal_summary(
+struct DismissalSummaryInput<'a> {
     disposition: CaseDismissalDisposition,
     reason: Option<DismissalReason>,
     matched_clause: Option<usize>,
-    model: &str,
+    model: &'a str,
     construct_present: f64,
     diff_triggered: Option<f64>,
     exception_claim: f64,
@@ -329,19 +326,29 @@ fn format_dismissal_summary(
     dismissed_count: usize,
     retained_count: usize,
     escalated_count: usize,
-) -> String {
-    let diff_note = diff_triggered
+}
+
+fn format_dismissal_summary(input: &DismissalSummaryInput<'_>) -> String {
+    let model = input.model;
+    let construct_present = input.construct_present;
+    let exception_claim = input.exception_claim;
+    let dismissed_count = input.dismissed_count;
+    let retained_count = input.retained_count;
+    let escalated_count = input.escalated_count;
+    let diff_note = input
+        .diff_triggered
         .map(|s| format!(", diff_triggered {s:.3}"))
         .unwrap_or_default();
-    let sat_note = exception_satisfied
+    let sat_note = input
+        .exception_satisfied
         .map(|s| format!(", exception_satisfied {s:.3}"))
         .unwrap_or_default();
-    match disposition {
+    match input.disposition {
         CaseDismissalDisposition::Dismissed => {
-            let reason_label = match reason {
+            let reason_label = match input.reason {
                 Some(DismissalReason::ConstructAbsent) => "governed construct absent".to_string(),
                 Some(DismissalReason::DiffUnaffected) => "diff unaffected".to_string(),
-                Some(DismissalReason::SanctionedException) => match matched_clause {
+                Some(DismissalReason::SanctionedException) => match input.matched_clause {
                     Some(n) => format!("sanctioned Exception #{n}"),
                     None => "sanctioned Exception".to_string(),
                 },
@@ -430,8 +437,10 @@ fn evaluate_slice(
         &all_scores,
         exceptions.len(),
         is_diff_filing,
-        canon_ref,
-        params.dismiss_model,
+        WholeScoreContext {
+            canon_ref,
+            model: params.dismiss_model,
+        },
     )?;
 
     Ok(SliceOutcome::Scored(score_dismiss_slice(

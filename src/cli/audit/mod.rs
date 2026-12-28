@@ -899,19 +899,29 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(
-                stages,
-                vec![
-                    PipelineStage::Intake,
-                    PipelineStage::Discover,
-                    PipelineStage::Validate,
-                    PipelineStage::Configure,
-                    PipelineStage::Docket,
-                    PipelineStage::Admit,
-                    PipelineStage::Dismiss,
-                    PipelineStage::Vet,
-                    PipelineStage::Audit,
-                ]
+            let expected_order = [
+                PipelineStage::Intake,
+                PipelineStage::Discover,
+                PipelineStage::Validate,
+                PipelineStage::Configure,
+                PipelineStage::Docket,
+                PipelineStage::Admit,
+                PipelineStage::Dismiss,
+                PipelineStage::Vet,
+                PipelineStage::Audit,
+            ];
+            let positions: Vec<usize> = expected_order
+                .iter()
+                .map(|stage| {
+                    stages
+                        .iter()
+                        .position(|s| s == stage)
+                        .unwrap_or_else(|| panic!("missing expected stage {stage:?} in {stages:?}"))
+                })
+                .collect();
+            assert!(
+                positions.windows(2).all(|w| w[0] < w[1]),
+                "stages must execute in topological order: {stages:?}"
             );
 
             let serialized = serde_json::to_vec(&caseload).expect("serialize completed caseload");

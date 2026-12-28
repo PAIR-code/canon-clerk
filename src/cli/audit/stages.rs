@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Guarded Branch A, JIT Branch B, and `docket` → `admit` → `vet` → `audit` execution steps for `canon-clerk audit`.
+//! Guarded Branch A, JIT Branch B, and `docket` → `admit` → `dismiss` → `vet` → `audit` execution steps for `canon-clerk audit`.
 
 use super::finalize::try_pre_populated_short_circuit;
 use super::guards::{has_admit_cli_overrides, has_docket_cli_overrides, has_vet_cli_overrides};

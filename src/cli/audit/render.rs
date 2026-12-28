@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Terminal 8-stage Funnel Provenance receipt and `stylish`/`compact`/`json`/`github` output formatters for `canon-clerk audit`.
+//! Terminal 9-stage Funnel Provenance receipt and `stylish`/`compact`/`json`/`github` output formatters for `canon-clerk audit`.
 
 use super::github_check::{append_github_step_summary, resolve_markdown_repo_context};
 use super::stages::AuditCascadeThresholds;
@@ -35,7 +35,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
-/// Complete provenance watermarks across the 8-stage `[intake, discover, validate, configure, docket, admit, vet, audit]` closure.
+/// Complete provenance watermarks across the 9-stage `[intake, discover, validate, configure, docket, admit, dismiss, vet, audit]` closure.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct AuditWatermarks {
     pub intake: StageDisposition,

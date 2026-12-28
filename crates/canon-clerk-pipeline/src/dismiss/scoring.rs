@@ -204,17 +204,24 @@ pub(super) fn score_dismiss_slice(
     }
 }
 
+pub(super) struct WholeScoreContext<'a> {
+    pub(super) canon_ref: &'a str,
+    pub(super) model: &'a str,
+}
+
 pub(super) fn extract_whole_scores(
     all_scores: &BTreeMap<String, f64>,
     exception_count: usize,
     is_diff_filing: bool,
-    canon_ref: &str,
-    model: &str,
+    ctx: WholeScoreContext<'_>,
 ) -> Result<UnitDismissScores, DismissError> {
     let missing = |desc: &str| {
         DismissError::Provider(ProviderError::SchemaDecode {
-            model_specifier: model.to_string(),
-            message: format!("missing {desc} `noul` score for active case `{canon_ref}`"),
+            model_specifier: ctx.model.to_string(),
+            message: format!(
+                "missing {desc} `noul` score for active case `{}`",
+                ctx.canon_ref
+            ),
         })
     };
 

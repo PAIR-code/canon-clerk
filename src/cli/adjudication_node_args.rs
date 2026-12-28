@@ -20,10 +20,10 @@ use crate::cli::node_args::{insert_opt, reject_out_of_closure_model_flag};
 use clap::Args;
 use std::collections::BTreeMap;
 
-/// Closure-scoped `--docket-model` argument group for `canon-clerk docket`.
+/// Closure-scoped `[classify, docket]` model argument group for `canon-clerk docket`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct DocketNodeModelArgs {
-    /// Canonical `<provider>:<model>` override for `docket` (env: `CANON_CLERK_DOCKET_MODEL`).
+    /// Canonical `<provider>:<model>` override for `docket` (when omitted, falls back to `CANON_CLERK_DOCKET_MODEL`, `nodes.docket.model`, then the active provider's default discriminator).
     #[arg(
         long = "docket-model",
         value_name = "PROVIDER:MODEL",
@@ -45,15 +45,15 @@ pub struct DocketNodeModelArgs {
     #[arg(long = "screen-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_screen_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_apprise_model: Option<String>,
+    pub(crate) rejected_apprise_model: Option<String>,
     #[arg(long = "advise-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_advise_model: Option<String>,
+    pub(crate) rejected_advise_model: Option<String>,
     #[arg(long = "admit-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_admit_model: Option<String>,
+    pub(crate) rejected_admit_model: Option<String>,
     #[arg(long = "vet-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_vet_model: Option<String>,
+    pub(crate) rejected_vet_model: Option<String>,
     #[arg(long = "audit-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_audit_model: Option<String>,
+    pub(crate) rejected_audit_model: Option<String>,
 }
 
 impl DocketNodeModelArgs {
@@ -90,10 +90,10 @@ impl DocketNodeModelArgs {
     }
 }
 
-/// Closure-scoped `[docket, admit]` model argument group for `canon-clerk admit`.
+/// Closure-scoped `[classify, docket, admit]` model argument group for `canon-clerk admit`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct AdmitNodeModelArgs {
-    /// Canonical `<provider>:<model>` override for `admit` (env: `CANON_CLERK_ADMIT_MODEL`).
+    /// Canonical `<provider>:<model>` override for `admit` (when omitted, falls back to `CANON_CLERK_ADMIT_MODEL`, `nodes.admit.model`, then the active provider's default discriminator).
     #[arg(
         long = "admit-model",
         value_name = "PROVIDER:MODEL",
@@ -102,7 +102,7 @@ pub struct AdmitNodeModelArgs {
     )]
     pub admit_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for upstream `docket` (env: `CANON_CLERK_DOCKET_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `docket` (when omitted, falls back to `CANON_CLERK_DOCKET_MODEL`, `nodes.docket.model`, then the active provider's default discriminator).
     #[arg(
         long = "docket-model",
         value_name = "PROVIDER:MODEL",
@@ -124,13 +124,13 @@ pub struct AdmitNodeModelArgs {
     #[arg(long = "screen-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_screen_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_apprise_model: Option<String>,
+    pub(crate) rejected_apprise_model: Option<String>,
     #[arg(long = "advise-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_advise_model: Option<String>,
+    pub(crate) rejected_advise_model: Option<String>,
     #[arg(long = "vet-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_vet_model: Option<String>,
+    pub(crate) rejected_vet_model: Option<String>,
     #[arg(long = "audit-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_audit_model: Option<String>,
+    pub(crate) rejected_audit_model: Option<String>,
 }
 
 impl AdmitNodeModelArgs {
@@ -167,7 +167,7 @@ impl AdmitNodeModelArgs {
     }
 }
 
-/// Closure-scoped `[docket, admit, dismiss]` model argument group for `canon-clerk dismiss`.
+/// Closure-scoped `[classify, docket, admit, dismiss]` model argument group for `canon-clerk dismiss`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct DismissNodeModelArgs {
     /// Canonical `<provider>:<model>` override for `dismiss` (when omitted, falls back to `CANON_CLERK_DISMISS_MODEL`, `nodes.dismiss.model`, then the active provider's default discriminator).
@@ -209,13 +209,13 @@ pub struct DismissNodeModelArgs {
     #[arg(long = "screen-model", hide = true, allow_hyphen_values = true)]
     pub(crate) rejected_screen_model: Option<String>,
     #[arg(long = "apprise-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_apprise_model: Option<String>,
+    pub(crate) rejected_apprise_model: Option<String>,
     #[arg(long = "advise-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_advise_model: Option<String>,
+    pub(crate) rejected_advise_model: Option<String>,
     #[arg(long = "vet-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_vet_model: Option<String>,
+    pub(crate) rejected_vet_model: Option<String>,
     #[arg(long = "audit-model", hide = true, allow_hyphen_values = true)]
-    pub rejected_audit_model: Option<String>,
+    pub(crate) rejected_audit_model: Option<String>,
 }
 
 impl DismissNodeModelArgs {

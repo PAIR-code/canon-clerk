@@ -76,7 +76,7 @@ pub struct AllNodeModelArgs {
     )]
     pub admit_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for `dismiss` (env: `CANON_CLERK_DISMISS_MODEL`).
+    /// Canonical `<provider>:<model>` override for `dismiss` (when omitted, falls back to `CANON_CLERK_DISMISS_MODEL`, `nodes.dismiss.model`, then the active provider's default discriminator).
     #[arg(
         long = "dismiss-model",
         value_name = "PROVIDER:MODEL",
@@ -153,7 +153,7 @@ pub struct VetNodeModelArgs {
     )]
     pub vet_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for upstream `dismiss` (env: `CANON_CLERK_DISMISS_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `dismiss` (when omitted, falls back to `CANON_CLERK_DISMISS_MODEL`, `nodes.dismiss.model`, then the active provider's default discriminator).
     #[arg(
         long = "dismiss-model",
         value_name = "PROVIDER:MODEL",
@@ -260,7 +260,7 @@ pub struct AuditNodeModelArgs {
     )]
     pub vet_model: Option<String>,
 
-    /// Canonical `<provider>:<model>` override for upstream `dismiss` (env: `CANON_CLERK_DISMISS_MODEL`).
+    /// Canonical `<provider>:<model>` override for upstream `dismiss` (when omitted, falls back to `CANON_CLERK_DISMISS_MODEL`, `nodes.dismiss.model`, then the active provider's default discriminator).
     #[arg(
         long = "dismiss-model",
         value_name = "PROVIDER:MODEL",
