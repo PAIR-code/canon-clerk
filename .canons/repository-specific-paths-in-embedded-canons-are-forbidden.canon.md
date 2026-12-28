@@ -1,6 +1,7 @@
 ---
 trigger-policy-chain:
-  - allow: "canons/**/*.canon.md"
+  - allow: "canons/**"
+    file-type: canon
 inspect:
   - file_text
 tags:

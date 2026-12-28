@@ -1,6 +1,7 @@
 ---
 trigger-policy-chain:
-  - deny: "**/*.canon.md"
+  - deny: all
+    file-type: canon
   - deny: all
     file-type: prose
     semantic-class: [audience:ai, doc:spec, doc:plan]
