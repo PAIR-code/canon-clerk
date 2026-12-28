@@ -7,7 +7,7 @@ inspect:
 tags:
   - testing
 ---
-Test inputs consumed by unit and integration tests, including compile-time embedded assets, MUST exist solely to exercise the system under test and serve no runtime, build, documentation, or governance role.
+Test inputs consumed by unit and integration tests, including compile-time embedded assets, MUST exist solely to exercise the system under test.
 
 Exception: A test MAY load a live production artifact IF that artifact itself is the subject under test verifying structural conformance.
 
