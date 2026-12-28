@@ -7,7 +7,7 @@ inspect:
 tags:
   - testing
 ---
-Tests MUST NOT assert hardcoded exact cardinalities against extensible production collections.
+Hardcoded exact cardinality assertions against extensible production collections in tests are forbidden.
 
 Exception: A test MAY assert an exact collection cardinality IFF verifying a fixed protocol invariant whose arity is immutable by specification.
 

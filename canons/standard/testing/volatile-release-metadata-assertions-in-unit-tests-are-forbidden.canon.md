@@ -7,7 +7,7 @@ inspect:
 tags:
   - testing
 ---
-Unit tests MUST NOT assert exact equality against incidental release metadata that changes across routine releases.
+Exact-equality assertions against incidental release metadata that changes across routine releases in unit tests are forbidden.
 
 Exception: Backward-compatibility regression suites MAY assert against frozen historical release identifiers IFF verifying wire-format compatibility against archived legacy fixtures.
 
