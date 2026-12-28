@@ -15,7 +15,7 @@
 External standards and precedents anchoring `census`:
 - **Git `.gitignore` & `.git/info/exclude` semantics** (via in-process traversal with zero `git` subprocesses) for nested ignore rules and negation (`!`).
 - **POSIX.1** for normalized UTF-8 relative POSIX paths, non-following symlink containment (`follow_links(false)`), exit code `2` usage/validation errors, graceful downstream pipe closure (`SIGPIPE`/`EPIPE` exiting `0` without diagnostic noise), and graceful `SIGINT`/`SIGTERM` termination (`130`/`143`).
-- **Git `buffer_is_binary` / `pre-commit` `identify` / RFC 3629 (UTF-8)** for bounded 8 KiB prefix sniffing (`text` | `binary`) and UNIX `#!` shebang interpreter extraction.
+- **Git `buffer_is_binary` / `pre-commit` `identify` / RFC 3629 (UTF-8)** for bounded prefix sniffing (`text` | `binary`) and UNIX `#!` shebang interpreter extraction.
 - **GitHub Linguist / `pre-commit` `identify` composable `file-type:` classification** and **YAML 1.2** for built-in and workspace-scoped `<scope>/.canons/file-types.yaml` catalog overlays (see [`../policy.md`](../policy.md#6-declarative-built-in-file-type-catalog--role-traits)).
 - **RFC 8259 (JSON)** for canonicalized, bit-for-bit deterministic `.census` wire serialization.
 
@@ -74,7 +74,7 @@ flowchart LR
   - `path` (string): Normalized UTF-8 POSIX path relative to the target root.
   - `bytes` (non-negative integer): File size in bytes from filesystem metadata.
   - `estimated_tokens` (nullable non-negative integer): Deterministic token estimate computed as `bytes / 4` (integer division) for `"text"` entries, or `null` (always serialized, never omitted) for `"binary"` entries where token estimation is inapplicable.
-  - `content_class` (enum string: `"text"` | `"binary"`): Classification determined via bounded 8 KiB prefix peek (`is_binary_bytes`).
+  - `content_class` (enum string: `"text"` | `"binary"`): Classification determined via bounded prefix peek (`is_binary_bytes`).
   - `file_types` (lexicographically sorted array of strings): Canonical `file-type:` slugs matched for this entry (`[]` when unrecognized).
   - `shebang` (optional string, omitted when absent): Extracted `#!` interpreter basename when a text file begins with a shebang line.
 - **`directory_rollups` (lexicographically sorted array by `directory`):** Top-level directory summaries (using `"."` for root-level files) partitioned by `content_class` for cold-read repository scouting, each containing:
@@ -115,11 +115,11 @@ flowchart LR
    - Discover and compile workspace-scoped `<scope>/.canons/file-types.yaml` overlays downward onto the built-in `FileTypeCatalog` via the shared workspace policy engine ([`../policy.md`](../policy.md#6-declarative-built-in-file-type-catalog--role-traits)).
    - Emit non-fatal warnings to `stderr` for ignored nested `file-types.yaml` files inside `.canons/` subdirectories, and fail fast with **exit code `2`** on malformed YAML, schema errors, shadowing, cycles, or path traversal.
    - Record discovered direct `<scope>/.canons/file-types.yaml` paths in `.census.file_type_files`.
-4. **Bounded 8 KiB Peeking & Catalog Classification:**
-   - For each regular file entry, perform a single bounded 8 KiB prefix peek using the shared byte sniffer and `#!` shebang extractor ([`SPEC.md` §4.2.3](../../../SPEC.md#42-deterministic-derivation-rules)) to determine `content_class` (`"text"` | `"binary"`) and optional `shebang` (for `"text"` entries).
+4. **Bounded Prefix Peeking & Catalog Classification:**
+   - For each regular file entry, perform a single bounded prefix peek using the shared byte sniffer and `#!` shebang extractor ([`SPEC.md` §4.2.3](../../../SPEC.md#42-deterministic-derivation-rules)) to determine `content_class` (`"text"` | `"binary"`) and optional `shebang` (for `"text"` entries).
    - Evaluate static path/extension/basename rules and head-assisted rules (`match-shebang:`, `content-class:`) against the entry's scope-resolved `FileTypeCatalog` to compute canonical `file_types`.
    - Compute `estimated_tokens` as `bytes / 4` (integer division) for `"text"` entries and `null` for `"binary"` entries.
-   - If a file's 8 KiB peek fails with `EACCES`/`EPERM` or another I/O error, omit it from `entries`, record it in `inaccessible_entries` with normalized `reason`, and emit a diagnostic warning on `stderr`.
+   - If a file's bounded prefix peek fails with `EACCES`/`EPERM` or another I/O error, omit it from `entries`, record it in `inaccessible_entries` with normalized `reason`, and emit a diagnostic warning on `stderr`.
 5. **Interior Inaccessible Entries & Broken Symlinks:**
    - When traversal encounters an inaccessible interior directory or file (`EACCES`, `EPERM`), a broken symlink, or an interior I/O error, skip the entry, continue walking remaining siblings, record the skipped entry in `inaccessible_entries`, emit a diagnostic warning on `stderr`, and exit `0`.
 6. **Partitioned Top-Level Directory Rollups:**
