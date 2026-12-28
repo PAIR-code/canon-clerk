@@ -1084,7 +1084,7 @@ mod tests {
                     },
                 );
                 vt.vetted_cases.push(mixed_id);
-                // Dual-trigger contested: direct < 0.80 -> InsufficientEvidence.
+                // Contested vetting fixture (vetting_score 0.20 < 0.80); paired with an exception claim on `.dismissal` below.
                 vt.cases.insert(
                     dual_id.clone(),
                     CanonVettingAssessment {

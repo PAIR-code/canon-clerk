@@ -173,7 +173,8 @@ pub(super) fn run_dismiss_inner(
             telemetry,
         );
         return Err(CliError::runtime(
-            "One or more candidate canons failed static validation.",
+            "One or more candidate canons failed static validation.\n  \
+             Hint: Run `canon-clerk validate` to inspect and resolve the invalid canon definitions before re-running `canon-clerk dismiss`.",
         ));
     }
 
