@@ -9,7 +9,9 @@ tags:
 ---
 Test inputs consumed by unit and integration tests, including compile-time embedded assets, MUST exist solely to exercise the system under test and serve no runtime, build, documentation, or governance role.
 
-Exception: Repository-conformance tests MAY inspect a live production artifact IFF that artifact itself is the subject under test being verified for structural conformance.
+Exception: A test MAY load a live production artifact IF that artifact itself is the subject under test verifying structural conformance.
+
+Exception: A test MAY load a live declarative production artifact IF that artifact itself is the subject under test verifying its rule behavior.
 
 Precedent: Gerard Meszaros (*xUnit Test Patterns*: *Shared Fixture* and *Fresh Fixture*).
 
