@@ -67,7 +67,7 @@ pub struct DismissArgs {
     #[command(flatten)]
     pub canons: CanonSelectionArgs,
 
-    /// Maximum concurrent in-flight per-case dismissal calls (default: `4`; env: `CANON_CLERK_DISMISS_CONCURRENCY`).
+    /// Maximum concurrent in-flight per-case dismissal calls (when omitted, falls back to `CANON_CLERK_DISMISS_CONCURRENCY`, `nodes.dismiss.concurrency`, then `4`).
     #[arg(
         long = "dismiss-concurrency",
         value_name = "COUNT",
@@ -225,6 +225,9 @@ pub fn run_dismiss_live_with_telemetry(
 }
 
 /// Executes `canon-clerk dismiss` hermetically against an in-memory snapshot and provider.
+///
+/// When `stored_config` is `None`, persisted configuration overrides are omitted and settings
+/// resolve strictly from CLI flags in `args`, `env`, and built-in stage defaults.
 ///
 /// # Errors
 ///
