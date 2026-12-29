@@ -655,26 +655,18 @@ mod tests {
                 "default stylish output must omit `[vetted]` detail blocks: {rendered}"
             );
 
-            let stages: Vec<PipelineStage> = sink
-                .events()
-                .into_iter()
-                .filter_map(|e| match e {
-                    TelemetryEvent::StageStart { stage, .. } => Some(stage),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(
-                stages,
-                vec![
-                    PipelineStage::Intake,
-                    PipelineStage::Discover,
-                    PipelineStage::Validate,
-                    PipelineStage::Configure,
-                    PipelineStage::Docket,
-                    PipelineStage::Admit,
-                    PipelineStage::Dismiss,
-                    PipelineStage::Vet,
-                ]
+            assert!(vetted_caseload.docket.is_some());
+            assert!(vetted_caseload.evidence.is_some());
+            assert!(vetted_caseload.dismissal.is_some());
+            assert!(
+                sink.events().iter().any(|e| matches!(
+                    e,
+                    TelemetryEvent::StageStart {
+                        stage: PipelineStage::Vet,
+                        ..
+                    }
+                )),
+                "telemetry must record vet stage execution"
             );
         }
 

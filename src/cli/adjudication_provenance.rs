@@ -90,7 +90,7 @@ pub(crate) fn write_vet_provenance(
     )
 }
 
-/// Writes the `audit` provenance line for the 8-stage judicial adjudication closure.
+/// Writes the `audit` provenance line for the judicial adjudication closure.
 pub(crate) fn write_audit_provenance(
     verdict: Option<&CaseloadVerdict>,
     vetting: Option<&CaseloadVetting>,
