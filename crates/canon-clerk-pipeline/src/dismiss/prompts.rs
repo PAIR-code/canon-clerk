@@ -149,12 +149,17 @@ fn file_claims_exception_noul_instruction(file_path: &str) -> String {
     )
 }
 
-fn file_exception_claimed_noul_instruction(
+#[derive(Clone, Copy)]
+struct FileExceptionClauseTarget<'a> {
     clause_index: usize,
-    clause: &str,
-    file_path: &str,
-) -> String {
-    let clause_num = clause_index + 1;
+    clause: &'a str,
+    file_path: &'a str,
+}
+
+fn file_exception_claimed_noul_instruction(target: FileExceptionClauseTarget<'_>) -> String {
+    let clause_num = target.clause_index + 1;
+    let clause = target.clause;
+    let file_path = target.file_path;
     format!(
         "Inspect ONLY the admitted file exhibit `{file_path}` in `state` relative to Declared Exception #{clause_num} of the Governing Canon Statute:\n\
          Declared Exception #{clause_num}: {clause}\n\
@@ -164,12 +169,10 @@ fn file_exception_claimed_noul_instruction(
     )
 }
 
-fn file_exception_satisfied_noul_instruction(
-    clause_index: usize,
-    clause: &str,
-    file_path: &str,
-) -> String {
-    let clause_num = clause_index + 1;
+fn file_exception_satisfied_noul_instruction(target: FileExceptionClauseTarget<'_>) -> String {
+    let clause_num = target.clause_index + 1;
+    let clause = target.clause;
+    let file_path = target.file_path;
     format!(
         "Evaluate ONLY the admitted file exhibit `{file_path}` in `state` strictly against Declared \
          Exception #{clause_num} of the Governing Canon Statute:\n\
@@ -232,13 +235,18 @@ pub(super) fn build_dismiss_noul_items(
             ));
         }
         for (idx, clause) in exceptions.iter().enumerate() {
+            let target = FileExceptionClauseTarget {
+                clause_index: idx,
+                clause,
+                file_path,
+            };
             items.push((
                 file_exception_claimed_question_key(idx, file_path),
-                file_exception_claimed_noul_instruction(idx, clause, file_path),
+                file_exception_claimed_noul_instruction(target),
             ));
             items.push((
                 file_exception_satisfied_question_key(idx, file_path),
-                file_exception_satisfied_noul_instruction(idx, clause, file_path),
+                file_exception_satisfied_noul_instruction(target),
             ));
         }
     }
