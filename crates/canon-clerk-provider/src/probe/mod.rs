@@ -435,6 +435,7 @@ mod tests {
                     HeuristicNode::Classify,
                     HeuristicNode::Docket,
                     HeuristicNode::Admit,
+                    HeuristicNode::Dismiss,
                     HeuristicNode::Vet,
                 ]
             );

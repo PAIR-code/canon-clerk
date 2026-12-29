@@ -25,19 +25,19 @@ use std::fmt::Write as _;
 
 const SPAN_FENCE_OVERHEAD_PER_SPAN: usize = 96;
 
-pub(super) struct PreparedFileExhibit {
-    pub(super) file_path: String,
+pub(crate) struct PreparedFileExhibit {
+    pub(crate) file_path: String,
     heading: String,
     fence_lang: &'static str,
     lines: Vec<ExhibitLine>,
     tiled_spans: Vec<TiledSpan>,
     pub(super) estimated_chars: usize,
-    pub(super) estimated_unfenced_chars: usize,
+    pub(crate) estimated_unfenced_chars: usize,
     fallback_body: Option<String>,
 }
 
 impl PreparedFileExhibit {
-    pub(super) fn from_exhibit(
+    pub(crate) fn from_exhibit(
         exhibit: &ExhibitAssessment,
         intake: &CaseloadIntake,
         workspace: &WorkspaceSnapshot,

@@ -209,6 +209,7 @@ fn execute_cascade_intake_body(
         let merged = merge_metadata_onto_intake(prev_intake, intake_opts);
         existing.docket = None;
         existing.evidence = None;
+        existing.dismissal = None;
         existing.vetting = None;
         existing.verdict = None;
         existing.intake = Some(merged);
@@ -228,6 +229,7 @@ fn execute_cascade_intake_body(
     updated.validation = None;
     updated.docket = None;
     updated.evidence = None;
+    updated.dismissal = None;
     updated.vetting = None;
     updated.verdict = None;
     Ok((updated, StageDisposition::Executed, true))
@@ -250,6 +252,7 @@ pub(crate) fn resolve_cascade_discover(
     caseload.validation = None;
     caseload.docket = None;
     caseload.evidence = None;
+    caseload.dismissal = None;
     caseload.vetting = None;
     caseload.verdict = None;
 

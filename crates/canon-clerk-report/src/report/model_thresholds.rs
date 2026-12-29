@@ -17,12 +17,12 @@
 use crate::admit::DEFAULT_ADMIT_THRESHOLD;
 use crate::audit::DEFAULT_AUDIT_THRESHOLD;
 use crate::caseload::{Caseload, DEFAULT_CLASSIFY_THRESHOLD};
-use crate::docket::DEFAULT_DOCKET_THRESHOLD;
-use crate::vet::{
-    DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD, DEFAULT_VET_DIFF_TRIGGERED_THRESHOLD,
-    DEFAULT_VET_EVIDENCE_SUFFICIENT_THRESHOLD, DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD,
-    DEFAULT_VET_EXCEPTION_THRESHOLD, DEFAULT_VET_THRESHOLD,
+use crate::dismiss::{
+    DEFAULT_DISMISS_CONSTRUCT_PRESENT_THRESHOLD, DEFAULT_DISMISS_DIFF_TRIGGERED_THRESHOLD,
+    DEFAULT_DISMISS_EXCEPTION_CLAIM_THRESHOLD, DEFAULT_DISMISS_EXCEPTION_SATISFIED_THRESHOLD,
 };
+use crate::docket::DEFAULT_DOCKET_THRESHOLD;
+use crate::vet::{DEFAULT_VET_EVIDENCE_SUFFICIENT_THRESHOLD, DEFAULT_VET_THRESHOLD};
 use serde::Serialize;
 
 /// Effective decision thresholds applied across pipeline stages (projected from `Caseload`,
@@ -74,25 +74,25 @@ impl StageThresholds {
                 .and_then(|x| x.threshold)
                 .unwrap_or(DEFAULT_VET_THRESHOLD),
             vet_exception: caseload
-                .vetting
+                .dismissal
                 .as_ref()
-                .and_then(|x| x.exception_threshold)
-                .unwrap_or(DEFAULT_VET_EXCEPTION_THRESHOLD),
+                .and_then(|x| x.exception_claim_threshold)
+                .unwrap_or(DEFAULT_DISMISS_EXCEPTION_CLAIM_THRESHOLD),
             vet_construct_present: caseload
-                .vetting
+                .dismissal
                 .as_ref()
                 .and_then(|x| x.construct_present_threshold)
-                .unwrap_or(DEFAULT_VET_CONSTRUCT_PRESENT_THRESHOLD),
+                .unwrap_or(DEFAULT_DISMISS_CONSTRUCT_PRESENT_THRESHOLD),
             vet_exception_satisfied: caseload
-                .vetting
+                .dismissal
                 .as_ref()
                 .and_then(|x| x.exception_satisfied_threshold)
-                .unwrap_or(DEFAULT_VET_EXCEPTION_SATISFIED_THRESHOLD),
+                .unwrap_or(DEFAULT_DISMISS_EXCEPTION_SATISFIED_THRESHOLD),
             vet_diff_triggered: caseload
-                .vetting
+                .dismissal
                 .as_ref()
                 .and_then(|x| x.diff_triggered_threshold)
-                .unwrap_or(DEFAULT_VET_DIFF_TRIGGERED_THRESHOLD),
+                .unwrap_or(DEFAULT_DISMISS_DIFF_TRIGGERED_THRESHOLD),
             vet_evidence_sufficient: caseload
                 .vetting
                 .as_ref()

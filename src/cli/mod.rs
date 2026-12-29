@@ -14,6 +14,8 @@
 
 //! Canon Clerk CLI driving adapter and subcommand router.
 
+mod adjudication_node_args;
+mod adjudication_provenance;
 pub mod admit;
 pub mod advise;
 mod advisory_node_args;
@@ -29,6 +31,7 @@ mod commit_messages;
 pub mod configure;
 mod diff_context_args;
 pub mod discover;
+pub mod dismiss;
 pub mod docket;
 mod github_args;
 pub(crate) mod hydration;
@@ -82,6 +85,10 @@ pub use discover::{
     DiscoverArgs, DiscoverFormat, run_discover, run_discover_in_workspace,
     run_discover_with_telemetry,
 };
+pub use dismiss::{
+    DismissArgs, DismissFormat, run_dismiss_live_with_telemetry,
+    run_dismiss_with_snapshot_and_provider,
+};
 pub use docket::{
     DocketArgs, DocketFormat, run_docket, run_docket_live_with_telemetry,
     run_docket_with_snapshot_and_provider, run_docket_with_telemetry,
@@ -93,8 +100,8 @@ pub use io::{
 };
 pub use node_args::{
     AdmitNodeModelArgs, AdviseNodeModelArgs, AllNodeModelArgs, AppriseNodeModelArgs,
-    AuditNodeModelArgs, DocketNodeModelArgs, RejectedUnqualifiedTuningArgs, ScreenNodeModelArgs,
-    UnqualifiedTuningHints, VetNodeModelArgs,
+    AuditNodeModelArgs, DismissNodeModelArgs, DocketNodeModelArgs, RejectedUnqualifiedTuningArgs,
+    ScreenNodeModelArgs, UnqualifiedTuningHints, VetNodeModelArgs,
 };
 pub use probe::{
     ProbeArgs, ProbeFormat, run_probe, run_probe_live_with_telemetry,
@@ -225,6 +232,8 @@ pub enum Commands {
     Docket(DocketArgs),
     /// Micro evidentiary triage: screen candidate file and metadata exhibits per active case.
     Admit(AdmitArgs),
+    /// Pre-trial procedural dismissal and exemption screening prior to compliance vetting.
+    Dismiss(DismissArgs),
     /// Prima facie compliance vetting: clear uncontested compliant cases prior to judicial audit.
     Vet(VetArgs),
     /// Judicial adjudication: evaluate admitted exhibits against canon statutes and render verdicts.
@@ -250,6 +259,7 @@ impl Commands {
             | Self::Classify(_)
             | Self::Docket(_)
             | Self::Admit(_)
+            | Self::Dismiss(_)
             | Self::Vet(_)
             | Self::Audit(_)
             | Self::Report(_) => false,
@@ -274,6 +284,7 @@ impl Commands {
             | Self::Classify(_)
             | Self::Docket(_)
             | Self::Admit(_)
+            | Self::Dismiss(_)
             | Self::Report(_) => {}
         }
     }
@@ -471,6 +482,9 @@ fn dispatch_subcommand(
         Commands::Admit(args) => {
             run_admit_live_with_telemetry(args, stdin, stdout, session)?;
         }
+        Commands::Dismiss(args) => {
+            run_dismiss_live_with_telemetry(args, stdin, stdout, session)?;
+        }
         Commands::Vet(args) => {
             run_vet_live_with_telemetry(args, stdin, stdout, session)?;
         }
@@ -569,6 +583,7 @@ mod tests {
                     | Commands::Classify(_)
                     | Commands::Docket(_)
                     | Commands::Admit(_)
+                    | Commands::Dismiss(_)
                     | Commands::Vet(_)
                     | Commands::Audit(_)
                     | Commands::Report(_),

@@ -16,8 +16,7 @@
 
 use crate::caseload::{
     Caseload, CaseloadConfig, CaseloadDiscovery, CaseloadDocket, CaseloadEvidence, CaseloadIntake,
-    CaseloadValidation, CaseloadVerdict, CaseloadVetting, DiscoveryMode, HeuristicNode,
-    IntakeScope,
+    CaseloadValidation, DiscoveryMode, HeuristicNode, IntakeScope,
 };
 use std::io::Write;
 
@@ -40,6 +39,10 @@ pub enum StageDisposition {
     SkippedEmptyDocket,
     /// Downstream stage skipped because upstream `admit` admitted zero exhibits (`active_cases` empty).
     SkippedZeroEvidence,
+    /// Downstream stages skipped because upstream `dismiss` dismissed all active cases.
+    SkippedAllDismissed,
+    /// Downstream `vet` skipped because upstream `dismiss` retained zero cases (all dismissed or escalated).
+    SkippedNoRetainedCases,
     /// `vet` was absent on a pre-populated `.verdict` Caseload replay.
     SkippedAbsentVetting,
     /// Downstream `audit` skipped because upstream `vet` cleared all active cases (`contested_cases` empty).
@@ -67,6 +70,8 @@ pub(crate) fn glyph_for(disp: StageDisposition) -> &'static str {
         | StageDisposition::SkippedValidationFailed
         | StageDisposition::SkippedEmptyDocket
         | StageDisposition::SkippedZeroEvidence
+        | StageDisposition::SkippedAllDismissed
+        | StageDisposition::SkippedNoRetainedCases
         | StageDisposition::SkippedAbsentVetting
         | StageDisposition::SkippedAllVetted
         | StageDisposition::ScreenNonEligible
@@ -385,105 +390,7 @@ pub(crate) fn write_admit_provenance(
     }
 }
 
-fn skipped_fast_forward_reason(disp: StageDisposition) -> Option<&'static str> {
-    match disp {
-        StageDisposition::SkippedZeroCandidates => Some("zero candidate canons"),
-        StageDisposition::SkippedValidationFailed => Some("canon validation failed"),
-        StageDisposition::SkippedEmptyDocket => Some("empty active docket"),
-        StageDisposition::SkippedZeroEvidence => Some("no admissible exhibits"),
-        StageDisposition::SkippedAllVetted => Some("all active cases vetted"),
-        _ => None,
-    }
-}
-
-/// Writes the `vet` provenance line across `vet` and `audit` cascade closures.
-pub(crate) fn write_vet_provenance(
-    vetting: Option<&CaseloadVetting>,
-    evidence: Option<&CaseloadEvidence>,
-    disp: StageDisposition,
-    threshold: f64,
-    stdout: &mut dyn Write,
-) -> std::io::Result<()> {
-    if let Some(reason) = skipped_fast_forward_reason(disp) {
-        return writeln!(stdout, "  ⊘ vet       : (fast-forward: {reason})");
-    }
-    if disp == StageDisposition::SkippedAbsentVetting {
-        let active = evidence.map_or(0, |ev| ev.active_cases.len());
-        return writeln!(
-            stdout,
-            "  ⊘ vet       : skipped (all {active} active case(s) bound directly to audit)"
-        );
-    }
-    let suffix = fast_forward_suffix(disp);
-    let (vetted, contested) = vetting.map_or((0, 0), |v| (v.vetted_count(), v.contested_count()));
-    let glyph = if vetted == 0 && contested == 0 && disp == StageDisposition::Executed {
-        "⊘"
-    } else {
-        glyph_for(disp)
-    };
-    writeln!(
-        stdout,
-        "  {glyph} vet       : {vetted} case(s) vetted, {contested} contested (threshold {threshold:.2}){suffix}"
-    )
-}
-
-/// Writes the `audit` provenance line for the 8-stage judicial adjudication closure.
-pub(crate) fn write_audit_provenance(
-    verdict: Option<&CaseloadVerdict>,
-    vetting: Option<&CaseloadVetting>,
-    disp: StageDisposition,
-    threshold: f64,
-    stdout: &mut dyn Write,
-) -> std::io::Result<()> {
-    match disp {
-        StageDisposition::SkippedZeroCandidates => {
-            writeln!(
-                stdout,
-                "  ⊘ audit     : (fast-forward: zero candidate canons)"
-            )
-        }
-        StageDisposition::SkippedValidationFailed => {
-            writeln!(
-                stdout,
-                "  ⊘ audit     : (fast-forward: canon validation failed)"
-            )
-        }
-        StageDisposition::SkippedEmptyDocket => {
-            writeln!(
-                stdout,
-                "  ⊘ audit     : 0 trials scheduled (fast-forward: empty active docket)"
-            )
-        }
-        StageDisposition::SkippedZeroEvidence => {
-            writeln!(
-                stdout,
-                "  ⊘ audit     : 0 trials scheduled (fast-forward: no admissible exhibits)"
-            )
-        }
-        StageDisposition::SkippedAllVetted => {
-            let vetted = verdict.map_or(0, CaseloadVerdict::passed_count);
-            writeln!(
-                stdout,
-                "  ⊘ audit     : {vetted} vetted, 0 trials scheduled (fast-forward: all active cases vetted)"
-            )
-        }
-        _ => {
-            let suffix = fast_forward_suffix(disp);
-            let (passed, failed, total) = verdict.map_or((0, 0, 0), |v| {
-                (v.passed_count(), v.failed_count(), v.adjudications.len())
-            });
-            let trials = vetting.map_or(total, CaseloadVetting::contested_count);
-            let glyph = if failed > 0 {
-                "✗"
-            } else if trials == 0 && disp == StageDisposition::Executed {
-                "⊘"
-            } else {
-                glyph_for(disp)
-            };
-            writeln!(
-                stdout,
-                "  {glyph} audit     : {passed} passed, {failed} failed across {trials} trial(s) (threshold {threshold:.2}){suffix}"
-            )
-        }
-    }
-}
+pub(crate) use crate::cli::adjudication_provenance::{
+    skipped_fast_forward_reason, write_audit_provenance, write_dismiss_provenance,
+    write_vet_provenance,
+};

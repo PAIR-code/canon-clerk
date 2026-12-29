@@ -29,7 +29,7 @@ flowchart TD
     validate --> classify["classify (lazy semantic)"]
     configure --> classify
     classify --> docket
-    docket --> admit --> vet --> audit
+    docket --> admit --> dismiss --> vet --> audit
 
     intake --> screen["screen (inquiry firewall)"]
     survey --> screen
@@ -57,9 +57,10 @@ When an operator or CI workflow executes a subcommand $T$, the runner constructs
 | `probe` | $\{\text{configure}, \text{probe}\}$ | Branch A, Branch C, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
 | `classify` | $\{\text{intake}, \text{configure}, \text{classify}\}$ *(standalone)*; $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}\}$ *(with `.discovery` caseload)* | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), downstream [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`docket`, `admit`, `vet`, `audit`) |
 | `docket` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), downstream [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`admit`, `vet`, `audit`) |
-| `admit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), downstream [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`vet`, `audit`) |
-| `vet` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}, \text{vet}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), `audit` |
-| `audit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}, \text{vet}, \text{audit}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
+| `admit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), downstream [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`dismiss`, `vet`, `audit`) |
+| `dismiss` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}, \text{dismiss}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), downstream [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`vet`, `audit`) |
+| `vet` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}, \text{dismiss}, \text{vet}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), `audit` |
+| `audit` | $\{\text{intake}, \text{discover}, \text{validate}, \text{configure}, \text{classify}^*, \text{docket}, \text{admit}, \text{dismiss}, \text{vet}, \text{audit}\}$ | Branch C, Diagnostic Leaf, [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
 | `screen` | $\{\text{intake}, \text{survey}, \text{configure}, \text{screen}\}$ | `discover`, `validate`, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), `apprise`, `advise` |
 | `apprise` | $\{\text{intake}, \text{discover}, \text{validate}, \text{survey}, \text{configure}, \text{screen}, \text{apprise}\}$ | Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), `advise` |
 | `advise` | $\{\text{intake}, \text{discover}, \text{validate}, \text{survey}, \text{configure}, \text{screen}, \text{apprise}, \text{advise}\}$ | Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
@@ -139,18 +140,19 @@ canon-clerk vet --caseload caseload-6.json --output-caseload caseload-7.json \
 
 ### Pattern C: The Stage-Prefixed Flag Scoping Contract
 To prevent cross-stage parameter leakage in telescoping cascades, all stage-specific model, threshold, batching, and concurrency options use **explicit stage-prefixed flags**:
-- **Per-Node Model (`--<node>-model <provider:model>`):** `--screen-model`, `--apprise-model`, `--advise-model`, `--classify-model`, `--docket-model`, `--admit-model`, `--vet-model`, `--audit-model`
+- **Per-Node Model (`--<node>-model <provider:model>`):** `--screen-model`, `--apprise-model`, `--advise-model`, `--classify-model`, `--docket-model`, `--admit-model`, `--dismiss-model`, `--vet-model`, `--audit-model`
 - **Per-Node Threshold (`--<node>-threshold <float>`):** `--classify-threshold`, `--screen-threshold`, `--docket-threshold`, `--admit-threshold`, `--vet-threshold` *(asymmetric high-confidence default)*, `--audit-threshold`, `--apprise-threshold`
 - **Per-Node Batch Size (`--<node>-batch-size <count>`):** `--apprise-batch-size`, `--docket-batch-size`
-- **Per-Node Concurrency (`--<node>-concurrency <count>`):** `--classify-concurrency`, `--apprise-concurrency`, `--docket-concurrency`, `--admit-concurrency`, `--vet-concurrency`, `--audit-concurrency`
+- **Per-Node Concurrency (`--<node>-concurrency <count>`):** `--classify-concurrency`, `--apprise-concurrency`, `--docket-concurrency`, `--admit-concurrency`, `--dismiss-concurrency`, `--vet-concurrency`, `--audit-concurrency`
 - **Repository Survey Controls (`--survey-*` / `--no-survey-context`):** `--survey-context <glob>`, `--no-survey-context`, `--survey-max-file-chars <count>`, `--survey-max-total-chars <count>` (accepted strictly on closures containing `survey`; rejected with exit code `2` on all out-of-closure commands).
 - **Repository Census Controls (`--census-*`):** `--census-max-files <count>`, `--census-max-depth <count>` (accepted strictly on closures containing `census`; rejected with exit code `2` on all out-of-closure commands).
 - **Repository Sample Controls (`--sample-*`):** `--sample-strategy <strategy>`, `--sample-max-files <count>`, `--sample-max-file-chars <count>`, `--sample-max-total-chars <count>`, `--sample-seed <seed>` (accepted strictly on closures containing `sample`; rejected with exit code `2` on all out-of-closure commands).
 
 #### Scoping & Validation Invariants:
 1. **Transitive Acceptance on Evaluation Closures:** An evaluation subcommand accepts a stage-prefixed flag if and only if that stage exists within its transitive dependency closure (while standalone `configure` and `probe` accept all heuristic `--<node>-model` flags to inspect and probe full bench configurations):
-   - `canon-clerk audit` accepts `--audit-*`, `--vet-*`, `--admit-*`, and `--docket-*` flags because `docket`, `admit`, and `vet` precede `audit`.
-   - `canon-clerk vet` accepts `--vet-*`, `--admit-*`, and `--docket-*` flags.
+   - `canon-clerk audit` accepts `--audit-*`, `--vet-*`, `--dismiss-*`, `--admit-*`, and `--docket-*` flags because `docket`, `admit`, `dismiss`, and `vet` precede `audit`.
+   - `canon-clerk vet` accepts `--vet-*`, `--dismiss-*`, `--admit-*`, and `--docket-*` flags.
+   - `canon-clerk dismiss` accepts `--dismiss-*`, `--admit-*`, and `--docket-*` flags.
    - `canon-clerk admit` accepts `--docket-*` and `--admit-*` flags.
    - `canon-clerk docket` accepts `--docket-*` flags.
    - `canon-clerk screen` accepts `--screen-*` and `--survey-*` / `--no-survey-context` flags.
@@ -179,8 +181,9 @@ The scheduler determines the node sequence using a deterministic static table. F
 | `canon-clerk probe` | `[configure, probe]` | Skips `configure` if `caseload.config` present;<br>Skips `probe` if `caseload.probe` present |
 | `canon-clerk docket` | `[intake, discover, validate, configure, docket]` | Skips any node whose corresponding field (`.intake`, `.discovery`, `.validation`, `.config`, `.docket`) is already present |
 | `canon-clerk admit` | `[intake, discover, validate, configure, docket, admit]` | Skips any node whose corresponding field is already populated |
-| `canon-clerk vet` | `[intake, discover, validate, configure, docket, admit, vet]` | Skips any node whose corresponding field (`.intake`, `.discovery`, `.validation`, `.config`, `.docket`, `.evidence`, `.vetting`) is already populated |
-| `canon-clerk audit` | `[intake, discover, validate, configure, docket, admit, vet, audit]` | Skips any node whose corresponding field is already populated |
+| `canon-clerk dismiss` | `[intake, discover, validate, configure, docket, admit, dismiss]` | Skips any node whose corresponding field (`.intake`, `.discovery`, `.validation`, `.config`, `.docket`, `.evidence`, `.dismissal`) is already populated |
+| `canon-clerk vet` | `[intake, discover, validate, configure, docket, admit, dismiss, vet]` | Skips any node whose corresponding field (`.intake`, `.discovery`, `.validation`, `.config`, `.docket`, `.evidence`, `.dismissal`, `.vetting`) is already populated |
+| `canon-clerk audit` | `[intake, discover, validate, configure, docket, admit, dismiss, vet, audit]` | Skips any node whose corresponding field is already populated |
 | `canon-clerk screen` | `[intake, survey, configure, screen]` | Skips any node whose corresponding field (`.intake`, `.survey`, `.config`, `.screening`) is already present |
 | `canon-clerk apprise` | `[intake, discover, validate, survey, configure, screen, apprise]` | Skips any node whose corresponding field (`.intake`, `.discovery`, `.validation`, `.survey`, `.config`, `.screening`, `.apprisal`) is already present |
 | `canon-clerk advise` | `[intake, discover, validate, survey, configure, screen, apprise, advise]` | Skips any node whose corresponding field (`.intake`, `.discovery`, `.validation`, `.survey`, `.config`, `.screening`, `.apprisal`, `.advisory`) is already present |
@@ -206,7 +209,8 @@ Across the pipeline, the following deterministic short-circuit conditions trigge
 2. **At `validate`:** If `validation.has_errors == true` $\implies$ Exit `1` immediately (malformed canon syntax; zero tokens spent).
 3. **At `docket`:** If `active_docket` is empty $\implies$ Exit `0` immediately (all candidate canons dismissed at macro screening; zero trials scheduled).
 4. **At `admit`:** If all active cases retain zero admitted exhibits $\implies$ Exit `0` immediately (no admissible evidence; zero trials scheduled).
-5. **At `vet` (cascading into `audit`):** If `contested_cases` is empty $\implies$ `audit` folds `vetted_cases` into a passing `.verdict` and exits `0` immediately with zero `audit` model calls.
+5. **At `dismiss`:** If `retained_cases` and `escalated_cases` are both empty (all active cases dismissed) $\implies$ Exit `0` immediately (zero `vet` or `audit` model calls). If `retained_cases` is empty while `escalated_cases` is non-empty, `vet` short-circuits with zero model calls and `audit` adjudicates strictly `escalated_cases`.
+6. **At `vet` (cascading into `audit`):** If `contested_cases` and `.dismissal.escalated_cases` are both empty $\implies$ `audit` folds `vetted_cases` into a passing `.verdict` and exits `0` immediately with zero `audit` model calls.
 6. **At `screen` (cascading into `apprise` / `advise`):** If `.screening.outcome` is `"out_of_scope"` or `"non_actionable"` $\implies$ Exit `0` immediately (`apprise`/`advise` skipped, `.apprisal`/`.advisory` omitted). If `.screening.outcome` is `"adversarial"` $\implies$ Fail fast with Exit `1` immediately (`apprise`/`advise` halted, `.apprisal`/`.advisory` omitted).
 7. **At `apprise`:** If `candidate_canons` is empty $\implies$ Exit `0` immediately (all candidate canons dismissed at discovery; empty apprisal brief attached to emitted Caseload).
 8. **At `advise`:** If `.apprisal` contains zero `"applicable"` canons $\implies$ Exit `0` immediately (empty `.advisory` record attached; zero generator calls).

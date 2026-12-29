@@ -128,10 +128,6 @@ mod tests {
             CanonVettingAssessment {
                 vetting_summary: "contested".to_string(),
                 vetting_score: 0.25,
-                exception_claim_score: Some(0.1),
-                construct_present_score: None,
-                exception_satisfied_score: None,
-                diff_triggered_score: None,
                 evidence_sufficient_score: None,
                 revet_outcome: None,
                 vetting_status: VettingStatus::Contested,
@@ -153,15 +149,12 @@ mod tests {
                 active_cases: vec!["standard:test/rule-a".to_string()],
                 threshold: None,
             }),
+            dismissal: None,
             vetting: Some(CaseloadVetting {
                 cases: vet_cases,
                 vetted_cases: vec![],
                 contested_cases: vec!["standard:test/rule-a".to_string()],
                 threshold: None,
-                exception_threshold: None,
-                construct_present_threshold: None,
-                exception_satisfied_threshold: None,
-                diff_triggered_threshold: None,
                 evidence_sufficient_threshold: None,
             }),
             verdict: Some(CaseloadVerdict {
@@ -816,12 +809,13 @@ mod tests {
 
             caseload.docket = caseload.docket.map(|d| d.with_threshold(0.40));
             caseload.evidence = caseload.evidence.map(|e| e.with_threshold(0.65));
-            caseload.vetting = caseload.vetting.map(|v| {
-                v.with_threshold(0.72)
-                    .with_exception_threshold(0.35)
+            caseload.dismissal = Some(
+                crate::caseload::CaseloadDismissal::default()
+                    .with_exception_claim_threshold(0.35)
                     .with_construct_present_threshold(0.18)
-                    .with_exception_satisfied_threshold(0.88)
-            });
+                    .with_exception_satisfied_threshold(0.88),
+            );
+            caseload.vetting = caseload.vetting.map(|v| v.with_threshold(0.72));
             caseload.verdict = caseload.verdict.map(|v| v.with_threshold(0.60));
 
             let custom_model = build_report_model(&caseload, None);
@@ -844,17 +838,56 @@ mod tests {
 
         #[test]
         fn test_html_report_surfaces_construct_present_and_exc_sat_provenance() {
+            use crate::caseload::{
+                CanonDismissalAssessment, CaseDismissalDisposition, CaseloadDismissal,
+                DismissalReason,
+            };
+
             let mut caseload = sample_caseload();
+            let mut dismissal_cases = BTreeMap::new();
+            dismissal_cases.insert(
+                "standard:test/rule-b".to_string(),
+                CanonDismissalAssessment {
+                    dismissal_summary: "Dismissed via construct absence.".to_string(),
+                    disposition: CaseDismissalDisposition::Dismissed,
+                    dismissal_reason: Some(DismissalReason::ConstructAbsent),
+                    matched_exception_clause: None,
+                    construct_present_score: Some(0.08),
+                    diff_triggered_score: None,
+                    exception_claim_score: Some(0.04),
+                    exception_satisfied_score: None,
+                    exception_clauses: Vec::new(),
+                    exhibits: BTreeMap::new(),
+                    dismissed_exhibits: Vec::new(),
+                    retained_exhibits: Vec::new(),
+                    escalated_exhibits: Vec::new(),
+                },
+            );
+            dismissal_cases.insert(
+                "standard:test/rule-a".to_string(),
+                CanonDismissalAssessment {
+                    dismissal_summary: "Dismissed via sanctioned exception.".to_string(),
+                    disposition: CaseDismissalDisposition::Dismissed,
+                    dismissal_reason: Some(DismissalReason::SanctionedException),
+                    matched_exception_clause: Some(1),
+                    construct_present_score: Some(0.92),
+                    diff_triggered_score: None,
+                    exception_claim_score: Some(0.85),
+                    exception_satisfied_score: Some(0.96),
+                    exception_clauses: Vec::new(),
+                    exhibits: BTreeMap::new(),
+                    dismissed_exhibits: Vec::new(),
+                    retained_exhibits: Vec::new(),
+                    escalated_exhibits: Vec::new(),
+                },
+            );
+            caseload.dismissal = Some(CaseloadDismissal::from_cases(dismissal_cases));
             if let Some(vetting) = caseload.vetting.as_mut() {
                 vetting.cases.insert(
                     "standard:test/rule-b".to_string(),
                     CanonVettingAssessment {
                         vetting_summary: "Cleared via construct absence.".to_string(),
                         vetting_score: 0.103,
-                        exception_claim_score: Some(0.04),
-                        construct_present_score: Some(0.08),
-                        exception_satisfied_score: None,
-                        diff_triggered_score: None,
                         evidence_sufficient_score: None,
                         revet_outcome: None,
                         vetting_status: VettingStatus::Vetted,
@@ -865,9 +898,6 @@ mod tests {
                 );
                 if let Some(case) = vetting.cases.get_mut("standard:test/rule-a") {
                     case.vetting_score = 0.25;
-                    case.exception_claim_score = Some(0.85);
-                    case.construct_present_score = Some(0.92);
-                    case.exception_satisfied_score = Some(0.96);
                     case.vetting_status = VettingStatus::Vetted;
                 }
             }
@@ -903,12 +933,32 @@ mod tests {
 
         #[test]
         fn test_html_report_renders_exception_legend_and_dual_vet_rows() {
+            use crate::caseload::{
+                CanonDismissalAssessment, CaseDismissalDisposition, CaseloadDismissal,
+            };
             let mut caseload = sample_caseload();
+            caseload.dismissal = Some(CaseloadDismissal::from_cases(BTreeMap::from([(
+                "standard:test/rule-a".to_string(),
+                CanonDismissalAssessment {
+                    dismissal_summary: "Escalated.".to_string(),
+                    disposition: CaseDismissalDisposition::Escalated,
+                    dismissal_reason: None,
+                    matched_exception_clause: None,
+                    construct_present_score: Some(0.90),
+                    diff_triggered_score: None,
+                    exception_claim_score: Some(0.88),
+                    exception_satisfied_score: None,
+                    exception_clauses: Vec::new(),
+                    exhibits: BTreeMap::new(),
+                    dismissed_exhibits: Vec::new(),
+                    retained_exhibits: Vec::new(),
+                    escalated_exhibits: Vec::new(),
+                },
+            )])));
             if let Some(vetting) = caseload.vetting.as_mut()
                 && let Some(case) = vetting.cases.get_mut("standard:test/rule-a")
             {
                 case.vetting_score = 0.92;
-                case.exception_claim_score = Some(0.88);
                 case.vetting_status = VettingStatus::Contested;
             }
             let exc_html = render_html(&build_report_model(&caseload, None));
@@ -1025,10 +1075,6 @@ mod tests {
                     CanonVettingAssessment {
                         vetting_summary: "mixed slice clearance".to_string(),
                         vetting_score: 0.55,
-                        exception_claim_score: Some(0.75),
-                        construct_present_score: Some(0.85),
-                        exception_satisfied_score: Some(0.40),
-                        diff_triggered_score: None,
                         evidence_sufficient_score: None,
                         revet_outcome: None,
                         vetting_status: VettingStatus::Vetted,
@@ -1038,16 +1084,12 @@ mod tests {
                     },
                 );
                 vt.vetted_cases.push(mixed_id);
-                // Dual-trigger contested: direct < 0.80 AND exception_claim >= 0.50 -> InsufficientEvidence.
+                // Contested vetting fixture (vetting_score 0.20 < 0.80); paired with an exception claim on `.dismissal` below.
                 vt.cases.insert(
                     dual_id.clone(),
                     CanonVettingAssessment {
                         vetting_summary: "dual trigger".to_string(),
                         vetting_score: 0.20,
-                        exception_claim_score: Some(0.88),
-                        construct_present_score: Some(0.90),
-                        exception_satisfied_score: None,
-                        diff_triggered_score: None,
                         evidence_sufficient_score: None,
                         revet_outcome: None,
                         vetting_status: VettingStatus::Contested,
@@ -1119,16 +1161,34 @@ mod tests {
                     );
                     ev.active_cases.push(id_str.clone());
                 }
+                caseload
+                    .dismissal
+                    .get_or_insert_with(Default::default)
+                    .cases
+                    .insert(
+                        id_str.clone(),
+                        crate::caseload::CanonDismissalAssessment {
+                            dismissal_summary: "screened".to_string(),
+                            disposition: crate::caseload::CaseDismissalDisposition::Retained,
+                            dismissal_reason: None,
+                            matched_exception_clause: None,
+                            construct_present_score: Some(0.90),
+                            diff_triggered_score: None,
+                            exception_claim_score: exc,
+                            exception_satisfied_score: sat,
+                            exception_clauses: Vec::new(),
+                            exhibits: BTreeMap::new(),
+                            dismissed_exhibits: Vec::new(),
+                            retained_exhibits: Vec::new(),
+                            escalated_exhibits: Vec::new(),
+                        },
+                    );
                 if let Some(vt) = caseload.vetting.as_mut() {
                     vt.cases.insert(
                         id_str.clone(),
                         CanonVettingAssessment {
                             vetting_summary: "contested".to_string(),
                             vetting_score: direct,
-                            exception_claim_score: exc,
-                            construct_present_score: Some(0.90),
-                            exception_satisfied_score: sat,
-                            diff_triggered_score: None,
                             evidence_sufficient_score: None,
                             revet_outcome: None,
                             vetting_status: VettingStatus::Contested,
@@ -1281,36 +1341,22 @@ mod tests {
                 .cases
                 .get_mut("standard:test/rule-a")
                 .expect("rule-a vetting");
-            case.construct_present_score = Some(0.92);
-            case.exception_satisfied_score = Some(0.10);
             case.exhibit_scores.insert(
                 "src/app.rs".to_string(),
                 ExhibitVettingScores {
                     vetting_score: 0.25,
-                    exception_claim_score: Some(0.10),
-                    construct_present_score: Some(0.92),
-                    exception_satisfied_score: Some(0.10),
-                    diff_triggered_score: None,
                 },
             );
             case.exhibit_scores.insert(
                 "src/absent.rs".to_string(),
                 ExhibitVettingScores {
-                    vetting_score: 0.30,
-                    exception_claim_score: Some(0.05),
-                    construct_present_score: Some(0.04),
-                    exception_satisfied_score: Some(0.10),
-                    diff_triggered_score: None,
+                    vetting_score: 0.90,
                 },
             );
             case.exhibit_scores.insert(
                 "src/excused.rs".to_string(),
                 ExhibitVettingScores {
-                    vetting_score: 0.20,
-                    exception_claim_score: Some(0.88),
-                    construct_present_score: Some(0.90),
-                    exception_satisfied_score: Some(0.96),
-                    diff_triggered_score: None,
+                    vetting_score: 0.92,
                 },
             );
             caseload
@@ -1333,13 +1379,11 @@ mod tests {
             );
             for needle in [
                 "rule-a x absent.rs",
-                "vetted · absent",
                 "rule-a x excused.rs",
-                "vetted · exc sat",
                 "rule-a x app.rs",
-                "src/absent.rs (admit 0.720) · vet 0.300",
-                "src/excused.rs (admit 0.850) · vet 0.200",
-                "src/app.rs (admit 0.880) · vet 0.250",
+                "src/absent.rs (admit 0.720) · vet 0.900 (vetted)",
+                "src/excused.rs (admit 0.850) · vet 0.920 (vetted)",
+                "src/app.rs (admit 0.880) · vet 0.250 (contested)",
             ] {
                 assert!(html.contains(needle), "HTML missing {needle}");
             }
@@ -1581,13 +1625,31 @@ mod tests {
         #[test]
         fn test_html_report_surfaces_diff_triggered_evidence_sufficient_and_revet_outcome() {
             let mut caseload = sample_caseload();
+            caseload.dismissal = Some(
+                crate::caseload::CaseloadDismissal::from_cases(BTreeMap::from([(
+                    "standard:test/rule-a".to_string(),
+                    crate::caseload::CanonDismissalAssessment {
+                        dismissal_summary: "Diff unaffected.".to_string(),
+                        disposition: crate::caseload::CaseDismissalDisposition::Dismissed,
+                        dismissal_reason: Some(crate::caseload::DismissalReason::DiffUnaffected),
+                        matched_exception_clause: None,
+                        construct_present_score: Some(0.91),
+                        diff_triggered_score: Some(0.08),
+                        exception_claim_score: Some(0.05),
+                        exception_satisfied_score: None,
+                        exception_clauses: Vec::new(),
+                        exhibits: BTreeMap::new(),
+                        dismissed_exhibits: Vec::new(),
+                        retained_exhibits: Vec::new(),
+                        escalated_exhibits: Vec::new(),
+                    },
+                )]))
+                .with_diff_triggered_threshold(0.20),
+            );
             if let Some(vetting) = caseload.vetting.as_mut() {
-                vetting.diff_triggered_threshold = Some(0.20);
                 vetting.evidence_sufficient_threshold = Some(0.50);
                 if let Some(case) = vetting.cases.get_mut("standard:test/rule-a") {
                     case.vetting_score = 0.22;
-                    case.construct_present_score = Some(0.91);
-                    case.diff_triggered_score = Some(0.08);
                     case.evidence_sufficient_score = Some(0.32);
                     case.revet_outcome = Some(crate::caseload::VettingRevetOutcome::Cleared);
                     case.vetting_status = VettingStatus::Vetted;

@@ -551,185 +551,121 @@
       "fixture/vet-tt-p0-d0-e0-s0.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d0, e0, s0): de facto compliant (governed construct absent).",
         "vetting_score": 0.138,
-        "exception_claim_score": 0.065,
-        "construct_present_score": 0.05,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.08
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p0-d0-e0-s1.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d0, e0, s1): de facto compliant (governed construct absent).",
         "vetting_score": 0.196,
-        "exception_claim_score": 0.101,
-        "construct_present_score": 0.07,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.82
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p0-d0-e0-snone.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d0, e0, snone): de facto compliant (governed construct absent).",
         "vetting_score": 0.08,
-        "exception_claim_score": 0.03,
-        "construct_present_score": 0.03,
         "vetting_status": "vetted"
       },
       "fixture/vet-tt-p0-d0-e1-s0.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d0, e1, s0): de facto compliant (governed construct absent).",
         "vetting_score": 0.313,
-        "exception_claim_score": 0.596,
-        "construct_present_score": 0.11,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.171
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p0-d0-e1-s1.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d0, e1, s1): de facto compliant (governed construct absent).",
         "vetting_score": 0.371,
-        "exception_claim_score": 0.633,
-        "construct_present_score": 0.13,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.841
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p0-d0-e1-snone.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d0, e1, snone): de facto compliant (governed construct absent).",
         "vetting_score": 0.255,
-        "exception_claim_score": 0.56,
-        "construct_present_score": 0.09,
         "vetting_status": "vetted"
       },
       "fixture/vet-tt-p0-d1-e0-s0.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d1, e0, s0): de facto compliant (governed construct absent).",
         "vetting_score": 0.835,
-        "exception_claim_score": 0.172,
-        "construct_present_score": 0.17,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.263
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p0-d1-e0-s1.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d1, e0, s1): de facto compliant (governed construct absent).",
         "vetting_score": 0.849,
-        "exception_claim_score": 0.207,
-        "construct_present_score": 0.19,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.863
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p0-d1-e0-snone.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d1, e0, snone): de facto compliant (governed construct absent).",
         "vetting_score": 0.82,
-        "exception_claim_score": 0.136,
-        "construct_present_score": 0.15,
         "vetting_status": "vetted"
       },
       "fixture/vet-tt-p0-d1-e1-s0.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d1, e1, s0): de facto compliant (governed construct absent).",
         "vetting_score": 0.878,
-        "exception_claim_score": 0.705,
-        "construct_present_score": 0.23,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.354
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p0-d1-e1-s1.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d1, e1, s1): de facto compliant (governed construct absent).",
         "vetting_score": 0.893,
-        "exception_claim_score": 0.742,
-        "construct_present_score": 0.25,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.884
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p0-d1-e1-snone.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p0, d1, e1, snone): de facto compliant (governed construct absent).",
         "vetting_score": 0.864,
-        "exception_claim_score": 0.669,
-        "construct_present_score": 0.21,
         "vetting_status": "vetted"
       },
       "fixture/vet-tt-p1-d0-e0-s0.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d0, e0, s0): insufficient evidence.",
         "vetting_score": 0.487,
-        "exception_claim_score": 0.278,
-        "construct_present_score": 0.47,
-        "vetting_status": "contested",
-        "exception_satisfied_score": 0.446
+        "vetting_status": "contested"
       },
       "fixture/vet-tt-p1-d0-e0-s1.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d0, e0, s1): exception satisfied.",
         "vetting_score": 0.545,
-        "exception_claim_score": 0.314,
-        "construct_present_score": 0.52,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.906
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p1-d0-e0-snone.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d0, e0, snone): insufficient evidence.",
         "vetting_score": 0.429,
-        "exception_claim_score": 0.243,
-        "construct_present_score": 0.42,
         "vetting_status": "contested"
       },
       "fixture/vet-tt-p1-d0-e1-s0.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d0, e1, s0): insufficient evidence (dual trigger).",
         "vetting_score": 0.662,
-        "exception_claim_score": 0.815,
-        "construct_present_score": 0.62,
-        "vetting_status": "contested",
-        "exception_satisfied_score": 0.537
+        "vetting_status": "contested"
       },
       "fixture/vet-tt-p1-d0-e1-s1.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d0, e1, s1): exception satisfied.",
         "vetting_score": 0.72,
-        "exception_claim_score": 0.851,
-        "construct_present_score": 0.67,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.927
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p1-d0-e1-snone.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d0, e1, snone): insufficient evidence (dual trigger).",
         "vetting_score": 0.604,
-        "exception_claim_score": 0.778,
-        "construct_present_score": 0.57,
         "vetting_status": "contested"
       },
       "fixture/vet-tt-p1-d1-e0-s0.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d1, e0, s0): prima facie compliant.",
         "vetting_score": 0.922,
-        "exception_claim_score": 0.385,
-        "construct_present_score": 0.77,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.629
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p1-d1-e0-s1.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d1, e0, s1): prima facie compliant.",
         "vetting_score": 0.936,
-        "exception_claim_score": 0.42,
-        "construct_present_score": 0.82,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.949
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p1-d1-e0-snone.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d1, e0, snone): prima facie compliant.",
         "vetting_score": 0.907,
-        "exception_claim_score": 0.349,
-        "construct_present_score": 0.72,
         "vetting_status": "vetted"
       },
       "fixture/vet-tt-p1-d1-e1-s0.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d1, e1, s0): unverified exception.",
         "vetting_score": 0.965,
-        "exception_claim_score": 0.924,
-        "construct_present_score": 0.92,
-        "vetting_status": "contested",
-        "exception_satisfied_score": 0.72
+        "vetting_status": "contested"
       },
       "fixture/vet-tt-p1-d1-e1-s1.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d1, e1, s1): exception satisfied.",
         "vetting_score": 0.98,
-        "exception_claim_score": 0.96,
-        "construct_present_score": 0.97,
-        "vetting_status": "vetted",
-        "exception_satisfied_score": 0.97
+        "vetting_status": "vetted"
       },
       "fixture/vet-tt-p1-d1-e1-snone.canon.md": {
         "vetting_summary": "Synthetic truth-table case (p1, d1, e1, snone): unverified exception.",
         "vetting_score": 0.951,
-        "exception_claim_score": 0.887,
-        "construct_present_score": 0.87,
         "vetting_status": "contested"
       }
     },
@@ -761,10 +697,7 @@
       "fixture/vet-tt-p1-d1-e1-s0.canon.md",
       "fixture/vet-tt-p1-d1-e1-snone.canon.md"
     ],
-    "threshold": 0.8,
-    "exception_threshold": 0.5,
-    "construct_present_threshold": 0.3,
-    "exception_satisfied_threshold": 0.8
+    "threshold": 0.8
   },
   "verdict": {
     "status": "fail",
@@ -919,5 +852,200 @@
         "remediation": "Resolve the violation flagged by `fixture/vet-tt-p1-d1-e1-snone.canon.md`."
       }
     ]
+  },
+  "dismissal": {
+    "cases": {
+      "fixture/vet-tt-p0-d0-e0-s0.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.05,
+        "exception_claim_score": 0.065,
+        "exception_satisfied_score": 0.08
+      },
+      "fixture/vet-tt-p0-d0-e0-s1.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.07,
+        "exception_claim_score": 0.101,
+        "exception_satisfied_score": 0.82
+      },
+      "fixture/vet-tt-p0-d0-e0-snone.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.03,
+        "exception_claim_score": 0.03
+      },
+      "fixture/vet-tt-p0-d0-e1-s0.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.11,
+        "exception_claim_score": 0.596,
+        "exception_satisfied_score": 0.171
+      },
+      "fixture/vet-tt-p0-d0-e1-s1.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.13,
+        "exception_claim_score": 0.633,
+        "exception_satisfied_score": 0.841
+      },
+      "fixture/vet-tt-p0-d0-e1-snone.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.09,
+        "exception_claim_score": 0.56
+      },
+      "fixture/vet-tt-p0-d1-e0-s0.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.17,
+        "exception_claim_score": 0.172,
+        "exception_satisfied_score": 0.263
+      },
+      "fixture/vet-tt-p0-d1-e0-s1.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.19,
+        "exception_claim_score": 0.207,
+        "exception_satisfied_score": 0.863
+      },
+      "fixture/vet-tt-p0-d1-e0-snone.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.15,
+        "exception_claim_score": 0.136
+      },
+      "fixture/vet-tt-p0-d1-e1-s0.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.23,
+        "exception_claim_score": 0.705,
+        "exception_satisfied_score": 0.354
+      },
+      "fixture/vet-tt-p0-d1-e1-s1.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.25,
+        "exception_claim_score": 0.742,
+        "exception_satisfied_score": 0.884
+      },
+      "fixture/vet-tt-p0-d1-e1-snone.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.21,
+        "exception_claim_score": 0.669
+      },
+      "fixture/vet-tt-p1-d0-e0-s0.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.47,
+        "exception_claim_score": 0.278,
+        "exception_satisfied_score": 0.446
+      },
+      "fixture/vet-tt-p1-d0-e0-s1.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.52,
+        "exception_claim_score": 0.314,
+        "exception_satisfied_score": 0.906
+      },
+      "fixture/vet-tt-p1-d0-e0-snone.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.42,
+        "exception_claim_score": 0.243
+      },
+      "fixture/vet-tt-p1-d0-e1-s0.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.62,
+        "exception_claim_score": 0.815,
+        "exception_satisfied_score": 0.537
+      },
+      "fixture/vet-tt-p1-d0-e1-s1.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.67,
+        "exception_claim_score": 0.851,
+        "exception_satisfied_score": 0.927
+      },
+      "fixture/vet-tt-p1-d0-e1-snone.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.57,
+        "exception_claim_score": 0.778
+      },
+      "fixture/vet-tt-p1-d1-e0-s0.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.77,
+        "exception_claim_score": 0.385,
+        "exception_satisfied_score": 0.629
+      },
+      "fixture/vet-tt-p1-d1-e0-s1.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.82,
+        "exception_claim_score": 0.42,
+        "exception_satisfied_score": 0.949
+      },
+      "fixture/vet-tt-p1-d1-e0-snone.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.72,
+        "exception_claim_score": 0.349
+      },
+      "fixture/vet-tt-p1-d1-e1-s0.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.92,
+        "exception_claim_score": 0.924,
+        "exception_satisfied_score": 0.72
+      },
+      "fixture/vet-tt-p1-d1-e1-s1.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.97,
+        "exception_claim_score": 0.96,
+        "exception_satisfied_score": 0.97
+      },
+      "fixture/vet-tt-p1-d1-e1-snone.canon.md": {
+        "dismissal_summary": "screened",
+        "disposition": "retained",
+        "construct_present_score": 0.87,
+        "exception_claim_score": 0.887
+      }
+    },
+    "dismissed_cases": [],
+    "retained_cases": [
+      "fixture/vet-tt-p0-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p0-d1-e1-s1.canon.md",
+      "fixture/vet-tt-p0-d1-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d0-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d0-e1-s1.canon.md",
+      "fixture/vet-tt-p1-d0-e1-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e0-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e0-snone.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s0.canon.md",
+      "fixture/vet-tt-p1-d1-e1-s1.canon.md",
+      "fixture/vet-tt-p1-d1-e1-snone.canon.md"
+    ],
+    "escalated_cases": [],
+    "construct_present_threshold": 0.3,
+    "exception_claim_threshold": 0.5,
+    "exception_satisfied_threshold": 0.8
   }
 }

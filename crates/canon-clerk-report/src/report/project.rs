@@ -204,11 +204,12 @@ fn project_canon(
         })
         .unwrap_or_default();
 
+    let dm = caseload.dismissal.as_ref().and_then(|d| d.cases.get(id));
     let vet_score = vt.map(|x| x.vetting_score);
-    let vet_exception_score = vt.and_then(|x| x.exception_claim_score);
-    let vet_construct_present_score = vt.and_then(|x| x.construct_present_score);
-    let vet_exception_satisfied_score = vt.and_then(|x| x.exception_satisfied_score);
-    let vet_diff_triggered_score = vt.and_then(|x| x.diff_triggered_score);
+    let vet_exception_score = dm.and_then(|x| x.exception_claim_score);
+    let vet_construct_present_score = dm.and_then(|x| x.construct_present_score);
+    let vet_exception_satisfied_score = dm.and_then(|x| x.exception_satisfied_score);
+    let vet_diff_triggered_score = dm.and_then(|x| x.diff_triggered_score);
     let vet_evidence_sufficient_score = vt.and_then(|x| x.evidence_sufficient_score);
     let vet_revet_outcome = vt.and_then(|x| x.revet_outcome);
     let vetted = vt.map(|x| x.vetting_status == VettingStatus::Vetted);

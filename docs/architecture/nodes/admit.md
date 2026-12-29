@@ -29,7 +29,7 @@ flowchart LR
     Docket --> Admit["admit<br/><b>(Current Node)</b><br/><code>.evidence</code>"]
     Params --> Admit
 
-    Admit --> Vet["vet (Prima Facie Vetting)<br/><i>(Adjudication Track)</i><br/><code>.vetting</code>"]
+    Admit --> Dismiss["dismiss (Pre-Trial Dismissal)<br/><i>(Adjudication Track)</i><br/><code>.dismissal</code>"]
     Admit -. "standalone CLI" .-> AdmitReport["Evidence Manifest<br/><i>(Admitted exhibits per case, Exit 0)</i>"]
     Admit -. "empty docket or zero admitted exhibits" .-> ZeroExhibits["Fast Exit (No Evidence 0)<br/><i>Prunes vet & audit</i>"]
     Admit -. "missing filing" .-> UsageError["Usage Error<br/><i>(Case-or-Controversy guard, Exit 2)</i>"]

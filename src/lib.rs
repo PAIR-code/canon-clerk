@@ -20,7 +20,9 @@ pub mod cli;
 pub use canon_clerk_core::{
     canon, caseload, census, discover, embedded, intake, policy, sample, survey, validate,
 };
-pub use canon_clerk_pipeline::{admit, advise, apprise, audit, classify, docket, screen, vet};
+pub use canon_clerk_pipeline::{
+    admit, advise, apprise, audit, classify, dismiss, docket, screen, vet,
+};
 pub use canon_clerk_provider::{configure, github, probe, provider, telemetry};
 pub use canon_clerk_report::report;
 
@@ -66,19 +68,21 @@ pub use canon_clerk_pipeline::spans::{
 pub use caseload::{
     ActiveExhibits, AdmissibilityStatus, AdvisoryGuidanceGroup, AdvisoryGuidanceItem,
     AdvisoryOmission, AdvisoryProvenance, AdvisoryRisk, AnnotationLevel, ApprisalStatus,
-    CASELOAD_SCHEMA_VERSION, CanonAdjudication, CanonApprisalAssessment, CanonDocketAssessment,
-    CanonVettingAssessment, Caseload, CaseloadAdvisory, CaseloadApprisal, CaseloadCensus,
-    CaseloadClassification, CaseloadConfig, CaseloadDiscovery, CaseloadDocket, CaseloadEvidence,
-    CaseloadIntake, CaseloadProbe, CaseloadSample, CaseloadScreening, CaseloadSurvey,
-    CaseloadValidation, CaseloadVerdict, CaseloadVetting, CensusDirectoryRollup, CensusEntry,
-    CensusEntryKind, CensusInaccessibleEntry, CensusInaccessibleReason, CodeAnnotation,
-    ColorabilityStatus, ContentOmissionReason, ContestedSpan, DEFAULT_ADVISE_THINKING_LEVEL,
+    CASELOAD_SCHEMA_VERSION, CanonAdjudication, CanonApprisalAssessment, CanonDismissalAssessment,
+    CanonDocketAssessment, CanonVettingAssessment, CaseDismissalDisposition, Caseload,
+    CaseloadAdvisory, CaseloadApprisal, CaseloadCensus, CaseloadClassification, CaseloadConfig,
+    CaseloadDiscovery, CaseloadDismissal, CaseloadDocket, CaseloadEvidence, CaseloadIntake,
+    CaseloadProbe, CaseloadSample, CaseloadScreening, CaseloadSurvey, CaseloadValidation,
+    CaseloadVerdict, CaseloadVetting, CensusDirectoryRollup, CensusEntry, CensusEntryKind,
+    CensusInaccessibleEntry, CensusInaccessibleReason, CodeAnnotation, ColorabilityStatus,
+    ContentOmissionReason, ContestedSpan, DEFAULT_ADVISE_THINKING_LEVEL,
     DEFAULT_AUDIT_THINKING_LEVEL, DEFAULT_CENSUS_MAX_FILES, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
     DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_LOCAL_DISCRIMINATOR_MODEL,
     DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER, DEFAULT_SAMPLE_MAX_FILE_CHARS,
     DEFAULT_SAMPLE_MAX_FILES, DEFAULT_SAMPLE_MAX_TOTAL_CHARS, DEFAULT_SAMPLE_SEED,
     DEFAULT_SURVEY_MAX_FILE_CHARS, DEFAULT_SURVEY_MAX_TOTAL_CHARS,
-    DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode, ExhibitAssessment, ExhibitChunkAssessment,
+    DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode, DismissalReason, ExceptionClauseScores,
+    ExhibitAssessment, ExhibitChunkAssessment, ExhibitDismissalAssessment, ExhibitDisposition,
     ExhibitVettingScores, FileArtifact, FileChangeStatus, HeuristicNode, InquiryKind, IntakeScope,
     LOCAL_PROVIDER, LinkedIssueContext, PatchOmissionReason, ProbeStatus, ProbeTargetResult,
     ResolvedNodeConfig, SalienceScores, SalienceStatus, SalienceThresholds,
@@ -147,6 +151,12 @@ pub use discover::{
     is_ignored_path, is_wildcard_pattern, normalize_workspace_path, parse_canon_or_fallback,
     scope_relative_path,
 };
+pub use dismiss::{
+    DEFAULT_DISMISS_CONSTRUCT_PRESENT_THRESHOLD, DEFAULT_DISMISS_DIFF_TRIGGERED_THRESHOLD,
+    DEFAULT_DISMISS_EXCEPTION_CLAIM_THRESHOLD, DEFAULT_DISMISS_EXCEPTION_SATISFIED_THRESHOLD,
+    DEFAULT_DISMISS_MAX_CONCURRENT_CALLS, DismissError, DismissOptions, ENV_DISMISS_CONCURRENCY,
+    execute_dismiss,
+};
 pub use docket::{
     DEFAULT_DOCKET_MAX_CONCURRENT_CALLS, DEFAULT_DOCKET_THRESHOLD, DocketError, DocketOptions,
     ENV_DOCKET_BATCH_SIZE, ENV_DOCKET_CONCURRENCY, ENV_DOCKET_THRESHOLD, execute_docket,
@@ -213,8 +223,8 @@ pub use validate::{
     ValidateError, ValidateOptions, execute_validate, execute_validate_on_disk, lint_canon_source,
 };
 pub use vet::{
-    DEFAULT_VET_EXCEPTION_THRESHOLD, DEFAULT_VET_MAX_CONCURRENT_CALLS, DEFAULT_VET_THRESHOLD,
-    ENV_VET_CONCURRENCY, ENV_VET_THRESHOLD, VetError, VetOptions, execute_vet,
+    DEFAULT_VET_MAX_CONCURRENT_CALLS, DEFAULT_VET_THRESHOLD, ENV_VET_CONCURRENCY,
+    ENV_VET_THRESHOLD, VetError, VetOptions, execute_vet,
 };
 
 #[cfg(test)]

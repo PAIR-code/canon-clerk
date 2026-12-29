@@ -152,15 +152,6 @@ fn exhibit_vet_style_and_tip(
         ("contested", "contested")
     };
     let _ = write!(tip, " · vet {:.3}", scores.vetting_score);
-    if let Some(exc) = scores.exception_claim_score {
-        let _ = write!(tip, " · exc {exc:.3}");
-    }
-    if let Some(present) = scores.construct_present_score {
-        let _ = write!(tip, " · present {present:.3}");
-    }
-    if let Some(exc_sat) = scores.exception_satisfied_score {
-        let _ = write!(tip, " · exc_sat {exc_sat:.3}");
-    }
     let _ = write!(tip, " ({label})");
     (format!("{base_cls} {base_cls}-{modifier}"), tip)
 }

@@ -69,23 +69,6 @@ impl VettingStatus {
             Self::Contested
         }
     }
-
-    /// Derives [`VettingStatus`] deterministically from direct compliance `score` (`>= threshold`)
-    /// and optional discriminative `exception_claim_score` (`< exception_threshold`).
-    pub fn from_scores(
-        score: f64,
-        threshold: f64,
-        exception_claim_score: Option<f64>,
-        exception_threshold: f64,
-    ) -> Self {
-        let direct_ok = score >= threshold;
-        let exception_ok = exception_claim_score.is_none_or(|exc| exc < exception_threshold);
-        if direct_ok && exception_ok {
-            Self::Vetted
-        } else {
-            Self::Contested
-        }
-    }
 }
 
 /// Validates that a vetting score or threshold is finite and within `[0.0, 1.0]`, normalizing `-0.0` to `0.0`.
@@ -269,7 +252,7 @@ where
     sorted.serialize(serializer)
 }
 
-/// Per-exhibit discriminative vetting scores for a single admitted file exhibit (`docs/architecture/nodes/vet.md` §3).
+/// Per-exhibit discriminative vetting scores for a single retained file exhibit (`docs/architecture/nodes/vet.md` §3).
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct ExhibitVettingScores {
     /// Continuous prima facie direct-compliance score in `[0.0, 1.0]` for this file exhibit.
@@ -278,53 +261,11 @@ pub struct ExhibitVettingScores {
         deserialize_with = "deserialize_vetting_score"
     )]
     pub vetting_score: f64,
-    /// Optional discriminative exception-claim/reliance score in `[0.0, 1.0]` for this file exhibit.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_vetting_score",
-        deserialize_with = "deserialize_optional_vetting_score"
-    )]
-    pub exception_claim_score: Option<f64>,
-    /// Optional discriminative governed-construct presence score in `[0.0, 1.0]` for this file exhibit.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_vetting_score",
-        deserialize_with = "deserialize_optional_vetting_score"
-    )]
-    pub construct_present_score: Option<f64>,
-    /// Optional statute-aware exception-satisfaction score in `[0.0, 1.0]` (max across declared
-    /// `Exception` clauses for this file exhibit); omitted when the canon declares zero `Exception` clauses.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_vetting_score",
-        deserialize_with = "deserialize_optional_vetting_score"
-    )]
-    pub exception_satisfied_score: Option<f64>,
-    /// Optional discriminative diff-triggered violation score in `[0.0, 1.0]` for this file exhibit;
-    /// emitted strictly on diff filings and omitted on snapshot filings or legacy caseloads.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_vetting_score",
-        deserialize_with = "deserialize_optional_vetting_score"
-    )]
-    pub diff_triggered_score: Option<f64>,
 }
 
 impl PartialEq for ExhibitVettingScores {
     fn eq(&self, other: &Self) -> bool {
         canonical_score_bits(self.vetting_score) == canonical_score_bits(other.vetting_score)
-            && self.exception_claim_score.map(canonical_score_bits)
-                == other.exception_claim_score.map(canonical_score_bits)
-            && self.construct_present_score.map(canonical_score_bits)
-                == other.construct_present_score.map(canonical_score_bits)
-            && self.exception_satisfied_score.map(canonical_score_bits)
-                == other.exception_satisfied_score.map(canonical_score_bits)
-            && self.diff_triggered_score.map(canonical_score_bits)
-                == other.diff_triggered_score.map(canonical_score_bits)
     }
 }
 

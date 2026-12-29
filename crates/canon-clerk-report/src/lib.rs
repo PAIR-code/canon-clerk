@@ -17,7 +17,7 @@
 pub mod report;
 
 pub(crate) use canon_clerk_core::caseload;
-pub(crate) use canon_clerk_pipeline::{admit, audit, docket, vet};
+pub(crate) use canon_clerk_pipeline::{admit, audit, dismiss, docket, vet};
 #[cfg(test)]
 pub(crate) use canon_clerk_provider::provider;
 pub(crate) use canon_clerk_provider::telemetry;

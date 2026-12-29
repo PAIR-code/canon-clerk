@@ -12,19 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Discriminative `Noul` prima facie compliance vetting and span localization for `vet`
-//! (`google:gemini-decision-*`, `typesafe:jev-*`, `docs/architecture/nodes/vet.md` §4.3).
+//! Discriminative `Noul` prima facie merits vetting and span localization for `vet`
+//! (`docs/architecture/nodes/vet.md` §4.3).
 
 use super::prompts::{
-    COMPLIANCE_QUESTION_KEY, CONSTRUCT_PRESENT_QUESTION_KEY, DIFF_TRIGGERED_QUESTION_KEY,
-    EVIDENCE_SUFFICIENT_QUESTION_KEY, EXCEPTION_QUESTION_KEY, SliceNoulOptions,
-    build_slice_noul_items, exception_satisfied_question_key,
+    COMPLIANCE_QUESTION_KEY, EVIDENCE_SUFFICIENT_QUESTION_KEY, SliceNoulOptions,
+    build_slice_noul_items,
 };
 use super::revet::{InitialCaseAccumulator, merge_exhibit_scores, run_enriched_revet};
-use super::scoring::{
-    InitialSliceRoute, SliceEvaluation, UnitScores, apply_hierarchical_fallback,
-    best_exception_satisfied, combine_clearance_provenance,
-};
+use super::scoring::{InitialSliceRoute, SliceEvaluation, UnitScores, apply_hierarchical_fallback};
 use super::slices::{DiscriminativeCasePlan, VettingExhibitSlice};
 use super::summary::{CaseSummaryInput, format_vetting_summary};
 use super::{PreparedVettingCase, VetError};
@@ -43,7 +39,7 @@ use std::time::Duration;
 
 const QUESTION_RESERVE_CHARS: usize = 6_144;
 
-pub(super) fn max_discriminative_state_chars_for_profile(profile: DecisionBudgetProfile) -> usize {
+pub(crate) fn max_discriminative_state_chars_for_profile(profile: DecisionBudgetProfile) -> usize {
     profile
         .max_batch_chars
         .saturating_sub(QUESTION_RESERVE_CHARS)
@@ -51,11 +47,10 @@ pub(super) fn max_discriminative_state_chars_for_profile(profile: DecisionBudget
 
 pub(super) fn slice_fits_single_batch(
     slice: &VettingExhibitSlice,
-    exceptions: &[String],
     noul_options: SliceNoulOptions,
     profile: DecisionBudgetProfile,
 ) -> bool {
-    let items = build_slice_noul_items(slice, exceptions, noul_options);
+    let items = build_slice_noul_items(slice, noul_options);
     partition_decision_items(
         &items,
         slice.state.len(),
@@ -70,10 +65,6 @@ pub(super) fn slice_fits_single_batch(
 pub(super) struct DiscriminativeVetParams<'a> {
     pub(super) vet_model: &'a str,
     pub(super) threshold: f64,
-    pub(super) exception_threshold: f64,
-    pub(super) construct_present_threshold: f64,
-    pub(super) exception_satisfied_threshold: f64,
-    pub(super) diff_triggered_threshold: f64,
     pub(super) evidence_sufficient_threshold: f64,
     pub(super) concurrency_limit: usize,
     pub(super) timeout: Duration,
@@ -111,10 +102,6 @@ fn oversized_contest_assessment() -> CanonVettingAssessment {
             "Admitted exhibits exceed discriminative context window; bound over for long-context generative `audit`."
                 .to_string(),
         vetting_score: 0.0,
-        exception_claim_score: None,
-        construct_present_score: None,
-        exception_satisfied_score: None,
-        diff_triggered_score: None,
         evidence_sufficient_score: None,
         revet_outcome: None,
         vetting_status: VettingStatus::Contested,
@@ -140,19 +127,13 @@ fn evaluate_initial_slices(
 ) -> Result<Option<InitialRunResult>, VetError> {
     let revet_can_add_context = is_diff_filing || slices.len() > 1;
     let initial_noul_options = SliceNoulOptions {
-        is_diff_filing,
         include_evidence_sufficient: true,
     };
 
     let mut min_score = 1.0_f64;
-    let mut max_exception_score = 0.0_f64;
-    let mut max_construct_present_score = 0.0_f64;
-    let mut min_exception_satisfied_score: Option<f64> = None;
-    let mut max_diff_triggered_score: Option<f64> = None;
     let mut min_evidence_sufficient_score: Option<f64> = None;
     let mut resolved_model = params.vet_model.to_string();
     let mut contested_slices = 0usize;
-    let mut slice_clearances = Vec::with_capacity(slices.len());
     let mut any_promoted_to_revet = false;
     let mut promoted_slice_files = BTreeSet::new();
     let mut all_sliceable_paths = BTreeSet::new();
@@ -167,7 +148,6 @@ fn evaluate_initial_slices(
         match evaluate_slice(
             slice,
             &case.canon_ref,
-            &case.canon.exceptions,
             initial_noul_options,
             revet_can_add_context,
             params,
@@ -175,19 +155,6 @@ fn evaluate_initial_slices(
         )? {
             SliceOutcome::Scored(scored) => {
                 min_score = min_score.min(scored.min_score);
-                max_exception_score = max_exception_score.max(scored.max_exception_score);
-                max_construct_present_score =
-                    max_construct_present_score.max(scored.max_construct_present_score);
-                if let Some(exc_sat) = scored.exception_satisfied_score {
-                    min_exception_satisfied_score = Some(
-                        min_exception_satisfied_score.map_or(exc_sat, |prev| prev.min(exc_sat)),
-                    );
-                }
-                if let Some(diff_trig) = scored.max_diff_triggered_score {
-                    max_diff_triggered_score = Some(
-                        max_diff_triggered_score.map_or(diff_trig, |prev| prev.max(diff_trig)),
-                    );
-                }
                 if let Some(ev_suff) = scored.evidence_sufficient_score {
                     min_evidence_sufficient_score = Some(
                         min_evidence_sufficient_score.map_or(ev_suff, |prev| prev.min(ev_suff)),
@@ -195,7 +162,7 @@ fn evaluate_initial_slices(
                 }
                 resolved_model = scored.model;
                 match scored.initial_route {
-                    InitialSliceRoute::Vetted(reason) => slice_clearances.push(reason),
+                    InitialSliceRoute::Vetted => {}
                     InitialSliceRoute::PromoteToRevet => {
                         any_promoted_to_revet = true;
                         contested_slices += 1;
@@ -216,12 +183,7 @@ fn evaluate_initial_slices(
     Ok(Some(InitialRunResult {
         acc: InitialCaseAccumulator {
             min_score,
-            max_exception_score,
-            max_construct_present_score,
-            min_exception_satisfied_score,
-            max_diff_triggered_score,
             resolved_model,
-            slice_clearances,
             exhibit_scores,
             contested_file_paths,
             contested_spans,
@@ -262,13 +224,7 @@ fn evaluate_single_decision_case(
         return Ok(oversized_contest_assessment());
     };
     let revet_outcome = if any_promoted_to_revet && !acc.all_sliceable_paths.is_empty() {
-        Some(run_enriched_revet(
-            case,
-            is_diff_filing,
-            &mut acc,
-            params,
-            provider,
-        )?)
+        Some(run_enriched_revet(case, &mut acc, params, provider)?)
     } else {
         None
     };
@@ -289,20 +245,12 @@ fn evaluate_single_decision_case(
         canonicalize_contested_spans(&mut acc.contested_spans);
     }
 
-    let provenance = (status == VettingStatus::Vetted)
-        .then(|| combine_clearance_provenance(&acc.slice_clearances));
-
     let summary = format_vetting_summary(
         &CaseSummaryInput {
             status,
-            provenance,
             revet_outcome,
             resolved_model: &acc.resolved_model,
             min_direct: acc.min_score,
-            max_exception: acc.max_exception_score,
-            max_construct_present: acc.max_construct_present_score,
-            min_exception_satisfied: acc.min_exception_satisfied_score,
-            max_diff_triggered: acc.max_diff_triggered_score,
             min_evidence_sufficient: min_evidence_sufficient_score,
             total_slices: slices.len(),
             contested_slices,
@@ -315,10 +263,6 @@ fn evaluate_single_decision_case(
     Ok(CanonVettingAssessment {
         vetting_summary: summary,
         vetting_score: acc.min_score,
-        exception_claim_score: Some(acc.max_exception_score),
-        construct_present_score: Some(acc.max_construct_present_score),
-        exception_satisfied_score: acc.min_exception_satisfied_score,
-        diff_triggered_score: acc.max_diff_triggered_score,
         evidence_sufficient_score: min_evidence_sufficient_score,
         revet_outcome,
         vetting_status: status,
@@ -336,14 +280,13 @@ pub(super) enum SliceOutcome {
 pub(super) fn evaluate_slice(
     slice: &VettingExhibitSlice,
     canon_ref: &str,
-    exceptions: &[String],
     noul_options: SliceNoulOptions,
     revet_can_add_context: bool,
     params: &DiscriminativeVetParams<'_>,
     provider: &dyn StructuredModelProvider,
 ) -> Result<SliceOutcome, VetError> {
     let profile = DecisionBudgetProfile::for_model(params.vet_model);
-    let items = build_slice_noul_items(slice, exceptions, noul_options);
+    let items = build_slice_noul_items(slice, noul_options);
     let batches = partition_decision_items(
         &items,
         slice.state.len(),
@@ -391,17 +334,10 @@ pub(super) fn evaluate_slice(
         }
     }
 
-    let whole = extract_whole_slice_scores(
-        &all_scores,
-        exceptions.len(),
-        noul_options,
-        canon_ref,
-        params,
-    )?;
+    let whole = extract_whole_slice_scores(&all_scores, noul_options, canon_ref, params)?;
 
     Ok(SliceOutcome::Scored(apply_hierarchical_fallback(
         slice,
-        exceptions.len(),
         whole,
         &all_scores,
         revet_can_add_context,
@@ -412,7 +348,6 @@ pub(super) fn evaluate_slice(
 
 fn extract_whole_slice_scores(
     all_scores: &BTreeMap<String, f64>,
-    exception_count: usize,
     noul_options: SliceNoulOptions,
     canon_ref: &str,
     params: &DiscriminativeVetParams<'_>,
@@ -427,32 +362,6 @@ fn extract_whole_slice_scores(
         .get(COMPLIANCE_QUESTION_KEY)
         .copied()
         .ok_or_else(|| missing("compliance"))?;
-    let exception_claim = all_scores
-        .get(EXCEPTION_QUESTION_KEY)
-        .copied()
-        .ok_or_else(|| missing("exception-claim"))?;
-    let construct_present = all_scores
-        .get(CONSTRUCT_PRESENT_QUESTION_KEY)
-        .copied()
-        .ok_or_else(|| missing("governed-construct-present"))?;
-
-    for idx in 0..exception_count {
-        let key = exception_satisfied_question_key(idx);
-        if !all_scores.contains_key(&key) {
-            return Err(missing(&format!("exception-satisfied `{key}`")));
-        }
-    }
-
-    let diff_triggered = if noul_options.is_diff_filing {
-        Some(
-            all_scores
-                .get(DIFF_TRIGGERED_QUESTION_KEY)
-                .copied()
-                .ok_or_else(|| missing("diff-triggered"))?,
-        )
-    } else {
-        None
-    };
 
     let evidence_sufficient = if noul_options.include_evidence_sufficient {
         Some(
@@ -467,14 +376,6 @@ fn extract_whole_slice_scores(
 
     Ok(UnitScores {
         direct,
-        exception_claim,
-        construct_present,
-        exception_satisfied: best_exception_satisfied(
-            all_scores,
-            exception_count,
-            exception_satisfied_question_key,
-        ),
-        diff_triggered,
         evidence_sufficient,
     })
 }
