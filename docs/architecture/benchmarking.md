@@ -40,7 +40,7 @@ flowchart LR
     end
 
     subgraph HexagonCore ["Core Crate Domain Services"]
-        Upstream["Branch A + B Closure<br/>(Deterministic Filing & Env)"]
+        Upstream["Filing + Environment Closure<br/>(Deterministic Filing & Env)"]
         Bench["Consistency Benchmark Engine<br/>(N-Trial Loop, Telemetry Capture, Flakiness Stats)"]
         Stages["Heuristic Stage Engines"]
     end
@@ -73,7 +73,7 @@ flowchart TD
     Eval --> Aggregate["Aggregate Subject Agreement, Sample StdDev & Flaky Subjects"]
 ```
 
-1. **Shared Upstream Closure:** Deterministic Branch A (`intake` $\longrightarrow$ `discover` $\longrightarrow$ `validate`) and Branch B (`configure`) execute **once** prior to the trial loop. Consistent with the Guarded / Lazy Scheduling Invariant ([`scheduling.md`](scheduling.md#3-the-guarded--lazy-scheduling-invariant)), filings matching zero candidate canons complete cleanly with zero model calls and without requiring API credentials.
+1. **Shared Upstream Closure:** Deterministic Filing Feeder (`intake` $\longrightarrow$ `discover` $\longrightarrow$ `validate`) and Environment Feeder (`configure`) execute **once** prior to the trial loop. Consistent with the Guarded / Lazy Scheduling Invariant ([`scheduling.md`](scheduling.md#3-the-guarded--lazy-scheduling-invariant)), filings matching zero candidate canons complete cleanly with zero model calls and without requiring API credentials.
 2. **Downstream Namespace Stripping:** Before executing each trial $t \in \{1, \dots, N\}$, the engine clears the target stage's namespace—and any downstream cascade namespaces—on the cloned upstream `Caseload` (e.g., clearing `.docket`, `.evidence`, `.vetting`, and `.verdict` when benchmarking `docket`). This prevents fast-forward skip short-circuits even when the operator supplies a previously completed `caseload.json` via `--caseload`.
 3. **Comparative Configuration Sweeps:** A single invocation may specify multiple batching configurations (such as explicit `unbounded` / `0` single-turn baselines alongside bounded batch-size candidates and the active profile default). Every configuration in the sweep evaluates against the identical prepared upstream `Caseload` and workspace snapshot, isolating batch-partitioning and concurrency effects on flakiness rates and wall-clock latency.
 

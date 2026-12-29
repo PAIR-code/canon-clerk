@@ -8,7 +8,7 @@
 
 ## 1. Domain Concept & Role (`core`)
 
-`sample` serves as the **Deterministic Repository Sampler** (Branch D: Repository Inventory Track) of the Canon Clerk evaluation pipeline. Consuming the structural inventory recorded in `.census` ([`census.md`](census.md)), `sample` selects a bounded, structurally representative subset of eligible text files under explicit file-count and character-budget ceilings and records the selected files, directory coverage, and skipped-candidate provenance onto `.sample` on the cumulative `Caseload` envelope.
+`sample` serves as the **Deterministic Repository Sampler** (Inventory Feeder) of the Canon Clerk evaluation pipeline. Consuming the structural inventory recorded in `.census` ([`census.md`](census.md)), `sample` selects a bounded, structurally representative subset of eligible text files under explicit file-count and character-budget ceilings and records the selected files, directory coverage, and skipped-candidate provenance onto `.sample` on the cumulative `Caseload` envelope.
 
 Because `sample` records explicit coverage ratios and stop reasons alongside every selected entry, downstream synthesis stages and coding agents operating on cold-read never conflate a bounded sample with an exhaustive repository audit.
 
@@ -28,7 +28,7 @@ No single weighting lens serves every repository shape on cold-read:
 - **Blended (`blended`, default):** Computes the equal 1/3 convex mixture $w_f = (w_f^{\text{equal-splits}} + w_f^{\text{uniform}} + w_f^{\text{size}}) / 3$ over the three normalized weight vectors prior to a single Efraimidis–Spirakis pass, combining subsystem breadth, code-volume proportionality, and substantive-module preference while letting callers isolate any pure lens via `--sample-strategy`.
 
 - **Imperative Verb:** `sample`
-- **Court Clerkship Role:** Deterministic bounded selection and sampling provenance (Branch D).
+- **Court Clerkship Role:** Deterministic bounded selection and sampling provenance (Inventory Feeder).
 - **Metric Pair:** N/A (Deterministic, 100% local, 0 tokens, 0 credentials).
 
 ---
@@ -55,7 +55,7 @@ flowchart LR
     style UsageError stroke-dasharray: 5 5
 ```
 
-- **Direct Prerequisites:** `census` ([Branch D: Repository Inventory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)).
+- **Direct Prerequisites:** `census` ([Inventory Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)).
 - **Transitive Prerequisites:** `{census}` (independent of the other [Feeder Branches](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) and `.canon.md` rule packs).
 - **Standalone Closure:** `{census, sample}` — supports naked invocation (`canon-clerk sample [path]`) without diffs, `--intent`, API credentials, or a `.canons/` directory (including empty or binary-only repositories).
 - **Track Isolation:** Completely pruned from the other [Feeder Branches, Diagnostic Leaf, Adjudication Track, and Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (see [`../scheduling.md`](../scheduling.md#2-transitive-dependency-closures--pruning)).
@@ -143,9 +143,9 @@ flowchart LR
      - Else set `stop_reason = "exhausted"`.
    - Sort `entries` lexicographically by `path`, `directory_coverage` lexicographically by `directory`, and `skipped_entries` lexicographically by `path`.
 
-### Downstream Branch A & Adjudication Track Handoff Contract
-Downstream assessment workflows (`assess`) bridge [Branch D](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`.sample.entries`) into [Branch A and the Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) without requiring full-repository eager materialization:
-- `.sample.entries[].path` supplies the exact bounded target-file set (already filtered to readable UTF-8 text files within the configured character budget) as target paths for Branch A target hydration and trigger matching.
+### Downstream Filing Feeder & Adjudication Track Handoff Contract
+Downstream assessment workflows (`assess`) bridge the [Inventory Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`.sample.entries`) into the [Filing Feeder and the Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) without requiring full-repository eager materialization:
+- `.sample.entries[].path` supplies the exact bounded target-file set (already filtered to readable UTF-8 text files within the configured character budget) as target paths for Filing Feeder target hydration and trigger matching.
 - `.sample.entries[].file_types` aligns with the workspace `<scope>/.canons/file-types.yaml` catalog already resolved by `census`, avoiding divergent file-type resolution.
 - `.sample` provenance (`seed`, `stop_reason`, `sampled_files`, `eligible_text_files`, `excluded_binary_files`, `directory_coverage`, `skipped_entries`, `census_truncated`) remains intact on the cumulative `Caseload` envelope so downstream generative synthesis (`assess`) explicitly qualifies findings by repository coverage.
 
@@ -181,7 +181,7 @@ canon-clerk sample --caseload sample-caseload.json --json
 - `-v` / `--verbose`, `--log-file <PATH>`: Standard global logging and out-of-band JSONL telemetry ([`../overview.md`](../overview.md#8-observability--the-telemetry-event-stream)) emitting `stage: "sample"` with `total_tokens: 0`; skipped-entry warnings write strictly to `stderr`.
 
 ### Stage-Prefixed Flag Scoping
-`--sample-max-files`, `--sample-max-total-chars`, and `--sample-seed` are accepted strictly on closures containing `sample` (Branch D) and rejected with **exit code `2`** and actionable remediation on all out-of-closure commands (see [`../scheduling.md`](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract)).
+`--sample-max-files`, `--sample-max-total-chars`, and `--sample-seed` are accepted strictly on closures containing `sample` (Inventory Feeder) and rejected with **exit code `2`** and actionable remediation on all out-of-closure commands (see [`../scheduling.md`](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract)).
 
 ### Pipeline Funnel Provenance Watermarks
 - Executed with selected files: `✓ sample    : 50/623 text files (184,210 chars, 46,052 est. tokens, stop: max_files)`

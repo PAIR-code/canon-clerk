@@ -8,7 +8,7 @@
 
 ## 1. Domain Concept & Role (`core`)
 
-`census` serves as the **Repository Inventory Cataloger** (Branch D: Repository Inventory Track) of the Canon Clerk evaluation pipeline. It deterministically traverses a target directory tree and records a factual, workspace-hermetic structural inventory—file entries, byte and estimated-token sizes, content classifications, file-type tags, top-level directory rollups, and inaccessible-entry provenance—onto `.census` on the cumulative `Caseload` envelope.
+`census` serves as the **Repository Inventory Cataloger** (Inventory Feeder) of the Canon Clerk evaluation pipeline. It deterministically traverses a target directory tree and records a factual, workspace-hermetic structural inventory—file entries, byte and estimated-token sizes, content classifications, file-type tags, top-level directory rollups, and inaccessible-entry provenance—onto `.census` on the cumulative `Caseload` envelope.
 
 `census` describes the workspace without prohibiting tracked assets: tracked binary files and assets remain inventoried rather than silently dropped, enabling downstream stages and coding agents on cold-read to inspect repository shape before spending model tokens or configuring API credentials.
 
@@ -20,7 +20,7 @@ External standards and precedents anchoring `census`:
 - **RFC 8259 (JSON)** for canonicalized, bit-for-bit deterministic `.census` wire serialization.
 
 - **Imperative Verb:** `census`
-- **Court Clerkship Role:** Deterministic repository inventory and structural reconnaissance (Branch D).
+- **Court Clerkship Role:** Deterministic repository inventory and structural reconnaissance (Inventory Feeder).
 - **Metric Pair:** N/A (Deterministic, 100% local, 0 tokens, 0 credentials).
 
 ---
@@ -45,7 +45,7 @@ flowchart LR
     style UsageError stroke-dasharray: 5 5
 ```
 
-- **Direct Prerequisites:** None (Root node of Branch D: Repository Inventory Track).
+- **Direct Prerequisites:** None (Root node of the Inventory Feeder).
 - **Transitive Prerequisites:** None (Independent of `intake`, `.canon.md` rule packs, `discover`, `validate`, `configure`, and `survey`).
 - **Standalone Closure:** `{census}` — supports naked invocation (`canon-clerk census [path]`) without diffs, `--intent`, API credentials, or a `.canons/` directory (including empty directories and non-git tarball extracts).
 - **Track Isolation:** Completely pruned from the other [Feeder Branches, Diagnostic Leaf, Adjudication Track, and Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track).
@@ -153,7 +153,7 @@ canon-clerk census --caseload census-caseload.json --json
 - `-v` / `--verbose`, `--log-file <PATH>`: Standard global logging and out-of-band JSONL telemetry ([`../overview.md`](../overview.md#8-observability--the-telemetry-event-stream)) emitting `stage: "census"` with `total_tokens: 0`; skipped-entry warnings write strictly to `stderr`.
 
 ### Stage-Prefixed Flag Scoping
-`--census-max-files` and `--census-max-depth` are accepted strictly on closures containing `census` (Branch D) and rejected with **exit code `2`** on all out-of-closure commands (see [`../scheduling.md`](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract)).
+`--census-max-files` and `--census-max-depth` are accepted strictly on closures containing `census` (Inventory Feeder) and rejected with **exit code `2`** on all out-of-closure commands (see [`../scheduling.md`](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract)).
 
 ### Pipeline Funnel Provenance Watermarks
 - Executed with text and binary files: `✓ census    : 623 text files (1,310,400 est. tokens), 50 binary files across 8 top-level dirs`

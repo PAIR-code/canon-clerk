@@ -42,7 +42,7 @@ flowchart LR
 
 - **Direct Prerequisites:**
   - `docket` (active macro triage docket in `caseload.docket.active_docket`).
-  - `configure` (Branch B: resolved closure node bindings in `caseload.config.nodes` and verified provider credentials, evaluated JIT only when active cases with candidate exhibits exist).
+  - `configure` (Environment Feeder: resolved closure node bindings in `caseload.config.nodes` and verified provider credentials, evaluated JIT only when active cases with candidate exhibits exist).
 - **Transitive Prerequisites:** `intake`, `discover`, `validate`.
 - **The Case or Controversy Invariant:** Like `docket`, `admit` evaluates the admissibility of concrete filing exhibits *as applied to an active case*. It strictly requires an underlying filing (`caseload.intake` populated from target paths, `-`, `--diff`, `--all-targets`, PR metadata, or an incoming `--caseload`). Naked invocations or canon-only invocations lacking a concrete filing (e.g. `canon-clerk admit --all-canons` without targets or diff) fail fast with exit code `2`.
 - **Pruned from Execution:** `probe`, `apprise`, downstream compliance vetting and substantive adjudication (`vet`, `audit`).

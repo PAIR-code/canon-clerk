@@ -24,9 +24,9 @@ In the court clerkship taxonomy, `classify` acts as the **Exhibits Intake Classi
 ```mermaid
 flowchart LR
     subgraph Inputs["Inputs"]
-        Validate["validate (Branch A, pipeline mode)<br/><code>.validation</code>"]
-        Intake["intake (Branch A, standalone mode)<br/><code>.intake</code>"]
-        Config["configure (Branch B)<br/><code>.config.nodes.classify</code>"]
+        Validate["validate (Filing Feeder, pipeline mode)<br/><code>.validation</code>"]
+        Intake["intake (Filing Feeder, standalone mode)<br/><code>.intake</code>"]
+        Config["configure (Environment Feeder)<br/><code>.config.nodes.classify</code>"]
         Params["Stage Flags<br/><i>(--classify-threshold, --classify-concurrency,<br/>--classify-model, --classify-semantic-class)</i>"]
     end
 

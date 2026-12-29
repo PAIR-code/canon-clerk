@@ -22,8 +22,8 @@
 ```mermaid
 flowchart LR
     subgraph Inputs["Inputs"]
-        Validate["validate (Branch A)<br/><code>.validation</code>"]
-        Config["configure (Branch B)<br/><code>.config</code>"]
+        Validate["validate (Filing Feeder)<br/><code>.validation</code>"]
+        Config["configure (Environment Feeder)<br/><code>.config</code>"]
         Params["Stage Flags<br/><i>(--docket-threshold, --docket-batch-size,<br/>--docket-concurrency, --provider, --docket-model)</i>"]
     end
 
@@ -43,8 +43,8 @@ flowchart LR
 ```
 
 - **Direct Prerequisites:**
-  - `validate` (Branch A: validated candidate canons in `caseload.discovery.candidate_canons` and `caseload.validation`), plus lazy [`classify`](classify.md) when any candidate canon has unresolved `semantic-class:` pairs (consuming `.classification.candidate_canons` / `.classification.active_exhibits` when present and falling back directly to `.discovery` when `classify` was skipped or absent on legacy caseloads).
-  - `configure` (Branch B: resolved `docket` node model binding in `caseload.config.nodes.docket` and verified provider credentials).
+  - `validate` (Filing Feeder: validated candidate canons in `caseload.discovery.candidate_canons` and `caseload.validation`), plus lazy [`classify`](classify.md) when any candidate canon has unresolved `semantic-class:` pairs (consuming `.classification.candidate_canons` / `.classification.active_exhibits` when present and falling back directly to `.discovery` when `classify` was skipped or absent on legacy caseloads).
+  - `configure` (Environment Feeder: resolved `docket` node model binding in `caseload.config.nodes.docket` and verified provider credentials).
 - **Transitive Prerequisites:** `intake`, `discover`.
 - **The Case or Controversy Invariant:** `docket` evaluates the subject-matter jurisdiction of candidate canons *as applied to a change*. It strictly requires an underlying filing (`caseload.intake` populated from target paths, `-`, `--diff`, `--all-targets`, PR metadata, or an incoming `--caseload`). Invocations attempting to docket without a concrete filing (e.g. `canon-clerk docket --all-canons` without targets or an abstract corpus-only caseload from `validate --all-canons`) fail fast with exit code `2`: a court cannot open an active docket of cases without a complaint or controversy.
 - **Pruned from Execution:** `probe`, `apprise`, downstream adjudication nodes (`admit`, `vet`, `audit`).
