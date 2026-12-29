@@ -76,7 +76,7 @@ pub struct DismissArgs {
     )]
     pub dismiss_concurrency: Option<usize>,
 
-    /// Upstream evidentiary admissibility score threshold in `[0.0, 1.0]`.
+    /// Upstream evidentiary admissibility score threshold in `[0.0, 1.0]` (when omitted, falls back to `CANON_CLERK_ADMIT_THRESHOLD`, `nodes.admit.threshold`, then `0.50`).
     #[arg(
         long = "admit-threshold",
         value_name = "FLOAT",
@@ -85,7 +85,7 @@ pub struct DismissArgs {
     )]
     pub admit_threshold: Option<f64>,
 
-    /// Upstream maximum concurrent in-flight per-case `admit` calls.
+    /// Upstream maximum concurrent in-flight per-case `admit` calls (when omitted, falls back to `CANON_CLERK_ADMIT_CONCURRENCY`, `nodes.admit.concurrency`, then the active model's default concurrency cap).
     #[arg(
         long = "admit-concurrency",
         value_name = "COUNT",
@@ -93,7 +93,7 @@ pub struct DismissArgs {
     )]
     pub admit_concurrency: Option<usize>,
 
-    /// Upstream subject-matter jurisdiction threshold in `[0.0, 1.0]`.
+    /// Upstream subject-matter jurisdiction threshold in `[0.0, 1.0]` (when omitted, falls back to `CANON_CLERK_DOCKET_THRESHOLD`, `nodes.docket.threshold`, then `0.50`).
     #[arg(
         long = "docket-threshold",
         value_name = "FLOAT",
@@ -102,7 +102,7 @@ pub struct DismissArgs {
     )]
     pub docket_threshold: Option<f64>,
 
-    /// Upstream maximum candidate canons per `docket` call.
+    /// Upstream maximum candidate canons per `docket` call (when omitted, falls back to `CANON_CLERK_DOCKET_BATCH_SIZE`, `nodes.docket.batchSize`, then the active model's default batch budget).
     #[arg(
         long = "docket-batch-size",
         value_name = "COUNT",
@@ -110,7 +110,7 @@ pub struct DismissArgs {
     )]
     pub docket_batch_size: Option<usize>,
 
-    /// Upstream maximum concurrent in-flight `docket` calls when batched.
+    /// Upstream maximum concurrent in-flight `docket` calls when batched (when omitted, falls back to `CANON_CLERK_DOCKET_CONCURRENCY`, `nodes.docket.concurrency`, then the active model's default concurrency cap).
     #[arg(
         long = "docket-concurrency",
         value_name = "COUNT",

@@ -46,7 +46,7 @@ flowchart LR
   - `configure` (Branch B: resolved closure node bindings in `caseload.config.nodes` and verified provider credentials, evaluated JIT only when active cases with admitted exhibits require dismissal screening).
 - **Transitive Prerequisites:** `intake`, `discover`, `validate`, `docket`.
 - **The Case or Controversy Invariant:** As an [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stage, `dismiss` evaluates concrete admitted exhibits *as applied to a concrete filing*. Naked invocations or canon-only invocations lacking an underlying filing (`caseload.intake`) fail fast with exit code `2`.
-- **Pruned from Execution:** [Branch C](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), the [Diagnostic Leaf](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`probe`), the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`screen`, `apprise`, `advise`), and downstream [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stages (`vet`, `audit`).
+- **Pruned from Execution:** [Branch C](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), the [Diagnostic Leaf](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), and downstream [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stages (`vet`, `audit`).
 
 ---
 
