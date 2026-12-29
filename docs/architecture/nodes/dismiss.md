@@ -46,7 +46,7 @@ flowchart LR
   - `configure` (Branch B: resolved closure node bindings in `caseload.config.nodes` and verified provider credentials, evaluated JIT only when active cases with admitted exhibits require dismissal screening).
 - **Transitive Prerequisites:** `intake`, `discover`, `validate`, `docket`.
 - **The Case or Controversy Invariant:** As an [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stage, `dismiss` evaluates concrete admitted exhibits *as applied to a concrete filing*. Naked invocations or canon-only invocations lacking an underlying filing (`caseload.intake`) fail fast with exit code `2`.
-- **Pruned from Execution:** `probe`, `apprise`, downstream compliance vetting and substantive adjudication (`vet`, `audit`).
+- **Pruned from Execution:** [Branch C](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), the [Diagnostic Leaf](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`probe`), the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`screen`, `apprise`, `advise`), and downstream [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stages (`vet`, `audit`).
 
 ---
 
@@ -78,7 +78,7 @@ flowchart LR
 ### Data Plane & Domain Short-Circuit Invariants
 1. **Admitted-Only Zero-Leakage Isolation & Reference Grounding:** `dismiss` evaluates strictly `.evidence.active_cases` using only each case's `"admitted"` exhibits alongside workspace `references:` resolved within the canon's monorepo `<scope>/` (applying the fail-closed `--workspace-state base` overlay per [`../exhibits.md` §3](../exhibits.md#3-workspace-state--in-memory-patch-overlay)). Excluded exhibits (`"excluded"`) never enter `dismiss` prompts.
 2. **Single-Pass Fail-Closed Discipline:** `dismiss` executes a single discriminative forward pass per context-budgeted slice with no context-enrichment re-fetch loop. Whenever a slice or exhibit exceeds the active model's discriminative token ceiling (`HTTP 400`, failing fast on Attempt 1), `dismiss` fails closed to `"retained"` (retaining all exhibits for `vet`/`audit`) rather than prematurely dropping a potentially violating case.
-3. **Dropped Cases Stay Dropped:** Cases in `dismissed_cases` are preemptively dropped from the Adjudication Track funnel and are **not** passed to `vet` or folded forward into `.verdict.adjudications`. Full provenance remains in `.dismissal` and the Pipeline Funnel Receipt.
+3. **Dropped Cases Stay Dropped:** Cases in `dismissed_cases` are preemptively dropped from the [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) funnel and are **not** passed to `vet` or folded forward into `.verdict.adjudications`. Full provenance remains in `.dismissal` and the Pipeline Funnel Receipt.
 4. **Completion-Order-Independent Deterministic Folding:** Concurrent per-case `dismiss` calls fold into lexicographically ordered `cases` and `exhibits` maps and stably sorted partition lists (`dismissed_cases`, `retained_cases`, `escalated_cases`).
 5. **Empty-Evidence & All-Dismissed Short-Circuits:**
    - If `.evidence.active_cases` is empty, `dismiss` attaches an empty `.dismissal` record and exits `0` immediately with zero model calls.
@@ -138,7 +138,7 @@ canon-clerk dismiss --caseload caseload-admit.json --json
 - `--admit-threshold <FLOAT>`, `--admit-concurrency <COUNT>`, `--admit-model <PROVIDER:MODEL>`: Upstream micro admissibility options accepted transitively.
 - `--docket-threshold <FLOAT>`, `--docket-batch-size <COUNT>`, `--docket-concurrency <COUNT>`, `--docket-model <PROVIDER:MODEL>`: Upstream macro jurisdiction options accepted transitively.
 - **Shared Provider, Model, Credential, Endpoint & Thinking Controls:** Accepts `--dismiss-model` and shared provider/credential/endpoint/thinking overrides per [`../providers.md` §5](../providers.md#5-shared-provider-credential-endpoint--thinking-controls).
-- **Shared Transport & Diff Head-Context Controls:** Accepts `--timeout`, `--max-retries`, `--max-backoff-ms`, and `--diff-head-lines`.
+- **Shared Transport & Diff Head-Context Controls:** Accepts the shared transport controls per [`../transport.md`](../transport.md) and the shared diff head-context control per [`../exhibits.md` §2](../exhibits.md#2-diff-exhibit-head-context-budget).
 - `--format <stylish|json|compact>`, `--sort <canon|score-asc|score-desc>`, `--caseload <PATH|->`, `--output-caseload <PATH>`, `--json`, `-v`/`--verbose`, `--log-file <PATH>`.
 
 ### CLI Output Modes

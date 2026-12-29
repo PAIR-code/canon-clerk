@@ -36,6 +36,7 @@ use stages::run_dismiss_inner;
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{Read, Write};
+use std::num::NonZeroUsize;
 
 /// Output presentation format for `canon-clerk dismiss`.
 #[derive(ValueEnum, Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -165,14 +166,14 @@ pub(crate) fn resolve_dismiss_concurrency(
     cli_val: Option<usize>,
     env: &BTreeMap<String, String>,
     stored: Option<&StoredConfig>,
-) -> Result<Option<usize>, CliError> {
+) -> Result<Option<NonZeroUsize>, CliError> {
     if let Some(v) = cli_val {
-        if v == 0 {
-            return Err(CliError::usage(format!(
+        let nz = NonZeroUsize::new(v).ok_or_else(|| {
+            CliError::usage(format!(
                 "Invalid `--dismiss-concurrency` value `0`: must be at least 1 (default: {DEFAULT_DISMISS_MAX_CONCURRENT_CALLS})."
-            )));
-        }
-        return Ok(Some(v));
+            ))
+        })?;
+        return Ok(Some(nz));
     }
     if let Some(raw) = env.get(ENV_DISMISS_CONCURRENCY).map(|s| s.trim())
         && !raw.is_empty()
@@ -182,14 +183,16 @@ pub(crate) fn resolve_dismiss_concurrency(
                 "Invalid `{ENV_DISMISS_CONCURRENCY}` value `{raw}`: expected a positive integer (`>= 1`)."
             ))
         })?;
-        if parsed == 0 {
-            return Err(CliError::usage(format!(
+        let nz = NonZeroUsize::new(parsed).ok_or_else(|| {
+            CliError::usage(format!(
                 "Invalid `{ENV_DISMISS_CONCURRENCY}` value `0`: must be at least 1."
-            )));
-        }
-        return Ok(Some(parsed));
+            ))
+        })?;
+        return Ok(Some(nz));
     }
-    Ok(stored.and_then(|s| s.node_concurrency(HeuristicNode::Dismiss)))
+    Ok(stored
+        .and_then(|s| s.node_concurrency(HeuristicNode::Dismiss))
+        .and_then(NonZeroUsize::new))
 }
 
 /// Executes `canon-clerk dismiss` against the current workspace on disk with live providers.

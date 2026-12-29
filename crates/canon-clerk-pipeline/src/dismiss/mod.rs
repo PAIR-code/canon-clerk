@@ -37,6 +37,7 @@ use crate::vet::slices::DiscriminativeCasePlan;
 use scoring::DismissThresholds;
 use slices::build_unfenced_case_plan;
 use std::fmt;
+use std::num::NonZeroUsize;
 use std::time::Duration;
 
 /// Default conservative low-confidence governed-construct absence threshold for `dismiss`.
@@ -74,7 +75,7 @@ pub struct DismissOptions {
     pub timeout: Duration,
     /// Optional maximum concurrent in-flight per-case calls (`>= 1`); when `None`, falls back to
     /// the active model's default concurrency cap (or `DEFAULT_DISMISS_MAX_CONCURRENT_CALLS`).
-    pub max_concurrent_calls: Option<usize>,
+    pub max_concurrent_calls: Option<NonZeroUsize>,
     /// Post-image head-context line budget for modified diff exhibits (`0` disables).
     pub diff_head_lines: usize,
 }
@@ -99,8 +100,6 @@ impl Default for DismissOptions {
 pub enum DismissError {
     /// Configured threshold is non-finite or outside `[0.0, 1.0]`.
     InvalidThreshold { detail: String },
-    /// Configured `max_concurrent_calls` is zero (`0`).
-    InvalidConcurrency { detail: String },
     /// Case-or-Controversy violation: `.intake` is missing from the incoming `Caseload`.
     MissingIntake,
     /// Prerequisite `.discovery` namespace is missing from the incoming `Caseload`.
@@ -123,12 +122,6 @@ impl fmt::Display for DismissError {
             Self::InvalidThreshold { detail } => {
                 write!(f, "Invalid dismiss threshold: {detail}.")
             }
-            Self::InvalidConcurrency { detail } => write!(
-                f,
-                "Invalid dismiss concurrency limit: {detail}.\n  \
-                 Hint: Pass a positive integer (`>= 1`) via `--dismiss-concurrency <COUNT>` \
-                 or `{ENV_DISMISS_CONCURRENCY}` (default: `{DEFAULT_DISMISS_MAX_CONCURRENT_CALLS}`)."
-            ),
             Self::MissingIntake => write!(
                 f,
                 "Pre-trial dismissal screening (`dismiss`) requires an underlying filing in `.intake` (Case-or-Controversy invariant).\n  \
@@ -191,13 +184,6 @@ fn validate_dismiss_options(options: &DismissOptions) -> Result<DismissThreshold
         .map_err(|detail| DismissError::InvalidThreshold { detail })?;
     let exception_satisfied = normalize_vetting_score(options.exception_satisfied_threshold)
         .map_err(|detail| DismissError::InvalidThreshold { detail })?;
-    if options.max_concurrent_calls == Some(0) {
-        return Err(DismissError::InvalidConcurrency {
-            detail: format!(
-                "max_concurrent_calls must be at least 1, got 0 (see `{ENV_DISMISS_CONCURRENCY}`)"
-            ),
-        });
-    }
     Ok(DismissThresholds {
         construct_present,
         diff_triggered,
@@ -222,10 +208,10 @@ fn attach_dismiss_thresholds(
 ///
 /// # Errors
 ///
-/// Returns [`DismissError`] if any threshold or concurrency option is invalid, a required
-/// upstream caseload namespace (`.intake`, `.discovery`, `.evidence`) is missing, static canon
-/// validation failed, a generative model is bound to `dismiss`, an active canon is absent from
-/// `workspace`, or the provider fails.
+/// Returns [`DismissError`] if any threshold option is invalid, a required upstream caseload
+/// namespace (`.intake`, `.discovery`, `.evidence`) is missing, static canon validation failed,
+/// a generative model is bound to `dismiss`, an active canon is absent from `workspace`, or the
+/// provider fails.
 pub fn execute_dismiss(
     options: &DismissOptions,
     caseload: Caseload,
@@ -303,9 +289,12 @@ pub fn execute_dismiss(
         options.diff_head_lines,
     );
 
-    let concurrency_limit = options.max_concurrent_calls.unwrap_or_else(|| {
-        default_concurrency_for_model(&options.model, DEFAULT_DISMISS_MAX_CONCURRENT_CALLS)
-    });
+    let concurrency_limit = options
+        .max_concurrent_calls
+        .map(NonZeroUsize::get)
+        .unwrap_or_else(|| {
+            default_concurrency_for_model(&options.model, DEFAULT_DISMISS_MAX_CONCURRENT_CALLS)
+        });
 
     let cases = decision::execute_discriminative_dismissal(
         &prepared_cases,

@@ -385,7 +385,7 @@ struct VetCascadeStageInputs {
     explicit_docket_batch_size: Option<usize>,
     docket_concurrency: Option<usize>,
     admit_concurrency: Option<usize>,
-    dismiss_concurrency: Option<usize>,
+    dismiss_concurrency: Option<std::num::NonZeroUsize>,
     vet_concurrency: Option<usize>,
     diff_head_lines: usize,
 }
