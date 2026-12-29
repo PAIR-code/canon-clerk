@@ -25,7 +25,7 @@ use crate::classify::{
     ClassifyOptions, DEFAULT_CLASSIFY_MAX_CONCURRENT_CALLS, DEFAULT_CLASSIFY_THRESHOLD,
 };
 use crate::cli::CliError;
-use crate::cli::runners::{build_live_model_provider, load_optional_host_stored_config};
+use crate::cli::scheduler::feeders::{build_live_model_provider, load_optional_host_stored_config};
 use crate::configure::{ConfigureOptions, ConfigureScope, execute_configure};
 use crate::policy::SemanticClassCatalog;
 use clap::{Parser, ValueEnum};

@@ -25,8 +25,8 @@ use crate::apprise::{
 use crate::audit::{DEFAULT_AUDIT_MAX_CONCURRENT_CALLS, ENV_AUDIT_CONCURRENCY};
 use crate::caseload::{Caseload, HeuristicNode, IntakeScope, normalize_unit_score};
 use crate::cli::CanonSelectionArgs;
-use crate::cli::closure::merge_metadata_onto_intake;
 use crate::cli::node_args::check_retired_tuning_env_vars;
+use crate::cli::scheduler::merge_metadata_onto_intake;
 use crate::configure::{
     ConfigureOptions, StoredConfig, can_fast_forward_existing_config, execute_configure,
 };

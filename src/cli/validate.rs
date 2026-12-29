@@ -20,7 +20,7 @@ use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, RejectedGithubIssueArgs,
 };
 use crate::cli::io::ensure_single_stdin_source_with_canons;
-use crate::cli::runners::run_branch_a_validate;
+use crate::cli::scheduler::feeders::run_filing_validate_on_disk;
 use crate::cli::telemetry::resolve_verbose_flag;
 use crate::telemetry::TelemetrySession;
 use clap::{Args, ValueEnum};
@@ -145,7 +145,7 @@ pub(crate) fn run_validate_with_env_and_telemetry(
     let verbose = resolve_verbose_flag(args.verbose, env)?;
 
     let incoming_caseload = args.io.read_caseload(stdin)?;
-    let caseload = run_branch_a_validate(
+    let caseload = run_filing_validate_on_disk(
         &args.filing,
         &args.canons,
         incoming_caseload,

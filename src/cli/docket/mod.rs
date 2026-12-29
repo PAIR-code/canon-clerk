@@ -16,7 +16,6 @@
 
 pub mod guards;
 mod render;
-mod stages;
 
 use crate::caseload::{Caseload, CaseloadDocket};
 use crate::cli::CliError;
@@ -24,11 +23,18 @@ use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, ProviderConfigArgs,
     ProviderTransportArgs, RejectedGithubIssueArgs, SortOrder,
 };
-use crate::cli::closure::{ClosureBackend, materialize_closure_snapshot, resolve_closure_validate};
 use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::{DocketNodeModelArgs, RejectedUnqualifiedTuningArgs};
 use crate::cli::provenance::StageDisposition;
-use crate::cli::runners::load_optional_host_stored_config;
+use crate::cli::scheduler::adjudication::{
+    AdjudicationOutcome, AdjudicationPlan, AdjudicationTarget, DocketStageConfig,
+    run_adjudication_cascade,
+};
+use crate::cli::scheduler::feeders::{
+    CascadeDiscoverRequest, load_optional_host_stored_config, resolve_cascade_discover,
+    resolve_cascade_intake, resolve_closure_validate,
+};
+use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
@@ -39,7 +45,6 @@ use guards::{
     resolve_docket_threshold,
 };
 use render::{DocketWatermarks, render_docket_output};
-use stages::{execute_jit_configure_and_docket, resolve_docket_discover, resolve_docket_intake};
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{Read, Write};
@@ -267,18 +272,7 @@ fn run_docket_core(
     ensure_stage_prefixed_threshold_flags(args)?;
     args.provider.validate_thinking_flags()?;
     ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
-    let stored_config = load_optional_host_stored_config(env)?;
-    let threshold = resolve_docket_threshold(args.docket_threshold, env, stored_config.as_ref())?;
-    let _validated_batch_size =
-        resolve_docket_batch_size(args.docket_batch_size, env, stored_config.as_ref())?;
-    let _validated_concurrency =
-        resolve_docket_concurrency(args.docket_concurrency, env, stored_config.as_ref())?;
-    let _validated_retry = args
-        .transport
-        .resolve_retry_policy(env, stored_config.as_ref())?;
-    let _validated_timeout = args
-        .transport
-        .resolve_explicit_timeout(env, stored_config.as_ref())?;
+    let (threshold, stored_config) = resolve_docket_cli_params(args, env)?;
 
     let incoming = args.io.read_caseload(stdin)?;
     let intake_opts = args
@@ -298,19 +292,18 @@ fn run_docket_core(
 
     enforce_filing_and_case_guard(&intake_opts, &args.canons, incoming.as_ref())?;
 
-    let (caseload_after_intake, intake_disp, intake_changed) =
-        resolve_docket_intake(&intake_opts, incoming, telemetry)?;
-
-    let (snapshot, inline_canons) =
-        materialize_closure_snapshot(&backend, &args.canons, stdin, &caseload_after_intake)?;
+    let intake_res = resolve_cascade_intake("docket", &intake_opts, incoming, telemetry)?;
+    let (mut snapshot, inline_canons) =
+        materialize_closure_snapshot(&backend, &args.canons, stdin, &intake_res.caseload)?;
     let total_workspace_canons = Some(snapshot.canons.len());
-
-    let (caseload_after_discover, discover_disp) = resolve_docket_discover(
-        &args.canons,
-        &inline_canons,
-        caseload_after_intake,
-        &snapshot,
-        intake_changed,
+    let (caseload_after_discover, discover_disp) = resolve_cascade_discover(
+        &CascadeDiscoverRequest {
+            canons: &args.canons,
+            inline_canons: &inline_canons,
+            snapshot: &snapshot,
+            intake_changed: intake_res.intake_changed,
+        },
+        intake_res.caseload,
         telemetry,
     )?;
 
@@ -323,7 +316,7 @@ fn run_docket_core(
         return finish_zero_candidate_docket(
             args,
             caseload_after_discover,
-            intake_disp,
+            intake_res.disposition,
             total_workspace_canons,
             threshold,
             stdout,
@@ -342,7 +335,7 @@ fn run_docket_core(
         return handle_validation_failure(
             args,
             &caseload_after_validate,
-            intake_disp,
+            intake_res.disposition,
             discover_disp,
             total_workspace_canons,
             threshold,
@@ -350,30 +343,68 @@ fn run_docket_core(
         );
     }
 
-    let (final_caseload, configure_disp) = execute_jit_configure_and_docket(
-        args,
+    let plan = build_docket_plan(args, threshold)?;
+    let ctx = SchedulerContext {
         env,
         stored_config,
-        threshold,
-        caseload_after_validate,
-        &snapshot,
-        &backend,
+        backend: &backend,
         telemetry,
-    )?;
+    };
+    let AdjudicationOutcome::Completed {
+        caseload: final_caseload,
+        dispositions,
+    } = run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, &ctx)?
+    else {
+        return Err(CliError::runtime("Unexpected skip outcome on `docket`."));
+    };
     telemetry.finish_pipeline();
-
     args.io.write_output_caseload(&final_caseload)?;
     let wm = DocketWatermarks {
-        intake: intake_disp,
+        intake: intake_res.disposition,
         discover: discover_disp,
         validate: validate_disp,
-        configure: configure_disp,
-        docket: StageDisposition::Executed,
+        configure: dispositions.configure,
+        docket: dispositions.docket,
         total_workspace_canons,
         threshold,
     };
     render_docket_output(args, &final_caseload, &wm, stdout)?;
     Ok(final_caseload)
+}
+
+fn resolve_docket_cli_params(
+    args: &DocketArgs,
+    env: &BTreeMap<String, String>,
+) -> Result<(f64, Option<crate::configure::StoredConfig>), CliError> {
+    let stored = load_optional_host_stored_config(env)?;
+    let stored_ref = stored.as_ref();
+    let threshold = resolve_docket_threshold(args.docket_threshold, env, stored_ref)?;
+    let _ = resolve_docket_batch_size(args.docket_batch_size, env, stored_ref)?;
+    let _ = resolve_docket_concurrency(args.docket_concurrency, env, stored_ref)?;
+    let _ = args.transport.resolve_retry_policy(env, stored_ref)?;
+    let _ = args.transport.resolve_explicit_timeout(env, stored_ref)?;
+    Ok((threshold, stored))
+}
+
+fn build_docket_plan(args: &DocketArgs, threshold: f64) -> Result<AdjudicationPlan<'_>, CliError> {
+    Ok(AdjudicationPlan {
+        target: AdjudicationTarget::Docket,
+        provider: &args.provider,
+        node_models: args.models.resolve_node_models()?,
+        transport: &args.transport,
+        diff_context: None,
+        classify: &args.classify,
+        docket: DocketStageConfig {
+            threshold,
+            batch_size: args.docket_batch_size,
+            concurrency: args.docket_concurrency,
+            has_cli_overrides: false,
+        },
+        admit: None,
+        dismiss: None,
+        vet: None,
+        audit: None,
+    })
 }
 
 fn finish_zero_candidate_docket(

@@ -25,13 +25,13 @@ use crate::classify::{
     ClassifyError, ClassifyOptions, execute_classify, needs_pipeline_classification,
 };
 use crate::cli::CliError;
-use crate::cli::closure::{ClosureBackend, materialize_closure_snapshot};
 use crate::cli::io::{ensure_stage_stdin, read_caseload_operand};
 use crate::cli::node_args::UnqualifiedTuningHints;
-use crate::cli::runners::{
-    build_live_model_provider, load_optional_host_stored_config, resolve_closure_branch_b_options,
-    run_branch_a_intake, run_branch_b_configure,
+use crate::cli::scheduler::feeders::{
+    EnvironmentOptionsRequest, build_live_model_provider, load_optional_host_stored_config,
+    resolve_closure_environment_options, run_environment_configure, run_filing_intake_with_env,
 };
+use crate::cli::scheduler::{ClosureBackend, materialize_closure_snapshot};
 use crate::configure::{ConfigureScope, StoredConfig, can_fast_forward_existing_config};
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
@@ -167,6 +167,7 @@ pub fn run_classify_with_snapshot_and_provider(
 
 fn resolve_classify_intake(
     args: &ClassifyArgs,
+    env_map: &BTreeMap<String, String>,
     reader: &mut dyn Read,
     telemetry: &TelemetrySession,
 ) -> Result<Caseload, CliError> {
@@ -186,7 +187,7 @@ fn resolve_classify_intake(
     }
     match incoming_caseload {
         Some(c) if c.intake.is_some() && !has_filing => Ok(c),
-        other => run_branch_a_intake(&args.filing, other, reader, telemetry),
+        other => run_filing_intake_with_env(&args.filing, other, reader, env_map, telemetry),
     }
 }
 
@@ -211,7 +212,7 @@ fn run_classify_impl(
     let node_models = args.node_models.resolve_node_models()?;
     let empty_canons = crate::cli::args::CanonSelectionArgs::default();
     ensure_stage_stdin(&args.filing, &empty_canons, &args.caseload_io)?;
-    let mut caseload = resolve_classify_intake(args, reader, telemetry)?;
+    let mut caseload = resolve_classify_intake(args, env_map, reader, telemetry)?;
 
     let stored_config = load_optional_host_stored_config(env_map)?;
     let threshold = resolve_classify_threshold(
@@ -220,18 +221,18 @@ fn run_classify_impl(
         stored_config.as_ref(),
     )?;
 
-    let configure_options = resolve_closure_branch_b_options(
-        &args.provider_config,
+    let configure_options = resolve_closure_environment_options(EnvironmentOptionsRequest {
+        provider: &args.provider_config,
         node_models,
-        ConfigureScope::closure([HeuristicNode::Classify]),
+        scope: ConfigureScope::closure([HeuristicNode::Classify]),
         stored_config,
-        env_map,
-    )?;
+        env: env_map,
+    })?;
     let stored_ref = configure_options.stored_config.as_ref();
     let retry_policy = args.transport.resolve_retry_policy(env_map, stored_ref)?;
 
     if !can_fast_forward_existing_config(&configure_options, caseload.config.as_ref()) {
-        caseload = run_branch_b_configure(&configure_options, Some(caseload), telemetry)?;
+        caseload = run_environment_configure(&configure_options, Some(caseload), telemetry)?;
     }
 
     let cfg_snapshot = caseload.config.clone().unwrap_or_default();

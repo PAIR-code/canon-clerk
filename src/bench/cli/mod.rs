@@ -27,11 +27,10 @@ use super::{
 use crate::audit::DEFAULT_AUDIT_TIMEOUT;
 use crate::caseload::Caseload;
 use crate::cli::node_args::AllNodeModelArgs;
-use crate::cli::runners::load_optional_host_stored_config;
+use crate::cli::scheduler::feeders::{build_live_model_provider, load_optional_host_stored_config};
 use crate::cli::{
     CanonSelectionArgs, CliError, FilingSourceArgs, ProviderConfigArgs, ProviderTransportArgs,
-    build_live_model_provider, ensure_single_stdin_source_with_canons, read_caseload_operand,
-    write_caseload_file,
+    ensure_single_stdin_source_with_canons, read_caseload_operand, write_caseload_file,
 };
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::{DEFAULT_GENERATION_TIMEOUT, MultiModelProvider, StructuredModelProvider};

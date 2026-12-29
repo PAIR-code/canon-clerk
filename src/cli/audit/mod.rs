@@ -19,9 +19,6 @@ mod github_check;
 pub mod guards;
 mod pipeline;
 mod render;
-mod stage_options;
-mod stage_steps;
-mod stages;
 
 use crate::caseload::Caseload;
 use crate::cli::CliError;
@@ -29,9 +26,9 @@ use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, DiffContextArgs, FilingSourceArgs, GithubCheckArgs,
     ProviderConfigArgs, ProviderTransportArgs, RejectedGithubIssueArgs, SortOrder,
 };
-use crate::cli::closure::ClosureBackend;
 use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::{AuditNodeModelArgs, RejectedUnqualifiedTuningArgs};
+use crate::cli::scheduler::ClosureBackend;
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::{RecordingTelemetrySink, TeeTelemetrySink, TelemetrySession};

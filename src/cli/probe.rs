@@ -20,7 +20,7 @@ use crate::caseload::{
 use crate::cli::CliError;
 use crate::cli::args::{CaseloadIoArgs, ProviderConfigArgs};
 use crate::cli::node_args::AllNodeModelArgs;
-use crate::cli::runners::{resolve_branch_b_options, run_branch_b_configure};
+use crate::cli::scheduler::feeders::{resolve_environment_options, run_environment_configure};
 use crate::configure::resolve_provider_connections;
 use crate::probe::{
     DEFAULT_PROBE_TIMEOUT, ENV_PROBE_TIMEOUT_MS, EndpointProber, MultiProviderEndpointProber,
@@ -143,7 +143,7 @@ fn run_probe_impl(
     let incoming_caseload = args.io.read_caseload(stdin)?;
     let timeout = resolve_timeout(args.timeout, env)?;
     let configure_options =
-        resolve_branch_b_options(&args.provider, args.models.to_node_map(), env)?;
+        resolve_environment_options(&args.provider, args.models.to_node_map(), env)?;
 
     let caseload = if let Some(existing) = incoming_caseload.as_ref()
         && existing.probe.is_some()
@@ -151,7 +151,8 @@ fn run_probe_impl(
     {
         existing.clone()
     } else {
-        let configured = run_branch_b_configure(&configure_options, incoming_caseload, telemetry)?;
+        let configured =
+            run_environment_configure(&configure_options, incoming_caseload, telemetry)?;
         let cfg_ref = configured
             .config
             .clone()

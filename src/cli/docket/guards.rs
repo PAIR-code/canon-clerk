@@ -18,8 +18,8 @@ use super::DocketArgs;
 use crate::caseload::{Caseload, HeuristicNode, normalize_colorability_score};
 use crate::cli::CliError;
 use crate::cli::args::CanonSelectionArgs;
-use crate::cli::closure::has_provider_overrides;
 use crate::cli::node_args::check_retired_tuning_env_vars;
+use crate::cli::scheduler::has_provider_overrides;
 use crate::configure::StoredConfig;
 use crate::docket::{
     DEFAULT_DOCKET_MAX_CONCURRENT_CALLS, DEFAULT_DOCKET_THRESHOLD, ENV_DOCKET_BATCH_SIZE,

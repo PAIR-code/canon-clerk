@@ -20,7 +20,7 @@ use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, RejectedGithubIssueArgs,
 };
 use crate::cli::io::ensure_single_stdin_source_with_canons;
-use crate::cli::runners::run_branch_a_discover;
+use crate::cli::scheduler::feeders::run_filing_discover_on_disk;
 use crate::telemetry::TelemetrySession;
 use clap::{Args, ValueEnum};
 use std::env;
@@ -113,7 +113,7 @@ pub fn run_discover_with_telemetry(
     )?;
 
     let incoming_caseload = args.io.read_caseload(stdin)?;
-    let caseload = run_branch_a_discover(
+    let caseload = run_filing_discover_on_disk(
         &args.filing,
         &args.canons,
         incoming_caseload,

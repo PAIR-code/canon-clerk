@@ -29,10 +29,11 @@ use crate::caseload::{
 use crate::cli::CliError;
 use crate::cli::apprise::guards::{resolve_apprise_batch_size, resolve_apprise_concurrency};
 use crate::cli::apprise::render::AppriseThresholds;
-use crate::cli::closure::ClosureBackend;
 use crate::cli::provenance::StageDisposition;
-use crate::cli::runners::{
-    build_live_model_provider, resolve_closure_branch_b_options, run_branch_b_configure,
+use crate::cli::scheduler::ClosureBackend;
+use crate::cli::scheduler::feeders::{
+    EnvironmentOptionsRequest, build_live_model_provider, resolve_closure_environment_options,
+    run_environment_configure,
 };
 use crate::cli::screen::{map_screen_error, screen_disposition_for_outcome};
 use crate::cli::survey::map_survey_error;
@@ -114,19 +115,19 @@ pub(super) fn execute_jit_apprisal_and_advise(
     }
 
     let required_nodes = required_closure_nodes(&caseload);
-    let configure_options = resolve_closure_branch_b_options(
-        &args.provider,
-        args.models.resolve_node_models()?,
-        ConfigureScope::closure(required_nodes),
+    let configure_options = resolve_closure_environment_options(EnvironmentOptionsRequest {
+        provider: &args.provider,
+        node_models: args.models.resolve_node_models()?,
+        scope: ConfigureScope::closure(required_nodes),
         stored_config,
         env,
-    )?;
+    })?;
     let (max_canons_per_call, max_concurrent_calls, retry_policy) =
         resolve_jit_tuning(args, env, configure_options.stored_config.as_ref())?;
     let config_was_present =
         can_fast_forward_existing_config(&configure_options, caseload.config.as_ref());
 
-    let configured = run_branch_b_configure(&configure_options, Some(caseload), telemetry)?;
+    let configured = run_environment_configure(&configure_options, Some(caseload), telemetry)?;
     let configure_disp = if config_was_present {
         StageDisposition::PrePopulated
     } else {

@@ -20,7 +20,7 @@ use crate::caseload::{
 use crate::cli::CliError;
 use crate::cli::args::{CaseloadIoArgs, ProviderConfigArgs};
 use crate::cli::node_args::AllNodeModelArgs;
-use crate::cli::runners::{resolve_branch_b_options, run_branch_b_configure};
+use crate::cli::scheduler::feeders::{resolve_environment_options, run_environment_configure};
 use crate::configure::{ConfigureOptions, is_discriminative_model, verified_credential_labels};
 use crate::telemetry::TelemetrySession;
 use clap::{Args, ValueEnum};
@@ -110,8 +110,8 @@ pub fn run_configure_with_telemetry(
         ));
     }
     let incoming_caseload = args.io.read_caseload(stdin)?;
-    let options = resolve_branch_b_options(&args.provider, args.models.to_node_map(), env)?;
-    let caseload = run_branch_b_configure(&options, incoming_caseload, telemetry)?;
+    let options = resolve_environment_options(&args.provider, args.models.to_node_map(), env)?;
+    let caseload = run_environment_configure(&options, incoming_caseload, telemetry)?;
     telemetry.finish_pipeline();
 
     args.io.write_output_caseload(&caseload)?;

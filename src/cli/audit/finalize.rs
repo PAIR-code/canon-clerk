@@ -19,19 +19,16 @@ use super::github_check::{
     publish_bypassed_github_check_if_enabled, publish_github_check_if_enabled,
     publish_skipped_github_check_if_enabled,
 };
-use super::guards::can_fast_forward_completed_audit;
+use super::guards::{AuditCascadeThresholds, can_fast_forward_completed_audit};
 use super::render::{
     AuditSummaryLinks, AuditWatermarks, render_audit_output, resolve_effective_format,
 };
-use super::stages::{AuditCascadeOutcome, AuditCascadeResult, AuditCascadeThresholds};
 use super::{AuditArgs, AuditFormat};
-use crate::caseload::{
-    CanonAdjudication, Caseload, CaseloadDocket, CaseloadEvidence, CaseloadVerdict,
-    CaseloadVetting, VerdictStatus,
-};
+use crate::caseload::{Caseload, CaseloadDocket, CaseloadEvidence, CaseloadVerdict, VerdictStatus};
 use crate::cli::CliError;
 use crate::cli::github_args::ResolvedFilingSource;
 use crate::cli::provenance::StageDisposition;
+use crate::cli::scheduler::adjudication::AdjudicationOutcome;
 use crate::github::{GithubBypassMatch, GithubCheckTarget, detect_github_bypass_label};
 use crate::telemetry::{TelemetryEvent, TelemetrySession};
 use std::collections::BTreeMap;
@@ -220,36 +217,39 @@ pub(super) fn handle_validation_failure(
 
 pub(super) fn finalize_cascade_result(
     args: &AuditArgs,
-    result: AuditCascadeResult,
-    branch_a: (StageDisposition, StageDisposition, StageDisposition),
+    result: AdjudicationOutcome,
+    filing_disps: (StageDisposition, StageDisposition, StageDisposition),
     total_workspace_canons: Option<usize>,
     thresholds: AuditCascadeThresholds,
     output_ctx: &mut AuditOutputContext<'_>,
 ) -> Result<Caseload, CliError> {
     match result {
-        AuditCascadeResult::SkippedMissingCredentials {
+        AdjudicationOutcome::SkippedMissingCredentials {
             caseload,
             missing_provider_slug,
         } => finish_skipped_missing_credentials(args, caseload, &missing_provider_slug, output_ctx),
-        AuditCascadeResult::Completed(outcome) => {
-            let (intake, discover, validate) = branch_a;
+        AdjudicationOutcome::Completed {
+            caseload,
+            dispositions,
+        } => {
+            let (intake, discover, validate) = filing_disps;
             let wm = AuditWatermarks {
                 intake,
                 discover,
                 validate,
-                configure: outcome.configure_disp,
-                docket: outcome.docket_disp,
-                admit: outcome.admit_disp,
-                dismiss: outcome.dismiss_disp,
-                vet: outcome.vet_disp,
-                audit: outcome.audit_disp,
+                configure: dispositions.configure,
+                docket: dispositions.docket,
+                admit: dispositions.admit,
+                dismiss: dispositions.dismiss,
+                vet: dispositions.vet,
+                audit: dispositions.audit,
                 total_workspace_canons,
                 docket_threshold: thresholds.docket_threshold,
                 admit_threshold: thresholds.admit_threshold,
                 vet_threshold: thresholds.vet_threshold,
                 audit_threshold: thresholds.audit_threshold,
             };
-            finalize_verdict_and_exit_code(args, outcome.caseload, &wm, output_ctx)
+            finalize_verdict_and_exit_code(args, caseload, &wm, output_ctx)
         }
     }
 }
@@ -345,132 +345,4 @@ pub(super) fn finish_bypassed_github_label(
 
     publish_bypassed_github_check_if_enabled(args, bypass, output_ctx.github_target)?;
     Ok(caseload)
-}
-
-pub(super) fn fold_vetted_to_verdict(
-    vetting: &CaseloadVetting,
-    audit_threshold: f64,
-) -> CaseloadVerdict {
-    let adjudications: Vec<CanonAdjudication> = vetting
-        .vetted_cases
-        .iter()
-        .filter_map(|canon_ref| {
-            vetting.cases.get(canon_ref).map(|assessment| {
-                let compliance_score = assessment.folded_compliance_score();
-                CanonAdjudication {
-                    canon_path: canon_ref.clone(),
-                    compliance_summary: assessment.vetting_summary.clone(),
-                    compliance_score,
-                    status: VerdictStatus::from_score(compliance_score, audit_threshold),
-                    remediation: None,
-                    annotations: Vec::new(),
-                }
-            })
-        })
-        .collect();
-    CaseloadVerdict::from_adjudications(adjudications).with_threshold(audit_threshold)
-}
-
-pub(super) fn try_pre_populated_short_circuit(
-    caseload: &Caseload,
-    docket_pre_populated: bool,
-    evidence_pre_populated: bool,
-    vetting_pre_populated: bool,
-    audit_threshold: f64,
-) -> Option<AuditCascadeOutcome> {
-    if vetting_pre_populated
-        && !caseload
-            .dismissal
-            .as_ref()
-            .is_some_and(|dm| !dm.escalated_cases.is_empty())
-        && let Some(vetting) = caseload.vetting.as_ref()
-        && vetting.is_all_vetted()
-    {
-        let cfg_disp = if caseload.config.is_some() {
-            StageDisposition::PrePopulated
-        } else {
-            StageDisposition::SkippedAllVetted
-        };
-        let doc_disp = if caseload.docket.is_some() {
-            StageDisposition::PrePopulated
-        } else {
-            StageDisposition::SkippedAllVetted
-        };
-        let adm_disp = if caseload.evidence.is_some() {
-            StageDisposition::PrePopulated
-        } else {
-            StageDisposition::SkippedAllVetted
-        };
-        let dis_disp = if caseload.dismissal.is_some() {
-            StageDisposition::PrePopulated
-        } else {
-            StageDisposition::SkippedAllVetted
-        };
-        return Some(AuditCascadeOutcome {
-            caseload: caseload
-                .clone()
-                .with_verdict(fold_vetted_to_verdict(vetting, audit_threshold)),
-            configure_disp: cfg_disp,
-            docket_disp: doc_disp,
-            admit_disp: adm_disp,
-            dismiss_disp: dis_disp,
-            vet_disp: StageDisposition::PrePopulated,
-            audit_disp: StageDisposition::SkippedAllVetted,
-        });
-    }
-
-    if evidence_pre_populated
-        && caseload
-            .evidence
-            .as_ref()
-            .is_some_and(|ev| ev.active_cases.is_empty())
-    {
-        let cfg_disp = if caseload.config.is_some() {
-            StageDisposition::PrePopulated
-        } else {
-            StageDisposition::SkippedZeroEvidence
-        };
-        let doc_disp = if caseload.docket.is_some() {
-            StageDisposition::PrePopulated
-        } else {
-            StageDisposition::SkippedZeroEvidence
-        };
-        return Some(AuditCascadeOutcome {
-            caseload: caseload.clone().with_verdict(CaseloadVerdict::default()),
-            configure_disp: cfg_disp,
-            docket_disp: doc_disp,
-            admit_disp: StageDisposition::PrePopulated,
-            dismiss_disp: StageDisposition::SkippedZeroEvidence,
-            vet_disp: StageDisposition::SkippedZeroEvidence,
-            audit_disp: StageDisposition::SkippedZeroEvidence,
-        });
-    }
-
-    if !evidence_pre_populated
-        && docket_pre_populated
-        && caseload
-            .docket
-            .as_ref()
-            .is_some_and(|d| d.active_docket.is_empty())
-    {
-        let cfg_disp = if caseload.config.is_some() {
-            StageDisposition::PrePopulated
-        } else {
-            StageDisposition::SkippedEmptyDocket
-        };
-        return Some(AuditCascadeOutcome {
-            caseload: caseload
-                .clone()
-                .with_evidence(CaseloadEvidence::default())
-                .with_verdict(CaseloadVerdict::default()),
-            configure_disp: cfg_disp,
-            docket_disp: StageDisposition::PrePopulated,
-            admit_disp: StageDisposition::SkippedEmptyDocket,
-            dismiss_disp: StageDisposition::SkippedEmptyDocket,
-            vet_disp: StageDisposition::SkippedEmptyDocket,
-            audit_disp: StageDisposition::SkippedEmptyDocket,
-        });
-    }
-
-    None
 }

@@ -16,7 +16,6 @@
 
 pub mod guards;
 mod render;
-mod stages;
 
 use crate::caseload::{Caseload, CaseloadDocket, CaseloadEvidence};
 use crate::cli::CliError;
@@ -24,27 +23,24 @@ use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, DiffContextArgs, FilingSourceArgs, ProviderConfigArgs,
     ProviderTransportArgs, RejectedGithubIssueArgs, SortOrder,
 };
-use crate::cli::closure::{ClosureBackend, materialize_closure_snapshot, resolve_closure_validate};
-use crate::cli::docket::guards::{
-    resolve_docket_batch_size, resolve_docket_concurrency, resolve_docket_threshold,
-};
 use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::{AdmitNodeModelArgs, RejectedUnqualifiedTuningArgs};
 use crate::cli::provenance::StageDisposition;
-use crate::cli::runners::load_optional_host_stored_config;
+use crate::cli::scheduler::adjudication::{AdjudicationOutcome, run_adjudication_cascade};
+use crate::cli::scheduler::feeders::{
+    CascadeDiscoverRequest, resolve_cascade_discover, resolve_cascade_intake,
+    resolve_closure_validate,
+};
+use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
 use clap::{Args, ValueEnum};
 use guards::{
-    can_fast_forward_completed_admit, enforce_filing_and_case_guard,
-    ensure_stage_prefixed_threshold_flags, resolve_admit_concurrency, resolve_admit_threshold,
+    build_admit_plan, can_fast_forward_completed_admit, enforce_filing_and_case_guard,
+    ensure_stage_prefixed_threshold_flags, resolve_admit_cli_params,
 };
 use render::{AdmitWatermarks, render_admit_output};
-use stages::{
-    CascadeThresholds, execute_jit_configure_docket_and_admit, resolve_admit_discover,
-    resolve_admit_intake,
-};
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{Read, Write};
@@ -275,24 +271,6 @@ pub fn run_admit(
     run_admit_live_with_telemetry(args, stdin, stdout, &TelemetrySession::noop())
 }
 
-fn resolve_admit_cli_params(
-    args: &AdmitArgs,
-    env: &BTreeMap<String, String>,
-) -> Result<(CascadeThresholds, Option<crate::configure::StoredConfig>), CliError> {
-    let stored = load_optional_host_stored_config(env)?;
-    let stored_ref = stored.as_ref();
-    let thresholds = CascadeThresholds {
-        docket_threshold: resolve_docket_threshold(args.docket_threshold, env, stored_ref)?,
-        admit_threshold: resolve_admit_threshold(args.admit_threshold, env, stored_ref)?,
-    };
-    let _ = resolve_docket_batch_size(args.docket_batch_size, env, stored_ref)?;
-    let _ = args.transport.resolve_retry_policy(env, stored_ref)?;
-    let _ = args.transport.resolve_explicit_timeout(env, stored_ref)?;
-    let _ = resolve_docket_concurrency(args.docket_concurrency, env, stored_ref)?;
-    let _ = resolve_admit_concurrency(args.admit_concurrency, env, stored_ref)?;
-    Ok((thresholds, stored))
-}
-
 fn run_admit_core(
     args: &AdmitArgs,
     stdin: &mut dyn Read,
@@ -304,9 +282,7 @@ fn run_admit_core(
     ensure_stage_prefixed_threshold_flags(args)?;
     args.provider.validate_thinking_flags()?;
     ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
-    let (thresholds, stored_config) = resolve_admit_cli_params(args, env)?;
-    let docket_threshold = thresholds.docket_threshold;
-    let admit_threshold = thresholds.admit_threshold;
+    let (docket_threshold, admit_threshold, stored_config) = resolve_admit_cli_params(args, env)?;
 
     let incoming = args.io.read_caseload(stdin)?;
     let intake_opts = args
@@ -326,19 +302,19 @@ fn run_admit_core(
 
     enforce_filing_and_case_guard(&intake_opts, &args.canons, incoming.as_ref())?;
 
-    let (caseload_after_intake, intake_disp, intake_changed) =
-        resolve_admit_intake(&intake_opts, incoming, telemetry)?;
-
+    let intake_res = resolve_cascade_intake("admit", &intake_opts, incoming, telemetry)?;
     let (mut snapshot, inline_canons) =
-        materialize_closure_snapshot(&backend, &args.canons, stdin, &caseload_after_intake)?;
+        materialize_closure_snapshot(&backend, &args.canons, stdin, &intake_res.caseload)?;
     let total_workspace_canons = Some(snapshot.canons.len());
 
-    let (caseload_after_discover, discover_disp) = resolve_admit_discover(
-        &args.canons,
-        &inline_canons,
-        caseload_after_intake,
-        &snapshot,
-        intake_changed,
+    let (caseload_after_discover, discover_disp) = resolve_cascade_discover(
+        &CascadeDiscoverRequest {
+            canons: &args.canons,
+            inline_canons: &inline_canons,
+            snapshot: &snapshot,
+            intake_changed: intake_res.intake_changed,
+        },
+        intake_res.caseload,
         telemetry,
     )?;
 
@@ -351,7 +327,7 @@ fn run_admit_core(
         return finish_zero_candidate_admit(
             args,
             caseload_after_discover,
-            intake_disp,
+            intake_res.disposition,
             total_workspace_canons,
             docket_threshold,
             admit_threshold,
@@ -371,7 +347,7 @@ fn run_admit_core(
         return handle_validation_failure(
             args,
             &caseload_after_validate,
-            intake_disp,
+            intake_res.disposition,
             discover_disp,
             total_workspace_canons,
             docket_threshold,
@@ -380,35 +356,35 @@ fn run_admit_core(
         );
     }
 
-    let outcome = execute_jit_configure_docket_and_admit(
-        args,
+    let plan = build_admit_plan(args, docket_threshold, admit_threshold)?;
+    let ctx = SchedulerContext {
         env,
         stored_config,
-        CascadeThresholds {
-            docket_threshold,
-            admit_threshold,
-        },
-        caseload_after_validate,
-        &mut snapshot,
-        &backend,
+        backend: &backend,
         telemetry,
-    )?;
+    };
+    let AdjudicationOutcome::Completed {
+        caseload,
+        dispositions,
+    } = run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, &ctx)?
+    else {
+        return Err(CliError::runtime("Unexpected skip outcome on `admit`."));
+    };
     telemetry.finish_pipeline();
-
-    args.io.write_output_caseload(&outcome.caseload)?;
+    args.io.write_output_caseload(&caseload)?;
     let wm = AdmitWatermarks {
-        intake: intake_disp,
+        intake: intake_res.disposition,
         discover: discover_disp,
         validate: validate_disp,
-        configure: outcome.configure_disp,
-        docket: outcome.docket_disp,
-        admit: outcome.admit_disp,
+        configure: dispositions.configure,
+        docket: dispositions.docket,
+        admit: dispositions.admit,
         total_workspace_canons,
         docket_threshold,
         admit_threshold,
     };
-    render_admit_output(args, &outcome.caseload, &wm, stdout)?;
-    Ok(outcome.caseload)
+    render_admit_output(args, &caseload, &wm, stdout)?;
+    Ok(caseload)
 }
 
 fn finish_zero_candidate_admit(

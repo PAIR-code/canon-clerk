@@ -24,8 +24,8 @@ use crate::caseload::{
 };
 use crate::cli::CliError;
 use crate::cli::apprise::render::AppriseThresholds;
-use crate::cli::closure::ClosureBackend;
 use crate::cli::provenance::StageDisposition;
+use crate::cli::scheduler::ClosureBackend;
 use crate::discover::WorkspaceSnapshot;
 use crate::github::GithubIssueCommentTarget;
 use std::collections::BTreeSet;

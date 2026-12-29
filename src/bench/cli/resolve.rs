@@ -25,7 +25,9 @@ use crate::bench::{
 };
 use crate::caseload::{Caseload, HeuristicNode, normalize_unit_score};
 use crate::cli::CliError;
-use crate::cli::runners::resolve_closure_branch_b_options;
+use crate::cli::scheduler::feeders::{
+    EnvironmentOptionsRequest, resolve_closure_environment_options,
+};
 use crate::configure::{ConfigureOptions, ConfigureScope, StoredConfig};
 use crate::docket::ENV_DOCKET_THRESHOLD;
 use crate::vet::ENV_VET_THRESHOLD;
@@ -97,13 +99,13 @@ pub(super) fn resolve_bench_configure_options(
     }
 
     let required_nodes = required_closure_nodes(stage, incoming);
-    resolve_closure_branch_b_options(
-        &cli.provider,
+    resolve_closure_environment_options(EnvironmentOptionsRequest {
+        provider: &cli.provider,
         node_models,
-        ConfigureScope::closure(required_nodes),
+        scope: ConfigureScope::closure(required_nodes),
         stored_config,
         env,
-    )
+    })
 }
 
 fn required_closure_nodes(
