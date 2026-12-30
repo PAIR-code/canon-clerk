@@ -12,7 +12,7 @@
 
 - **Imperative Verb:** `intake`
 - **Court Clerkship Role:** Filing intake, document receipt, and cataloging of tendered exhibits.
-- **Metric Pair:** N/A (Deterministic filing track).
+- **Metric Pair:** N/A (Deterministic Filing Feeder).
 
 ---
 
