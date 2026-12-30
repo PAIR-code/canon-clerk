@@ -327,6 +327,10 @@ fn execute_cascade_intake_body(
 
 /// Executes `discover` within an Adjudication cascade, fast-forwarding if `.discovery` is
 /// pre-populated and neither `intake` nor canon selection flags changed.
+///
+/// # Errors
+/// Returns [`CliError`] with usage exit code `2` on invalid canon globs, path-escape violations,
+/// or malformed policy files, and runtime exit code `1` on workspace I/O errors.
 pub(crate) fn resolve_cascade_discover(
     request: &CascadeDiscoverRequest<'_>,
     mut caseload: Caseload,
@@ -355,6 +359,10 @@ pub(crate) fn resolve_cascade_discover(
 }
 
 /// Executes `validate` within a converged closure, fast-forwarding if `.validation` is already populated.
+///
+/// # Errors
+/// Returns [`CliError`] with usage exit code `2` if `.discovery` is missing or policy/glob
+/// validation fails, and runtime exit code `1` on workspace I/O errors.
 pub(crate) fn resolve_closure_validate(
     caseload: Caseload,
     snapshot: &WorkspaceSnapshot,

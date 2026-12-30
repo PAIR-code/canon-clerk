@@ -161,6 +161,10 @@ pub(crate) fn merge_metadata_onto_intake(
 /// Materializes an in-memory [`WorkspaceSnapshot`] from `backend`, backfilling any pre-populated
 /// candidate canons (including `inline:*`) referenced in `caseload.discovery` and resolving any
 /// explicitly supplied CLI inline canons.
+///
+/// # Errors
+/// Returns [`CliError`] with usage exit code `2` on invalid inline canon syntax, invalid `--canon`
+/// globs, or path-escape violations, and runtime exit code `1` on workspace disk I/O errors.
 pub(crate) fn materialize_closure_snapshot(
     backend: &ClosureBackend<'_>,
     canons: &CanonSelectionArgs,
