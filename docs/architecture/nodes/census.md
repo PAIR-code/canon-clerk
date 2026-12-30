@@ -153,7 +153,7 @@ canon-clerk census --caseload census-caseload.json --json
 - `-v` / `--verbose`, `--log-file <PATH>`: Standard global logging and out-of-band JSONL telemetry ([`../overview.md`](../overview.md#8-observability--the-telemetry-event-stream)) emitting `stage: "census"` with `total_tokens: 0`; skipped-entry warnings write strictly to `stderr`.
 
 ### Stage-Prefixed Flag Scoping
-The CLI parser accepts `--census-max-files` and `--census-max-depth` strictly on closures containing `census` (Inventory Feeder) and rejects them with **exit code `2`** on all out-of-closure commands (see [`../scheduling.md`](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract)).
+The CLI parser accepts `--census-max-files` and `--census-max-depth` strictly on closures containing `census` ([Inventory Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)) and rejects them with **exit code `2`** on all out-of-closure commands (see [`../scheduling.md`](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract)).
 
 ### Pipeline Funnel Provenance Watermarks
 - Executed with text and binary files: `✓ census    : 623 text files (1,310,400 est. tokens), 50 binary files across 8 top-level dirs`

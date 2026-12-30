@@ -12,7 +12,7 @@
 
 - **Imperative Verb:** `intake`
 - **Court Clerkship Role:** Filing intake, document receipt, and cataloging of tendered exhibits.
-- **Metric Pair:** N/A (Deterministic Filing Feeder).
+- **Metric Pair:** N/A (Deterministic [Filing Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)).
 
 ---
 
@@ -37,7 +37,7 @@ flowchart LR
     style UsageError stroke-dasharray: 5 5
 ```
 
-- **Direct Prerequisites:** None (Root node of the Filing Feeder).
+- **Direct Prerequisites:** None (Root node of the [Filing Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)).
 - **Transitive Prerequisites:** None.
 - **Incoming Caseload:** May accept an empty or existing `Caseload` record.
 - **Subprocess Isolation:** **Zero child-process VCS execution.** The core domain engine does not run `git` subprocesses internally; driving adapters feed diffs and target paths directly via domain interfaces.

@@ -28,7 +28,7 @@ No single weighting lens serves every repository shape on cold-read:
 - **Blended (`blended`, default):** Computes the equal 1/3 convex mixture $w_f = (w_f^{\text{equal-splits}} + w_f^{\text{uniform}} + w_f^{\text{size}}) / 3$ over the three normalized weight vectors prior to a single Efraimidis–Spirakis pass, combining subsystem breadth, code-volume proportionality, and substantive-module preference while letting callers isolate any pure lens via `--sample-strategy`.
 
 - **Imperative Verb:** `sample`
-- **Court Clerkship Role:** Deterministic bounded selection and sampling provenance (Inventory Feeder).
+- **Court Clerkship Role:** Deterministic bounded selection and sampling provenance ([Inventory Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)).
 - **Metric Pair:** N/A (Deterministic, 100% local, 0 tokens, 0 credentials).
 
 ---
@@ -181,7 +181,7 @@ canon-clerk sample --caseload sample-caseload.json --json
 - `-v` / `--verbose`, `--log-file <PATH>`: Standard global logging and out-of-band JSONL telemetry ([`../overview.md`](../overview.md#8-observability--the-telemetry-event-stream)) emitting `stage: "sample"` with `total_tokens: 0`; skipped-entry warnings write strictly to `stderr`.
 
 ### Stage-Prefixed Flag Scoping
-The CLI parser accepts `--sample-max-files`, `--sample-max-total-chars`, and `--sample-seed` strictly on closures containing `sample` (Inventory Feeder) and rejects them with **exit code `2`** and actionable remediation on all out-of-closure commands (see [`../scheduling.md`](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract)).
+The CLI parser accepts `--sample-max-files`, `--sample-max-total-chars`, and `--sample-seed` strictly on closures containing `sample` ([Inventory Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)) and rejects them with **exit code `2`** and actionable remediation on all out-of-closure commands (see [`../scheduling.md`](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract)).
 
 ### Pipeline Funnel Provenance Watermarks
 - Executed with selected files: `✓ sample    : 50/623 text files (184,210 chars, 46,052 est. tokens, stop: max_files)`

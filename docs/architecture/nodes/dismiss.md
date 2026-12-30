@@ -43,10 +43,10 @@ flowchart LR
 
 - **Direct Prerequisites:**
   - `admit` (admitted exhibits and trial-ready active cases in `caseload.evidence`).
-  - `configure` (Environment Feeder: resolved closure node bindings in `caseload.config.nodes` and verified provider credentials, evaluated JIT only when active cases with admitted exhibits require dismissal screening).
+  - `configure` ([Environment Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): resolved closure node bindings in `caseload.config.nodes` and verified provider credentials, evaluated JIT only when active cases with admitted exhibits require dismissal screening).
 - **Transitive Prerequisites:** `intake`, `discover`, `validate`, `docket`.
 - **The Case or Controversy Invariant:** As an [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stage, `dismiss` evaluates concrete admitted exhibits *as applied to a concrete filing*. Naked invocations or canon-only invocations lacking an underlying filing (`caseload.intake`) fail fast with exit code `2`.
-- **Pruned from Execution:** [Survey Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Inventory Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), the [Diagnostic Leaf](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), and downstream [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stages (`vet`, `audit`).
+- **Pruned from Execution:** [Survey Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), [Inventory Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), the [Diagnostic Leaf](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), and downstream [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stages.
 
 ---
 
