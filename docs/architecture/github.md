@@ -51,7 +51,7 @@ flowchart LR
 
 GitHub PR ingestion (`--github-pr [<NUMBER>]`), GitHub Issue inquiry ingestion (`--github-issue [<NUMBER>]`), GitHub Checks publication (`--publish-github-check`), and GitHub Issue advisory comment publication (`--publish-github-issue-comment`) are strictly **opt-in** CLI flags and never fire implicitly—even when `GITHUB_ACTIONS=true` (neither publication flag has a boolean environment variable override).
 
-When any of these options is enabled, Canon Clerk resolves and validates the required GitHub context **up front before any model spend occurs**, failing fast with exit code `2` and an actionable remediation `Hint:` if any required input is missing or malformed. Target resolution executes independently of the Environment Feeder (`configure`) so that zero-candidate short-circuits, static validation failures, credential-skip exits (`--on-missing-credentials skip`), and offline `--caseload` replays all validate and publish consistently.
+When any of these options is enabled, Canon Clerk resolves and validates the required GitHub context **up front before any model spend occurs**, failing fast with exit code `2` and an actionable remediation `Hint:` if any required input is missing or malformed. Target resolution executes independently of the [Environment Feeder](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) (`configure`) so that zero-candidate short-circuits, static validation failures, credential-skip exits (`--on-missing-credentials skip`), and offline `--caseload` replays all validate and publish consistently.
 
 | Parameter | Resolution Precedence | Validation & Security Constraints |
 | :--- | :--- | :--- |

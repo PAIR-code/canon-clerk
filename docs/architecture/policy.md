@@ -18,11 +18,11 @@ The policy engine discovers `<scope>/.canons/policy-chains.yaml` files determini
 
 Related internal contracts reside in:
 - **[`SPEC.md` §7](../../SPEC.md#7-workspace-policy-chains-canonspolicy-chainsyaml):** Normative file format, `canon-policy-chain:` and `survey-context-chain:` selector grammars, validation rules, and CLI precedence.
-- **[`nodes/discover.md`](nodes/discover.md):** Filing Feeder `discover` consumption of `canon-policy-chain:` and `.discovery.policy_files` provenance.
-- **[`nodes/survey.md`](nodes/survey.md):** Survey Feeder `survey` consumption of `survey-context-chain:`, built-in root default allowlist fall-through, and `.survey.policy_files` provenance.
-- **[`nodes/census.md`](nodes/census.md):** Inventory Feeder `census` consumption of scoped `<scope>/.canons/file-types.yaml` catalog overlays and `.census.file_type_files` provenance.
-- **[`nodes/configure.md`](nodes/configure.md):** Environment Feeder `configure` user-level runtime configuration (`~/.config/canon-clerk/config.json`) and workspace-external credential isolation.
-- **[`nodes/validate.md`](nodes/validate.md):** Filing Feeder `validate` directory hygiene (`no-non-canon-files`) permitting direct `<scope>/.canons/policy-chains.yaml` files while flagging stray or nested non-`.md` files under `.canons/`.
+- **[`nodes/discover.md`](nodes/discover.md):** [Filing Feeder](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) `discover` consumption of `canon-policy-chain:` and `.discovery.policy_files` provenance.
+- **[`nodes/survey.md`](nodes/survey.md):** [Survey Feeder](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) `survey` consumption of `survey-context-chain:`, built-in root default allowlist fall-through, and `.survey.policy_files` provenance.
+- **[`nodes/census.md`](nodes/census.md):** [Inventory Feeder](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) `census` consumption of scoped `<scope>/.canons/file-types.yaml` catalog overlays and `.census.file_type_files` provenance.
+- **[`nodes/configure.md`](nodes/configure.md):** [Environment Feeder](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) `configure` user-level runtime configuration (`~/.config/canon-clerk/config.json`) and workspace-external credential isolation.
+- **[`nodes/validate.md`](nodes/validate.md):** [Filing Feeder](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) `validate` directory hygiene (`no-non-canon-files`) permitting direct `<scope>/.canons/policy-chains.yaml` files while flagging stray or nested non-`.md` files under `.canons/`.
 - **[`exhibits.md`](exhibits.md):** `--workspace-state base` in-memory patch overlay and the policy trust boundary.
 
 ---

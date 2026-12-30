@@ -38,15 +38,15 @@ flowchart LR
 
     Discover --> Validate["validate<br/><i>(Filing Feeder)</i><br/><code>.validation</code>"]
     Discover -. "standalone CLI" .-> DiscoveryReport["Discovered Canons Table<br/><i>(Matched triggers & exhibits, Exit 0)</i>"]
-    Discover -. "candidate_canons is empty" .-> FastExit["Fast Exit (No-op 0)<br/><i>Prunes validate, docket, admit, audit</i>"]
+    Discover -. "candidate_canons is empty" .-> FastExit["Fast Exit (No-op 0)<br/><i>Prunes validate &amp; Adjudication Track</i>"]
 
     style Discover fill:#1f6feb,stroke:#58a6ff,stroke-width:2px,color:#fff
     style DiscoveryReport stroke-dasharray: 5 5
     style FastExit stroke-dasharray: 5 5
 ```
 
-- **Direct Prerequisites:** `intake` (requires parsed target paths, diffs, or scope in `caseload.intake`, OR receives plenary `--all-canons` flag).
-- **Transitive Prerequisites:** None.
+- **Direct Prerequisites:** `intake` ([Filing Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track); requires parsed target paths, diffs, or scope in `caseload.intake`, OR receives plenary `--all-canons` flag).
+- **Transitive Prerequisites:** None (short-circuits before `validate` and the [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) when `candidate_canons` is empty).
 - **Incoming Caseload:** Requires `caseload.intake` to be present (unless executing with `--all-canons`).
 
 ---

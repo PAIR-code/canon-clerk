@@ -40,7 +40,7 @@ flowchart LR
     end
 
     subgraph HexagonCore ["Core Crate Domain Services"]
-        Upstream["Filing + Environment Closure<br/>(Deterministic Filing & Env)"]
+        Upstream["Filing Feeder + Environment Feeder<br/>(Deterministic Upstream Closure)"]
         Bench["Consistency Benchmark Engine<br/>(N-Trial Loop, Telemetry Capture, Flakiness Stats)"]
         Stages["Heuristic Stage Engines"]
     end

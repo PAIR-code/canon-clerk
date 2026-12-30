@@ -38,7 +38,7 @@ flowchart LR
     Classify --> Docket["docket (Macro Triage)<br/><i>(Adjudication Track)</i><br/><code>.docket</code>"]
     Classify -. "standalone CLI" .-> ClassifyReport["Classification Report / JSON<br/><i>(Per-exhibit score matrix, Exit 0)</i>"]
     Classify -. "no unresolved semantic-class pairs" .-> LazySkip["Lazy Skip (Zero Tokens)<br/><i>Passes directly to docket</i>"]
-    Classify -. "all canons pruned" .-> ZeroCandidates["Fast Exit (Zero Trials 0)<br/><i>Prunes docket, admit, vet & audit</i>"]
+    Classify -. "all canons pruned" .-> ZeroCandidates["Fast Exit (Zero Trials 0)<br/><i>Prunes downstream Adjudication Track</i>"]
     Classify -. "missing filing / config error" .-> UsageError["Usage / Config / Provider Error<br/><i>(Exit 2)</i>"]
 
     style Classify fill:#1f6feb,stroke:#58a6ff,stroke-width:2px,color:#fff
@@ -49,7 +49,7 @@ flowchart LR
 ```
 
 - **Standalone Closure (`{intake, configure, classify}`):** Zero dependency on `.canon.md` files, `discover`, or `validate`, enabling standalone inspection of how Canon Clerk classifies repository files even when no canon references `semantic-class:`. Loads and fail-fast validates discovered `<scope>/.canons/semantic-classes.yaml` catalogs from the trusted checkout (merged downward onto the built-in `canons/semantic-classes.yaml` vocabulary) and scores each target file against its enclosing scope's visible catalog (optionally narrowed via `--classify-semantic-class <slug>`, which evaluates each requested slug on every target whose enclosing scope defines it and fails fast with exit code `2` only when a requested slug is unknown across all targets' visible catalogs).
-- **Pipeline Closure (Adjudication Track):** Runs lazily between `validate` and `docket` (or when `canon-clerk classify --caseload <PATH>` receives an envelope with `.discovery` populated). Evaluates only the union of `semantic-class:` slugs demanded by unresolved `(canon, exhibit)` pairs from `discover`.
+- **Pipeline Closure ([Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)):** Converges the [Filing Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) and [Environment Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), running lazily between `validate` and `docket` (or when `canon-clerk classify --caseload <PATH>` receives an envelope with `.discovery` populated). Evaluates only the union of `semantic-class:` slugs demanded by unresolved `(canon, exhibit)` pairs from `discover`.
 - **Lazy Skip Invariant:** When executing downstream Adjudication Track stages ([`../overview.md` §2](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)) and zero candidate canons from `discover` have unresolved `semantic-class:` pairs, `classify` is skipped at zero token and zero model-call cost (omitting `.classification` on the `Caseload` envelope).
 - **Advisory Track & Diagnostic Isolation:** Pruned from Advisory Track and diagnostic closures per [`../scheduling.md`](../scheduling.md).
 
