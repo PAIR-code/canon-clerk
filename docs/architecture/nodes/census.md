@@ -20,7 +20,7 @@ External standards and precedents anchoring `census`:
 - **RFC 8259 (JSON)** for canonicalized, bit-for-bit deterministic `.census` wire serialization.
 
 - **Imperative Verb:** `census`
-- **Court Clerkship Role:** Deterministic repository inventory and structural reconnaissance (Inventory Feeder).
+- **Court Clerkship Role:** Deterministic repository inventory and structural reconnaissance ([Inventory Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)).
 - **Metric Pair:** N/A (Deterministic, 100% local, 0 tokens, 0 credentials).
 
 ---
@@ -45,7 +45,7 @@ flowchart LR
     style UsageError stroke-dasharray: 5 5
 ```
 
-- **Direct Prerequisites:** None (Root node of the Inventory Feeder).
+- **Direct Prerequisites:** None (Root node of the [Inventory Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)).
 - **Transitive Prerequisites:** None (Independent of `intake`, `.canon.md` rule packs, `discover`, `validate`, `configure`, and `survey`).
 - **Standalone Closure:** `{census}` — supports naked invocation (`canon-clerk census [path]`) without diffs, `--intent`, API credentials, or a `.canons/` directory (including empty directories and non-git tarball extracts).
 - **Track Isolation:** Completely pruned from the other [Feeder Branches, Diagnostic Leaf, Adjudication Track, and Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track).

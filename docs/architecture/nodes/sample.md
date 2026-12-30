@@ -8,7 +8,7 @@
 
 ## 1. Domain Concept & Role (`core`)
 
-`sample` serves as the **Deterministic Repository Sampler** (Inventory Feeder) of the Canon Clerk evaluation pipeline. Consuming the structural inventory recorded in `.census` ([`census.md`](census.md)), `sample` selects a bounded, structurally representative subset of eligible text files under explicit file-count and character-budget ceilings and records the selected files, directory coverage, and skipped-candidate provenance onto `.sample` on the cumulative `Caseload` envelope.
+`sample` serves as the **Deterministic Repository Sampler** ([Inventory Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)) of the Canon Clerk evaluation pipeline. Consuming the structural inventory recorded in `.census` ([`census.md`](census.md)), `sample` selects a bounded, structurally representative subset of eligible text files under explicit file-count and character-budget ceilings and records the selected files, directory coverage, and skipped-candidate provenance onto `.sample` on the cumulative `Caseload` envelope.
 
 Because `sample` records explicit coverage ratios and stop reasons alongside every selected entry, downstream synthesis stages and coding agents operating on cold-read never conflate a bounded sample with an exhaustive repository audit.
 
