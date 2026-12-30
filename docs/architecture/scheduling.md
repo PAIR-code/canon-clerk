@@ -66,10 +66,10 @@ When an operator or CI workflow executes a subcommand $T$, the runner constructs
 | `advise` | $\{\text{intake}, \text{discover}, \text{validate}, \text{survey}, \text{configure}, \text{screen}, \text{apprise}, \text{advise}\}$ | Inventory Feeder, Diagnostic Leaf, [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) |
 
 ### Transitive Closure Pruning Rules
-1. **Environment Feeder Independence from Filing:** `configure` and `probe` execute with zero knowledge of Git diffs, modified files, or repository canons.
-2. **Filing Feeder Independence from Environment:** `intake`, `discover`, and `validate` execute with zero knowledge of AI providers, model configurations, or API credentials.
+1. **Environment Feeder Independence from Filing:** The [Environment Feeder](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) and [Diagnostic Leaf](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) execute with zero knowledge of Git diffs, modified files, or repository canons.
+2. **Filing Feeder Independence from Environment:** The [Filing Feeder](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) executes with zero knowledge of AI providers, model configurations, or API credentials.
 3. **Diagnostic Isolation:** `probe` is never scheduled during [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) or [Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) runs, eliminating unnecessary health-check latency prior to screening.
-4. **Plenary Corpus Validation (`--all-canons`):** When `validate` is invoked with `--all-canons`, the Filing Feeder executes with full corpus scope: `intake` establishes plenary scope, `discover` promotes all discoverable workspace canons to `candidate_canons`, and `validate` verifies the entire statutory corpus without requiring diffs or code changes.
+4. **Plenary Corpus Validation (`--all-canons`):** When `validate` is invoked with `--all-canons`, the [Filing Feeder](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) executes with full corpus scope—promoting all discoverable workspace canons to `candidate_canons` and verifying the entire statutory corpus without requiring diffs or code changes.
 
 ---
 

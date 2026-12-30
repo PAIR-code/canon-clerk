@@ -51,10 +51,10 @@ flowchart LR
 ```
 
 - **Direct Prerequisites:**
-  - `validate` (Filing Feeder: validated candidate canons in `caseload.discovery.candidate_canons` and `caseload.validation`).
-  - `screen` (Advisory Track: `.screening` inquiry firewall and categorical kind; short-circuits `out_of_scope`/`non_actionable` with exit `0` and halts `adversarial` with exit `1`).
-  - `survey` (Survey Feeder: bounded `.survey.files` repository identity used to ground Pass-2 salience triage; gracefully degrades to intent + scope when `.survey` is absent or empty via `--no-survey-context` or a pre-populated `--caseload`).
-  - `configure` (Environment Feeder: resolved `screen` and `apprise` node model bindings in `caseload.config.nodes` and verified provider credentials).
+  - `validate` ([Filing Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): validated candidate canons in `caseload.discovery.candidate_canons` and `caseload.validation`).
+  - `screen` ([Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): `.screening` inquiry firewall and categorical kind; short-circuits `out_of_scope`/`non_actionable` with exit `0` and halts `adversarial` with exit `1`).
+  - `survey` ([Survey Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): bounded `.survey.files` repository identity used to ground Pass-2 salience triage; gracefully degrades to intent + scope when `.survey` is absent or empty via `--no-survey-context` or a pre-populated `--caseload`).
+  - `configure` ([Environment Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): resolved `screen` and `apprise` node model bindings in `caseload.config.nodes` and verified provider credentials).
 - **Transitive Prerequisites:** `intake`, `discover`.
 - **The Intent-Required Invariant & Default `--all-canons` Scope:** Statutory apprisal strictly requires a non-empty prospective design `intent` (`--intent <text>`, `--github-issue [<number>]`, or pre-populated `.intake.intent`); omitting intent or supplying blank whitespace fails fast with exit code `2`. When non-empty design intent is supplied **without** an explicit target or canon scope (`TARGETS`, `-`, `--diff`, `--all-targets`, `--all-canons`, `--canon`, or pre-populated upstream `.discovery`), `apprise` defaults discovery to `--all-canons` so contributors and agents do not miss cross-cutting canons before they know every file they will touch. When explicit targets or canon filters *are* supplied, existing scoped discovery behavior is preserved.
 - **Branch Independence & Pruning:**
