@@ -24,13 +24,13 @@ pub(crate) use guards::{
 use crate::caseload::{Caseload, CaseloadSurvey, HeuristicNode};
 use crate::cli::CliError;
 use crate::cli::args::{CaseloadIoArgs, ProviderConfigArgs, ProviderTransportArgs};
-use crate::cli::closure::has_provider_overrides;
 use crate::cli::node_args::{RejectedUnqualifiedTuningArgs, ScreenNodeModelArgs};
 use crate::cli::provenance::StageDisposition;
-use crate::cli::runners::{
-    build_live_model_provider, load_optional_host_stored_config, resolve_closure_branch_b_options,
-    run_branch_b_configure,
+use crate::cli::scheduler::feeders::{
+    EnvironmentOptionsRequest, build_live_model_provider, load_optional_host_stored_config,
+    resolve_closure_environment_options, run_environment_configure,
 };
+use crate::cli::scheduler::has_provider_overrides;
 use crate::cli::survey::{SurveyPolicyArgs, map_survey_error};
 use crate::configure::{ConfigureScope, can_fast_forward_existing_config};
 use crate::intake::{IntakeError, IntakeOptions, execute_intake};
@@ -327,17 +327,17 @@ fn run_screen_configure_and_stage(
     backend: &ScreenBackend<'_>,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<(Caseload, StageDisposition), CliError> {
-    let configure_options = resolve_closure_branch_b_options(
-        &args.provider,
-        args.models.resolve_node_models()?,
-        ConfigureScope::closure([HeuristicNode::Screen]),
+    let configure_options = resolve_closure_environment_options(EnvironmentOptionsRequest {
+        provider: &args.provider,
+        node_models: args.models.resolve_node_models()?,
+        scope: ConfigureScope::closure([HeuristicNode::Screen]),
         stored_config,
         env,
-    )?;
+    })?;
     let config_was_present =
         can_fast_forward_existing_config(&configure_options, caseload_after_survey.config.as_ref());
     let mut configured =
-        run_branch_b_configure(&configure_options, Some(caseload_after_survey), telemetry)?;
+        run_environment_configure(&configure_options, Some(caseload_after_survey), telemetry)?;
     configured.screening = None;
     let configure_disp = if config_was_present {
         StageDisposition::PrePopulated

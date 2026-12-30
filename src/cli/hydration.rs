@@ -21,7 +21,7 @@ use crate::audit::{
 };
 use crate::caseload::{Caseload, CaseloadIntake, FileChangeStatus, WorkspaceState};
 use crate::cli::CliError;
-use crate::cli::closure::ClosureBackend;
+use crate::cli::scheduler::ClosureBackend;
 use crate::discover::WorkspaceSnapshot;
 use std::collections::BTreeSet;
 

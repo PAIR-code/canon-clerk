@@ -41,7 +41,7 @@ flowchart LR
     style Error stroke-dasharray: 5 5
 ```
 
-- **Direct Prerequisites:** None (Root node of Branch B).
+- **Direct Prerequisites:** None (Root node of the [Environment Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)).
 - **Transitive Prerequisites:** None.
 - **Independence:** Resolves active provider defaults, per-node model bindings, and credentials with zero dependencies on diffs or canons.
 - **Lazy Evaluation in Cascades:** When executed within a [heuristic evaluation cascade](../overview.md#5-the-caseload-pipeline-nodes), `configure` is evaluated lazily *after* `discover` confirms matching candidate canons and `validate` confirms valid canon syntax, guaranteeing that un-governed PRs pass cleanly without checking credentials.

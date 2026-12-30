@@ -12,20 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Post-preflight Branch A → Branch B → adjudication pipeline orchestration for `canon-clerk audit`.
+//! Post-preflight Filing → Environment → Adjudication pipeline adapter for `canon-clerk audit`.
 
 use super::AuditArgs;
 use super::finalize::{
     AuditOutputContext, finalize_cascade_result, finish_zero_candidate_audit,
     handle_validation_failure,
 };
-use super::stages::{AuditCascadeThresholds, execute_jit_configure_docket_admit_and_audit};
+use super::guards::{
+    AuditCascadeThresholds, has_admit_cli_overrides, has_docket_cli_overrides,
+    has_vet_cli_overrides,
+};
 use crate::caseload::Caseload;
 use crate::cli::CliError;
-use crate::cli::closure::{
-    ClosureBackend, materialize_closure_snapshot, resolve_cascade_discover, resolve_cascade_intake,
+use crate::cli::scheduler::adjudication::{
+    AdjudicationPlan, AdjudicationTarget, AdmitStageConfig, AuditStageConfig, DismissStageConfig,
+    DocketStageConfig, VetStageConfig, run_adjudication_cascade,
+};
+use crate::cli::scheduler::feeders::{
+    CascadeDiscoverRequest, resolve_cascade_discover, resolve_cascade_intake,
     resolve_closure_validate,
 };
+use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
 use crate::configure::StoredConfig;
 use crate::intake::IntakeOptions;
 use crate::telemetry::{RecordingTelemetrySink, TelemetrySession};
@@ -34,7 +42,7 @@ use std::io::Read;
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "Orchestrates post-preflight Branch A, Branch B, and terminal finalization"
+    reason = "Orchestrates post-preflight Filing, Environment, Adjudication, and terminal finalization"
 )]
 pub(super) fn execute_audit_pipeline(
     args: &AuditArgs,
@@ -49,19 +57,25 @@ pub(super) fn execute_audit_pipeline(
     recorded_sink: Option<&RecordingTelemetrySink>,
     output_ctx: &mut AuditOutputContext<'_>,
 ) -> Result<Caseload, CliError> {
-    let (caseload_after_intake, intake_disp, intake_changed) =
-        resolve_cascade_intake("audit", intake_opts, incoming, active_telemetry)?;
+    let intake_res = resolve_cascade_intake("audit", intake_opts, incoming, active_telemetry)?;
+    let (caseload_after_intake, intake_disp, intake_changed) = (
+        intake_res.caseload,
+        intake_res.disposition,
+        intake_res.intake_changed,
+    );
 
     let (mut snapshot, inline_canons) =
         materialize_closure_snapshot(backend, &args.canons, stdin, &caseload_after_intake)?;
     let total_workspace_canons = Some(snapshot.canons.len());
 
     let (caseload_after_discover, discover_disp) = resolve_cascade_discover(
-        &args.canons,
-        &inline_canons,
+        &CascadeDiscoverRequest {
+            canons: &args.canons,
+            inline_canons: &inline_canons,
+            snapshot: &snapshot,
+            intake_changed,
+        },
         caseload_after_intake,
-        &snapshot,
-        intake_changed,
         active_telemetry,
     )?;
 
@@ -106,16 +120,15 @@ pub(super) fn execute_audit_pipeline(
         );
     }
 
-    let cascade_result = execute_jit_configure_docket_admit_and_audit(
-        args,
+    let plan = build_audit_plan(args, thresholds)?;
+    let ctx = SchedulerContext {
         env,
         stored_config,
-        thresholds,
-        caseload_after_validate,
-        &mut snapshot,
         backend,
-        active_telemetry,
-    )?;
+        telemetry: active_telemetry,
+    };
+    let cascade_result =
+        run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, &ctx)?;
     finish_telemetry(output_ctx);
 
     finalize_cascade_result(
@@ -126,4 +139,43 @@ pub(super) fn execute_audit_pipeline(
         thresholds,
         output_ctx,
     )
+}
+
+fn build_audit_plan(
+    args: &AuditArgs,
+    thresholds: AuditCascadeThresholds,
+) -> Result<AdjudicationPlan<'_>, CliError> {
+    Ok(AdjudicationPlan {
+        target: AdjudicationTarget::Audit,
+        provider: &args.provider,
+        node_models: args.models.resolve_node_models()?,
+        transport: &args.transport,
+        diff_context: Some(&args.diff_context),
+        classify: &args.classify,
+        docket: DocketStageConfig {
+            threshold: thresholds.docket_threshold,
+            batch_size: args.docket_batch_size,
+            concurrency: args.docket_concurrency,
+            has_cli_overrides: has_docket_cli_overrides(args),
+        },
+        admit: Some(AdmitStageConfig {
+            threshold: thresholds.admit_threshold,
+            concurrency: args.admit_concurrency,
+            has_cli_overrides: has_admit_cli_overrides(args),
+        }),
+        dismiss: Some(DismissStageConfig {
+            concurrency: args.dismiss_concurrency,
+            has_model_override: args.models.dismiss_model.is_some(),
+        }),
+        vet: Some(VetStageConfig {
+            threshold: thresholds.vet_threshold,
+            concurrency: args.vet_concurrency,
+            has_cli_overrides: has_vet_cli_overrides(args),
+        }),
+        audit: Some(AuditStageConfig {
+            threshold: thresholds.audit_threshold,
+            concurrency: args.audit_concurrency,
+            on_missing_credentials: args.on_missing_credentials,
+        }),
+    })
 }

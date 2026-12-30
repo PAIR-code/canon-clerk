@@ -26,8 +26,8 @@ flowchart LR
     subgraph Inputs["Inputs"]
         Apprise["apprise (Advisory Track)<br/><code>.apprisal</code>"]
         Screen["screen (Advisory Track)<br/><code>.screening</code>"]
-        Survey["survey (Branch C)<br/><code>.survey</code>"]
-        Config["configure (Branch B)<br/><code>.config.nodes.advise</code>"]
+        Survey["survey (Survey Feeder)<br/><code>.survey</code>"]
+        Config["configure (Environment Feeder)<br/><code>.config.nodes.advise</code>"]
         Params["Stage Flags<br/><i>(--advise-model, --thinking-level, --reasoning-budget,<br/>--apprise-*, --screen-*, --survey-*,<br/>--intent, --github-issue, --publish-github-issue-comment,<br/>--provider)</i>"]
     end
 
@@ -51,8 +51,8 @@ flowchart LR
 - **Direct Prerequisites:**
   - `apprise` (Advisory Track: `.apprisal` statutory applicability assessments).
   - `screen` (Advisory Track: `.screening` inquiry firewall outcome and categorical `kind`).
-  - `survey` (Branch C: `.survey` bounded repository-identity context).
-  - `configure` (Branch B: resolved `Generator` binding in `caseload.config.nodes.advise`, optional reasoning controls, and verified provider credentials across executed closure nodes, evaluated JIT only when heuristic evaluation is required).
+  - `survey` ([Survey Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): `.survey` bounded repository-identity context).
+  - `configure` ([Environment Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): resolved `Generator` binding in `caseload.config.nodes.advise`, optional reasoning controls, and verified provider credentials across executed closure nodes, evaluated JIT only when heuristic evaluation is required).
 - **Transitive Prerequisites:** `intake`, `discover`, `validate`.
 - **Upstream `screen` Gating Inheritance:** Inherits the inquiry firewall contract from [`screen.md`](screen.md): `.screening.outcome == "adversarial"` halts with exit code `1` before any `apprise` or `advise` model call, and `"out_of_scope"` / `"non_actionable"` short-circuits cleanly with exit code `0` (in both cases omitting `.apprisal` and `.advisory`).
 - **Intent-Required Guard & Default `--all-canons` Scope:** Inherits `apprise`'s Intent-Required Guard and default `--all-canons` discovery scope from [`apprise.md`](apprise.md).

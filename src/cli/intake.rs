@@ -18,7 +18,7 @@ use crate::caseload::{Caseload, CaseloadIntake};
 use crate::cli::CliError;
 use crate::cli::args::{CaseloadIoArgs, FilingSourceArgs, GithubIssueArgs};
 use crate::cli::io::ensure_single_stdin_source;
-use crate::cli::runners::run_branch_a_intake_with_issue_and_env;
+use crate::cli::scheduler::feeders::run_filing_intake_with_issue_and_env;
 use crate::telemetry::TelemetrySession;
 use clap::Args;
 use std::collections::BTreeMap;
@@ -79,7 +79,7 @@ pub fn run_intake_with_env_and_telemetry(
     ensure_single_stdin_source(&args.filing, args.io.caseload.as_deref())?;
 
     let incoming_caseload = args.io.read_caseload(stdin)?;
-    let caseload = run_branch_a_intake_with_issue_and_env(
+    let caseload = run_filing_intake_with_issue_and_env(
         &args.filing,
         args.github_issue.github_issue,
         incoming_caseload,

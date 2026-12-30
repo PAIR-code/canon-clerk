@@ -1,6 +1,6 @@
 [package]
 name = "canon-clerk-core"
-description = "Core deterministic domain schema and Branch A stages for Canon Clerk"
+description = "Core deterministic domain schema and Filing, Survey, and Inventory feeder stages for Canon Clerk"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

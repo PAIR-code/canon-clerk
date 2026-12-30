@@ -24,9 +24,9 @@ In the court clerkship taxonomy, `screen` acts as the **Intake Desk Screening Cl
 ```mermaid
 flowchart LR
     subgraph Inputs["Inputs"]
-        Intake["intake (Branch A)<br/><code>.intake.intent</code>"]
-        Survey["survey (Branch C)<br/><code>.survey</code>"]
-        Config["configure (Branch B)<br/><code>.config.nodes.screen</code>"]
+        Intake["intake (Filing Feeder)<br/><code>.intake.intent</code>"]
+        Survey["survey (Survey Feeder)<br/><code>.survey</code>"]
+        Config["configure (Environment Feeder)<br/><code>.config.nodes.screen</code>"]
         Params["Stage Flags<br/><i>(--screen-threshold, --screen-model,<br/>--intent, --github-issue, --survey-*)</i>"]
     end
 
@@ -45,9 +45,9 @@ flowchart LR
 ```
 
 - **Direct Prerequisites:**
-  - `intake` (Branch A: non-empty `.intake.intent`, enforced by the Intent-Required Guard).
-  - `survey` (Branch C: `.survey` bounded repository-identity context for `in_scope` grounding).
-  - `configure` (Branch B: resolved `screen` node model binding in `caseload.config.nodes.screen`, strictly requiring a `Discriminator` model, and verified provider credentials).
+  - `intake` ([Filing Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): non-empty `.intake.intent`, enforced by the Intent-Required Guard).
+  - `survey` ([Survey Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): `.survey` bounded repository-identity context for `in_scope` grounding).
+  - `configure` ([Environment Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): resolved `screen` node model binding in `caseload.config.nodes.screen`, strictly requiring a `Discriminator` model, and verified provider credentials).
 - **Standalone Closure (`{intake, survey, configure, screen}`):** Zero dependency on `.canons/`, `discover`, or `validate`, enabling standalone issue triage and prompt-injection firewalling even in greenfield repositories without a `.canons/` directory.
 - **Converged Advisory Track Closure:** Runs upstream of `apprise` within the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) closure ([`../scheduling.md` §2](../scheduling.md#2-transitive-closure-isolation--pruning-matrix)), preserving the [Guarded / Lazy Scheduling Invariant](../scheduling.md#3-the-guarded--lazy-scheduling-invariant) so local `discover` (0 candidates) and `validate` (malformed canons) still short-circuit before `survey`, JIT `configure`, and `screen`.
 - **Adjudication Track & Diagnostic Isolation:** Pruned from all [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) closures; diagnostic leaf `probe` is never scheduled.

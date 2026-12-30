@@ -21,12 +21,12 @@ use crate::apprise::{AppriseOptions, execute_apprise};
 use crate::caseload::{Caseload, CaseloadSurvey, HeuristicNode, IntakeScope, ScreeningOutcome};
 use crate::cli::CliError;
 use crate::cli::args::CanonSelectionArgs;
-use crate::cli::closure::{ClosureBackend, has_provider_overrides, merge_metadata_onto_intake};
 use crate::cli::provenance::StageDisposition;
-use crate::cli::runners::{
-    build_live_model_provider, map_discover_error, resolve_closure_branch_b_options,
-    run_branch_b_configure,
+use crate::cli::scheduler::feeders::{
+    EnvironmentOptionsRequest, build_live_model_provider, map_discover_error,
+    resolve_closure_environment_options, run_environment_configure,
 };
+use crate::cli::scheduler::{ClosureBackend, has_provider_overrides, merge_metadata_onto_intake};
 use crate::cli::screen::{map_screen_error, screen_disposition_for_outcome};
 use crate::cli::survey::map_survey_error;
 use crate::configure::{ConfigureScope, StoredConfig, can_fast_forward_existing_config};
@@ -256,13 +256,13 @@ pub(super) fn execute_jit_survey_configure_screen_and_apprise(
     let (mut caseload, survey_disp) =
         resolve_apprise_survey(args, env, caseload, backend, telemetry)?;
 
-    let configure_options = resolve_closure_branch_b_options(
-        &args.provider,
-        args.models.resolve_node_models()?,
-        ConfigureScope::closure([HeuristicNode::Screen, HeuristicNode::Apprise]),
+    let configure_options = resolve_closure_environment_options(EnvironmentOptionsRequest {
+        provider: &args.provider,
+        node_models: args.models.resolve_node_models()?,
+        scope: ConfigureScope::closure([HeuristicNode::Screen, HeuristicNode::Apprise]),
         stored_config,
         env,
-    )?;
+    })?;
     let tuning = AppriseExecutionTuning {
         max_canons_per_call: resolve_apprise_batch_size(
             args.apprise_batch_size,
@@ -288,7 +288,7 @@ pub(super) fn execute_jit_survey_configure_screen_and_apprise(
         caseload.screening = None;
     }
 
-    let configured = run_branch_b_configure(&configure_options, Some(caseload), telemetry)?;
+    let configured = run_environment_configure(&configure_options, Some(caseload), telemetry)?;
     let configure_disp = if config_was_present {
         StageDisposition::PrePopulated
     } else {

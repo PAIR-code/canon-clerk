@@ -42,7 +42,7 @@ flowchart LR
 
 - **Direct Prerequisites:**
   - `vet` (prima facie compliance partition in `caseload.vetting`, or `admit` in `caseload.evidence` when chaining a pre-populated `--caseload` directly from `admit`).
-  - `configure` (Branch B: resolved `Generator` binding in `caseload.config.nodes.audit`, optional reasoning controls, and verified provider credentials across executed closure nodes, evaluated JIT only when heuristic evaluation is required).
+  - `configure` ([Environment Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): resolved `Generator` binding in `caseload.config.nodes.audit`, optional reasoning controls, and verified provider credentials across executed closure nodes, evaluated JIT only when heuristic evaluation is required).
 - **Transitive Prerequisites:** `intake`, `discover`, `validate`, `docket`, `admit`.
 - **Generative `audit` Model Requirement:** Because `audit` synthesizes natural-language `Exception` rulings, contributor `Remediation` prose, and 1-based `CodeAnnotation` spans, it strictly requires a `Generator` model ([`../providers.md` §2–§3](../providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities)). Selecting a discriminator-only provider without pinning `audit` fails fast in `configure` with exit code `2` whenever generative `audit` execution is required (unless `--caseload` already carries a pre-populated `.vetting` with zero `contested_cases`).
 - **The Case or Controversy Invariant:** Like `docket`, `admit`, and `vet`, `audit` adjudicates compliance *as applied to a concrete filing*. Naked invocations or canon-only invocations lacking a concrete filing (e.g. `canon-clerk audit --all-canons` without targets or diff) fail fast with exit code `2`.

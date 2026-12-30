@@ -232,7 +232,7 @@ git diff upstream/main | ./scripts/bench-consistency.sh --stage docket --diff - 
 ./scripts/bench-consistency.sh --stage apprise --trials 5 --intent "Refactor parser" src/canon --json
 ```
 
-The harness runs the deterministic filing and environment feeder branches ([Branch A and Branch B](architecture/overview.md): `intake` → `discover` → `validate` + `configure`) once, executes `N` isolated trials of the target heuristic stage, streams per-trial progress to `stderr`, and emits Markdown summary and flaky-subject rationale tables (or structured `ConsistencyBenchReport` JSON) to `stdout`. See **[Consistency & Flakiness Benchmarking](architecture/benchmarking.md)** for the underlying architectural contracts and stage support matrix.
+The harness runs the deterministic [Filing and Environment feeders](architecture/overview.md) (`intake` → `discover` → `validate` + `configure`) once, executes `N` isolated trials of the target heuristic stage, streams per-trial progress to `stderr`, and emits Markdown summary and flaky-subject rationale tables (or structured `ConsistencyBenchReport` JSON) to `stdout`. See **[Consistency & Flakiness Benchmarking](architecture/benchmarking.md)** for the underlying architectural contracts and stage support matrix.
 
 ---
 

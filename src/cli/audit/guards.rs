@@ -15,7 +15,6 @@
 //! Case-or-Controversy guard, stage-prefixed flag scoping, and fast-forward predicates for `canon-clerk audit`.
 
 use super::AuditArgs;
-use super::stages::AuditCascadeThresholds;
 use crate::audit::{
     DEFAULT_AUDIT_MAX_CONCURRENT_CALLS, DEFAULT_AUDIT_THRESHOLD, ENV_AUDIT_CONCURRENCY,
     ENV_AUDIT_THRESHOLD,
@@ -24,18 +23,26 @@ use crate::caseload::{Caseload, HeuristicNode, normalize_compliance_score};
 use crate::cli::CliError;
 use crate::cli::admit::guards::{resolve_admit_concurrency, resolve_admit_threshold};
 use crate::cli::args::CanonSelectionArgs;
-use crate::cli::closure::has_provider_overrides;
 use crate::cli::docket::guards::{
     has_concrete_cli_filing, resolve_docket_batch_size, resolve_docket_concurrency,
     resolve_docket_threshold,
 };
 use crate::cli::node_args::check_retired_tuning_env_vars;
-use crate::cli::runners::load_optional_host_stored_config;
+use crate::cli::scheduler::feeders::load_optional_host_stored_config;
+use crate::cli::scheduler::has_provider_overrides;
 use crate::cli::telemetry::resolve_verbose_flag;
 use crate::cli::vet::guards::{resolve_vet_concurrency, resolve_vet_threshold};
 use crate::configure::StoredConfig;
 use crate::intake::IntakeOptions;
 use std::collections::BTreeMap;
+
+#[derive(Clone, Copy)]
+pub(crate) struct AuditCascadeThresholds {
+    pub(crate) docket_threshold: f64,
+    pub(crate) admit_threshold: f64,
+    pub(crate) vet_threshold: f64,
+    pub(crate) audit_threshold: f64,
+}
 
 pub(super) fn resolve_and_validate_audit_cli_params(
     args: &AuditArgs,

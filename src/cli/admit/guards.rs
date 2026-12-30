@@ -22,12 +22,72 @@ use crate::admit::{
 use crate::caseload::{Caseload, HeuristicNode, normalize_admissibility_score};
 use crate::cli::CliError;
 use crate::cli::args::CanonSelectionArgs;
-use crate::cli::closure::has_provider_overrides;
-use crate::cli::docket::guards::has_concrete_cli_filing;
+use crate::cli::docket::guards::{
+    has_concrete_cli_filing, resolve_docket_batch_size, resolve_docket_concurrency,
+    resolve_docket_threshold,
+};
 use crate::cli::node_args::check_retired_tuning_env_vars;
+use crate::cli::scheduler::adjudication::{
+    AdjudicationPlan, AdjudicationTarget, AdmitStageConfig, DocketStageConfig,
+};
+use crate::cli::scheduler::feeders::load_optional_host_stored_config;
+use crate::cli::scheduler::has_provider_overrides;
 use crate::configure::StoredConfig;
 use crate::intake::IntakeOptions;
 use std::collections::BTreeMap;
+
+/// Resolved threshold pair for the `admit` cascade closure (`docket` → `admit`).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct AdmitCascadeThresholds {
+    pub(super) docket_threshold: f64,
+    pub(super) admit_threshold: f64,
+}
+
+pub(super) fn resolve_admit_cli_params(
+    args: &AdmitArgs,
+    env: &BTreeMap<String, String>,
+) -> Result<(AdmitCascadeThresholds, Option<StoredConfig>), CliError> {
+    let stored = load_optional_host_stored_config(env)?;
+    let stored_ref = stored.as_ref();
+    let thresholds = AdmitCascadeThresholds {
+        docket_threshold: resolve_docket_threshold(args.docket_threshold, env, stored_ref)?,
+        admit_threshold: resolve_admit_threshold(args.admit_threshold, env, stored_ref)?,
+    };
+    let _ = resolve_docket_batch_size(args.docket_batch_size, env, stored_ref)?;
+    let _ = args.transport.resolve_retry_policy(env, stored_ref)?;
+    let _ = args.transport.resolve_explicit_timeout(env, stored_ref)?;
+    let _ = resolve_docket_concurrency(args.docket_concurrency, env, stored_ref)?;
+    let _ = resolve_admit_concurrency(args.admit_concurrency, env, stored_ref)?;
+    Ok((thresholds, stored))
+}
+
+pub(super) fn build_admit_plan(
+    args: &AdmitArgs,
+    thresholds: AdmitCascadeThresholds,
+) -> Result<AdjudicationPlan<'_>, CliError> {
+    Ok(AdjudicationPlan {
+        target: AdjudicationTarget::Admit,
+        provider: &args.provider,
+        node_models: args.models.resolve_node_models()?,
+        transport: &args.transport,
+        diff_context: Some(&args.diff_context),
+        classify: &args.classify,
+        docket: DocketStageConfig {
+            threshold: thresholds.docket_threshold,
+            batch_size: args.docket_batch_size,
+            concurrency: args.docket_concurrency,
+            has_cli_overrides: has_docket_cli_overrides(args),
+        },
+        admit: Some(AdmitStageConfig {
+            threshold: thresholds.admit_threshold,
+            concurrency: args.admit_concurrency,
+            has_cli_overrides: false,
+        }),
+        dismiss: None,
+        vet: None,
+        audit: None,
+    })
+}
 
 pub(super) fn ensure_stage_prefixed_threshold_flags(args: &AdmitArgs) -> Result<(), CliError> {
     args.rejected_github_issue.validate_contentious("admit")?;

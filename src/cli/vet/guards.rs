@@ -15,18 +15,17 @@
 //! Case-or-Controversy guard, stage-prefixed flag scoping, and fast-forward predicates for `canon-clerk vet`.
 
 use super::VetArgs;
-use super::stages::VetCascadeThresholds;
 use crate::caseload::{Caseload, HeuristicNode, normalize_vetting_score};
 use crate::cli::CliError;
 use crate::cli::admit::guards::{resolve_admit_concurrency, resolve_admit_threshold};
 use crate::cli::args::CanonSelectionArgs;
-use crate::cli::closure::has_provider_overrides;
 use crate::cli::docket::guards::{
     has_concrete_cli_filing, resolve_docket_batch_size, resolve_docket_concurrency,
     resolve_docket_threshold,
 };
 use crate::cli::node_args::check_retired_tuning_env_vars;
-use crate::cli::runners::load_optional_host_stored_config;
+use crate::cli::scheduler::feeders::load_optional_host_stored_config;
+use crate::cli::scheduler::has_provider_overrides;
 use crate::cli::telemetry::resolve_verbose_flag;
 use crate::configure::StoredConfig;
 use crate::intake::IntakeOptions;
@@ -34,6 +33,13 @@ use crate::vet::{
     DEFAULT_VET_MAX_CONCURRENT_CALLS, DEFAULT_VET_THRESHOLD, ENV_VET_CONCURRENCY, ENV_VET_THRESHOLD,
 };
 use std::collections::BTreeMap;
+
+#[derive(Clone, Copy)]
+pub(super) struct VetCascadeThresholds {
+    pub(super) docket_threshold: f64,
+    pub(super) admit_threshold: f64,
+    pub(super) vet_threshold: f64,
+}
 
 pub(super) fn resolve_and_validate_vet_cli_params(
     args: &VetArgs,

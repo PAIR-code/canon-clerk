@@ -16,7 +16,6 @@
 
 mod render;
 mod stages;
-mod steps;
 
 use crate::caseload::{Caseload, HeuristicNode};
 use crate::cli::CliError;
@@ -24,8 +23,8 @@ use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, DiffContextArgs, FilingSourceArgs, ProviderConfigArgs,
     ProviderTransportArgs, RejectedGithubIssueArgs, SortOrder,
 };
-use crate::cli::closure::ClosureBackend;
 use crate::cli::node_args::{DismissNodeModelArgs, RejectedUnqualifiedTuningArgs};
+use crate::cli::scheduler::ClosureBackend;
 use crate::configure::StoredConfig;
 use crate::discover::WorkspaceSnapshot;
 use crate::dismiss::{DEFAULT_DISMISS_MAX_CONCURRENT_CALLS, ENV_DISMISS_CONCURRENCY};

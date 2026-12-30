@@ -12,40 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Stage execution helpers for `canon-clerk dismiss` cascade closure.
+//! Thin CLI orchestration adapter delegating `canon-clerk dismiss` to `scheduler::adjudication`.
 
+use super::DismissArgs;
 use super::render::{emit_dismiss_output, finish_dismiss_short_circuit, make_watermarks};
-use super::steps::{run_dismiss_admit_step, run_dismiss_docket_step};
-use super::{DismissArgs, resolve_dismiss_concurrency};
-use crate::admit::AdmitOptions;
-use crate::caseload::{
-    Caseload, CaseloadDismissal, CaseloadEvidence, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-    HeuristicNode,
-};
+use crate::caseload::Caseload;
 use crate::cli::CliError;
-use crate::cli::admit::guards::{resolve_admit_concurrency, resolve_admit_threshold};
-use crate::cli::closure::{
-    ClosureBackend, is_provider_changed, materialize_closure_snapshot, resolve_cascade_discover,
-    resolve_cascade_intake, resolve_closure_validate,
-};
-use crate::cli::docket::guards::{
-    resolve_docket_batch_size, resolve_docket_concurrency, resolve_docket_threshold,
-};
-use crate::cli::hydration::{
-    materialize_base_workspace_references, populate_live_case_and_reference_snapshots,
-};
+use crate::cli::admit::guards::resolve_admit_threshold;
+use crate::cli::docket::guards::resolve_docket_threshold;
 use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::{UnqualifiedTuningHints, check_retired_tuning_env_vars};
 use crate::cli::provenance::StageDisposition;
-use crate::cli::runners::{
-    build_live_model_provider, resolve_closure_branch_b_options, run_branch_b_configure,
+use crate::cli::scheduler::adjudication::{
+    AdjudicationOutcome, AdjudicationPlan, AdjudicationTarget, AdmitStageConfig,
+    DismissStageConfig, DocketStageConfig, run_adjudication_cascade,
 };
-use crate::configure::{ConfigureScope, StoredConfig, can_fast_forward_existing_config};
-use crate::discover::WorkspaceSnapshot;
-use crate::dismiss::{DismissOptions, execute_dismiss};
-use crate::docket::DocketOptions;
-use crate::provider::StructuredModelProvider;
-use crate::telemetry::{PipelineStage, TelemetrySession};
+use crate::cli::scheduler::feeders::{
+    CascadeDiscoverRequest, resolve_cascade_discover, resolve_cascade_intake,
+    resolve_closure_validate,
+};
+use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
+use crate::configure::StoredConfig;
+use crate::telemetry::TelemetrySession;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 
@@ -104,17 +92,18 @@ pub(super) fn run_dismiss_inner(
         ));
     }
 
-    let (caseload_after_intake, intake_disp, intake_changed) =
-        resolve_cascade_intake("dismiss", &intake_opts, incoming, telemetry)?;
+    let intake_res = resolve_cascade_intake("dismiss", &intake_opts, incoming, telemetry)?;
     let (mut snapshot, inline_canons) =
-        materialize_closure_snapshot(backend, &args.canons, stdin, &caseload_after_intake)?;
+        materialize_closure_snapshot(backend, &args.canons, stdin, &intake_res.caseload)?;
     let total_workspace_canons = Some(snapshot.canons.len());
     let (caseload_after_discover, discover_disp) = resolve_cascade_discover(
-        &args.canons,
-        &inline_canons,
-        caseload_after_intake,
-        &snapshot,
-        intake_changed,
+        &CascadeDiscoverRequest {
+            canons: &args.canons,
+            inline_canons: &inline_canons,
+            snapshot: &snapshot,
+            intake_changed: intake_res.intake_changed,
+        },
+        intake_res.caseload,
         telemetry,
     )?;
 
@@ -122,9 +111,8 @@ pub(super) fn run_dismiss_inner(
         resolve_docket_threshold(args.docket_threshold, env, stored_config.as_ref())?;
     let admit_threshold =
         resolve_admit_threshold(args.admit_threshold, env, stored_config.as_ref())?;
-
     let prefix = DismissPrefixState {
-        intake: intake_disp,
+        intake: intake_res.disposition,
         discover: discover_disp,
         validate: StageDisposition::SkippedZeroCandidates,
         total_workspace_canons,
@@ -178,290 +166,77 @@ pub(super) fn run_dismiss_inner(
         ));
     }
 
-    configure_and_run_dismiss_cascade(
+    dispatch_dismiss_cascade(
         args,
-        env,
-        stored_config,
+        &prefix,
         caseload_after_validate,
         &mut snapshot,
-        backend,
-        prefix,
-        stdout,
-        telemetry,
-    )
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Internal configure-and-dispatch helper for dismiss cascade closure"
-)]
-fn configure_and_run_dismiss_cascade(
-    args: &DismissArgs,
-    env: &BTreeMap<String, String>,
-    stored_config: Option<StoredConfig>,
-    mut caseload: Caseload,
-    snapshot: &mut WorkspaceSnapshot,
-    backend: &ClosureBackend<'_>,
-    prefix: DismissPrefixState,
-    stdout: &mut dyn Write,
-    telemetry: &TelemetrySession<'_>,
-) -> Result<Caseload, CliError> {
-    let provider_changed =
-        is_provider_changed(args.provider.provider.as_deref(), caseload.config.as_ref());
-    let docket_pre = caseload.docket.is_some()
-        && args.docket_threshold.is_none()
-        && args.models.docket_model.is_none()
-        && !provider_changed;
-    let evidence_pre = caseload.evidence.is_some()
-        && args.admit_threshold.is_none()
-        && args.models.admit_model.is_none()
-        && docket_pre;
-
-    materialize_base_workspace_references(&caseload, snapshot, backend)?;
-
-    let mut required_nodes = Vec::new();
-    if !docket_pre && !evidence_pre {
-        if crate::classify::needs_pipeline_classification(&caseload) {
-            required_nodes.push(HeuristicNode::Classify);
-        }
-        required_nodes.push(HeuristicNode::Docket);
-    }
-    if !evidence_pre {
-        required_nodes.push(HeuristicNode::Admit);
-    }
-    required_nodes.push(HeuristicNode::Dismiss);
-
-    let configure_options = resolve_closure_branch_b_options(
-        &args.provider,
-        args.models.resolve_node_models()?,
-        ConfigureScope::closure(required_nodes),
-        stored_config,
-        env,
-    )?;
-    let stored = configure_options.stored_config.as_ref();
-    let retry_policy = args.transport.resolve_retry_policy(env, stored)?;
-    let config_was_present =
-        can_fast_forward_existing_config(&configure_options, caseload.config.as_ref());
-    caseload.dismissal = None;
-    caseload.vetting = None;
-    caseload.verdict = None;
-
-    let configured = run_branch_b_configure(&configure_options, Some(caseload), telemetry)?;
-    let cfg_snapshot = configured.config.clone().unwrap_or_default();
-    let live_instance;
-    let active_provider: &dyn StructuredModelProvider = match backend {
-        ClosureBackend::Hermetic { provider, .. } => *provider,
-        ClosureBackend::LiveDisk { .. } => {
-            live_instance =
-                build_live_model_provider(&configure_options, &cfg_snapshot, retry_policy)?;
-            &live_instance
-        }
-    };
-    let configure_disp = if config_was_present {
-        StageDisposition::PrePopulated
-    } else {
-        StageDisposition::Executed
-    };
-    let (docket_opts, admit_opts, dismiss_opts) =
-        build_dismiss_stage_opts(args, env, stored, &cfg_snapshot, &prefix)?;
-
-    let configured = if docket_pre || evidence_pre {
-        configured
-    } else {
-        crate::cli::classify::run_lazy_pipeline_classify(
-            configured,
-            &args.classify,
+        &SchedulerContext {
             env,
-            configure_options.stored_config.as_ref(),
-            docket_opts.timeout,
-            snapshot,
+            stored_config,
             backend,
-            active_provider,
             telemetry,
-        )?
-    };
-
-    execute_dismiss_spine(
-        args,
-        configured,
-        configure_disp,
-        (docket_pre, evidence_pre),
-        (&docket_opts, &admit_opts, &dismiss_opts),
-        prefix,
-        snapshot,
-        backend,
-        active_provider,
+        },
         stdout,
-        telemetry,
     )
 }
 
-fn build_dismiss_stage_opts(
+fn dispatch_dismiss_cascade(
     args: &DismissArgs,
-    env: &BTreeMap<String, String>,
-    stored: Option<&StoredConfig>,
-    cfg_snapshot: &crate::caseload::CaseloadConfig,
     prefix: &DismissPrefixState,
-) -> Result<(DocketOptions, AdmitOptions, DismissOptions), CliError> {
-    let explicit_docket_batch_size =
-        resolve_docket_batch_size(args.docket_batch_size, env, stored)?;
-    let docket_concurrency = resolve_docket_concurrency(args.docket_concurrency, env, stored)?;
-    let admit_concurrency = resolve_admit_concurrency(args.admit_concurrency, env, stored)?;
-    let dismiss_concurrency = resolve_dismiss_concurrency(args.dismiss_concurrency, env, stored)?;
-    let explicit_timeout = args.transport.resolve_explicit_timeout(env, stored)?;
-    let diff_head_lines = args.diff_context.resolve_diff_head_lines(env, stored)?;
-    let docket_model = cfg_snapshot
-        .model_for(HeuristicNode::Docket)
-        .unwrap_or(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
-    let admit_model = cfg_snapshot
-        .model_for(HeuristicNode::Admit)
-        .unwrap_or(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
-    let dismiss_model = cfg_snapshot
-        .model_for(HeuristicNode::Dismiss)
-        .unwrap_or(DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
-    Ok((
-        DocketOptions {
-            model: docket_model.to_string(),
-            threshold: prefix.docket_threshold,
-            timeout: explicit_timeout
-                .unwrap_or_else(|| crate::provider::default_timeout_for_model(docket_model)),
-            max_canons_per_call: explicit_docket_batch_size,
-            max_concurrent_calls: docket_concurrency,
-        },
-        AdmitOptions {
-            model: admit_model.to_string(),
-            threshold: prefix.admit_threshold,
-            timeout: explicit_timeout
-                .unwrap_or_else(|| crate::provider::default_timeout_for_model(admit_model)),
-            max_concurrent_calls: admit_concurrency,
-            diff_head_lines,
-        },
-        DismissOptions {
-            model: dismiss_model.to_string(),
-            timeout: explicit_timeout
-                .unwrap_or_else(|| crate::provider::default_timeout_for_model(dismiss_model)),
-            max_concurrent_calls: dismiss_concurrency,
-            diff_head_lines,
-            ..DismissOptions::default()
-        },
-    ))
+    caseload: Caseload,
+    snapshot: &mut crate::discover::WorkspaceSnapshot,
+    ctx: &SchedulerContext<'_>,
+    stdout: &mut dyn Write,
+) -> Result<Caseload, CliError> {
+    let plan = build_dismiss_plan(args, prefix)?;
+    let AdjudicationOutcome::Completed {
+        caseload,
+        dispositions,
+    } = run_adjudication_cascade(&plan, caseload, snapshot, ctx)?
+    else {
+        return Err(CliError::runtime("Unexpected skip outcome on `dismiss`."));
+    };
+    ctx.telemetry.finish_pipeline();
+    let wm = make_watermarks(
+        prefix,
+        dispositions.configure,
+        dispositions.docket,
+        dispositions.admit,
+        dispositions.dismiss,
+    );
+    emit_dismiss_output(args, &caseload, wm, stdout)?;
+    Ok(caseload)
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Internal dismiss spine executing docket, admit, and dismiss stages with watermark reporting"
-)]
-fn execute_dismiss_spine(
-    args: &DismissArgs,
-    configured: Caseload,
-    configure_disp: StageDisposition,
-    pre: (bool, bool),
-    stage_opts: (&DocketOptions, &AdmitOptions, &DismissOptions),
-    prefix: DismissPrefixState,
-    snapshot: &mut WorkspaceSnapshot,
-    backend: &ClosureBackend<'_>,
-    active_provider: &dyn StructuredModelProvider,
-    stdout: &mut dyn Write,
-    telemetry: &TelemetrySession<'_>,
-) -> Result<Caseload, CliError> {
-    let (docket_pre, evidence_pre) = pre;
-    let (docket_opts, admit_opts, dismiss_opts) = stage_opts;
-
-    let (after_docket, docket_disp) = run_dismiss_docket_step(
-        configured,
-        evidence_pre || docket_pre,
-        docket_opts,
-        snapshot,
-        active_provider,
-        telemetry,
-    )?;
-
-    if !evidence_pre
-        && after_docket
-            .docket
-            .as_ref()
-            .is_some_and(|d| d.active_docket.is_empty())
-    {
-        let done = after_docket
-            .with_evidence(CaseloadEvidence::default())
-            .with_dismissal(CaseloadDismissal::default());
-        telemetry.finish_pipeline();
-        return emit_dismiss_output(
-            args,
-            &done,
-            make_watermarks(
-                &prefix,
-                configure_disp,
-                docket_disp,
-                StageDisposition::SkippedEmptyDocket,
-                StageDisposition::SkippedEmptyDocket,
-            ),
-            stdout,
-        );
-    }
-
-    let (after_admit, admit_disp) = if evidence_pre {
-        (after_docket, StageDisposition::PrePopulated)
-    } else {
-        run_dismiss_admit_step(
-            after_docket,
-            admit_opts,
-            snapshot,
-            backend,
-            active_provider,
-            telemetry,
-        )?
-    };
-
-    if after_admit
-        .evidence
-        .as_ref()
-        .is_some_and(|ev| ev.active_cases.is_empty())
-    {
-        let done = after_admit.with_dismissal(CaseloadDismissal::default());
-        telemetry.finish_pipeline();
-        return emit_dismiss_output(
-            args,
-            &done,
-            make_watermarks(
-                &prefix,
-                configure_disp,
-                docket_disp,
-                admit_disp,
-                StageDisposition::SkippedZeroEvidence,
-            ),
-            stdout,
-        );
-    }
-
-    populate_live_case_and_reference_snapshots(
-        &after_admit,
-        snapshot,
-        backend,
-        dismiss_opts.diff_head_lines,
-    )?;
-    let after_dismiss = telemetry
-        .run_stage(PipelineStage::Dismiss, |s| {
-            execute_dismiss(
-                dismiss_opts,
-                after_admit,
-                snapshot,
-                &s.instrument_provider(active_provider),
-            )
-        })
-        .map_err(|err| CliError::usage(err.to_string()))?;
-
-    telemetry.finish_pipeline();
-    emit_dismiss_output(
-        args,
-        &after_dismiss,
-        make_watermarks(
-            &prefix,
-            configure_disp,
-            docket_disp,
-            admit_disp,
-            StageDisposition::Executed,
-        ),
-        stdout,
-    )
+fn build_dismiss_plan<'a>(
+    args: &'a DismissArgs,
+    prefix: &DismissPrefixState,
+) -> Result<AdjudicationPlan<'a>, CliError> {
+    Ok(AdjudicationPlan {
+        target: AdjudicationTarget::Dismiss,
+        provider: &args.provider,
+        node_models: args.models.resolve_node_models()?,
+        transport: &args.transport,
+        diff_context: Some(&args.diff_context),
+        classify: &args.classify,
+        docket: DocketStageConfig {
+            threshold: prefix.docket_threshold,
+            batch_size: args.docket_batch_size,
+            concurrency: args.docket_concurrency,
+            has_cli_overrides: args.docket_threshold.is_some()
+                || args.models.docket_model.is_some(),
+        },
+        admit: Some(AdmitStageConfig {
+            threshold: prefix.admit_threshold,
+            concurrency: args.admit_concurrency,
+            has_cli_overrides: args.admit_threshold.is_some() || args.models.admit_model.is_some(),
+        }),
+        dismiss: Some(DismissStageConfig {
+            concurrency: args.dismiss_concurrency,
+            has_model_override: args.models.dismiss_model.is_some(),
+        }),
+        vet: None,
+        audit: None,
+    })
 }

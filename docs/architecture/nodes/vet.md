@@ -44,7 +44,7 @@ flowchart LR
 
 - **Direct Prerequisites:**
   - `dismiss` (retained cases and exhibits in `caseload.dismissal`, or `admit` in `caseload.evidence` when chaining a pre-populated `--caseload` directly from `admit`).
-  - `configure` (Branch B: resolved closure node bindings in `caseload.config.nodes` and verified provider credentials, evaluated JIT only when retained cases require vetting).
+  - `configure` ([Environment Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track): resolved closure node bindings in `caseload.config.nodes` and verified provider credentials, evaluated JIT only when retained cases require vetting).
 - **Transitive Prerequisites:** `intake`, `discover`, `validate`, `docket`, `admit`.
 - **The Case or Controversy Invariant:** As an [Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) stage, `vet` evaluates compliance *as applied to a concrete filing*. Naked invocations or canon-only invocations lacking an underlying filing (`caseload.intake`) fail fast with exit code `2`.
 - **Pruned from Execution:** `probe`, `apprise`, downstream judicial adjudication (`audit`).

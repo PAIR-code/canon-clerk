@@ -367,8 +367,8 @@ pub(super) fn collect_validation_findings(
 #[cfg(test)]
 mod tests {
     use super::super::AuditFormat;
+    use super::super::guards::AuditCascadeThresholds;
     use super::super::render::{AuditSummaryLinks, AuditWatermarks, render_audit_output};
-    use super::super::stages::AuditCascadeThresholds;
     use super::*;
     use crate::caseload::{AnnotationLevel, CanonAdjudication};
 

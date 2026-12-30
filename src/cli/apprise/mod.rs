@@ -24,9 +24,10 @@ use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, GithubIssueArgs, ProviderConfigArgs,
     ProviderTransportArgs, SortOrder,
 };
-use crate::cli::closure::{ClosureBackend, materialize_closure_snapshot, resolve_closure_validate};
 use crate::cli::node_args::{AppriseNodeModelArgs, RejectedUnqualifiedTuningArgs};
 use crate::cli::provenance::StageDisposition;
+use crate::cli::scheduler::feeders::resolve_closure_validate;
+use crate::cli::scheduler::{ClosureBackend, materialize_closure_snapshot};
 use crate::cli::screen::screen_disposition_for_outcome;
 use crate::cli::survey::SurveyPolicyArgs;
 use crate::discover::WorkspaceSnapshot;

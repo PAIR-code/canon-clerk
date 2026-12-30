@@ -15,8 +15,8 @@
 //! Output finalization and short-circuit exit helpers for `canon-clerk vet`.
 
 use super::VetArgs;
+use super::guards::VetCascadeThresholds;
 use super::render::{VetWatermarks, render_vet_output};
-use super::stages::VetCascadeThresholds;
 use crate::caseload::{
     Caseload, CaseloadDismissal, CaseloadDocket, CaseloadEvidence, CaseloadVetting,
 };

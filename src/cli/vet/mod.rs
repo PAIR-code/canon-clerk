@@ -17,8 +17,6 @@
 mod finalize;
 pub mod guards;
 mod render;
-mod stage_steps;
-pub(crate) mod stages;
 
 use crate::caseload::Caseload;
 use crate::cli::CliError;
@@ -26,12 +24,17 @@ use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, DiffContextArgs, FilingSourceArgs, ProviderConfigArgs,
     ProviderTransportArgs, RejectedGithubIssueArgs, SortOrder,
 };
-use crate::cli::closure::{
-    ClosureBackend, materialize_closure_snapshot, resolve_cascade_discover, resolve_cascade_intake,
-    resolve_closure_validate,
-};
 use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::{RejectedUnqualifiedTuningArgs, VetNodeModelArgs};
+use crate::cli::scheduler::adjudication::{
+    AdjudicationOutcome, AdjudicationPlan, AdjudicationTarget, AdmitStageConfig,
+    DismissStageConfig, DocketStageConfig, VetStageConfig, run_adjudication_cascade,
+};
+use crate::cli::scheduler::feeders::{
+    CascadeDiscoverRequest, resolve_cascade_discover, resolve_cascade_intake,
+    resolve_closure_validate,
+};
+use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
@@ -41,10 +44,10 @@ use finalize::{
 };
 use guards::{
     can_fast_forward_completed_vet, enforce_filing_and_case_guard,
-    ensure_stage_prefixed_threshold_flags, resolve_and_validate_vet_cli_params,
+    ensure_stage_prefixed_threshold_flags, has_admit_cli_overrides, has_docket_cli_overrides,
+    resolve_and_validate_vet_cli_params,
 };
 use render::VetWatermarks;
-use stages::execute_jit_configure_docket_admit_and_vet;
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{Read, Write};
@@ -349,19 +352,18 @@ fn run_vet_core(
 
     enforce_filing_and_case_guard(&intake_opts, &args.canons, incoming.as_ref())?;
 
-    let (caseload_after_intake, intake_disp, intake_changed) =
-        resolve_cascade_intake("vet", &intake_opts, incoming, telemetry)?;
-
+    let intake_res = resolve_cascade_intake("vet", &intake_opts, incoming, telemetry)?;
     let (mut snapshot, inline_canons) =
-        materialize_closure_snapshot(&backend, &args.canons, stdin, &caseload_after_intake)?;
+        materialize_closure_snapshot(&backend, &args.canons, stdin, &intake_res.caseload)?;
     let total_workspace_canons = Some(snapshot.canons.len());
-
     let (caseload_after_discover, discover_disp) = resolve_cascade_discover(
-        &args.canons,
-        &inline_canons,
-        caseload_after_intake,
-        &snapshot,
-        intake_changed,
+        &CascadeDiscoverRequest {
+            canons: &args.canons,
+            inline_canons: &inline_canons,
+            snapshot: &snapshot,
+            intake_changed: intake_res.intake_changed,
+        },
+        intake_res.caseload,
         telemetry,
     )?;
 
@@ -374,7 +376,7 @@ fn run_vet_core(
         return finish_zero_candidate_vet(
             args,
             caseload_after_discover,
-            intake_disp,
+            intake_res.disposition,
             total_workspace_canons,
             thresholds,
             env,
@@ -394,7 +396,7 @@ fn run_vet_core(
         return handle_validation_failure(
             args,
             &caseload_after_validate,
-            intake_disp,
+            intake_res.disposition,
             discover_disp,
             total_workspace_canons,
             thresholds,
@@ -403,33 +405,72 @@ fn run_vet_core(
         );
     }
 
-    let outcome = execute_jit_configure_docket_admit_and_vet(
-        args,
+    let plan = build_vet_plan(args, thresholds)?;
+    let ctx = SchedulerContext {
         env,
         stored_config,
-        thresholds,
-        caseload_after_validate,
-        &mut snapshot,
-        &backend,
+        backend: &backend,
         telemetry,
-    )?;
+    };
+    let AdjudicationOutcome::Completed {
+        caseload,
+        dispositions,
+    } = run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, &ctx)?
+    else {
+        return Err(CliError::runtime("Unexpected skip outcome on `vet`."));
+    };
     telemetry.finish_pipeline();
 
     let wm = VetWatermarks {
-        intake: intake_disp,
+        intake: intake_res.disposition,
         discover: discover_disp,
         validate: validate_disp,
-        configure: outcome.configure_disp,
-        docket: outcome.docket_disp,
-        admit: outcome.admit_disp,
-        dismiss: outcome.dismiss_disp,
-        vet: outcome.vet_disp,
+        configure: dispositions.configure,
+        docket: dispositions.docket,
+        admit: dispositions.admit,
+        dismiss: dispositions.dismiss,
+        vet: dispositions.vet,
         total_workspace_canons,
         docket_threshold: thresholds.docket_threshold,
         admit_threshold: thresholds.admit_threshold,
         vet_threshold: thresholds.vet_threshold,
     };
-    finalize_vetting_and_exit_code(args, outcome.caseload, &wm, env, stdout)
+    finalize_vetting_and_exit_code(args, caseload, &wm, env, stdout)
+}
+
+fn build_vet_plan(
+    args: &VetArgs,
+    thresholds: guards::VetCascadeThresholds,
+) -> Result<AdjudicationPlan<'_>, CliError> {
+    Ok(AdjudicationPlan {
+        target: AdjudicationTarget::Vet,
+        provider: &args.provider,
+        node_models: args.models.resolve_node_models()?,
+        transport: &args.transport,
+        diff_context: Some(&args.diff_context),
+        classify: &args.classify,
+        docket: DocketStageConfig {
+            threshold: thresholds.docket_threshold,
+            batch_size: args.docket_batch_size,
+            concurrency: args.docket_concurrency,
+            has_cli_overrides: has_docket_cli_overrides(args),
+        },
+        admit: Some(AdmitStageConfig {
+            threshold: thresholds.admit_threshold,
+            concurrency: args.admit_concurrency,
+            has_cli_overrides: has_admit_cli_overrides(args),
+        }),
+        dismiss: Some(DismissStageConfig {
+            concurrency: args.dismiss_concurrency,
+            has_model_override: args.models.dismiss_model.is_some(),
+        }),
+        vet: Some(VetStageConfig {
+            threshold: thresholds.vet_threshold,
+            concurrency: args.vet_concurrency,
+            has_cli_overrides: false,
+        }),
+        audit: None,
+    })
 }
 
 #[cfg(test)]

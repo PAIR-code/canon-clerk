@@ -56,13 +56,13 @@ The complete architectural specification is partitioned across the following ded
 ### Node-by-Node Stage Specifications (`docs/architecture/nodes/`)
 Comprehensive specifications for each imperative verb stage:
 
-- **[intake](architecture/nodes/intake.md):** Universal front door parsing diffs, target paths/globs, prospective intent queries, or whole-repo target scope (`--all-targets`) into `FileArtifact` records (Branch A).
-- **[discover](architecture/nodes/discover.md):** Path filter evaluating `trigger-policy-chain:` rules and declarative `<scope>/.canons/policy-chains.yaml` allow/deny policy against modified files, short-circuiting on zero matches, or compiling the full corpus via `--all-canons` (Branch A).
-- **[validate](architecture/nodes/validate.md):** Deterministic AST and YAML schema pre-flight linter for candidate canons or full corpus (Branch A).
-- **[configure](architecture/nodes/configure.md):** Local environment and provider credential normalizer (Branch B).
-- **[survey](architecture/nodes/survey.md):** Independent deterministic repository-identity contextualizer cataloging bounded workspace manifests and top-level docs via `survey-context-chain:` policy into `.survey` (Branch C; standalone `{survey}` closure).
-- **[census](architecture/nodes/census.md):** Independent deterministic repository-inventory cataloger traversing a target directory tree with workspace-hermetic `.gitignore` awareness, scoped `file-types.yaml` classification, bounded prefix peeking, and top-level directory rollups into `.census` (Branch D; standalone `{census}` closure).
-- **[sample](architecture/nodes/sample.md):** Deterministic bounded repository sampler applying Hierarchical Equal-Splits Weighting with sibling-file bucketing and Efraimidis–Spirakis weighted sampling without replacement over `.census` under explicit file-count and character budgets into `.sample` (Branch D; standalone `{census, sample}` closure).
+- **[intake](architecture/nodes/intake.md):** Universal front door parsing diffs, target paths/globs, prospective intent queries, or whole-repo target scope (`--all-targets`) into `FileArtifact` records (Filing Feeder).
+- **[discover](architecture/nodes/discover.md):** Path filter evaluating `trigger-policy-chain:` rules and declarative `<scope>/.canons/policy-chains.yaml` allow/deny policy against modified files, short-circuiting on zero matches, or compiling the full corpus via `--all-canons` (Filing Feeder).
+- **[validate](architecture/nodes/validate.md):** Deterministic AST and YAML schema pre-flight linter for candidate canons or full corpus (Filing Feeder).
+- **[configure](architecture/nodes/configure.md):** Local environment and provider credential normalizer (Environment Feeder).
+- **[survey](architecture/nodes/survey.md):** Independent deterministic repository-identity contextualizer cataloging bounded workspace manifests and top-level docs via `survey-context-chain:` policy into `.survey` (Survey Feeder; standalone `{survey}` closure).
+- **[census](architecture/nodes/census.md):** Independent deterministic repository-inventory cataloger traversing a target directory tree with workspace-hermetic `.gitignore` awareness, scoped `file-types.yaml` classification, bounded prefix peeking, and top-level directory rollups into `.census` (Inventory Feeder; standalone `{census}` closure).
+- **[sample](architecture/nodes/sample.md):** Deterministic bounded repository sampler applying Hierarchical Equal-Splits Weighting with sibling-file bucketing and Efraimidis–Spirakis weighted sampling without replacement over `.census` under explicit file-count and character budgets into `.sample` (Inventory Feeder; standalone `{census, sample}` closure).
 - **[probe](architecture/nodes/probe.md):** Diagnostic leaf measuring live provider reachability and roundtrip endpoint latency.
 - **[classify](architecture/nodes/classify.md):** Lazy amortized semantic exhibit classification resolving `semantic-class:` trigger modifiers against the built-in `canons/semantic-classes.yaml` catalog merged downward with workspace-scoped `<scope>/.canons/semantic-classes.yaml` catalogs (Adjudication Track; also runnable standalone over `{intake, configure, classify}`).
 - **[docket](architecture/nodes/docket.md):** Macro triage establishing subject-matter jurisdiction (`colorability_score >= 0.5`) over in-flight changes (Adjudication Track).
@@ -80,13 +80,13 @@ Comprehensive specifications for each imperative verb stage:
 
 | Node / Verb | Track | Capability / Engine | Cost Profile | Gate Rule |
 | :--- | :--- | :--- | :--- | :--- |
-| `intake` | Branch A (Filing Track) | Local parser | 0 tokens, local | Parsed context; fails on corrupted stream |
-| `discover` | Branch A (Filing Track) | Path matcher | 0 tokens, local | Matches > 0; short-circuits (exit 0) on 0 candidates; fails fast (exit 2) on invalid policy or scoped catalogs |
-| `validate` | Branch A (Filing Track) | AST linter | 0 tokens, local | 0 syntax errors; fails fast (exit 1) on canon error or (exit 2) on invalid policy or scoped catalogs |
-| `configure` | Branch B (Environment Track) | Config resolver | 0 tokens, local | Valid config; fails fast (exit 2) on missing keys |
-| `survey` | Branch C (Repository Context Track) | Policy & file cataloger | 0 tokens, local | Bounded `.survey` payload; exits 0 (including 0 matches) |
-| `census` | Branch D (Repository Inventory Track) | Workspace-hermetic tree cataloger | 0 tokens, local | Deterministic `.census` inventory; exits 0 (including empty/truncated/skipped interior); fails fast (exit 2) on inaccessible root or invalid `file-types.yaml` |
-| `sample` | Branch D (Repository Inventory Track) | Equal-Splits + Efraimidis–Spirakis sampler | 0 tokens, local | Deterministic `.sample` subset with coverage & skip provenance; exits 0 (including empty/binary-only/skipped candidates); fails fast (exit 2) on invalid bounds, seed, root, or caseload |
+| `intake` | Filing Feeder | Local parser | 0 tokens, local | Parsed context; fails on corrupted stream |
+| `discover` | Filing Feeder | Path matcher | 0 tokens, local | Matches > 0; short-circuits (exit 0) on 0 candidates; fails fast (exit 2) on invalid policy or scoped catalogs |
+| `validate` | Filing Feeder | AST linter | 0 tokens, local | 0 syntax errors; fails fast (exit 1) on canon error or (exit 2) on invalid policy or scoped catalogs |
+| `configure` | Environment Feeder | Config resolver | 0 tokens, local | Valid config; fails fast (exit 2) on missing keys |
+| `survey` | Survey Feeder | Policy & file cataloger | 0 tokens, local | Bounded `.survey` payload; exits 0 (including 0 matches) |
+| `census` | Inventory Feeder | Workspace-hermetic tree cataloger | 0 tokens, local | Deterministic `.census` inventory; exits 0 (including empty/truncated/skipped interior); fails fast (exit 2) on inaccessible root or invalid `file-types.yaml` |
+| `sample` | Inventory Feeder | Equal-Splits + Efraimidis–Spirakis sampler | 0 tokens, local | Deterministic `.sample` subset with coverage & skip provenance; exits 0 (including empty/binary-only/skipped candidates); fails fast (exit 2) on invalid bounds, seed, root, or caseload |
 | `probe` | Diagnostic Leaf | Network probe | 0 tokens, single-shot ping | Reachable; fails fast (exit 2) on unreachable |
 | `classify` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens (lazy; 0 calls if unreferenced) | Multi-label `scores >= --classify-threshold` (symmetric default); exits 0 if all canons pruned; fails fast (exit 2) on invalid scoped `semantic-classes.yaml` or unknown slug |
 | `docket` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `colorability_score >= 0.5`; exits 0 if empty |
