@@ -282,7 +282,9 @@ fn run_admit_core(
     ensure_stage_prefixed_threshold_flags(args)?;
     args.provider.validate_thinking_flags()?;
     ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
-    let (docket_threshold, admit_threshold, stored_config) = resolve_admit_cli_params(args, env)?;
+    let (thresholds, stored_config) = resolve_admit_cli_params(args, env)?;
+    let docket_threshold = thresholds.docket_threshold;
+    let admit_threshold = thresholds.admit_threshold;
 
     let incoming = args.io.read_caseload(stdin)?;
     let intake_opts = args
@@ -356,7 +358,7 @@ fn run_admit_core(
         );
     }
 
-    let plan = build_admit_plan(args, docket_threshold, admit_threshold)?;
+    let plan = build_admit_plan(args, thresholds)?;
     let ctx = SchedulerContext {
         env,
         stored_config,

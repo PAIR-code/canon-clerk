@@ -181,6 +181,11 @@ impl PrePopulatedStages {
 /// `caseload` with non-empty validated candidates. Handles pre-populated short-circuits,
 /// workspace reference hydration, JIT `configure`, lazy `classify`, and sequential stage
 /// execution with `StageDisposition` provenance tracking.
+///
+/// # Errors
+/// Returns [`CliError`] with usage exit code `2` on invalid stage options, retired environment
+/// variables, missing provider credentials (unless `audit --on-missing-credentials skip` is set),
+/// or provider/stage evaluation errors, and runtime exit code `1` on workspace hydration failures.
 pub(crate) fn run_adjudication_cascade(
     plan: &AdjudicationPlan<'_>,
     mut caseload: Caseload,
@@ -473,12 +478,31 @@ fn build_live_provider_or_skip(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::caseload::{
-        CaseloadDocket, CaseloadEvidence, CaseloadVetting, HeuristicNode, VerdictStatus,
-    };
+    use crate::caseload::{CaseloadDocket, CaseloadEvidence, CaseloadVetting, VerdictStatus};
     use crate::cli::args::{ProviderConfigArgs, ProviderTransportArgs};
     use crate::cli::classify::ClassifyStageArgs;
+    use crate::provider::{
+        DecisionRequest, DecisionResponse, GenerationRequest, GenerationResponse, ProviderError,
+    };
     use std::collections::BTreeMap;
+
+    struct NeverCalledProvider;
+
+    impl StructuredModelProvider for NeverCalledProvider {
+        fn generate_structured(
+            &self,
+            _request: &GenerationRequest,
+        ) -> Result<GenerationResponse, ProviderError> {
+            panic!("provider must not be invoked on zero-spend short-circuit");
+        }
+
+        fn evaluate_decisions(
+            &self,
+            _request: &DecisionRequest,
+        ) -> Result<DecisionResponse, ProviderError> {
+            panic!("provider must not be invoked on zero-spend short-circuit");
+        }
+    }
 
     fn base_plan<'a>(
         target: AdjudicationTarget,
@@ -521,50 +545,39 @@ mod tests {
         }
     }
 
-    mod pre_populated_and_required_nodes {
+    mod pre_populated_short_circuits {
         use super::*;
 
         #[test]
-        fn test_required_nodes_prune_pre_populated_stages_per_target() {
-            let provider = ProviderConfigArgs::default();
+        fn test_pre_populated_empty_docket_short_circuits_without_credentials_or_provider_calls() {
+            let provider_args = ProviderConfigArgs::default();
             let transport = ProviderTransportArgs::default();
             let classify = ClassifyStageArgs::default();
-
-            let caseload = Caseload::new()
-                .with_docket(CaseloadDocket::default())
-                .with_evidence(CaseloadEvidence::default());
-
-            let vet_plan = base_plan(AdjudicationTarget::Vet, &provider, &transport, &classify);
-            let vet_pre = PrePopulatedStages::compute(&vet_plan, &caseload);
-            assert!(vet_pre.docket);
-            assert!(vet_pre.evidence);
-            assert!(!vet_pre.dismissal);
-            assert_eq!(
-                vet_pre.required_nodes(AdjudicationTarget::Vet, &caseload),
-                vec![HeuristicNode::Dismiss, HeuristicNode::Vet]
+            let plan = base_plan(
+                AdjudicationTarget::Audit,
+                &provider_args,
+                &transport,
+                &classify,
             );
-
-            let audit_caseload = caseload.with_vetting(CaseloadVetting::default());
-            let audit_plan = base_plan(AdjudicationTarget::Audit, &provider, &transport, &classify);
-            let audit_pre = PrePopulatedStages::compute(&audit_plan, &audit_caseload);
-            assert!(audit_pre.vetting);
-            assert_eq!(
-                audit_pre.required_nodes(AdjudicationTarget::Audit, &audit_caseload),
-                vec![HeuristicNode::Audit]
-            );
-        }
-
-        #[test]
-        fn test_pre_populated_empty_docket_short_circuits_without_credentials() {
-            let provider = ProviderConfigArgs::default();
-            let transport = ProviderTransportArgs::default();
-            let classify = ClassifyStageArgs::default();
-            let plan = base_plan(AdjudicationTarget::Audit, &provider, &transport, &classify);
             let caseload = Caseload::new().with_docket(CaseloadDocket::default());
-            let pre = PrePopulatedStages::compute(&plan, &caseload);
+            let workspace_fixture = WorkspaceSnapshot::new();
+            let mut snapshot = workspace_fixture.clone();
+            let env = BTreeMap::new();
+            let mock_provider = NeverCalledProvider;
+            let backend = ClosureBackend::Hermetic {
+                workspace: &workspace_fixture,
+                provider: &mock_provider,
+            };
+            let telemetry = TelemetrySession::noop();
+            let ctx = SchedulerContext {
+                env: &env,
+                stored_config: None,
+                backend: &backend,
+                telemetry: &telemetry,
+            };
 
-            let outcome = try_pre_populated_short_circuit(&plan, &caseload, pre)
-                .expect("empty docket must short-circuit");
+            let outcome = run_adjudication_cascade(&plan, caseload, &mut snapshot, &ctx)
+                .expect("empty docket must short-circuit without credentials");
             match outcome {
                 AdjudicationOutcome::Completed {
                     caseload,
@@ -577,6 +590,54 @@ mod tests {
                         caseload.verdict.as_ref().map(|v| v.status),
                         Some(VerdictStatus::Pass)
                     );
+                }
+                AdjudicationOutcome::SkippedMissingCredentials { .. } => {
+                    panic!("expected Completed short-circuit");
+                }
+            }
+        }
+
+        #[test]
+        fn test_pre_populated_zero_evidence_short_circuits_vet_without_credentials() {
+            let provider_args = ProviderConfigArgs::default();
+            let transport = ProviderTransportArgs::default();
+            let classify = ClassifyStageArgs::default();
+            let plan = base_plan(
+                AdjudicationTarget::Vet,
+                &provider_args,
+                &transport,
+                &classify,
+            );
+            let caseload = Caseload::new()
+                .with_docket(CaseloadDocket::default())
+                .with_evidence(CaseloadEvidence::default());
+            let workspace_fixture = WorkspaceSnapshot::new();
+            let mut snapshot = workspace_fixture.clone();
+            let env = BTreeMap::new();
+            let mock_provider = NeverCalledProvider;
+            let backend = ClosureBackend::Hermetic {
+                workspace: &workspace_fixture,
+                provider: &mock_provider,
+            };
+            let telemetry = TelemetrySession::noop();
+            let ctx = SchedulerContext {
+                env: &env,
+                stored_config: None,
+                backend: &backend,
+                telemetry: &telemetry,
+            };
+
+            let outcome = run_adjudication_cascade(&plan, caseload, &mut snapshot, &ctx)
+                .expect("zero evidence must short-circuit without credentials");
+            match outcome {
+                AdjudicationOutcome::Completed {
+                    caseload,
+                    dispositions,
+                } => {
+                    assert_eq!(dispositions.admit, StageDisposition::PrePopulated);
+                    assert_eq!(dispositions.dismiss, StageDisposition::SkippedZeroEvidence);
+                    assert_eq!(dispositions.vet, StageDisposition::SkippedZeroEvidence);
+                    assert_eq!(caseload.vetting, Some(CaseloadVetting::default()));
                 }
                 AdjudicationOutcome::SkippedMissingCredentials { .. } => {
                     panic!("expected Completed short-circuit");

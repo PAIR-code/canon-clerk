@@ -181,7 +181,7 @@ canon-clerk sample --caseload sample-caseload.json --json
 - `-v` / `--verbose`, `--log-file <PATH>`: Standard global logging and out-of-band JSONL telemetry ([`../overview.md`](../overview.md#8-observability--the-telemetry-event-stream)) emitting `stage: "sample"` with `total_tokens: 0`; skipped-entry warnings write strictly to `stderr`.
 
 ### Stage-Prefixed Flag Scoping
-`--sample-max-files`, `--sample-max-total-chars`, and `--sample-seed` are accepted strictly on closures containing `sample` (Inventory Feeder) and rejected with **exit code `2`** and actionable remediation on all out-of-closure commands (see [`../scheduling.md`](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract)).
+The CLI parser accepts `--sample-max-files`, `--sample-max-total-chars`, and `--sample-seed` strictly on closures containing `sample` (Inventory Feeder) and rejects them with **exit code `2`** and actionable remediation on all out-of-closure commands (see [`../scheduling.md`](../scheduling.md#pattern-c-the-stage-prefixed-flag-scoping-contract)).
 
 ### Pipeline Funnel Provenance Watermarks
 - Executed with selected files: `✓ sample    : 50/623 text files (184,210 chars, 46,052 est. tokens, stop: max_files)`

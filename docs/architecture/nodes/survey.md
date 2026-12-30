@@ -129,7 +129,7 @@ canon-clerk survey --caseload survey-caseload.json --json
 - `-v` / `--verbose`, `--log-file <PATH>`: Global logging and out-of-band JSONL telemetry (`StageStart` / `StageFinish` with `stage: "survey"` and `PipelineFinish` with `total_tokens: 0`).
 
 ### Stage-Prefixed Flag Scoping
-`--survey-context`, `--no-survey-context`, `--survey-max-file-chars`, and `--survey-max-total-chars` are accepted strictly on closures containing `survey` (Survey Feeder and the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)) and rejected with **exit code `2`** on all out-of-closure commands (the other [Feeder Branches, Diagnostic Leaf, and Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)).
+The CLI parser accepts `--survey-context`, `--no-survey-context`, `--survey-max-file-chars`, and `--survey-max-total-chars` strictly on closures containing `survey` (Survey Feeder and the [Advisory Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)) and rejects them with **exit code `2`** on all out-of-closure commands (the other [Feeder Branches, Diagnostic Leaf, and Adjudication Track](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)).
 
 ### Pipeline Funnel Provenance Watermarks
 - Executed with matched files: `✓ survey    : 4 context files (3,820 chars)`

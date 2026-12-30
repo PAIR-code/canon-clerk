@@ -245,6 +245,10 @@ pub(crate) fn run_filing_validate_on_disk(
 
 /// Executes `intake` within a multi-stage Adjudication cascade, fast-forwarding if `.intake`
 /// is pre-populated and invalidating downstream Adjudication sections whenever inputs change.
+///
+/// # Errors
+/// Returns [`CliError`] (usage exit code `2`) if neither filing inputs nor an incoming caseload
+/// are supplied, or if unified diff parsing fails.
 pub(crate) fn resolve_cascade_intake(
     stage_name: &str,
     intake_opts: &IntakeOptions,
@@ -254,7 +258,8 @@ pub(crate) fn resolve_cascade_intake(
     if !intake_opts.has_designated_source() {
         let mut existing = incoming.ok_or_else(|| {
             CliError::usage(format!(
-                "Missing upstream caseload or filing inputs for `{stage_name}`."
+                "Missing upstream caseload or filing inputs for `{stage_name}`.\n  \
+                 Hint: Provide target paths (`src/...`), pipe a diff (`--diff -`), or pass an upstream `--caseload <PATH|->` with `.intake` populated."
             ))
         })?;
         if let Some(ws_state) = intake_opts.workspace_state

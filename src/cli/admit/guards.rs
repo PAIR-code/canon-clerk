@@ -36,26 +36,34 @@ use crate::configure::StoredConfig;
 use crate::intake::IntakeOptions;
 use std::collections::BTreeMap;
 
+/// Resolved threshold pair for the `admit` cascade closure (`docket` → `admit`).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct AdmitCascadeThresholds {
+    pub(super) docket_threshold: f64,
+    pub(super) admit_threshold: f64,
+}
+
 pub(super) fn resolve_admit_cli_params(
     args: &AdmitArgs,
     env: &BTreeMap<String, String>,
-) -> Result<(f64, f64, Option<StoredConfig>), CliError> {
+) -> Result<(AdmitCascadeThresholds, Option<StoredConfig>), CliError> {
     let stored = load_optional_host_stored_config(env)?;
     let stored_ref = stored.as_ref();
-    let docket_threshold = resolve_docket_threshold(args.docket_threshold, env, stored_ref)?;
-    let admit_threshold = resolve_admit_threshold(args.admit_threshold, env, stored_ref)?;
+    let thresholds = AdmitCascadeThresholds {
+        docket_threshold: resolve_docket_threshold(args.docket_threshold, env, stored_ref)?,
+        admit_threshold: resolve_admit_threshold(args.admit_threshold, env, stored_ref)?,
+    };
     let _ = resolve_docket_batch_size(args.docket_batch_size, env, stored_ref)?;
     let _ = args.transport.resolve_retry_policy(env, stored_ref)?;
     let _ = args.transport.resolve_explicit_timeout(env, stored_ref)?;
     let _ = resolve_docket_concurrency(args.docket_concurrency, env, stored_ref)?;
     let _ = resolve_admit_concurrency(args.admit_concurrency, env, stored_ref)?;
-    Ok((docket_threshold, admit_threshold, stored))
+    Ok((thresholds, stored))
 }
 
 pub(super) fn build_admit_plan(
     args: &AdmitArgs,
-    docket_threshold: f64,
-    admit_threshold: f64,
+    thresholds: AdmitCascadeThresholds,
 ) -> Result<AdjudicationPlan<'_>, CliError> {
     Ok(AdjudicationPlan {
         target: AdjudicationTarget::Admit,
@@ -65,13 +73,13 @@ pub(super) fn build_admit_plan(
         diff_context: Some(&args.diff_context),
         classify: &args.classify,
         docket: DocketStageConfig {
-            threshold: docket_threshold,
+            threshold: thresholds.docket_threshold,
             batch_size: args.docket_batch_size,
             concurrency: args.docket_concurrency,
             has_cli_overrides: has_docket_cli_overrides(args),
         },
         admit: Some(AdmitStageConfig {
-            threshold: admit_threshold,
+            threshold: thresholds.admit_threshold,
             concurrency: args.admit_concurrency,
             has_cli_overrides: false,
         }),

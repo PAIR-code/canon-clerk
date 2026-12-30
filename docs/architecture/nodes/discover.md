@@ -36,7 +36,7 @@ flowchart LR
     Intake --> Discover["discover<br/><b>(Current Node)</b><br/><code>.discovery</code>"]
     Params --> Discover
 
-    Discover --> Validate["validate<br/><i>(Filing Track)</i><br/><code>.validation</code>"]
+    Discover --> Validate["validate<br/><i>(Filing Feeder)</i><br/><code>.validation</code>"]
     Discover -. "standalone CLI" .-> DiscoveryReport["Discovered Canons Table<br/><i>(Matched triggers & exhibits, Exit 0)</i>"]
     Discover -. "candidate_canons is empty" .-> FastExit["Fast Exit (No-op 0)<br/><i>Prunes validate, docket, admit, audit</i>"]
 

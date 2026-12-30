@@ -28,7 +28,7 @@ flowchart LR
     Sources --> Intake["intake<br/><b>(Current Node)</b><br/><code>.intake</code>"]
     Params --> Intake
 
-    Intake --> Discover["discover<br/><i>(Filing Track)</i><br/><code>.discovery</code>"]
+    Intake --> Discover["discover<br/><i>(Filing Feeder)</i><br/><code>.discovery</code>"]
     Intake -. "standalone CLI" .-> IntakeReport["Filing Report / JSON<br/><i>(Tendered exhibits, Exit 0)</i>"]
     Intake -. "naked invocation" .-> UsageError["Usage Error<br/><i>(Missing source guidance, Exit 2)</i>"]
 
@@ -37,7 +37,7 @@ flowchart LR
     style UsageError stroke-dasharray: 5 5
 ```
 
-- **Direct Prerequisites:** None (Root node of the Filing Track).
+- **Direct Prerequisites:** None (Root node of the Filing Feeder).
 - **Transitive Prerequisites:** None.
 - **Incoming Caseload:** May accept an empty or existing `Caseload` record.
 - **Subprocess Isolation:** **Zero child-process VCS execution.** The core domain engine does not run `git` subprocesses internally; driving adapters feed diffs and target paths directly via domain interfaces.

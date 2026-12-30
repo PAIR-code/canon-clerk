@@ -189,7 +189,7 @@ fn dispatch_dismiss_cascade(
     ctx: &SchedulerContext<'_>,
     stdout: &mut dyn Write,
 ) -> Result<Caseload, CliError> {
-    let plan = build_dismiss_plan(args, prefix.docket_threshold, prefix.admit_threshold)?;
+    let plan = build_dismiss_plan(args, prefix)?;
     let AdjudicationOutcome::Completed {
         caseload,
         dispositions,
@@ -209,11 +209,10 @@ fn dispatch_dismiss_cascade(
     Ok(caseload)
 }
 
-fn build_dismiss_plan(
-    args: &DismissArgs,
-    docket_threshold: f64,
-    admit_threshold: f64,
-) -> Result<AdjudicationPlan<'_>, CliError> {
+fn build_dismiss_plan<'a>(
+    args: &'a DismissArgs,
+    prefix: &DismissPrefixState,
+) -> Result<AdjudicationPlan<'a>, CliError> {
     Ok(AdjudicationPlan {
         target: AdjudicationTarget::Dismiss,
         provider: &args.provider,
@@ -222,14 +221,14 @@ fn build_dismiss_plan(
         diff_context: Some(&args.diff_context),
         classify: &args.classify,
         docket: DocketStageConfig {
-            threshold: docket_threshold,
+            threshold: prefix.docket_threshold,
             batch_size: args.docket_batch_size,
             concurrency: args.docket_concurrency,
             has_cli_overrides: args.docket_threshold.is_some()
                 || args.models.docket_model.is_some(),
         },
         admit: Some(AdmitStageConfig {
-            threshold: admit_threshold,
+            threshold: prefix.admit_threshold,
             concurrency: args.admit_concurrency,
             has_cli_overrides: args.admit_threshold.is_some() || args.models.admit_model.is_some(),
         }),

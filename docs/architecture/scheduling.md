@@ -125,7 +125,7 @@ The runner:
 For distributed build systems, caching servers, or debugging sessions, every subcommand accepts an existing `Caseload` record via `--caseload <path|->` and emits the updated Caseload via `--json`:
 
 ```bash
-# 1. Deterministic Filing Track on developer machine (offline, no keys):
+# 1. Deterministic Filing Feeder on developer machine (offline, no keys):
 git diff origin/main | canon-clerk intake --diff - --json > caseload-1.json
 canon-clerk discover --caseload caseload-1.json --json > caseload-2.json
 canon-clerk validate --caseload caseload-2.json --json > caseload-3.json
@@ -192,7 +192,7 @@ The scheduler determines the node sequence using a deterministic static table. F
 The scheduler and CLI enforce strict input handling to distinguish operator error from legitimate no-ops:
 
 1. **Missing Source Guard (Naked Invocation $\implies$ Exit 2):**  
-   When a subcommand requiring filing context or explicit scope (any [Filing Track, Adjudication Track, or Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) subcommand) is invoked without file arguments, diff flags (`--diff`), intent flags (`--intent`), stream tokens (`-`), an incoming `--caseload`, or an explicit scope flag (`--all-canons`, `--all-targets`), execution immediately terminates with **exit code 2** (Usage Error) and prints actionable guidance. The CLI never silently hangs waiting for input on a TTY.
+   When a subcommand requiring filing context or explicit scope (any [Filing Feeder, Adjudication Track, or Advisory Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) subcommand) is invoked without file arguments, diff flags (`--diff`), intent flags (`--intent`), stream tokens (`-`), an incoming `--caseload`, or an explicit scope flag (`--all-canons`, `--all-targets`), execution immediately terminates with **exit code 2** (Usage Error) and prints actionable guidance. The CLI never silently hangs waiting for input on a TTY.
 
 2. **Empty Stream Short-Circuit (Legitimate No-op $\implies$ Exit 0):**  
    When an operator explicitly designates an input source (e.g. `git diff origin/main | canon-clerk audit --diff -`) and that source produces zero changes:
