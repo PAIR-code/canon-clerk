@@ -8,7 +8,7 @@
 
 ## 1. Domain Concept & Role (`core`)
 
-`census` serves as the **Repository Inventory Cataloger** (Inventory Feeder) of the Canon Clerk evaluation pipeline. It deterministically traverses a target directory tree and records a factual, workspace-hermetic structural inventory—file entries, byte and estimated-token sizes, content classifications, file-type tags, top-level directory rollups, and inaccessible-entry provenance—onto `.census` on the cumulative `Caseload` envelope.
+`census` serves as the **Repository Inventory Cataloger** ([Inventory Feeder](../overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track)) of the Canon Clerk evaluation pipeline. It deterministically traverses a target directory tree and records a factual, workspace-hermetic structural inventory—file entries, byte and estimated-token sizes, content classifications, file-type tags, top-level directory rollups, and inaccessible-entry provenance—onto `.census` on the cumulative `Caseload` envelope.
 
 `census` describes the workspace without prohibiting tracked assets: tracked binary files and assets remain inventoried rather than silently dropped, enabling downstream stages and coding agents on cold-read to inspect repository shape before spending model tokens or configuring API credentials.
 
