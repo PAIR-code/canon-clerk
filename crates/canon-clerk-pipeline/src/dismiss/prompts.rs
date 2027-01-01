@@ -309,10 +309,8 @@ mod tests {
             let items = build_dismiss_noul_items(&slice, &[], false);
 
             assert!(
-                !items
-                    .iter()
-                    .any(|(k, _)| k == DIFF_TRIGGERED_QUESTION_KEY
-                        || k.starts_with("file_diff_triggered:"))
+                !items.iter().any(|(k, _)| k == DIFF_TRIGGERED_QUESTION_KEY
+                    || k.starts_with("file_diff_triggered:"))
             );
         }
     }
