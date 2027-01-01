@@ -29,10 +29,10 @@ use crate::cli::provenance::StageDisposition;
 use crate::cli::scheduler::advisory::{
     AdvisoryOutcome, AdvisoryPlan, AdvisoryTarget, ScreenStageConfig, run_advisory_cascade,
 };
-use crate::cli::scheduler::feeders::{
-    SurveySource, load_optional_host_stored_config, map_intake_error,
+use crate::cli::scheduler::feeders::{SurveySource, map_intake_error};
+use crate::cli::scheduler::{
+    ClosureBackend, LiveCliContext, SchedulerContext, has_provider_overrides,
 };
-use crate::cli::scheduler::{ClosureBackend, SchedulerContext, has_provider_overrides};
 use crate::cli::survey::SurveyPolicyArgs;
 use crate::discover::WorkspaceSnapshot;
 use crate::intake::{IntakeOptions, execute_intake};
@@ -42,7 +42,6 @@ use clap::{Args, ValueEnum};
 use guards::{resolve_screen_intent, validate_screen_flags};
 use render::{ScreenWatermarks, render_screen_output};
 use std::collections::BTreeMap;
-use std::env;
 use std::io::{Read, Write};
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -191,14 +190,18 @@ pub fn run_screen_with_provider(
         workspace: &empty_snapshot,
         provider,
     };
+    let ctx = SchedulerContext {
+        env,
+        stored_config: None,
+        backend: &backend,
+        telemetry,
+    };
     run_screen_core(
         args,
         stdin,
         stdout,
-        env,
-        &backend,
+        &ctx,
         SurveySource::from_optional_disk(workspace_root),
-        telemetry,
     )
 }
 
@@ -215,23 +218,15 @@ pub fn run_screen_live_with_telemetry(
     stdout: &mut dyn Write,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    let cwd = env::current_dir().map_err(|err| {
-        CliError::runtime(format!(
-            "Failed to determine current working directory: {err}"
-        ))
-    })?;
-    let env_map: BTreeMap<String, String> = env::vars().collect();
-    let backend = ClosureBackend::LiveDisk {
-        workspace_root: &cwd,
-    };
+    let live = LiveCliContext::from_process()?;
+    let backend = live.live_backend();
+    let ctx = live.scheduler_context(&backend, telemetry);
     run_screen_core(
         args,
         stdin,
         stdout,
-        &env_map,
-        &backend,
-        SurveySource::Disk(&cwd),
-        telemetry,
+        &ctx,
+        SurveySource::Disk(&live.workspace_root),
     )
 }
 
@@ -279,25 +274,21 @@ fn run_screen_core(
     args: &ScreenArgs,
     stdin: &mut dyn Read,
     stdout: &mut dyn Write,
-    env: &BTreeMap<String, String>,
-    backend: &ClosureBackend<'_>,
+    ctx: &SchedulerContext<'_>,
     survey_source: SurveySource<'_>,
-    telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
     validate_screen_flags(args)?;
     args.provider.validate_thinking_flags()?;
-    let stored_config = load_optional_host_stored_config(env)?;
-    let threshold = resolve_screen_threshold(args.screen_threshold, env, stored_config.as_ref())?;
-    let _validated_survey = args.survey.resolve_options(env)?;
-    let _validated_retry = args
-        .transport
-        .resolve_retry_policy(env, stored_config.as_ref())?;
+    let stored_ref = ctx.stored_config.as_ref();
+    let threshold = resolve_screen_threshold(args.screen_threshold, ctx.env, stored_ref)?;
+    let _validated_survey = args.survey.resolve_options(ctx.env)?;
+    let _validated_retry = args.transport.resolve_retry_policy(ctx.env, stored_ref)?;
     let _validated_timeout = args
         .transport
-        .resolve_explicit_timeout(env, stored_config.as_ref())?;
+        .resolve_explicit_timeout(ctx.env, stored_ref)?;
 
     let incoming = args.io.read_caseload(stdin)?;
-    let cli_intent = resolve_screen_intent(args, env)?;
+    let cli_intent = resolve_screen_intent(args, ctx.env)?;
 
     let can_fast_forward = incoming.as_ref().is_some_and(|c| c.screening.is_some())
         && cli_intent.is_none()
@@ -307,7 +298,7 @@ fn run_screen_core(
         && !has_provider_overrides(&args.provider);
 
     if can_fast_forward && let Some(completed) = incoming {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         args.io.write_output_caseload(&completed)?;
         let wm = ScreenWatermarks {
             intake: StageDisposition::PrePopulated,
@@ -337,7 +328,7 @@ fn run_screen_core(
     }
 
     let (caseload_after_intake, intake_disp) =
-        resolve_screen_intake(cli_intent, incoming, telemetry)?;
+        resolve_screen_intake(cli_intent, incoming, ctx.telemetry)?;
 
     let plan = AdvisoryPlan {
         target: AdvisoryTarget::Screen,
@@ -352,13 +343,7 @@ fn run_screen_core(
         },
         apprise: None,
     };
-    let ctx = SchedulerContext {
-        env,
-        stored_config,
-        backend,
-        telemetry,
-    };
-    let outcome = run_advisory_cascade(&plan, caseload_after_intake, None, &ctx)?;
+    let outcome = run_advisory_cascade(&plan, caseload_after_intake, None, ctx)?;
     let (final_caseload, dispositions) = match outcome {
         AdvisoryOutcome::Completed {
             caseload,
@@ -374,7 +359,7 @@ fn run_screen_core(
         } => (caseload, dispositions),
     };
 
-    telemetry.finish_pipeline();
+    ctx.telemetry.finish_pipeline();
     args.io.write_output_caseload(&final_caseload)?;
 
     let wm = ScreenWatermarks {
@@ -452,13 +437,7 @@ mod tests {
     }
 
     fn test_env() -> BTreeMap<String, String> {
-        BTreeMap::from([
-            (ENV_GEMINI_API_KEY.to_string(), "test-key".to_string()),
-            (
-                "XDG_CONFIG_HOME".to_string(),
-                "/nonexistent-canon-clerk-xdg-dir".to_string(),
-            ),
-        ])
+        BTreeMap::from([(ENV_GEMINI_API_KEY.to_string(), "test-key".to_string())])
     }
 
     fn make_temp_dir(label: &str) -> tempfile::TempDir {

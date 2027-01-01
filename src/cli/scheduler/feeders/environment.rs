@@ -26,6 +26,7 @@ use crate::provider::{MultiModelProvider, RetryPolicy};
 use crate::telemetry::{PipelineStage, TelemetrySession};
 use std::collections::BTreeMap;
 use std::env;
+use std::path::Path;
 
 /// Bundled parameters for [`resolve_closure_environment_options`].
 pub(crate) struct EnvironmentOptionsRequest<'a> {
@@ -41,19 +42,24 @@ pub(crate) struct EnvironmentOptionsRequest<'a> {
     pub(crate) env: &'a BTreeMap<String, String>,
 }
 
-/// Loads and validates `~/.config/canon-clerk/config.json` when present in `env` (`XDG_CONFIG_HOME` / `HOME`).
+/// Loads and validates `~/.config/canon-clerk/config.json` resolved from `env`
+/// (`XDG_CONFIG_HOME`, `HOME`, or `APPDATA`), enforcing workspace isolation against
+/// `workspace_root` when provided.
 ///
-/// Returns `Ok(None)` when no config directory is resolvable from `env` or no host config file exists at the resolved path.
+/// When `workspace_root` is `None`, workspace-containment checks are skipped.
+/// Returns `Ok(None)` when no config directory is resolvable from `env` or no host config file
+/// exists at the resolved path.
 ///
 /// # Errors
-/// Returns [`CliError`] (usage exit code `2`) if the host config file cannot be read, parsed, or fails schema validation.
+/// Returns [`CliError`] (usage exit code `2`) if the host config file lies inside `workspace_root`,
+/// fails POSIX permission checks, cannot be read or parsed, or fails schema validation.
 pub(crate) fn load_optional_host_stored_config(
     env: &BTreeMap<String, String>,
+    workspace_root: Option<&Path>,
 ) -> Result<Option<StoredConfig>, CliError> {
-    let cwd = env::current_dir().ok();
     match resolve_default_config_path(env) {
         Some(cfg_path) => {
-            let loaded = load_host_config_file(&cfg_path, cwd.as_deref())
+            let loaded = load_host_config_file(&cfg_path, workspace_root)
                 .map_err(|err| CliError::usage(err.to_string()))?;
             if let Some(ref stored) = loaded {
                 stored
@@ -75,7 +81,8 @@ pub(crate) fn resolve_environment_options(
     node_models: BTreeMap<HeuristicNode, String>,
     env: &BTreeMap<String, String>,
 ) -> Result<ConfigureOptions, CliError> {
-    let stored_config = load_optional_host_stored_config(env)?;
+    let cwd = env::current_dir().ok();
+    let stored_config = load_optional_host_stored_config(env, cwd.as_deref())?;
     resolve_closure_environment_options(EnvironmentOptionsRequest {
         provider,
         node_models,

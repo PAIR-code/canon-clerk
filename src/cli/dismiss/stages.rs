@@ -31,9 +31,7 @@ use crate::cli::scheduler::feeders::{
     CascadeDiscoverRequest, resolve_cascade_discover, resolve_cascade_intake,
     resolve_closure_validate,
 };
-use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
-use crate::configure::StoredConfig;
-use crate::telemetry::TelemetrySession;
+use crate::cli::scheduler::{SchedulerContext, materialize_closure_snapshot};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 
@@ -69,19 +67,16 @@ fn validate_dismiss_cli_args(
 )]
 pub(super) fn run_dismiss_inner(
     args: &DismissArgs,
-    env: &BTreeMap<String, String>,
-    stored_config: Option<StoredConfig>,
-    backend: &ClosureBackend<'_>,
     stdin: &mut dyn Read,
     stdout: &mut dyn Write,
-    telemetry: &TelemetrySession<'_>,
+    ctx: &SchedulerContext<'_>,
 ) -> Result<Caseload, CliError> {
-    validate_dismiss_cli_args(args, env)?;
+    validate_dismiss_cli_args(args, ctx.env)?;
 
     let incoming = args.caseload.read_caseload(stdin)?;
     let intake_opts = args
         .filing
-        .resolve_intake_options_with_env(stdin, env)?
+        .resolve_intake_options_with_env(stdin, ctx.env)?
         .intake;
     if !intake_opts.has_designated_source() && incoming.as_ref().is_none_or(|c| c.intake.is_none())
     {
@@ -92,9 +87,9 @@ pub(super) fn run_dismiss_inner(
         ));
     }
 
-    let intake_res = resolve_cascade_intake("dismiss", &intake_opts, incoming, telemetry)?;
+    let intake_res = resolve_cascade_intake("dismiss", &intake_opts, incoming, ctx.telemetry)?;
     let (mut snapshot, inline_canons) =
-        materialize_closure_snapshot(backend, &args.canons, stdin, &intake_res.caseload)?;
+        materialize_closure_snapshot(ctx.backend, &args.canons, stdin, &intake_res.caseload)?;
     let total_workspace_canons = Some(snapshot.canons.len());
     let (caseload_after_discover, discover_disp) = resolve_cascade_discover(
         &CascadeDiscoverRequest {
@@ -104,13 +99,13 @@ pub(super) fn run_dismiss_inner(
             intake_changed: intake_res.intake_changed,
         },
         intake_res.caseload,
-        telemetry,
+        ctx.telemetry,
     )?;
 
     let docket_threshold =
-        resolve_docket_threshold(args.docket_threshold, env, stored_config.as_ref())?;
+        resolve_docket_threshold(args.docket_threshold, ctx.env, ctx.stored_config.as_ref())?;
     let admit_threshold =
-        resolve_admit_threshold(args.admit_threshold, env, stored_config.as_ref())?;
+        resolve_admit_threshold(args.admit_threshold, ctx.env, ctx.stored_config.as_ref())?;
     let prefix = DismissPrefixState {
         intake: intake_res.disposition,
         discover: discover_disp,
@@ -134,12 +129,12 @@ pub(super) fn run_dismiss_inner(
             },
             StageDisposition::SkippedZeroCandidates,
             stdout,
-            telemetry,
+            ctx.telemetry,
         );
     }
 
     let (caseload_after_validate, validate_disp) =
-        resolve_closure_validate(caseload_after_discover, &snapshot, telemetry)?;
+        resolve_closure_validate(caseload_after_discover, &snapshot, ctx.telemetry)?;
     let prefix = DismissPrefixState {
         validate: validate_disp,
         ..prefix
@@ -158,7 +153,7 @@ pub(super) fn run_dismiss_inner(
             },
             StageDisposition::SkippedValidationFailed,
             stdout,
-            telemetry,
+            ctx.telemetry,
         );
         return Err(CliError::runtime(
             "One or more candidate canons failed static validation.\n  \
@@ -171,12 +166,7 @@ pub(super) fn run_dismiss_inner(
         &prefix,
         caseload_after_validate,
         &mut snapshot,
-        &SchedulerContext {
-            env,
-            stored_config,
-            backend,
-            telemetry,
-        },
+        ctx,
         stdout,
     )
 }

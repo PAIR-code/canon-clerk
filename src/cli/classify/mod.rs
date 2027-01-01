@@ -28,10 +28,12 @@ use crate::cli::CliError;
 use crate::cli::io::{ensure_stage_stdin, read_caseload_operand};
 use crate::cli::node_args::UnqualifiedTuningHints;
 use crate::cli::scheduler::feeders::{
-    EnvironmentOptionsRequest, build_live_model_provider, load_optional_host_stored_config,
-    resolve_closure_environment_options, run_environment_configure, run_filing_intake_with_env,
+    EnvironmentOptionsRequest, build_live_model_provider, resolve_closure_environment_options,
+    run_environment_configure, run_filing_intake_with_env,
 };
-use crate::cli::scheduler::{ClosureBackend, materialize_closure_snapshot};
+use crate::cli::scheduler::{
+    ClosureBackend, LiveCliContext, SchedulerContext, materialize_closure_snapshot,
+};
 use crate::configure::{ConfigureScope, StoredConfig, can_fast_forward_existing_config};
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
@@ -39,7 +41,6 @@ use crate::telemetry::{PipelineStage, TelemetrySession};
 use args::{resolve_classify_concurrency, resolve_classify_threshold};
 use render::render_classify_output;
 use std::collections::BTreeMap;
-use std::env;
 use std::io::{Read, Write};
 
 pub(crate) fn map_classify_error(err: ClassifyError) -> CliError {
@@ -121,20 +122,10 @@ pub fn run_classify_live_with_telemetry(
     writer: &mut dyn Write,
     telemetry: &TelemetrySession,
 ) -> Result<(), CliError> {
-    let env_map: BTreeMap<String, String> = env::vars().collect();
-    let cwd = env::current_dir().map_err(|err| {
-        CliError::runtime(format!("Failed to determine working directory: {err}"))
-    })?;
-    run_classify_impl(
-        args,
-        &env_map,
-        &ClosureBackend::LiveDisk {
-            workspace_root: &cwd,
-        },
-        reader,
-        writer,
-        telemetry,
-    )
+    let live = LiveCliContext::from_process()?;
+    let backend = live.live_backend();
+    let ctx = live.scheduler_context(&backend, telemetry);
+    run_classify_impl(args, reader, writer, &ctx)
 }
 
 /// Hermetic entry point for testing `canon-clerk classify` with an in-memory snapshot and mock provider.
@@ -152,17 +143,17 @@ pub fn run_classify_with_snapshot_and_provider(
     writer: &mut dyn Write,
     telemetry: &TelemetrySession,
 ) -> Result<(), CliError> {
-    run_classify_impl(
-        args,
-        env_map,
-        &ClosureBackend::Hermetic {
-            workspace,
-            provider,
-        },
-        reader,
-        writer,
+    let backend = ClosureBackend::Hermetic {
+        workspace,
+        provider,
+    };
+    let ctx = SchedulerContext {
+        env: env_map,
+        stored_config: None,
+        backend: &backend,
         telemetry,
-    )
+    };
+    run_classify_impl(args, reader, writer, &ctx)
 }
 
 fn resolve_classify_intake(
@@ -193,11 +184,9 @@ fn resolve_classify_intake(
 
 fn run_classify_impl(
     args: &ClassifyArgs,
-    env_map: &BTreeMap<String, String>,
-    backend: &ClosureBackend<'_>,
     reader: &mut dyn Read,
     writer: &mut dyn Write,
-    telemetry: &TelemetrySession,
+    ctx: &SchedulerContext<'_>,
 ) -> Result<(), CliError> {
     args.rejected_github_issue
         .validate_contentious("classify")?;
@@ -212,27 +201,26 @@ fn run_classify_impl(
     let node_models = args.node_models.resolve_node_models()?;
     let empty_canons = crate::cli::args::CanonSelectionArgs::default();
     ensure_stage_stdin(&args.filing, &empty_canons, &args.caseload_io)?;
-    let mut caseload = resolve_classify_intake(args, env_map, reader, telemetry)?;
+    let mut caseload = resolve_classify_intake(args, ctx.env, reader, ctx.telemetry)?;
 
-    let stored_config = load_optional_host_stored_config(env_map)?;
     let threshold = resolve_classify_threshold(
         args.stage.classify_threshold,
-        env_map,
-        stored_config.as_ref(),
+        ctx.env,
+        ctx.stored_config.as_ref(),
     )?;
 
     let configure_options = resolve_closure_environment_options(EnvironmentOptionsRequest {
         provider: &args.provider_config,
         node_models,
         scope: ConfigureScope::closure([HeuristicNode::Classify]),
-        stored_config,
-        env: env_map,
+        stored_config: ctx.stored_config.clone(),
+        env: ctx.env,
     })?;
     let stored_ref = configure_options.stored_config.as_ref();
-    let retry_policy = args.transport.resolve_retry_policy(env_map, stored_ref)?;
+    let retry_policy = args.transport.resolve_retry_policy(ctx.env, stored_ref)?;
 
     if !can_fast_forward_existing_config(&configure_options, caseload.config.as_ref()) {
-        caseload = run_environment_configure(&configure_options, Some(caseload), telemetry)?;
+        caseload = run_environment_configure(&configure_options, Some(caseload), ctx.telemetry)?;
     }
 
     let cfg_snapshot = caseload.config.clone().unwrap_or_default();
@@ -242,19 +230,19 @@ fn run_classify_impl(
         .to_string();
     let timeout = args
         .transport
-        .resolve_timeout_for_model(env_map, stored_ref, &model)?;
+        .resolve_timeout_for_model(ctx.env, stored_ref, &model)?;
     let concurrency =
-        resolve_classify_concurrency(args.stage.classify_concurrency, env_map, stored_ref, &model)?;
+        resolve_classify_concurrency(args.stage.classify_concurrency, ctx.env, stored_ref, &model)?;
 
     let (owned_snapshot, _resolved_inline) =
-        materialize_closure_snapshot(backend, &empty_canons, reader, &caseload)?;
-    let workspace_root = match backend {
+        materialize_closure_snapshot(ctx.backend, &empty_canons, reader, &caseload)?;
+    let workspace_root = match ctx.backend {
         ClosureBackend::LiveDisk { workspace_root } => Some(*workspace_root),
         ClosureBackend::Hermetic { .. } => None,
     };
 
     let live_provider;
-    let provider_ref: &dyn StructuredModelProvider = match backend {
+    let provider_ref: &dyn StructuredModelProvider = match ctx.backend {
         ClosureBackend::Hermetic { provider, .. } => *provider,
         ClosureBackend::LiveDisk { .. } => {
             live_provider =
@@ -271,7 +259,7 @@ fn run_classify_impl(
         semantic_classes: args.semantic_classes.clone(),
     };
 
-    let final_caseload = telemetry.run_stage(PipelineStage::Classify, |scope| {
+    let final_caseload = ctx.telemetry.run_stage(PipelineStage::Classify, |scope| {
         let instrumented = scope.instrument_provider(provider_ref);
         execute_classify(
             &opts,

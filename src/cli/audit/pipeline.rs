@@ -33,11 +33,9 @@ use crate::cli::scheduler::feeders::{
     CascadeDiscoverRequest, resolve_cascade_discover, resolve_cascade_intake,
     resolve_closure_validate,
 };
-use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
-use crate::configure::StoredConfig;
+use crate::cli::scheduler::{SchedulerContext, materialize_closure_snapshot};
 use crate::intake::IntakeOptions;
-use crate::telemetry::{RecordingTelemetrySink, TelemetrySession};
-use std::collections::BTreeMap;
+use crate::telemetry::RecordingTelemetrySink;
 use std::io::Read;
 
 #[allow(
@@ -47,17 +45,14 @@ use std::io::Read;
 pub(super) fn execute_audit_pipeline(
     args: &AuditArgs,
     stdin: &mut dyn Read,
-    env: &BTreeMap<String, String>,
-    backend: &ClosureBackend<'_>,
+    ctx: &SchedulerContext<'_>,
     intake_opts: &IntakeOptions,
     incoming: Option<Caseload>,
-    stored_config: Option<StoredConfig>,
     thresholds: AuditCascadeThresholds,
-    active_telemetry: &TelemetrySession<'_>,
     recorded_sink: Option<&RecordingTelemetrySink>,
     output_ctx: &mut AuditOutputContext<'_>,
 ) -> Result<Caseload, CliError> {
-    let intake_res = resolve_cascade_intake("audit", intake_opts, incoming, active_telemetry)?;
+    let intake_res = resolve_cascade_intake("audit", intake_opts, incoming, ctx.telemetry)?;
     let (caseload_after_intake, intake_disp, intake_changed) = (
         intake_res.caseload,
         intake_res.disposition,
@@ -65,7 +60,7 @@ pub(super) fn execute_audit_pipeline(
     );
 
     let (mut snapshot, inline_canons) =
-        materialize_closure_snapshot(backend, &args.canons, stdin, &caseload_after_intake)?;
+        materialize_closure_snapshot(ctx.backend, &args.canons, stdin, &caseload_after_intake)?;
     let total_workspace_canons = Some(snapshot.canons.len());
 
     let (caseload_after_discover, discover_disp) = resolve_cascade_discover(
@@ -76,12 +71,12 @@ pub(super) fn execute_audit_pipeline(
             intake_changed,
         },
         caseload_after_intake,
-        active_telemetry,
+        ctx.telemetry,
     )?;
 
-    let finish_telemetry = |ctx: &mut AuditOutputContext<'_>| {
-        active_telemetry.finish_pipeline();
-        ctx.telemetry_events = recorded_sink.map(RecordingTelemetrySink::events);
+    let finish_telemetry = |out: &mut AuditOutputContext<'_>| {
+        ctx.telemetry.finish_pipeline();
+        out.telemetry_events = recorded_sink.map(RecordingTelemetrySink::events);
     };
 
     if caseload_after_discover
@@ -101,7 +96,7 @@ pub(super) fn execute_audit_pipeline(
     }
 
     let (caseload_after_validate, validate_disp) =
-        resolve_closure_validate(caseload_after_discover, &snapshot, active_telemetry)?;
+        resolve_closure_validate(caseload_after_discover, &snapshot, ctx.telemetry)?;
 
     if caseload_after_validate
         .validation
@@ -121,14 +116,8 @@ pub(super) fn execute_audit_pipeline(
     }
 
     let plan = build_audit_plan(args, thresholds)?;
-    let ctx = SchedulerContext {
-        env,
-        stored_config,
-        backend,
-        telemetry: active_telemetry,
-    };
     let cascade_result =
-        run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, &ctx)?;
+        run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, ctx)?;
     finish_telemetry(output_ctx);
 
     finalize_cascade_result(

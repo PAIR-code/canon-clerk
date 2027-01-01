@@ -31,10 +31,12 @@ use crate::cli::scheduler::adjudication::{
     run_adjudication_cascade,
 };
 use crate::cli::scheduler::feeders::{
-    CascadeDiscoverRequest, load_optional_host_stored_config, resolve_cascade_discover,
-    resolve_cascade_intake, resolve_closure_validate,
+    CascadeDiscoverRequest, resolve_cascade_discover, resolve_cascade_intake,
+    resolve_closure_validate,
 };
-use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
+use crate::cli::scheduler::{
+    ClosureBackend, LiveCliContext, SchedulerContext, materialize_closure_snapshot,
+};
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
@@ -46,7 +48,6 @@ use guards::{
 };
 use render::{DocketWatermarks, render_docket_output};
 use std::collections::BTreeMap;
-use std::env;
 use std::io::{Read, Write};
 
 const DOCKET_EXAMPLES: &str = "\
@@ -192,17 +193,17 @@ pub fn run_docket_with_telemetry(
     provider: &dyn StructuredModelProvider,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    run_docket_core(
-        args,
-        stdin,
-        stdout,
+    let backend = ClosureBackend::Hermetic {
+        workspace,
+        provider,
+    };
+    let ctx = SchedulerContext {
         env,
-        ClosureBackend::Hermetic {
-            workspace,
-            provider,
-        },
+        stored_config: None,
+        backend: &backend,
         telemetry,
-    )
+    };
+    run_docket_core(args, stdin, stdout, &ctx)
 }
 
 /// Executes `canon-clerk docket` hermetically against an in-memory [`WorkspaceSnapshot`],
@@ -233,22 +234,10 @@ pub fn run_docket_live_with_telemetry(
     stdout: &mut dyn Write,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    let cwd = env::current_dir().map_err(|err| {
-        CliError::runtime(format!(
-            "Failed to determine current working directory: {err}"
-        ))
-    })?;
-    let env_map: BTreeMap<String, String> = env::vars().collect();
-    run_docket_core(
-        args,
-        stdin,
-        stdout,
-        &env_map,
-        ClosureBackend::LiveDisk {
-            workspace_root: &cwd,
-        },
-        telemetry,
-    )
+    let live = LiveCliContext::from_process()?;
+    let backend = live.live_backend();
+    let ctx = live.scheduler_context(&backend, telemetry);
+    run_docket_core(args, stdin, stdout, &ctx)
 }
 
 /// Executes `canon-clerk docket` using the current working directory, process environment,
@@ -265,25 +254,23 @@ fn run_docket_core(
     args: &DocketArgs,
     stdin: &mut dyn Read,
     stdout: &mut dyn Write,
-    env: &BTreeMap<String, String>,
-    backend: ClosureBackend<'_>,
-    telemetry: &TelemetrySession<'_>,
+    ctx: &SchedulerContext<'_>,
 ) -> Result<Caseload, CliError> {
     ensure_stage_prefixed_threshold_flags(args)?;
     args.provider.validate_thinking_flags()?;
     ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
-    let (threshold, stored_config) = resolve_docket_cli_params(args, env)?;
+    let threshold = resolve_docket_cli_params(args, ctx.env, ctx.stored_config.as_ref())?;
 
     let incoming = args.io.read_caseload(stdin)?;
     let intake_opts = args
         .filing
-        .resolve_intake_options_with_env(stdin, env)?
+        .resolve_intake_options_with_env(stdin, ctx.env)?
         .intake;
 
     if can_fast_forward_completed_docket(args, &intake_opts, incoming.as_ref())
         && let Some(completed) = incoming
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         args.io.write_output_caseload(&completed)?;
         let wm = pre_populated_watermarks(threshold);
         render_docket_output(args, &completed, &wm, stdout)?;
@@ -292,9 +279,9 @@ fn run_docket_core(
 
     enforce_filing_and_case_guard(&intake_opts, &args.canons, incoming.as_ref())?;
 
-    let intake_res = resolve_cascade_intake("docket", &intake_opts, incoming, telemetry)?;
+    let intake_res = resolve_cascade_intake("docket", &intake_opts, incoming, ctx.telemetry)?;
     let (mut snapshot, inline_canons) =
-        materialize_closure_snapshot(&backend, &args.canons, stdin, &intake_res.caseload)?;
+        materialize_closure_snapshot(ctx.backend, &args.canons, stdin, &intake_res.caseload)?;
     let total_workspace_canons = Some(snapshot.canons.len());
     let (caseload_after_discover, discover_disp) = resolve_cascade_discover(
         &CascadeDiscoverRequest {
@@ -304,7 +291,7 @@ fn run_docket_core(
             intake_changed: intake_res.intake_changed,
         },
         intake_res.caseload,
-        telemetry,
+        ctx.telemetry,
     )?;
 
     if caseload_after_discover
@@ -312,7 +299,7 @@ fn run_docket_core(
         .as_ref()
         .is_some_and(|d| d.candidate_canons.is_empty())
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         return finish_zero_candidate_docket(
             args,
             caseload_after_discover,
@@ -324,14 +311,14 @@ fn run_docket_core(
     }
 
     let (caseload_after_validate, validate_disp) =
-        resolve_closure_validate(caseload_after_discover, &snapshot, telemetry)?;
+        resolve_closure_validate(caseload_after_discover, &snapshot, ctx.telemetry)?;
 
     if caseload_after_validate
         .validation
         .as_ref()
         .is_some_and(|v| v.has_errors)
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         return handle_validation_failure(
             args,
             &caseload_after_validate,
@@ -344,20 +331,14 @@ fn run_docket_core(
     }
 
     let plan = build_docket_plan(args, threshold)?;
-    let ctx = SchedulerContext {
-        env,
-        stored_config,
-        backend: &backend,
-        telemetry,
-    };
     let AdjudicationOutcome::Completed {
         caseload: final_caseload,
         dispositions,
-    } = run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, &ctx)?
+    } = run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, ctx)?
     else {
         return Err(CliError::runtime("Unexpected skip outcome on `docket`."));
     };
-    telemetry.finish_pipeline();
+    ctx.telemetry.finish_pipeline();
     args.io.write_output_caseload(&final_caseload)?;
     let wm = DocketWatermarks {
         intake: intake_res.disposition,
@@ -375,15 +356,14 @@ fn run_docket_core(
 fn resolve_docket_cli_params(
     args: &DocketArgs,
     env: &BTreeMap<String, String>,
-) -> Result<(f64, Option<crate::configure::StoredConfig>), CliError> {
-    let stored = load_optional_host_stored_config(env)?;
-    let stored_ref = stored.as_ref();
+    stored_ref: Option<&crate::configure::StoredConfig>,
+) -> Result<f64, CliError> {
     let threshold = resolve_docket_threshold(args.docket_threshold, env, stored_ref)?;
     let _ = resolve_docket_batch_size(args.docket_batch_size, env, stored_ref)?;
     let _ = resolve_docket_concurrency(args.docket_concurrency, env, stored_ref)?;
     let _ = args.transport.resolve_retry_policy(env, stored_ref)?;
     let _ = args.transport.resolve_explicit_timeout(env, stored_ref)?;
-    Ok((threshold, stored))
+    Ok(threshold)
 }
 
 fn build_docket_plan(args: &DocketArgs, threshold: f64) -> Result<AdjudicationPlan<'_>, CliError> {
@@ -577,20 +557,11 @@ mod tests {
             ENV_GEMINI_API_KEY.to_string(),
             "test-hermetic-gemini-key".to_string(),
         );
-        env.insert(
-            "XDG_CONFIG_HOME".to_string(),
-            "/nonexistent-canon-clerk-xdg-dir".to_string(),
-        );
         env
     }
 
     fn env_without_key() -> BTreeMap<String, String> {
-        let mut env = BTreeMap::new();
-        env.insert(
-            "XDG_CONFIG_HOME".to_string(),
-            "/nonexistent-canon-clerk-xdg-dir".to_string(),
-        );
-        env
+        BTreeMap::new()
     }
 
     fn sample_workspace() -> WorkspaceSnapshot {
@@ -1458,16 +1429,10 @@ index 0000000..1111111
                 parse_docket_args(&["canon-clerk", "docket", "src/cli/docket.rs", "--json"]);
 
             // Unpinned GEMINI_API_KEY selects google:gemini-decision-1 and packs 60 canons in 1 call
-            let unpinned_google_env = BTreeMap::from([
-                (
-                    ENV_GEMINI_API_KEY.to_string(),
-                    "test-gemini-key".to_string(),
-                ),
-                (
-                    "XDG_CONFIG_HOME".to_string(),
-                    "/nonexistent-canon-clerk-xdg-dir".to_string(),
-                ),
-            ]);
+            let unpinned_google_env = BTreeMap::from([(
+                ENV_GEMINI_API_KEY.to_string(),
+                "test-gemini-key".to_string(),
+            )]);
             run_docket_with_snapshot_and_provider(
                 &base_args,
                 &mut Cursor::new(b""),

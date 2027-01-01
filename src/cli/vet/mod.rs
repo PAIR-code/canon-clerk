@@ -34,7 +34,9 @@ use crate::cli::scheduler::feeders::{
     CascadeDiscoverRequest, resolve_cascade_discover, resolve_cascade_intake,
     resolve_closure_validate,
 };
-use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
+use crate::cli::scheduler::{
+    ClosureBackend, LiveCliContext, SchedulerContext, materialize_closure_snapshot,
+};
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
@@ -49,7 +51,6 @@ use guards::{
 };
 use render::VetWatermarks;
 use std::collections::BTreeMap;
-use std::env;
 use std::io::{Read, Write};
 
 const VET_EXAMPLES: &str = "\
@@ -250,17 +251,17 @@ pub fn run_vet_with_telemetry(
     provider: &dyn StructuredModelProvider,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    run_vet_core(
-        args,
-        stdin,
-        stdout,
+    let backend = ClosureBackend::Hermetic {
+        workspace,
+        provider,
+    };
+    let ctx = SchedulerContext {
         env,
-        ClosureBackend::Hermetic {
-            workspace,
-            provider,
-        },
+        stored_config: None,
+        backend: &backend,
         telemetry,
-    )
+    };
+    run_vet_core(args, stdin, stdout, &ctx)
 }
 
 /// Executes `canon-clerk vet` hermetically against an in-memory [`WorkspaceSnapshot`],
@@ -291,22 +292,10 @@ pub fn run_vet_live_with_telemetry(
     stdout: &mut dyn Write,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    let cwd = env::current_dir().map_err(|err| {
-        CliError::runtime(format!(
-            "Failed to determine current working directory: {err}"
-        ))
-    })?;
-    let env_map: BTreeMap<String, String> = env::vars().collect();
-    run_vet_core(
-        args,
-        stdin,
-        stdout,
-        &env_map,
-        ClosureBackend::LiveDisk {
-            workspace_root: &cwd,
-        },
-        telemetry,
-    )
+    let live = LiveCliContext::from_process()?;
+    let backend = live.live_backend();
+    let ctx = live.scheduler_context(&backend, telemetry);
+    run_vet_core(args, stdin, stdout, &ctx)
 }
 
 /// Executes `canon-clerk vet` using the current working directory, process environment,
@@ -323,38 +312,37 @@ fn run_vet_core(
     args: &VetArgs,
     stdin: &mut dyn Read,
     stdout: &mut dyn Write,
-    env: &BTreeMap<String, String>,
-    backend: ClosureBackend<'_>,
-    telemetry: &TelemetrySession<'_>,
+    ctx: &SchedulerContext<'_>,
 ) -> Result<Caseload, CliError> {
     ensure_stage_prefixed_threshold_flags(args)?;
     args.provider.validate_thinking_flags()?;
     ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
-    let (thresholds, stored_config) = resolve_and_validate_vet_cli_params(args, env)?;
+    let thresholds =
+        resolve_and_validate_vet_cli_params(args, ctx.env, ctx.stored_config.as_ref())?;
 
     let incoming = args.io.read_caseload(stdin)?;
     let intake_opts = args
         .filing
-        .resolve_intake_options_with_env(stdin, env)?
+        .resolve_intake_options_with_env(stdin, ctx.env)?
         .intake;
 
     if can_fast_forward_completed_vet(args, &intake_opts, incoming.as_ref())
         && let Some(completed) = incoming
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         let wm = VetWatermarks::pre_populated(
             thresholds.docket_threshold,
             thresholds.admit_threshold,
             thresholds.vet_threshold,
         );
-        return finalize_vetting_and_exit_code(args, completed, &wm, env, stdout);
+        return finalize_vetting_and_exit_code(args, completed, &wm, ctx.env, stdout);
     }
 
     enforce_filing_and_case_guard(&intake_opts, &args.canons, incoming.as_ref())?;
 
-    let intake_res = resolve_cascade_intake("vet", &intake_opts, incoming, telemetry)?;
+    let intake_res = resolve_cascade_intake("vet", &intake_opts, incoming, ctx.telemetry)?;
     let (mut snapshot, inline_canons) =
-        materialize_closure_snapshot(&backend, &args.canons, stdin, &intake_res.caseload)?;
+        materialize_closure_snapshot(ctx.backend, &args.canons, stdin, &intake_res.caseload)?;
     let total_workspace_canons = Some(snapshot.canons.len());
     let (caseload_after_discover, discover_disp) = resolve_cascade_discover(
         &CascadeDiscoverRequest {
@@ -364,7 +352,7 @@ fn run_vet_core(
             intake_changed: intake_res.intake_changed,
         },
         intake_res.caseload,
-        telemetry,
+        ctx.telemetry,
     )?;
 
     if caseload_after_discover
@@ -372,27 +360,27 @@ fn run_vet_core(
         .as_ref()
         .is_some_and(|d| d.candidate_canons.is_empty())
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         return finish_zero_candidate_vet(
             args,
             caseload_after_discover,
             intake_res.disposition,
             total_workspace_canons,
             thresholds,
-            env,
+            ctx.env,
             stdout,
         );
     }
 
     let (caseload_after_validate, validate_disp) =
-        resolve_closure_validate(caseload_after_discover, &snapshot, telemetry)?;
+        resolve_closure_validate(caseload_after_discover, &snapshot, ctx.telemetry)?;
 
     if caseload_after_validate
         .validation
         .as_ref()
         .is_some_and(|v| v.has_errors)
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         return handle_validation_failure(
             args,
             &caseload_after_validate,
@@ -400,26 +388,20 @@ fn run_vet_core(
             discover_disp,
             total_workspace_canons,
             thresholds,
-            env,
+            ctx.env,
             stdout,
         );
     }
 
     let plan = build_vet_plan(args, thresholds)?;
-    let ctx = SchedulerContext {
-        env,
-        stored_config,
-        backend: &backend,
-        telemetry,
-    };
     let AdjudicationOutcome::Completed {
         caseload,
         dispositions,
-    } = run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, &ctx)?
+    } = run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, ctx)?
     else {
         return Err(CliError::runtime("Unexpected skip outcome on `vet`."));
     };
-    telemetry.finish_pipeline();
+    ctx.telemetry.finish_pipeline();
 
     let wm = VetWatermarks {
         intake: intake_res.disposition,
@@ -435,7 +417,7 @@ fn run_vet_core(
         admit_threshold: thresholds.admit_threshold,
         vet_threshold: thresholds.vet_threshold,
     };
-    finalize_vetting_and_exit_code(args, caseload, &wm, env, stdout)
+    finalize_vetting_and_exit_code(args, caseload, &wm, ctx.env, stdout)
 }
 
 fn build_vet_plan(
@@ -550,16 +532,10 @@ mod tests {
     }
 
     fn typesafe_only_env() -> BTreeMap<String, String> {
-        BTreeMap::from([
-            (
-                ENV_TYPESAFE_API_KEY.to_string(),
-                "test-typesafe-key".to_string(),
-            ),
-            (
-                "XDG_CONFIG_HOME".to_string(),
-                "/nonexistent-canon-clerk-xdg-dir".to_string(),
-            ),
-        ])
+        BTreeMap::from([(
+            ENV_TYPESAFE_API_KEY.to_string(),
+            "test-typesafe-key".to_string(),
+        )])
     }
 
     mod cli_ergonomics_and_guards {
