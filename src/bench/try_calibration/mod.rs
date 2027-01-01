@@ -1,0 +1,579 @@
+// Copyright 2026 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Golden labeled calibration harness for `try` stage routing, polarity, and sub-span localization
+//! (#802, #783).
+
+mod metrics;
+mod render;
+mod tiler;
+
+pub use metrics::{
+    CaseCalibrationResult, CaseRawScores, CaseScorePair, PolarityMetrics, PredictedTryDisposition,
+    SpanScore, ThresholdBand, ThresholdSweepRow, TryCalibrationReport, classify_case_disposition,
+    compute_try_calibration_report,
+};
+pub use render::render_try_calibration_markdown;
+pub use tiler::LineRange;
+
+use crate::embedded::{find_extended_canon, find_standard_canon};
+use crate::provider::{DecisionModelProvider, DecisionRequest, ProviderError};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tiler::{render_fenced_diff_exhibit, tile_diff_subspans};
+
+/// Default repository-relative path to the golden `try` calibration manifest.
+pub const DEFAULT_TRY_CALIBRATION_MANIFEST_PATH: &str =
+    "tests/fixtures/try-calibration/manifest.yaml";
+
+/// Default affirmative `compliant` threshold for `try` calibration routing.
+pub const DEFAULT_TRY_CLEAR_THRESHOLD: f64 = 0.85;
+
+/// Default affirmative `violates` threshold for `try` calibration routing.
+pub const DEFAULT_TRY_FAIL_THRESHOLD: f64 = 0.80;
+
+/// Default per-case decision model request timeout for `try` calibration.
+pub const DEFAULT_TRY_CALIBRATION_TIMEOUT: Duration = Duration::from_secs(60);
+
+const WHOLE_COMPLIANT_KEY: &str = "compliant";
+const WHOLE_VIOLATES_KEY: &str = "violates";
+
+/// Ground-truth expected routing outcome for a golden `try` calibration case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExpectedTryOutcome {
+    Violation,
+    Cleared,
+    Escalated,
+}
+
+/// Upstream funnel origin of a golden `try` calibration case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaseOrigin {
+    VetContested,
+    DismissEscalated,
+}
+
+/// Single labeled `(canon, exhibit)` case in a `try` calibration manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TryCalibrationCase {
+    /// Unique stable identifier for this calibration case.
+    pub id: String,
+    /// Canonical embedded canon reference (`standard:<domain>/<stem>` or `extended:<domain>/<stem>`).
+    pub canon: String,
+    /// Repository-relative path to the unified diff fixture file.
+    pub path: String,
+    /// Realistic repository path presented to the decision model.
+    pub virtual_path: String,
+    /// Ground-truth expected outcome.
+    pub expected_outcome: ExpectedTryOutcome,
+    /// Upstream funnel origin (`vet_contested` or `dismiss_escalated`).
+    pub origin: CaseOrigin,
+    /// Inclusive 1-based start line of the ground-truth violation (`None` for non-violations).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_start_line: Option<usize>,
+    /// Inclusive 1-based end line of the ground-truth violation (`None` for non-violations).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_end_line: Option<usize>,
+    /// Optional human-readable provenance note; omitted from serialization when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+}
+
+impl TryCalibrationCase {
+    /// Returns the ground-truth [`LineRange`] when both start and end line coordinates are present,
+    /// or `None` for non-localized or non-violating cases.
+    #[must_use]
+    pub fn expected_range(&self) -> Option<LineRange> {
+        match (self.expected_start_line, self.expected_end_line) {
+            (Some(start_line), Some(end_line)) => Some(LineRange {
+                start_line,
+                end_line,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// Top-level golden `try` calibration manifest (`tests/fixtures/try-calibration/manifest.yaml`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TryCalibrationManifest {
+    /// Ordered list of labeled `(canon, exhibit)` calibration cases.
+    pub cases: Vec<TryCalibrationCase>,
+}
+
+/// Narrow execution options for `execute_try_calibration`.
+#[derive(Debug, Clone)]
+pub struct TryCalibrationOptions {
+    /// Canonical provider-prefixed decision model specifier (e.g. `"google:gemini-decision-2"`).
+    pub model: String,
+    /// Threshold band applied to produce the primary routing breakdown.
+    pub band: ThresholdBand,
+    /// Per-case decision model request timeout.
+    pub timeout: Duration,
+}
+
+/// Error returned while loading or executing `try` calibration.
+#[derive(Debug)]
+pub enum TryCalibrationError {
+    /// Failed to read a manifest or fixture diff file from disk.
+    Io { path: PathBuf, source: io::Error },
+    /// Manifest YAML failed to parse or violated structural invariants.
+    InvalidManifest { detail: String },
+    /// Referenced canon ID was not found in embedded `standard:*` or `extended:*` registries.
+    UnknownCanon { case_id: String, canon: String },
+    /// Underlying decision model provider returned an error.
+    Provider(ProviderError),
+}
+
+impl fmt::Display for TryCalibrationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io { path, source } => {
+                write!(f, "failed to read '{}': {source}", path.display())
+            }
+            Self::InvalidManifest { detail } => {
+                write!(f, "invalid try calibration manifest: {detail}")
+            }
+            Self::UnknownCanon { case_id, canon } => {
+                write!(
+                    f,
+                    "case '{case_id}' references unknown embedded canon '{canon}'"
+                )
+            }
+            Self::Provider(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl std::error::Error for TryCalibrationError {}
+
+impl From<ProviderError> for TryCalibrationError {
+    fn from(value: ProviderError) -> Self {
+        Self::Provider(value)
+    }
+}
+
+impl TryCalibrationManifest {
+    /// Parses and validates a YAML `try` calibration manifest.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TryCalibrationError::InvalidManifest`] if YAML is malformed, `cases` is empty,
+    /// duplicate case IDs appear, or a line range has `start_line == 0` or `end_line < start_line`.
+    pub fn parse(yaml: &str) -> Result<Self, TryCalibrationError> {
+        let manifest: Self =
+            serde_yaml::from_str(yaml).map_err(|err| TryCalibrationError::InvalidManifest {
+                detail: err.to_string(),
+            })?;
+        if manifest.cases.is_empty() {
+            return Err(TryCalibrationError::InvalidManifest {
+                detail: "manifest must declare at least one case".to_string(),
+            });
+        }
+        let mut seen_ids = BTreeSet::new();
+        for case in &manifest.cases {
+            if case.id.trim().is_empty() {
+                return Err(TryCalibrationError::InvalidManifest {
+                    detail: "case `id` must be non-empty".to_string(),
+                });
+            }
+            if !seen_ids.insert(case.id.clone()) {
+                return Err(TryCalibrationError::InvalidManifest {
+                    detail: format!("duplicate case id '{}'", case.id),
+                });
+            }
+            if let Some(range) = case.expected_range()
+                && (range.start_line == 0 || range.end_line < range.start_line)
+            {
+                return Err(TryCalibrationError::InvalidManifest {
+                    detail: format!(
+                        "case '{}' has invalid line range {}..{}",
+                        case.id, range.start_line, range.end_line
+                    ),
+                });
+            }
+        }
+        Ok(manifest)
+    }
+
+    /// Loads and validates a YAML `try` calibration manifest from disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TryCalibrationError::Io`] if the file cannot be read, or
+    /// [`TryCalibrationError::InvalidManifest`] if validation fails.
+    pub fn load(path: &Path) -> Result<Self, TryCalibrationError> {
+        let raw = fs::read_to_string(path).map_err(|source| TryCalibrationError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+        Self::parse(&raw)
+    }
+}
+
+fn resolve_embedded_canon_markdown(
+    case_id: &str,
+    canon_ref: &str,
+) -> Result<&'static str, TryCalibrationError> {
+    if let Some(entry) = find_standard_canon(canon_ref) {
+        return Ok(entry.raw_markdown);
+    }
+    if let Some(entry) = find_extended_canon(canon_ref) {
+        return Ok(entry.raw_markdown);
+    }
+    Err(TryCalibrationError::UnknownCanon {
+        case_id: case_id.to_string(),
+        canon: canon_ref.to_string(),
+    })
+}
+
+fn build_try_calibration_request(
+    case: &TryCalibrationCase,
+    canon_markdown: &str,
+    patch: &str,
+    options: &TryCalibrationOptions,
+) -> (DecisionRequest, Vec<tiler::SubSpanCandidate>) {
+    let spans = tile_diff_subspans(patch);
+    let rendered_exhibit = render_fenced_diff_exhibit(&case.virtual_path, &spans);
+    let state = format!(
+        "## Governing Canon Statute (`{}`)\n\n{}\n\n## Admitted Diff Exhibit\n\n{}",
+        case.canon, canon_markdown, rendered_exhibit
+    );
+
+    let mut questions = BTreeMap::new();
+    questions.insert(
+        WHOLE_COMPLIANT_KEY.to_string(),
+        format!(
+            "Evaluate the Admitted Diff Exhibit `{}` strictly against the Governing Canon \
+             Statute's Normative Invariant (`What`).\n\
+             Question: Does `{}` directly comply with the Governing Canon Statute's Normative Invariant?\n\
+             - Answer YES if the exhibit directly satisfies the Normative Invariant.\n\
+             - Answer NO if a concrete violation of the Normative Invariant is present.",
+            case.virtual_path, case.virtual_path
+        ),
+    );
+    questions.insert(
+        WHOLE_VIOLATES_KEY.to_string(),
+        format!(
+            "Evaluate the Admitted Diff Exhibit `{}` strictly against the Governing Canon \
+             Statute's Normative Invariant (`What`).\n\
+             Question: Does `{}` contain a concrete violation of the Governing Canon Statute's Normative Invariant?\n\
+             - Answer YES if a concrete violation of the Normative Invariant is clearly present.\n\
+             - Answer NO if the exhibit complies or does not clearly violate the Normative Invariant.",
+            case.virtual_path, case.virtual_path
+        ),
+    );
+
+    for span in &spans {
+        questions.insert(
+            format!("span_compliant:{}", span.span_id),
+            format!(
+                "Evaluate ONLY `[SPAN {}]` (`{}` L{}..L{}) against the Governing Canon Statute's \
+                 Normative Invariant (`What`).\n\
+                 Question: Does `[SPAN {}]` directly comply with the Normative Invariant?\n\
+                 - Answer YES if `[SPAN {}]` complies.\n\
+                 - Answer NO if `[SPAN {}]` contains a violation.",
+                span.span_id,
+                case.virtual_path,
+                span.range.start_line,
+                span.range.end_line,
+                span.span_id,
+                span.span_id,
+                span.span_id,
+            ),
+        );
+        questions.insert(
+            format!("span_violates:{}", span.span_id),
+            format!(
+                "Evaluate ONLY `[SPAN {}]` (`{}` L{}..L{}) against the Governing Canon Statute's \
+                 Normative Invariant (`What`).\n\
+                 Question: Does `[SPAN {}]` contain a concrete violation of the Normative Invariant?\n\
+                 - Answer YES if `[SPAN {}]` clearly violates the Normative Invariant.\n\
+                 - Answer NO if `[SPAN {}]` complies or does not clearly violate the Normative Invariant.",
+                span.span_id,
+                case.virtual_path,
+                span.range.start_line,
+                span.range.end_line,
+                span.span_id,
+                span.span_id,
+                span.span_id,
+            ),
+        );
+    }
+
+    let request = DecisionRequest {
+        model_specifier: options.model.clone(),
+        state,
+        questions,
+        timeout: options.timeout,
+        call_label: Some(format!("try_cal:{}", case.id)),
+    };
+    (request, spans)
+}
+
+/// Evaluates every case in `manifest` through the supplied `provider` and produces a
+/// [`TryCalibrationReport`].
+///
+/// # Errors
+///
+/// Returns [`TryCalibrationError`] if any fixture file cannot be read, any referenced canon is
+/// unknown, or the decision provider fails.
+pub fn execute_try_calibration(
+    manifest: &TryCalibrationManifest,
+    repo_root: &Path,
+    options: &TryCalibrationOptions,
+    provider: &dyn DecisionModelProvider,
+) -> Result<TryCalibrationReport, TryCalibrationError> {
+    let mut raw_scores = BTreeMap::new();
+    let mut resolved_model = options.model.clone();
+
+    for case in &manifest.cases {
+        let canon_markdown = resolve_embedded_canon_markdown(&case.id, &case.canon)?;
+        let diff_path = repo_root.join(&case.path);
+        let patch = fs::read_to_string(&diff_path).map_err(|source| TryCalibrationError::Io {
+            path: diff_path,
+            source,
+        })?;
+        let (request, spans) = build_try_calibration_request(case, canon_markdown, &patch, options);
+        let response = provider.evaluate_decisions(&request)?;
+        if !response.resolved_model.is_empty() {
+            resolved_model = response.resolved_model.clone();
+        }
+
+        let compliant_score = response
+            .scores
+            .get(WHOLE_COMPLIANT_KEY)
+            .copied()
+            .unwrap_or(0.5);
+        let violates_score = response
+            .scores
+            .get(WHOLE_VIOLATES_KEY)
+            .copied()
+            .unwrap_or(0.5);
+
+        let mut span_scores: Vec<SpanScore> = spans
+            .into_iter()
+            .map(|span| SpanScore {
+                compliant_score: response
+                    .scores
+                    .get(&format!("span_compliant:{}", span.span_id))
+                    .copied()
+                    .unwrap_or(compliant_score),
+                violates_score: response
+                    .scores
+                    .get(&format!("span_violates:{}", span.span_id))
+                    .copied()
+                    .unwrap_or(violates_score),
+                span_id: span.span_id,
+                range: span.range,
+            })
+            .collect();
+        span_scores.sort_by_key(|s| (s.range.start_line, s.range.end_line));
+
+        raw_scores.insert(
+            case.id.clone(),
+            CaseRawScores {
+                compliant_score,
+                violates_score,
+                span_scores,
+            },
+        );
+    }
+
+    Ok(compute_try_calibration_report(
+        manifest,
+        &raw_scores,
+        options.band,
+        &resolved_model,
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::provider::{DecisionResponse, TokenUsage};
+    use std::path::Path;
+
+    struct StubDecisionProvider;
+
+    impl DecisionModelProvider for StubDecisionProvider {
+        fn evaluate_decisions(
+            &self,
+            request: &DecisionRequest,
+        ) -> Result<DecisionResponse, ProviderError> {
+            let mut scores = BTreeMap::new();
+            for key in request.questions.keys() {
+                let score = if key.contains("violates") { 0.88 } else { 0.12 };
+                scores.insert(key.clone(), score);
+            }
+            Ok(DecisionResponse {
+                scores,
+                resolved_model: "stub:decision-test".to_string(),
+                latency: Duration::from_millis(1),
+                usage: TokenUsage::default(),
+            })
+        }
+    }
+
+    mod golden_manifest {
+        use super::*;
+
+        #[test]
+        fn golden_manifest_parses_and_resolves_all_embedded_canons_and_diffs() {
+            let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let manifest_path = repo_root.join(DEFAULT_TRY_CALIBRATION_MANIFEST_PATH);
+            let manifest = TryCalibrationManifest::load(&manifest_path)
+                .expect("golden try-calibration manifest must load cleanly");
+
+            assert!(
+                !manifest.cases.is_empty(),
+                "golden manifest must contain labeled cases"
+            );
+            for case in &manifest.cases {
+                resolve_embedded_canon_markdown(&case.id, &case.canon)
+                    .unwrap_or_else(|err| panic!("case '{}' failed canon lookup: {err}", case.id));
+                let diff_path = repo_root.join(&case.path);
+                let patch = fs::read_to_string(&diff_path).unwrap_or_else(|err| {
+                    panic!(
+                        "case '{}' failed to read diff '{}': {err}",
+                        case.id,
+                        diff_path.display()
+                    )
+                });
+                let spans = tile_diff_subspans(&patch);
+                assert!(
+                    !spans.is_empty(),
+                    "case '{}' diff '{}' must produce at least one sub-span",
+                    case.id,
+                    case.path
+                );
+                if case.expected_outcome == ExpectedTryOutcome::Violation {
+                    let expected = case.expected_range().unwrap_or_else(|| {
+                        panic!(
+                            "violation case '{}' must declare expected line range",
+                            case.id
+                        )
+                    });
+                    assert!(
+                        spans.iter().any(|s| s.range.overlaps(expected)),
+                        "violation case '{}' expected range {:?} must overlap at least one tiled span",
+                        case.id,
+                        expected
+                    );
+                }
+            }
+        }
+    }
+
+    mod disposition_routing {
+        use super::*;
+
+        #[test]
+        fn classify_case_disposition_enforces_affirmative_polarity_and_escalation() {
+            let band = ThresholdBand {
+                clear_threshold: 0.85,
+                fail_threshold: 0.80,
+            };
+            assert_eq!(
+                classify_case_disposition(
+                    CaseOrigin::VetContested,
+                    CaseScorePair {
+                        compliant_score: 0.15,
+                        effective_violates_score: 0.85,
+                    },
+                    band
+                ),
+                PredictedTryDisposition::Failed
+            );
+            assert_eq!(
+                classify_case_disposition(
+                    CaseOrigin::VetContested,
+                    CaseScorePair {
+                        compliant_score: 0.90,
+                        effective_violates_score: 0.10,
+                    },
+                    band
+                ),
+                PredictedTryDisposition::Cleared
+            );
+            assert_eq!(
+                classify_case_disposition(
+                    CaseOrigin::VetContested,
+                    CaseScorePair {
+                        compliant_score: 0.50,
+                        effective_violates_score: 0.50,
+                    },
+                    band
+                ),
+                PredictedTryDisposition::Escalated
+            );
+            assert_eq!(
+                classify_case_disposition(
+                    CaseOrigin::VetContested,
+                    CaseScorePair {
+                        compliant_score: 0.90,
+                        effective_violates_score: 0.90,
+                    },
+                    band
+                ),
+                PredictedTryDisposition::Escalated
+            );
+            assert_eq!(
+                classify_case_disposition(
+                    CaseOrigin::DismissEscalated,
+                    CaseScorePair {
+                        compliant_score: 0.99,
+                        effective_violates_score: 0.01,
+                    },
+                    band
+                ),
+                PredictedTryDisposition::Escalated
+            );
+        }
+    }
+
+    mod calibration_execution {
+        use super::*;
+
+        #[test]
+        fn execute_try_calibration_runs_hermetically_with_stub_provider() {
+            let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let manifest_path = repo_root.join(DEFAULT_TRY_CALIBRATION_MANIFEST_PATH);
+            let manifest = TryCalibrationManifest::load(&manifest_path)
+                .expect("golden try-calibration manifest must load");
+            let options = TryCalibrationOptions {
+                model: "stub:decision-test".to_string(),
+                band: ThresholdBand {
+                    clear_threshold: DEFAULT_TRY_CLEAR_THRESHOLD,
+                    fail_threshold: DEFAULT_TRY_FAIL_THRESHOLD,
+                },
+                timeout: DEFAULT_TRY_CALIBRATION_TIMEOUT,
+            };
+            let report =
+                execute_try_calibration(&manifest, repo_root, &options, &StubDecisionProvider)
+                    .expect("stubbed try calibration must succeed");
+            assert_eq!(report.cases.len(), manifest.cases.len());
+            assert!(!report.sweep.is_empty());
+            let markdown = render_try_calibration_markdown(&report);
+            assert!(markdown.contains("Try Stage Golden Calibration Report"));
+        }
+    }
+}

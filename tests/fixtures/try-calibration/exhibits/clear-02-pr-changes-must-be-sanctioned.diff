@@ -1,0 +1,18 @@
+@@ -256,7 +256,7 @@ pub fn run_consistency_bench_cli(
+         cli.caseload.as_deref(),
+     )?;
+ 
+-    let stored_config = load_optional_host_stored_config(&env_map)?;
++    let stored_config = load_optional_host_stored_config(&env_map, Some(&cwd))?;
+     let resolved = resolve_cli_parameters(cli, &env_map, stored_config.as_ref())?;
+     let incoming = read_caseload_operand(cli.caseload.as_deref(), streams.stdin)?;
+     let intake_opts = cli.filing.resolve_intake_options(streams.stdin)?;
+@@ -339,7 +339,7 @@ pub fn run_consistency_bench_hermetic(
+         Some(&cli.canons),
+         cli.caseload.as_deref(),
+     )?;
+-    let stored_config = load_optional_host_stored_config(deps.env)?;
++    let stored_config = load_optional_host_stored_config(deps.env, None)?;
+     let resolved = resolve_cli_parameters(cli, deps.env, stored_config.as_ref())?;
+     let incoming = read_caseload_operand(cli.caseload.as_deref(), streams.stdin)?;
+     let intake_opts = cli.filing.resolve_intake_options(streams.stdin)?;

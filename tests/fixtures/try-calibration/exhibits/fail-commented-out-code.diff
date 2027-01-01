@@ -1,0 +1,14 @@
+@@ -12,6 +12,15 @@ pub(crate) fn compute_backoff_ms(attempt: u32) -> u64 {
+     let base = 250u64;
+     let clamped = attempt.min(6);
+     base.saturating_mul(1u64 << clamped)
+ }
++
++pub(crate) fn should_retry_status(status: u16) -> bool {
++    // let legacy_codes = [408, 429, 500, 502, 503, 504];
++    // for code in legacy_codes {
++    //     if status == code { return true; }
++    // }
++    // return false;
++    matches!(status, 429 | 500 | 502 | 503 | 504)
++}

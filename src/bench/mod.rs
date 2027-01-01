@@ -22,6 +22,8 @@ mod extract;
 mod prepare;
 mod render;
 mod stats;
+pub mod try_calibration;
+pub mod try_calibration_cli;
 mod types;
 
 pub use cli::{

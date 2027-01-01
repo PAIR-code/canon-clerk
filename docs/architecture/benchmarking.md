@@ -122,3 +122,13 @@ Alongside multi-trial flakiness benchmarking, the `bench` domain provides an out
 - **Production Fidelity & Candidate Sweeps:** Evaluates each golden exhibit through the same `classify` execution engine and budget profile as production runs, while supporting `--catalog <PATH>` overrides to A/B test candidate `semantic-classes.yaml` definitions without modifying the embedded catalog and `--scores-json <PATH>` to re-fold saved score matrices offline at alternative thresholds.
 - **Quantitative Separation Metrics:** Reports per-slug precision, recall, F1, exact Mann-Whitney U AUROC, positive-vs.-negative score margin (`mean_pos - mean_neg`, `min_pos`, `max_neg`), directional cross-slug false-positive bleed pairs, and per-exhibit misclassifications in Markdown or JSON (`--output-json`).
 - **Hermetic Offline Guard:** Routine `cargo test` runs validate golden manifest integrity, catalog coverage, and metrics computation hermetically without network calls or credentials.
+
+---
+
+## 7. Try-Stage Golden Calibration Harness
+
+To empirically calibrate affirmative-polarity compliance and violation nouls, sub-span localization, and candidate routing threshold bands ahead of the `try` stage design, the `bench` domain provides an out-of-band **Try-Stage Golden Calibration Harness** (`try_calibration` / `scripts/bench-try-calibration.sh`) backed by a labeled golden manifest (`tests/fixtures/try-calibration/manifest.yaml`):
+
+- **Affirmative-Polarity Dual-Noul Evaluation:** The harness evaluates shared-prefix `DecisionRequest` passes scoring both whole-exhibit and sub-span affirmative `compliant` and `violates` nouls across golden `vet_contested` violations, `vet_contested` false alarms, and `dismiss_escalated` exception exhibits, while `--scores-json <PATH>` lets developers re-fold saved score matrices offline at alternative threshold bands.
+- **Separation & Localization Metrics:** The harness reports exact Mann-Whitney U AUROC, class score margins, anchor localization Hit@1 against ground-truth line ranges, and a candidate threshold-band sweep table in Markdown or JSON (`--output-json`).
+- **Hermetic Offline Guard:** Routine `cargo test` runs verify golden manifest integrity, embedded canon resolution, sub-span tiling coverage, affirmative-polarity routing, and stubbed report generation without network calls or credentials.
