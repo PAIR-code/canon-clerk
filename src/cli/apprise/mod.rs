@@ -14,36 +14,37 @@
 
 //! CLI driving adapter for the `canon-clerk apprise` subcommand (`docs/architecture/nodes/apprise.md` §5).
 
+mod finalize;
 pub(crate) mod guards;
 pub(crate) mod render;
-pub(crate) mod stages;
 
-use crate::caseload::{Caseload, ScreeningOutcome};
+use crate::caseload::Caseload;
 use crate::cli::CliError;
 use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, GithubIssueArgs, ProviderConfigArgs,
     ProviderTransportArgs, SortOrder,
 };
 use crate::cli::node_args::{AppriseNodeModelArgs, RejectedUnqualifiedTuningArgs};
-use crate::cli::provenance::StageDisposition;
-use crate::cli::scheduler::feeders::resolve_closure_validate;
-use crate::cli::scheduler::{ClosureBackend, materialize_closure_snapshot};
-use crate::cli::screen::screen_disposition_for_outcome;
+use crate::cli::scheduler::advisory::{
+    AdvisoryPlan, AdvisoryTarget, AppriseStageConfig, ScreenStageConfig, run_advisory_cascade,
+};
+use crate::cli::scheduler::feeders::{
+    CascadeDiscoverRequest, SurveySource, resolve_advisory_discover, resolve_advisory_intake,
+    resolve_closure_validate,
+};
+use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
 use crate::cli::survey::SurveyPolicyArgs;
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
 use clap::{Args, ValueEnum};
+use finalize::finalize_apprise_outcome;
 use guards::{
     can_fast_forward_completed_apprisal, enforce_intent_required_guard, validate_apprise_preflight,
 };
 use render::{
-    AppriseThresholds, AppriseWatermarks, finish_zero_candidate_apprisal,
-    handle_validation_failure, pre_populated_watermarks, render_apprise_output,
-};
-use stages::{
-    AppriseJitOutcome, execute_jit_survey_configure_screen_and_apprise, resolve_apprise_discover,
-    resolve_apprise_intake,
+    AppriseThresholds, finish_zero_candidate_apprisal, handle_validation_failure,
+    pre_populated_watermarks, render_apprise_output,
 };
 use std::collections::BTreeMap;
 use std::env;
@@ -305,19 +306,21 @@ fn run_apprise_core(
 
     enforce_intent_required_guard(&intake_opts, incoming.as_ref())?;
 
-    let (caseload_after_intake, intake_disp, target_changed) =
-        resolve_apprise_intake(&intake_opts, incoming, telemetry)?;
+    let intake_res = resolve_advisory_intake("apprise", &intake_opts, incoming, telemetry)?;
+    let intake_disp = intake_res.disposition;
 
-    let (snapshot, inline_canons) =
-        materialize_closure_snapshot(&backend, &args.canons, stdin, &caseload_after_intake)?;
+    let (mut snapshot, inline_canons) =
+        materialize_closure_snapshot(&backend, &args.canons, stdin, &intake_res.caseload)?;
     let total_workspace_canons = Some(snapshot.canons.len());
 
-    let (caseload_after_discover, discover_disp) = resolve_apprise_discover(
-        &args.canons,
-        &inline_canons,
-        caseload_after_intake,
-        &snapshot,
-        target_changed,
+    let (caseload_after_discover, discover_disp) = resolve_advisory_discover(
+        &CascadeDiscoverRequest {
+            canons: &args.canons,
+            inline_canons: &inline_canons,
+            snapshot: &snapshot,
+            intake_changed: intake_res.intake_changed,
+        },
+        intake_res.caseload,
         telemetry,
     )?;
 
@@ -357,21 +360,19 @@ fn run_apprise_core(
         );
     }
 
-    let jit = execute_jit_survey_configure_screen_and_apprise(
-        args,
+    let plan = build_apprise_plan(args, &backend, thresholds)?;
+    let ctx = SchedulerContext {
         env,
         stored_config,
-        thresholds,
-        caseload_after_validate,
-        &snapshot,
-        &backend,
+        backend: &backend,
         telemetry,
-    )?;
+    };
+    let outcome = run_advisory_cascade(&plan, caseload_after_validate, Some(&mut snapshot), &ctx)?;
     telemetry.finish_pipeline();
 
-    finalize_apprise_jit_outcome(
+    finalize_apprise_outcome(
         args,
-        jit,
+        outcome,
         intake_disp,
         discover_disp,
         validate_disp,
@@ -381,102 +382,33 @@ fn run_apprise_core(
     )
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Internal finalizer threading CLI args, JIT outcome, watermarks, thresholds, and stdout"
-)]
-fn finalize_apprise_jit_outcome(
-    args: &AppriseArgs,
-    jit: AppriseJitOutcome,
-    intake_disp: StageDisposition,
-    discover_disp: StageDisposition,
-    validate_disp: StageDisposition,
-    total_workspace_canons: Option<usize>,
+fn build_apprise_plan<'a>(
+    args: &'a AppriseArgs,
+    backend: &'a ClosureBackend<'a>,
     thresholds: AppriseThresholds,
-    stdout: &mut dyn Write,
-) -> Result<Caseload, CliError> {
-    match jit {
-        AppriseJitOutcome::Completed {
-            caseload,
-            survey_disp,
-            configure_disp,
-            screen_disp,
-        } => {
-            args.io.write_output_caseload(&caseload)?;
-            let wm = AppriseWatermarks {
-                intake: intake_disp,
-                discover: discover_disp,
-                validate: validate_disp,
-                survey: survey_disp,
-                configure: configure_disp,
-                screen: screen_disp,
-                apprise: StageDisposition::Executed,
-                total_workspace_canons,
-                thresholds,
-            };
-            render_apprise_output(args, &caseload, &wm, stdout)?;
-            Ok(caseload)
-        }
-        AppriseJitOutcome::ShortCircuitedNonEligible {
-            caseload,
-            survey_disp,
-            configure_disp,
-            screen_disp,
-        } => {
-            args.io.write_output_caseload(&caseload)?;
-            let wm = AppriseWatermarks {
-                intake: intake_disp,
-                discover: discover_disp,
-                validate: validate_disp,
-                survey: survey_disp,
-                configure: configure_disp,
-                screen: screen_disp,
-                apprise: StageDisposition::SkippedScreenNonEligible,
-                total_workspace_canons,
-                thresholds,
-            };
-            render_apprise_output(args, &caseload, &wm, stdout)?;
-            Ok(caseload)
-        }
-        AppriseJitOutcome::HaltedAdversarial {
-            caseload,
-            survey_disp,
-            configure_disp,
-            screen_disp,
-        } => {
-            args.io.write_output_caseload(&caseload)?;
-            let wm = AppriseWatermarks {
-                intake: intake_disp,
-                discover: discover_disp,
-                validate: validate_disp,
-                survey: survey_disp,
-                configure: configure_disp,
-                screen: screen_disp,
-                apprise: StageDisposition::HaltedScreenAdversarial,
-                total_workspace_canons,
-                thresholds,
-            };
-            if args.io.json || args.format != AppriseFormat::Compact {
-                render_apprise_output(args, &caseload, &wm, stdout)?;
-            }
-            let good_faith = caseload
-                .screening
-                .as_ref()
-                .map_or(0.0, |s| s.scores.good_faith);
-            let outcome_str = caseload
-                .screening
-                .as_ref()
-                .map_or(ScreeningOutcome::Adversarial.as_str(), |s| {
-                    s.outcome.as_str()
-                });
-            let _ = screen_disposition_for_outcome;
-            Err(CliError::runtime(format!(
-                "Prospective inquiry screened as `{outcome_str}` (good_faith {good_faith:.2} < {:.2}); halting `apprise` before downstream evaluation.\n  \
-                 Hint: Run `canon-clerk screen --json` to inspect `.screening` scores, revise the inquiry if it was flagged in error, or adjust `--screen-threshold <FLOAT>` (`CANON_CLERK_SCREEN_THRESHOLD`).",
-                thresholds.screen
-            )))
-        }
-    }
+) -> Result<AdvisoryPlan<'a>, CliError> {
+    Ok(AdvisoryPlan {
+        target: AdvisoryTarget::Apprise,
+        survey: &args.survey,
+        survey_source: SurveySource::from_backend(backend),
+        provider: &args.provider,
+        node_models: args.models.resolve_node_models()?,
+        transport: &args.transport,
+        screen: ScreenStageConfig {
+            threshold: thresholds.screen,
+            has_cli_overrides: args.screen_threshold.is_some()
+                || args.models.screen_model.is_some(),
+        },
+        apprise: Some(AppriseStageConfig {
+            threshold: thresholds.apprise,
+            batch_size: args.apprise_batch_size,
+            concurrency: args.apprise_concurrency,
+            has_cli_overrides: args.apprise_threshold.is_some()
+                || args.apprise_batch_size.is_some()
+                || args.apprise_concurrency.is_some()
+                || args.models.apprise_model.is_some(),
+        }),
+    })
 }
 
 #[cfg(test)]

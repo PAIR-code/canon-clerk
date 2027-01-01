@@ -15,26 +15,32 @@
 //! Domain-role feeder runners for the CLI scheduler:
 //! - **Filing Feeder:** `intake` → `discover` → `validate`
 //! - **Environment Feeder:** `configure` & live model provider construction
+//! - **Survey Feeder:** `survey` (bounded repository-identity context collection)
+
+mod advisory_filing;
+mod environment;
+mod survey;
+
+pub(crate) use advisory_filing::{resolve_advisory_discover, resolve_advisory_intake};
+pub(crate) use environment::{
+    EnvironmentOptionsRequest, build_live_model_provider, load_optional_host_stored_config,
+    resolve_closure_environment_options, resolve_environment_options, run_environment_configure,
+    run_environment_configure_checked,
+};
+pub(crate) use survey::{CascadeSurveyRequest, SurveySource, resolve_cascade_survey};
 
 use super::{has_filing_metadata_overrides, merge_metadata_onto_intake};
-use crate::caseload::{Caseload, CaseloadConfig, HeuristicNode};
+use crate::caseload::Caseload;
 use crate::cli::CliError;
-use crate::cli::args::{CanonSelectionArgs, FilingSourceArgs, ProviderConfigArgs};
+use crate::cli::args::{CanonSelectionArgs, FilingSourceArgs};
 use crate::cli::provenance::StageDisposition;
-use crate::configure::{
-    ConfigureError, ConfigureOptions, ConfigureScope, StoredConfig,
-    can_fast_forward_existing_config, check_retired_env_vars, execute_configure,
-    load_host_config_file, resolve_default_config_path, resolve_provider_connections,
-};
 use crate::discover::{
     DiscoverError, DiscoverOptions, WorkspaceSnapshot, execute_discover, execute_discover_on_disk,
 };
 use crate::intake::{IntakeError, IntakeOptions, execute_intake};
-use crate::provider::{MultiModelProvider, RetryPolicy};
 use crate::telemetry::{PipelineStage, TelemetrySession};
 use crate::validate::{ValidateError, ValidateOptions, execute_validate, execute_validate_on_disk};
 use std::collections::BTreeMap;
-use std::env;
 use std::io::Read;
 use std::num::NonZeroU64;
 use std::path::Path;
@@ -49,7 +55,7 @@ pub(crate) struct FilingIntakeResult {
     pub(crate) intake_changed: bool,
 }
 
-/// Bundled parameters for [`resolve_cascade_discover`].
+/// Bundled parameters for [`resolve_cascade_discover`] and [`resolve_advisory_discover`].
 pub(crate) struct CascadeDiscoverRequest<'a> {
     /// Canon selection flags (`--all-canons`, `--canon`, `--no-standard-canons`, etc.).
     pub(crate) canons: &'a CanonSelectionArgs,
@@ -59,20 +65,6 @@ pub(crate) struct CascadeDiscoverRequest<'a> {
     pub(crate) snapshot: &'a WorkspaceSnapshot,
     /// Whether upstream `intake` changed targets or inspectable metadata.
     pub(crate) intake_changed: bool,
-}
-
-/// Bundled parameters for [`resolve_closure_environment_options`].
-pub(crate) struct EnvironmentOptionsRequest<'a> {
-    /// Provider, credential, endpoint, and extended-thinking CLI flags.
-    pub(crate) provider: &'a ProviderConfigArgs,
-    /// Explicit per-node `<provider>:<model>` overrides resolved from subcommand args.
-    pub(crate) node_models: BTreeMap<HeuristicNode, String>,
-    /// Exact heuristic node scope required for this closure.
-    pub(crate) scope: ConfigureScope,
-    /// Optional pre-loaded host `config.json`.
-    pub(crate) stored_config: Option<StoredConfig>,
-    /// Explicit environment variable map (injected for hermetic testing).
-    pub(crate) env: &'a BTreeMap<String, String>,
 }
 
 /// Maps a domain [`DiscoverError`] to a typed [`CliError`] preserving exit code conventions
@@ -116,6 +108,10 @@ fn execute_intake_step(
 
 /// Executes Filing Feeder `intake` with optional `--github-issue` and explicit environment map,
 /// honoring fast-forward skip semantics if `.intake` is already present.
+///
+/// # Errors
+/// Returns [`CliError`] (usage exit code `2`) if no filing source or incoming caseload is supplied,
+/// GitHub issue ingestion fails, or unified diff parsing fails.
 pub(crate) fn run_filing_intake_with_issue_and_env(
     filing: &FilingSourceArgs,
     github_issue: Option<Option<NonZeroU64>>,
@@ -139,6 +135,10 @@ pub(crate) fn run_filing_intake_with_issue_and_env(
 
 /// Executes Filing Feeder `intake` using an explicit environment map, honoring fast-forward skip
 /// semantics if `.intake` is already present.
+///
+/// # Errors
+/// Returns [`CliError`] (usage exit code `2`) if no filing source or incoming caseload is supplied
+/// or unified diff parsing fails.
 pub(crate) fn run_filing_intake_with_env(
     filing: &FilingSourceArgs,
     incoming: Option<Caseload>,
@@ -150,6 +150,10 @@ pub(crate) fn run_filing_intake_with_env(
 }
 
 /// Executes the Filing Feeder `[intake, discover]` closure on disk with fast-forward skipping.
+///
+/// # Errors
+/// Returns [`CliError`] with usage exit code `2` on missing inputs, invalid globs, path escapes,
+/// or malformed policy files, and runtime exit code `1` on workspace I/O failures.
 pub(crate) fn run_filing_discover_on_disk(
     filing: &FilingSourceArgs,
     canons: &CanonSelectionArgs,
@@ -191,6 +195,10 @@ pub(crate) fn run_filing_discover_on_disk(
 }
 
 /// Executes the Filing Feeder `[intake, discover, validate]` closure on disk with fast-forward skipping.
+///
+/// # Errors
+/// Returns [`CliError`] with usage exit code `2` on missing discovery/inputs, invalid globs, or
+/// malformed policy files, and runtime exit code `1` on workspace I/O failures.
 pub(crate) fn run_filing_validate_on_disk(
     filing: &FilingSourceArgs,
     canons: &CanonSelectionArgs,
@@ -378,116 +386,10 @@ pub(crate) fn resolve_closure_validate(
     Ok((updated, StageDisposition::Executed))
 }
 
-/// Loads and validates `~/.config/canon-clerk/config.json` when present in `env` (`XDG_CONFIG_HOME` / `HOME`).
-pub(crate) fn load_optional_host_stored_config(
-    env: &BTreeMap<String, String>,
-) -> Result<Option<StoredConfig>, CliError> {
-    let cwd = env::current_dir().ok();
-    match resolve_default_config_path(env) {
-        Some(cfg_path) => {
-            let loaded = load_host_config_file(&cfg_path, cwd.as_deref())
-                .map_err(|err| CliError::usage(err.to_string()))?;
-            if let Some(ref stored) = loaded {
-                stored
-                    .validate_schema(Some(&cfg_path))
-                    .map_err(|err| CliError::usage(err.to_string()))?;
-            }
-            Ok(loaded)
-        }
-        None => Ok(None),
-    }
-}
-
-/// Resolves host config file, environment variables, and CLI overrides into Environment Feeder [`ConfigureOptions`].
-pub(crate) fn resolve_environment_options(
-    provider: &ProviderConfigArgs,
-    node_models: BTreeMap<HeuristicNode, String>,
-    env: &BTreeMap<String, String>,
-) -> Result<ConfigureOptions, CliError> {
-    let stored_config = load_optional_host_stored_config(env)?;
-    resolve_closure_environment_options(EnvironmentOptionsRequest {
-        provider,
-        node_models,
-        scope: ConfigureScope::AllProvisioned,
-        stored_config,
-        env,
-    })
-}
-
-/// Resolves Environment Feeder [`ConfigureOptions`] for a specific [`ConfigureScope`] using an already-loaded [`StoredConfig`].
-pub(crate) fn resolve_closure_environment_options(
-    request: EnvironmentOptionsRequest<'_>,
-) -> Result<ConfigureOptions, CliError> {
-    let thinking_level = request.provider.validate_thinking_flags()?;
-    check_retired_env_vars(request.env).map_err(|err| CliError::usage(err.to_string()))?;
-
-    Ok(ConfigureOptions {
-        provider: request.provider.provider.clone(),
-        node_models: request.node_models,
-        thinking_level,
-        reasoning_budget: request.provider.reasoning_budget,
-        gemini_api_key: request.provider.gemini_api_key.clone(),
-        typesafe_api_key: request.provider.typesafe_api_key.clone(),
-        local_api_key: request.provider.local_api_key.clone(),
-        gemini_base_url: request.provider.gemini_base_url.clone(),
-        typesafe_base_url: request.provider.typesafe_base_url.clone(),
-        local_base_url: request.provider.local_base_url.clone(),
-        scope: request.scope,
-        env: request.env.clone(),
-        stored_config: request.stored_config,
-    })
-}
-
-/// Executes Environment Feeder `configure`, preserving [`ConfigureError`] so callers such as
-/// `audit --on-missing-credentials skip` can distinguish missing API keys from other usage errors.
-pub(crate) fn run_environment_configure_checked(
-    options: &ConfigureOptions,
-    incoming: Option<Caseload>,
-    telemetry: &TelemetrySession<'_>,
-) -> Result<Caseload, ConfigureError> {
-    check_retired_env_vars(&options.env)?;
-    if let Some(existing) = incoming.as_ref()
-        && can_fast_forward_existing_config(options, existing.config.as_ref())
-    {
-        Ok(existing.clone())
-    } else {
-        telemetry.run_stage(PipelineStage::Configure, |_scope| {
-            execute_configure(options, incoming)
-        })
-    }
-}
-
-/// Executes Environment Feeder `configure`, fast-forwarding if `.config` already satisfies
-/// `options.scope` and no explicit CLI overrides are specified.
-pub(crate) fn run_environment_configure(
-    options: &ConfigureOptions,
-    incoming: Option<Caseload>,
-    telemetry: &TelemetrySession<'_>,
-) -> Result<Caseload, CliError> {
-    run_environment_configure_checked(options, incoming, telemetry)
-        .map_err(|err| CliError::usage(err.to_string()))
-}
-
-/// Builds a live [`MultiModelProvider`] from the unified [`crate::configure::ProviderConnection`] map
-/// resolved strictly for the executed nodes in `options.scope`.
-pub(crate) fn build_live_model_provider(
-    options: &ConfigureOptions,
-    config: &CaseloadConfig,
-    retry_policy: RetryPolicy,
-) -> Result<MultiModelProvider, CliError> {
-    let connections = resolve_provider_connections(options, config)
-        .map_err(|err| CliError::usage(err.to_string()))?;
-    Ok(MultiModelProvider::from_connections(
-        connections,
-        retry_policy,
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::caseload::CaseloadConfig;
-    use crate::telemetry::{RecordingTelemetrySink, SteppingTelemetryClock, TelemetryEvent};
+    use crate::telemetry::{RecordingTelemetrySink, SteppingTelemetryClock};
     use std::io::Cursor;
 
     mod error_mapping {
@@ -534,47 +436,6 @@ mod tests {
             .expect("fast-forward skip on intake");
             assert_eq!(result, existing);
             assert!(sink.events().is_empty());
-        }
-
-        #[test]
-        fn test_environment_configure_fast_forward_vs_executed_events() {
-            let sink = RecordingTelemetrySink::new();
-            let clock = SteppingTelemetryClock::new(1_767_225_600_000, 5);
-            let session = TelemetrySession::new(&sink, &clock);
-
-            let existing = Caseload::new().with_config(
-                CaseloadConfig::default()
-                    .with_node_model(HeuristicNode::Docket, "google:gemini-2.5-flash-lite")
-                    .with_node_model(HeuristicNode::Audit, "google:gemini-2.5-pro"),
-            );
-            let options = ConfigureOptions::default();
-            let result = run_environment_configure(&options, Some(existing.clone()), &session)
-                .expect("fast-forward skip on config");
-            assert_eq!(result, existing);
-            assert!(sink.events().is_empty());
-
-            let executed_opts = ConfigureOptions {
-                gemini_api_key: Some("test-key".to_string()),
-                ..options
-            };
-            run_environment_configure(&executed_opts, None, &session)
-                .expect("executed configure stage");
-            assert_eq!(sink.events().len(), 2);
-            assert!(matches!(
-                sink.events()[0],
-                TelemetryEvent::StageStart {
-                    stage: PipelineStage::Configure,
-                    ..
-                }
-            ));
-            assert!(matches!(
-                sink.events()[1],
-                TelemetryEvent::StageFinish {
-                    stage: PipelineStage::Configure,
-                    usage: None,
-                    ..
-                }
-            ));
         }
     }
 }
