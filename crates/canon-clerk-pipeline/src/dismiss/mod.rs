@@ -599,4 +599,243 @@ Test modules MAY call `.unwrap()`.\n";
             assert_eq!(case.matched_exception_clause, Some(1));
         }
     }
+
+    struct CapturingDismissProvider {
+        scores: BTreeMap<String, f64>,
+        omit_keys: std::collections::BTreeSet<String>,
+        captured_questions: std::sync::Mutex<Vec<BTreeMap<String, String>>>,
+    }
+
+    impl StructuredModelProvider for CapturingDismissProvider {
+        fn generate_structured(
+            &self,
+            _request: &GenerationRequest,
+        ) -> Result<GenerationResponse, ProviderError> {
+            unreachable!("dismiss never calls generate_structured")
+        }
+
+        fn evaluate_decisions(
+            &self,
+            request: &DecisionRequest,
+        ) -> Result<DecisionResponse, ProviderError> {
+            self.captured_questions
+                .lock()
+                .expect("capture lock")
+                .push(request.questions.clone());
+            let mut out = BTreeMap::new();
+            for key in request.questions.keys() {
+                if self.omit_keys.contains(key) {
+                    continue;
+                }
+                let score = self.scores.get(key).copied().unwrap_or(0.5);
+                out.insert(key.clone(), score);
+            }
+            Ok(DecisionResponse {
+                scores: out,
+                resolved_model: request.model_specifier.clone(),
+                usage: TokenUsage::default(),
+                latency: Duration::from_millis(1),
+            })
+        }
+    }
+
+    fn non_diff_fixture(canon_src: &str, files: &[&str]) -> (Caseload, WorkspaceSnapshot) {
+        let (mut caseload, workspace) = base_fixture(canon_src, files);
+        if let Some(intake) = caseload.intake.as_mut() {
+            intake.diffs.clear();
+        }
+        (caseload, workspace)
+    }
+
+    mod diff_affected_prompts {
+        use super::*;
+
+        #[test]
+        fn test_diff_filing_emits_atomic_diff_affected_prompts() {
+            let canon_src = "# Demo\n\nCode MUST stay clean.\n";
+            let (caseload, workspace) = base_fixture(canon_src, &["AGENTS.md"]);
+            let provider = CapturingDismissProvider {
+                scores: BTreeMap::new(),
+                omit_keys: std::collections::BTreeSet::new(),
+                captured_questions: std::sync::Mutex::new(Vec::new()),
+            };
+
+            execute_dismiss(&DismissOptions::default(), caseload, &workspace, &provider)
+                .expect("dismiss succeeds");
+
+            let captured = provider.captured_questions.lock().expect("capture lock");
+            let questions = captured.first().expect("at least one decision request");
+
+            for key in [
+                "construct_added_or_modified_by_diff",
+                "file_construct_added_or_modified_by_diff:AGENTS.md",
+            ] {
+                let prompt = questions
+                    .get(key)
+                    .unwrap_or_else(|| panic!("expected diff-affected noul `{key}`"));
+                assert!(prompt.contains("add or modify"));
+                assert!(prompt.contains("even if the diff is completely compliant"));
+                assert!(!prompt.contains("Assuming a violation"));
+            }
+            for key in [
+                "construct_removed_by_diff",
+                "file_construct_removed_by_diff:AGENTS.md",
+            ] {
+                let prompt = questions
+                    .get(key)
+                    .unwrap_or_else(|| panic!("expected diff-affected noul `{key}`"));
+                assert!(prompt.contains("remove or delete"));
+                assert!(prompt.contains("even if the removal is completely compliant"));
+                assert!(!prompt.contains("Assuming a violation"));
+            }
+            for key in [
+                "companion_obligation_triggered_by_diff",
+                "file_companion_obligation_triggered_by_diff:AGENTS.md",
+            ] {
+                let prompt = questions
+                    .get(key)
+                    .unwrap_or_else(|| panic!("expected diff-affected noul `{key}`"));
+                assert!(prompt.contains("antecedent `X`"));
+                assert!(prompt.contains("companion update to `Y`"));
+                assert!(!prompt.contains("Assuming a violation"));
+            }
+        }
+
+        #[test]
+        fn test_non_diff_filing_omits_diff_affected_prompts() {
+            let canon_src = "# Demo\n\nCode MUST stay clean.\n";
+            let (caseload, workspace) = non_diff_fixture(canon_src, &["AGENTS.md"]);
+            let provider = CapturingDismissProvider {
+                scores: BTreeMap::new(),
+                omit_keys: std::collections::BTreeSet::new(),
+                captured_questions: std::sync::Mutex::new(Vec::new()),
+            };
+
+            execute_dismiss(&DismissOptions::default(), caseload, &workspace, &provider)
+                .expect("dismiss succeeds");
+
+            let captured = provider.captured_questions.lock().expect("capture lock");
+            let questions = captured.first().expect("at least one decision request");
+            for key in [
+                "construct_added_or_modified_by_diff",
+                "construct_removed_by_diff",
+                "companion_obligation_triggered_by_diff",
+                "file_construct_added_or_modified_by_diff:AGENTS.md",
+                "file_construct_removed_by_diff:AGENTS.md",
+                "file_companion_obligation_triggered_by_diff:AGENTS.md",
+            ] {
+                assert!(!questions.contains_key(key));
+            }
+        }
+    }
+
+    mod diff_affected_max_pooling {
+        use super::*;
+
+        #[test]
+        fn test_max_pools_across_all_three_diff_nouls_per_exhibit_and_gates_dismissal() {
+            let canon_src = "# Demo\n\nCode MUST stay clean.\n";
+            let (caseload, workspace) = base_fixture(
+                canon_src,
+                &[
+                    "src/added.rs",
+                    "src/removed.rs",
+                    "src/companion.rs",
+                    "src/untouched.rs",
+                ],
+            );
+
+            let mut scores = BTreeMap::from([
+                ("governed_construct_present".to_string(), 0.90),
+                ("claims_exception".to_string(), 0.05),
+                ("construct_added_or_modified_by_diff".to_string(), 0.85),
+                ("construct_removed_by_diff".to_string(), 0.75),
+                ("companion_obligation_triggered_by_diff".to_string(), 0.90),
+            ]);
+            for (path, add_mod, removed, companion) in [
+                ("src/added.rs", 0.85, 0.05, 0.03),
+                ("src/removed.rs", 0.04, 0.75, 0.02),
+                ("src/companion.rs", 0.03, 0.02, 0.90),
+                ("src/untouched.rs", 0.08, 0.05, 0.04),
+            ] {
+                scores.insert(format!("file_construct_present:{path}"), 0.90);
+                scores.insert(format!("file_claims_exception:{path}"), 0.05);
+                scores.insert(
+                    format!("file_construct_added_or_modified_by_diff:{path}"),
+                    add_mod,
+                );
+                scores.insert(format!("file_construct_removed_by_diff:{path}"), removed);
+                scores.insert(
+                    format!("file_companion_obligation_triggered_by_diff:{path}"),
+                    companion,
+                );
+            }
+
+            let provider = StubDismissProvider { scores };
+            let result =
+                execute_dismiss(&DismissOptions::default(), caseload, &workspace, &provider)
+                    .expect("dismiss succeeds");
+            let dismissal = result.dismissal.expect("dismissal populated");
+            let case = &dismissal.cases[".canons/rule.canon.md"];
+
+            assert_eq!(
+                case.exhibits["src/added.rs"].disposition,
+                ExhibitDisposition::Retained
+            );
+            assert_eq!(
+                case.exhibits["src/added.rs"].diff_triggered_score,
+                Some(0.85)
+            );
+            assert_eq!(
+                case.exhibits["src/removed.rs"].disposition,
+                ExhibitDisposition::Retained
+            );
+            assert_eq!(
+                case.exhibits["src/removed.rs"].diff_triggered_score,
+                Some(0.75)
+            );
+            assert_eq!(
+                case.exhibits["src/companion.rs"].disposition,
+                ExhibitDisposition::Retained
+            );
+            assert_eq!(
+                case.exhibits["src/companion.rs"].diff_triggered_score,
+                Some(0.90)
+            );
+            assert_eq!(
+                case.exhibits["src/untouched.rs"].disposition,
+                ExhibitDisposition::Dismissed
+            );
+            assert_eq!(
+                case.exhibits["src/untouched.rs"].dismissal_reason,
+                Some(DismissalReason::DiffUnaffected)
+            );
+            assert_eq!(
+                case.exhibits["src/untouched.rs"].diff_triggered_score,
+                Some(0.08)
+            );
+        }
+
+        #[test]
+        fn test_requires_all_three_diff_nouls_on_diff_filing() {
+            let canon_src = "# Demo\n\nCode MUST stay clean.\n";
+            for missing_key in [
+                "construct_added_or_modified_by_diff",
+                "construct_removed_by_diff",
+                "companion_obligation_triggered_by_diff",
+            ] {
+                let (caseload, workspace) = base_fixture(canon_src, &["src/demo.rs"]);
+                let provider = CapturingDismissProvider {
+                    scores: BTreeMap::new(),
+                    omit_keys: std::collections::BTreeSet::from([missing_key.to_string()]),
+                    captured_questions: std::sync::Mutex::new(Vec::new()),
+                };
+
+                let err =
+                    execute_dismiss(&DismissOptions::default(), caseload, &workspace, &provider)
+                        .expect_err("missing diff-affected noul must fail");
+                assert!(err.to_string().contains(missing_key));
+            }
+        }
+    }
 }
