@@ -182,7 +182,15 @@ mod tests {
                 .with_node_model(HeuristicNode::Docket, "google:gemini-2.5-flash-lite")
                 .with_node_model(HeuristicNode::Audit, "google:gemini-2.5-pro"),
         );
-        let options = ConfigureOptions::default();
+        let env = BTreeMap::new();
+        let options = resolve_closure_environment_options(EnvironmentOptionsRequest {
+            provider: &ProviderConfigArgs::default(),
+            node_models: BTreeMap::new(),
+            scope: ConfigureScope::AllProvisioned,
+            stored_config: None,
+            env: &env,
+        })
+        .expect("resolve isolated environment options");
         let result = run_environment_configure(&options, Some(existing.clone()), &session)
             .expect("fast-forward skip on config");
         assert_eq!(result, existing);
@@ -190,6 +198,8 @@ mod tests {
 
         let executed_opts = ConfigureOptions {
             gemini_api_key: Some("test-key".to_string()),
+            env: BTreeMap::new(),
+            stored_config: None,
             ..options
         };
         run_environment_configure(&executed_opts, None, &session)
