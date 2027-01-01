@@ -25,6 +25,7 @@ use crate::cli::args::{
 };
 use crate::cli::node_args::{DismissNodeModelArgs, RejectedUnqualifiedTuningArgs};
 use crate::cli::scheduler::ClosureBackend;
+use crate::cli::scheduler::feeders::load_optional_host_stored_config;
 use crate::configure::StoredConfig;
 use crate::discover::WorkspaceSnapshot;
 use crate::dismiss::{DEFAULT_DISMISS_MAX_CONCURRENT_CALLS, ENV_DISMISS_CONCURRENCY};
@@ -194,6 +195,18 @@ pub(crate) fn resolve_dismiss_concurrency(
         .and_then(NonZeroUsize::new))
 }
 
+fn run_dismiss_with_host_config_and_backend(
+    args: &DismissArgs,
+    env: &BTreeMap<String, String>,
+    backend: &ClosureBackend<'_>,
+    stdin: &mut dyn Read,
+    stdout: &mut dyn Write,
+    telemetry: &TelemetrySession<'_>,
+) -> Result<Caseload, CliError> {
+    let stored_config = load_optional_host_stored_config(env)?;
+    run_dismiss_inner(args, env, stored_config, backend, stdin, stdout, telemetry)
+}
+
 /// Executes `canon-clerk dismiss` against the current workspace on disk with live providers.
 ///
 /// # Errors
@@ -210,10 +223,9 @@ pub fn run_dismiss_live_with_telemetry(
     let cwd = env::current_dir()
         .map_err(|e| CliError::runtime(format!("Failed to determine working directory: {e}")))?;
     let env_map: BTreeMap<String, String> = env::vars().collect();
-    run_dismiss_inner(
+    run_dismiss_with_host_config_and_backend(
         args,
         &env_map,
-        None,
         &ClosureBackend::LiveDisk {
             workspace_root: &cwd,
         },
@@ -255,3 +267,6 @@ pub fn run_dismiss_with_snapshot_and_provider(
         &TelemetrySession::noop(),
     )
 }
+
+#[cfg(test)]
+mod tests;
