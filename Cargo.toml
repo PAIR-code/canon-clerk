@@ -75,6 +75,7 @@ canon-clerk-pipeline = { workspace = true }
 canon-clerk-provider = { workspace = true }
 canon-clerk-report = { workspace = true }
 clap = { workspace = true }
+diffy = { workspace = true }
 regex = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }

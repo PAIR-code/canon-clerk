@@ -1,0 +1,11 @@
+@@ -14,2 +14,10 @@ pub(crate) fn normalize_stage_name(raw: &str) -> String {
+     raw.trim().to_ascii_lowercase()
+ }
++
++pub(crate) fn parse_stage_1(raw: &str) -> Option<&str> {
++    raw.split(':').next()
++}
++
++pub(crate) fn parse_stage_2(raw: &str) -> Option<&str> {
++    raw.split(':').nth(1)
++}

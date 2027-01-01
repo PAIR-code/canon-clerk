@@ -1,0 +1,194 @@
+@@ -38,7 +38,9 @@ use crate::cli::scheduler::feeders::{
+     CascadeDiscoverRequest, SurveySource, resolve_advisory_discover, resolve_advisory_intake,
+     resolve_closure_validate,
+ };
+-use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
++use crate::cli::scheduler::{
++    ClosureBackend, LiveCliContext, SchedulerContext, materialize_closure_snapshot,
++};
+ use crate::cli::survey::SurveyPolicyArgs;
+ use crate::discover::WorkspaceSnapshot;
+ use crate::github::GithubIssueCommentTarget;
+@@ -54,7 +56,6 @@ use render::{
+     pre_populated_watermarks, render_advise_output,
+ };
+ use std::collections::BTreeMap;
+-use std::env;
+ use std::io::{Read, Write};
+ 
+ const ADVISE_EXAMPLES: &str = "\
+@@ -221,17 +222,17 @@ pub fn run_advise_with_telemetry(
+     provider: &dyn StructuredModelProvider,
+     telemetry: &TelemetrySession<'_>,
+ ) -> Result<Caseload, CliError> {
+-    run_advise_core(
+-        args,
+-        stdin,
+-        stdout,
++    let backend = ClosureBackend::Hermetic {
++        workspace,
++        provider,
++    };
++    let ctx = SchedulerContext {
+         env,
+-        ClosureBackend::Hermetic {
+-            workspace,
+-            provider,
+-        },
++        stored_config: None,
++        backend: &backend,
+         telemetry,
+-    )
++    };
++    run_advise_core(args, stdin, stdout, &ctx)
+ }
+ 
+ /// Executes `canon-clerk advise` hermetically against an in-memory [`WorkspaceSnapshot`],
+@@ -272,22 +273,10 @@ pub fn run_advise_live_with_telemetry(
+     stdout: &mut dyn Write,
+     telemetry: &TelemetrySession<'_>,
+ ) -> Result<Caseload, CliError> {
+-    let cwd = env::current_dir().map_err(|err| {
+-        CliError::runtime(format!(
+-            "Failed to determine current working directory: {err}"
+-        ))
+-    })?;
+-    let env_map: BTreeMap<String, String> = env::vars().collect();
+-    run_advise_core(
+-        args,
+-        stdin,
+-        stdout,
+-        &env_map,
+-        ClosureBackend::LiveDisk {
+-            workspace_root: &cwd,
+-        },
+-        telemetry,
+-    )
++    let live = LiveCliContext::from_process()?;
++    let backend = live.live_backend();
++    let ctx = live.scheduler_context(&backend, telemetry);
++    run_advise_core(args, stdin, stdout, &ctx)
+ }
+ 
+ /// Executes `canon-clerk advise` using the current working directory and process environment.
+@@ -327,25 +316,23 @@ fn run_advise_core(
+     args: &AdviseArgs,
+     stdin: &mut dyn Read,
+     stdout: &mut dyn Write,
+-    env: &BTreeMap<String, String>,
+-    backend: ClosureBackend<'_>,
+-    telemetry: &TelemetrySession<'_>,
++    ctx: &SchedulerContext<'_>,
+ ) -> Result<Caseload, CliError> {
+-    let (stored_config, thresholds) = validate_advise_preflight(args, env)?;
++    let thresholds = validate_advise_preflight(args, ctx.env, ctx.stored_config.as_ref())?;
+     let comment_target = resolve_advise_comment_target(
+         &args.github_comment,
+         args.filing.github_repo.as_deref(),
+         args.github_issue.github_issue.flatten(),
+-        env,
++        ctx.env,
+     )?;
+ 
+     let incoming = args.io.read_caseload(stdin)?;
+-    let intake_opts = resolve_advise_intake_opts(args, incoming.as_ref(), stdin, env)?;
++    let intake_opts = resolve_advise_intake_opts(args, incoming.as_ref(), stdin, ctx.env)?;
+ 
+     if can_fast_forward_completed_advisory(args, &intake_opts, incoming.as_ref())
+         && let Some(completed) = incoming
+     {
+-        telemetry.finish_pipeline();
++        ctx.telemetry.finish_pipeline();
+         args.io.write_output_caseload(&completed)?;
+         let wm = pre_populated_watermarks(thresholds);
+         render_advise_output(args, &completed, &wm, stdout)?;
+@@ -359,11 +346,11 @@ fn run_advise_core(
+ 
+     enforce_intent_required_guard(&intake_opts, incoming.as_ref())?;
+ 
+-    let intake_res = resolve_advisory_intake("advise", &intake_opts, incoming, telemetry)?;
++    let intake_res = resolve_advisory_intake("advise", &intake_opts, incoming, ctx.telemetry)?;
+     let intake_disp = intake_res.disposition;
+ 
+     let (mut snapshot, inline_canons) =
+-        materialize_closure_snapshot(&backend, &args.canons, stdin, &intake_res.caseload)?;
++        materialize_closure_snapshot(ctx.backend, &args.canons, stdin, &intake_res.caseload)?;
+     let total_workspace_canons = Some(snapshot.canons.len());
+ 
+     let (caseload_after_discover, discover_disp) = resolve_advisory_discover(
+@@ -374,7 +361,7 @@ fn run_advise_core(
+             intake_changed: intake_res.intake_changed,
+         },
+         intake_res.caseload,
+-        telemetry,
++        ctx.telemetry,
+     )?;
+ 
+     if caseload_after_discover
+@@ -382,7 +369,7 @@ fn run_advise_core(
+         .as_ref()
+         .is_some_and(|d| d.candidate_canons.is_empty())
+     {
+-        telemetry.finish_pipeline();
++        ctx.telemetry.finish_pipeline();
+         let enriched = finish_zero_candidate_advisory(
+             args,
+             caseload_after_discover,
+@@ -400,14 +387,14 @@ fn run_advise_core(
+     }
+ 
+     let (caseload_after_validate, validate_disp) =
+-        resolve_closure_validate(caseload_after_discover, &snapshot, telemetry)?;
++        resolve_closure_validate(caseload_after_discover, &snapshot, ctx.telemetry)?;
+ 
+     if caseload_after_validate
+         .validation
+         .as_ref()
+         .is_some_and(|v| v.has_errors)
+     {
+-        telemetry.finish_pipeline();
++        ctx.telemetry.finish_pipeline();
+         return handle_validation_failure(
+             args,
+             &caseload_after_validate,
+@@ -419,15 +406,9 @@ fn run_advise_core(
+         );
+     }
+ 
+-    let plan = build_advise_plan(args, &backend, thresholds)?;
+-    let ctx = SchedulerContext {
+-        env,
+-        stored_config,
+-        backend: &backend,
+-        telemetry,
+-    };
+-    let outcome = run_advisory_cascade(&plan, caseload_after_validate, Some(&mut snapshot), &ctx)?;
+-    telemetry.finish_pipeline();
++    let plan = build_advise_plan(args, ctx.backend, thresholds)?;
++    let outcome = run_advisory_cascade(&plan, caseload_after_validate, Some(&mut snapshot), ctx)?;
++    ctx.telemetry.finish_pipeline();
+ 
+     finalize_advise_outcome(
+         args,
+@@ -698,10 +679,6 @@ mod tests {
+             ENV_GEMINI_API_KEY.to_string(),
+             "synthetic-advise-test-key".to_string(),
+         );
+-        env.insert(
+-            "XDG_CONFIG_HOME".to_string(),
+-            "/nonexistent-canon-clerk-xdg-dir".to_string(),
+-        );
+         env
+     }
+ 
+@@ -1070,10 +1047,6 @@ mod tests {
+                 ENV_TYPESAFE_API_KEY.to_string(),
+                 "synthetic-ts-key".to_string(),
+             );
+-            ts_env.insert(
+-                "XDG_CONFIG_HOME".to_string(),
+-                "/nonexistent-canon-clerk-xdg-dir".to_string(),
+-            );
+ 
+             let unprovisioned_args = AdviseArgs {
+                 filing: FilingSourceArgs {
