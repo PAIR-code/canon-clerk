@@ -23,7 +23,7 @@ fn fmt_opt(val: Option<f64>) -> String {
 
 /// Renders a human-readable Markdown summary of a [`TryCalibrationReport`].
 #[must_use]
-pub fn render_try_calibration_markdown(report: &TryCalibrationReport) -> String {
+pub(crate) fn render_try_calibration_markdown(report: &TryCalibrationReport) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "# Try Stage Golden Calibration Report\n");
     let _ = writeln!(out, "- **Model:** `{}`", report.model);

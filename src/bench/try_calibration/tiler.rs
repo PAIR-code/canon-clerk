@@ -23,7 +23,7 @@ const SUBWINDOW_OVERLAP_LINES: usize = 1;
 
 /// Inclusive 1-based line coordinate range within a target exhibit file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct LineRange {
+pub(crate) struct LineRange {
     /// Inclusive 1-based post-image start line (`>= 1`).
     pub start_line: usize,
     /// Inclusive 1-based post-image end line (`>= start_line`).
@@ -33,14 +33,8 @@ pub struct LineRange {
 impl LineRange {
     /// Returns `true` when `self` and `other` share at least one 1-based line.
     #[must_use]
-    pub fn overlaps(self, other: Self) -> bool {
+    pub(crate) fn overlaps(self, other: Self) -> bool {
         self.start_line <= other.end_line && other.start_line <= self.end_line
-    }
-
-    /// Returns the number of 1-based lines covered by this inclusive range.
-    #[must_use]
-    pub fn line_count(self) -> usize {
-        self.end_line.saturating_sub(self.start_line) + 1
     }
 }
 

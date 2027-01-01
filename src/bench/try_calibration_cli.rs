@@ -53,8 +53,8 @@ pub struct TryCalibrationCli {
     #[arg(default_value = DEFAULT_TRY_CALIBRATION_MANIFEST_PATH)]
     pub manifest: PathBuf,
 
-    /// Optional path to a prior JSON `TryCalibrationReport` to re-score offline without model calls.
-    /// When omitted, executes live decision-model evaluation against the manifest cases.
+    /// Optional path to a prior JSON `TryCalibrationReport` (or `-` for stdin) to re-score offline
+    /// without model calls. When omitted, executes live decision-model evaluation against the manifest.
     #[arg(long, help_heading = "Input Options")]
     pub scores_json: Option<PathBuf>,
 
@@ -196,16 +196,32 @@ pub fn run_try_calibration_cli(cli: &TryCalibrationCli) -> Result<(), CliError> 
 
     let cwd = env::current_dir()
         .map_err(|err| CliError::runtime(format!("failed to read current directory: {err}")))?;
+    if cli.manifest == Path::new("-") && cli.scores_json.as_deref() == Some(Path::new("-")) {
+        return Err(CliError::usage(
+            "cannot read both `manifest` and `--scores-json` from stdin (`-`) simultaneously\n  \
+             Hint: Pass a file path for one of the two inputs and `-` for at most one."
+                .to_string(),
+        ));
+    }
     let manifest = load_try_calibration_manifest(&cwd, &cli.manifest)?;
 
     let report = if let Some(ref scores_path) = cli.scores_json {
-        let raw = fs::read_to_string(scores_path).map_err(|err| {
-            CliError::usage(format!(
-                "failed to read scores JSON '{}': {err}\n  \
-                 Hint: Pass an existing report file via `--scores-json <PATH>` (generated with `--output-json <PATH>`), or omit `--scores-json` to run live calibration.",
-                scores_path.display()
-            ))
-        })?;
+        let raw = if scores_path == Path::new("-") {
+            io::read_to_string(io::stdin()).map_err(|err| {
+                CliError::usage(format!(
+                    "failed to read scores JSON from stdin: {err}\n  \
+                     Hint: Pipe a valid `TryCalibrationReport` JSON file to stdin or pass a file path via `--scores-json <PATH>`."
+                ))
+            })?
+        } else {
+            fs::read_to_string(scores_path).map_err(|err| {
+                CliError::usage(format!(
+                    "failed to read scores JSON '{}': {err}\n  \
+                     Hint: Pass an existing report file via `--scores-json <PATH>` (or `-` for stdin), or omit `--scores-json` to run live calibration.",
+                    scores_path.display()
+                ))
+            })?
+        };
         let prior: TryCalibrationReport = serde_json::from_str(&raw).map_err(|err| {
             CliError::usage(format!(
                 "invalid try calibration report JSON '{}': {err}\n  \

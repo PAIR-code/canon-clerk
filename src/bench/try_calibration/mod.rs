@@ -19,13 +19,12 @@ mod metrics;
 mod render;
 mod tiler;
 
-pub use metrics::{
-    CaseCalibrationResult, CaseRawScores, CaseScorePair, PolarityMetrics, PredictedTryDisposition,
-    SpanScore, ThresholdBand, ThresholdSweepRow, TryCalibrationReport, classify_case_disposition,
-    compute_try_calibration_report,
-};
-pub use render::render_try_calibration_markdown;
-pub use tiler::LineRange;
+use metrics::{CaseRawScores, SpanScore};
+#[cfg(test)]
+use metrics::{CaseScorePair, PredictedTryDisposition, classify_case_disposition};
+pub(crate) use metrics::{ThresholdBand, TryCalibrationReport, compute_try_calibration_report};
+pub(crate) use render::render_try_calibration_markdown;
+use tiler::LineRange;
 
 use crate::embedded::{find_extended_canon, find_standard_canon};
 use crate::provider::{DecisionModelProvider, DecisionRequest, ProviderError};
@@ -39,17 +38,17 @@ use std::time::Duration;
 use tiler::{render_fenced_diff_exhibit, tile_diff_subspans};
 
 /// Default repository-relative path to the golden `try` calibration manifest.
-pub const DEFAULT_TRY_CALIBRATION_MANIFEST_PATH: &str =
+pub(crate) const DEFAULT_TRY_CALIBRATION_MANIFEST_PATH: &str =
     "tests/fixtures/try-calibration/manifest.yaml";
 
 /// Default affirmative `compliant` threshold for `try` calibration routing.
-pub const DEFAULT_TRY_CLEAR_THRESHOLD: f64 = 0.85;
+pub(crate) const DEFAULT_TRY_CLEAR_THRESHOLD: f64 = 0.85;
 
 /// Default affirmative `violates` threshold for `try` calibration routing.
-pub const DEFAULT_TRY_FAIL_THRESHOLD: f64 = 0.80;
+pub(crate) const DEFAULT_TRY_FAIL_THRESHOLD: f64 = 0.80;
 
 /// Default per-case decision model request timeout for `try` calibration.
-pub const DEFAULT_TRY_CALIBRATION_TIMEOUT: Duration = Duration::from_secs(60);
+pub(crate) const DEFAULT_TRY_CALIBRATION_TIMEOUT: Duration = Duration::from_secs(60);
 
 const WHOLE_COMPLIANT_KEY: &str = "compliant";
 const WHOLE_VIOLATES_KEY: &str = "violates";
@@ -57,7 +56,7 @@ const WHOLE_VIOLATES_KEY: &str = "violates";
 /// Ground-truth expected routing outcome for a golden `try` calibration case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ExpectedTryOutcome {
+pub(crate) enum ExpectedTryOutcome {
     Violation,
     Cleared,
     Escalated,
@@ -66,14 +65,14 @@ pub enum ExpectedTryOutcome {
 /// Upstream funnel origin of a golden `try` calibration case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum CaseOrigin {
+pub(crate) enum CaseOrigin {
     VetContested,
     DismissEscalated,
 }
 
 /// Single labeled `(canon, exhibit)` case in a `try` calibration manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TryCalibrationCase {
+pub(crate) struct TryCalibrationCase {
     /// Unique stable identifier for this calibration case.
     pub id: String,
     /// Canonical embedded canon reference (`standard:<domain>/<stem>` or `extended:<domain>/<stem>`).
@@ -101,7 +100,7 @@ impl TryCalibrationCase {
     /// Returns the ground-truth [`LineRange`] when both start and end line coordinates are present,
     /// or `None` for non-localized or non-violating cases.
     #[must_use]
-    pub fn expected_range(&self) -> Option<LineRange> {
+    pub(crate) fn expected_range(&self) -> Option<LineRange> {
         match (self.expected_start_line, self.expected_end_line) {
             (Some(start_line), Some(end_line)) => Some(LineRange {
                 start_line,
@@ -114,14 +113,14 @@ impl TryCalibrationCase {
 
 /// Top-level golden `try` calibration manifest (`tests/fixtures/try-calibration/manifest.yaml`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TryCalibrationManifest {
+pub(crate) struct TryCalibrationManifest {
     /// Ordered list of labeled `(canon, exhibit)` calibration cases.
     pub cases: Vec<TryCalibrationCase>,
 }
 
 /// Narrow execution options for `execute_try_calibration`.
 #[derive(Debug, Clone)]
-pub struct TryCalibrationOptions {
+pub(crate) struct TryCalibrationOptions {
     /// Canonical provider-prefixed decision model specifier (e.g. `"google:gemini-decision-2"`).
     pub model: String,
     /// Threshold band applied to produce the primary routing breakdown.
@@ -132,7 +131,7 @@ pub struct TryCalibrationOptions {
 
 /// Error returned while loading or executing `try` calibration.
 #[derive(Debug)]
-pub enum TryCalibrationError {
+pub(crate) enum TryCalibrationError {
     /// Failed to read a manifest or fixture diff file from disk.
     Io { path: PathBuf, source: io::Error },
     /// Manifest YAML failed to parse or violated structural invariants.
@@ -178,7 +177,7 @@ impl TryCalibrationManifest {
     ///
     /// Returns [`TryCalibrationError::InvalidManifest`] if YAML is malformed, `cases` is empty,
     /// duplicate case IDs appear, or a line range has `start_line == 0` or `end_line < start_line`.
-    pub fn parse(yaml: &str) -> Result<Self, TryCalibrationError> {
+    pub(crate) fn parse(yaml: &str) -> Result<Self, TryCalibrationError> {
         let manifest: Self =
             serde_yaml::from_str(yaml).map_err(|err| TryCalibrationError::InvalidManifest {
                 detail: err.to_string(),
@@ -220,7 +219,7 @@ impl TryCalibrationManifest {
     ///
     /// Returns [`TryCalibrationError::Io`] if the file cannot be read, or
     /// [`TryCalibrationError::InvalidManifest`] if validation fails.
-    pub fn load(path: &Path) -> Result<Self, TryCalibrationError> {
+    pub(crate) fn load(path: &Path) -> Result<Self, TryCalibrationError> {
         let raw = fs::read_to_string(path).map_err(|source| TryCalibrationError::Io {
             path: path.to_path_buf(),
             source,
@@ -336,7 +335,7 @@ fn build_try_calibration_request(
 ///
 /// Returns [`TryCalibrationError`] if any fixture file cannot be read, any referenced canon is
 /// unknown, or the decision provider fails.
-pub fn execute_try_calibration(
+pub(crate) fn execute_try_calibration(
     manifest: &TryCalibrationManifest,
     repo_root: &Path,
     options: &TryCalibrationOptions,

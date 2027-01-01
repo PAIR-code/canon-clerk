@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 
 /// Threshold band controlling affirmative-polarity routing in `try` calibration.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct ThresholdBand {
+pub(crate) struct ThresholdBand {
     /// Minimum affirmative `compliant` probability in `[0.0, 1.0]` to route a case to `cleared`.
     pub clear_threshold: f64,
     /// Minimum affirmative `violates` probability in `[0.0, 1.0]` to route a case to `failed`.
@@ -32,7 +32,7 @@ pub struct ThresholdBand {
 /// Closed routing disposition predicted by `try` calibration for a single case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum PredictedTryDisposition {
+pub(crate) enum PredictedTryDisposition {
     Cleared,
     Failed,
     Escalated,
@@ -40,7 +40,7 @@ pub enum PredictedTryDisposition {
 
 /// Per-span affirmative probability scores from a single shared-prefix decision pass.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SpanScore {
+pub(crate) struct SpanScore {
     /// Lexical span fence identifier (e.g. `"S1"`).
     pub span_id: String,
     /// Inclusive 1-based line coordinate range in the post-image file.
@@ -53,7 +53,7 @@ pub struct SpanScore {
 
 /// Raw per-case score record persisted in JSON reports for offline threshold re-folding.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CaseRawScores {
+pub(crate) struct CaseRawScores {
     /// Whole-exhibit affirmative compliance probability in `[0.0, 1.0]`.
     pub compliant_score: f64,
     /// Whole-exhibit affirmative violation probability in `[0.0, 1.0]`.
@@ -64,7 +64,7 @@ pub struct CaseRawScores {
 
 /// Evaluated routing and localization outcome for a single golden case.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CaseCalibrationResult {
+pub(crate) struct CaseCalibrationResult {
     /// Unique golden case identifier.
     pub id: String,
     /// Canonical canon reference evaluated against the exhibit.
@@ -97,7 +97,7 @@ pub struct CaseCalibrationResult {
 
 /// Quantitative score-separation metrics for one affirmative-polarity noul family.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct PolarityMetrics {
+pub(crate) struct PolarityMetrics {
     /// Exact Mann-Whitney U AUROC in `[0.0, 1.0]` (`None` when either class is empty).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auroc: Option<f64>,
@@ -114,7 +114,7 @@ pub struct PolarityMetrics {
 
 /// Routing summary for a single candidate [`ThresholdBand`] in the offline sweep table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ThresholdSweepRow {
+pub(crate) struct ThresholdSweepRow {
     /// Candidate threshold band evaluated.
     pub band: ThresholdBand,
     /// Count of ground-truth violations routed to `failed`.
@@ -133,7 +133,7 @@ pub struct ThresholdSweepRow {
 
 /// Complete `try` calibration report emitted as Markdown or JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct TryCalibrationReport {
+pub(crate) struct TryCalibrationReport {
     /// Resolved decision model identifier used to generate scores.
     pub model: String,
     /// Active threshold band used to classify `cases`.
@@ -156,7 +156,7 @@ pub struct TryCalibrationReport {
 
 /// Paired affirmative compliance and violation probabilities for a single case.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct CaseScorePair {
+pub(crate) struct CaseScorePair {
     /// Whole-exhibit affirmative `compliant` probability in `[0.0, 1.0]`.
     pub compliant_score: f64,
     /// Effective affirmative `violates` probability in `[0.0, 1.0]` (`max(whole, max_span)`).
@@ -168,7 +168,7 @@ pub struct CaseScorePair {
 /// Cases originating from `dismiss.escalated` are always routed to
 /// [`PredictedTryDisposition::Escalated`] so exception nuance remains with `audit`.
 #[must_use]
-pub fn classify_case_disposition(
+pub(super) fn classify_case_disposition(
     origin: CaseOrigin,
     scores: CaseScorePair,
     band: ThresholdBand,
@@ -294,7 +294,7 @@ fn evaluate_single_case(
 ///
 /// Results in `cases` are stably sorted by case `id`.
 #[must_use]
-pub fn compute_try_calibration_report(
+pub(crate) fn compute_try_calibration_report(
     manifest: &TryCalibrationManifest,
     raw_scores: &BTreeMap<String, CaseRawScores>,
     band: ThresholdBand,
