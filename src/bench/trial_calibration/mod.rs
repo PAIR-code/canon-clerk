@@ -228,14 +228,22 @@ impl TrialCalibrationManifest {
     }
 }
 
-fn resolve_embedded_canon_markdown(
+fn resolve_canon_markdown(
     case: &TrialCalibrationCase,
-) -> Result<&'static str, TrialCalibrationError> {
+    repo_root: &Path,
+) -> Result<String, TrialCalibrationError> {
     if let Some(entry) = find_standard_canon(&case.canon) {
-        return Ok(entry.raw_markdown);
+        return Ok(entry.raw_markdown.to_string());
     }
     if let Some(entry) = find_extended_canon(&case.canon) {
-        return Ok(entry.raw_markdown);
+        return Ok(entry.raw_markdown.to_string());
+    }
+    let candidate_path = repo_root.join(&case.canon);
+    if candidate_path.is_file() {
+        return fs::read_to_string(&candidate_path).map_err(|source| TrialCalibrationError::Io {
+            path: candidate_path,
+            source,
+        });
     }
     Err(TrialCalibrationError::UnknownCanon {
         case_id: case.id.clone(),
@@ -349,7 +357,7 @@ pub(crate) fn execute_trial_calibration(
     let mut resolved_model = options.model.clone();
 
     for case in &manifest.cases {
-        let canon_markdown = resolve_embedded_canon_markdown(case)?;
+        let canon_markdown = resolve_canon_markdown(case, repo_root)?;
         let diff_path = repo_root.join(&case.fixture_path);
         let patch = fs::read_to_string(&diff_path).map_err(|source| TrialCalibrationError::Io {
             path: diff_path,
@@ -357,7 +365,7 @@ pub(crate) fn execute_trial_calibration(
         })?;
         let request_input = TrialRequestInput {
             case,
-            canon_markdown,
+            canon_markdown: &canon_markdown,
             patch: &patch,
         };
         let (request, spans) = build_trial_calibration_request(&request_input, options);
@@ -463,18 +471,17 @@ mod tests {
         origin: CaseOrigin,
     ) -> (tempfile::TempDir, TrialCalibrationManifest) {
         let dir = tempfile::tempdir().expect("managed temp dir must be created");
+        let canon_rel = "synthetic.canon.md";
+        let canon_md = "# Synthetic Test Canon\n\n## What\n\nSynthetic invariant for unit tests.\n";
+        fs::write(dir.path().join(canon_rel), canon_md)
+            .expect("synthetic canon fixture must write");
         let diff_rel = "synthetic.diff";
         let patch = "@@ -1,2 +1,5 @@\n fn existing() {}\n+\n+pub fn added() {\n+    // synthetic line\n+}\n";
         fs::write(dir.path().join(diff_rel), patch).expect("synthetic diff fixture must write");
-        let canon = crate::embedded::standard_canons()
-            .first()
-            .expect("embedded standard corpus must be non-empty")
-            .source_ref
-            .to_string();
         let manifest = TrialCalibrationManifest {
             cases: vec![TrialCalibrationCase {
                 id: "synthetic-case".to_string(),
-                canon,
+                canon: canon_rel.to_string(),
                 fixture_path: diff_rel.to_string(),
                 virtual_path: "src/synthetic.rs".to_string(),
                 expected_outcome: ExpectedTrialOutcome::Violation,
