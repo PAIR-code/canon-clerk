@@ -12,15 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Empirical metrics and threshold-band sweeps for `try` calibration.
+//! Empirical metrics and threshold-band sweeps for `trial` calibration.
 
 use super::super::calibration::compute_auroc;
 use super::tiler::LineRange;
-use super::{CaseOrigin, ExpectedTryOutcome, TryCalibrationManifest};
+use super::{CaseOrigin, ExpectedTrialOutcome, TrialCalibrationManifest};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Threshold band controlling affirmative-polarity routing in `try` calibration.
+/// Threshold band controlling affirmative-polarity routing in `trial` calibration.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ThresholdBand {
     /// Minimum affirmative `compliant` probability in `[0.0, 1.0]` to route a case to `cleared`.
@@ -29,10 +29,10 @@ pub(crate) struct ThresholdBand {
     pub fail_threshold: f64,
 }
 
-/// Closed routing disposition predicted by `try` calibration for a single case.
+/// Closed routing disposition predicted by `trial` calibration for a single case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum PredictedTryDisposition {
+pub(crate) enum PredictedTrialDisposition {
     Cleared,
     Failed,
     Escalated,
@@ -74,13 +74,13 @@ pub(crate) struct CaseCalibrationResult {
     /// Upstream funnel origin of this case.
     pub origin: CaseOrigin,
     /// Ground-truth expected outcome.
-    pub expected_outcome: ExpectedTryOutcome,
-    /// Ground-truth failing line range when `expected_outcome == ExpectedTryOutcome::Violation`;
+    pub expected_outcome: ExpectedTrialOutcome,
+    /// Ground-truth failing line range when `expected_outcome == ExpectedTrialOutcome::Violation`;
     /// `None` for non-violating (`cleared` or `escalated`) cases.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_range: Option<LineRange>,
     /// Routing disposition predicted under the active [`ThresholdBand`].
-    pub predicted: PredictedTryDisposition,
+    pub predicted: PredictedTrialDisposition,
     /// Effective whole-exhibit `compliant` score in `[0.0, 1.0]`.
     pub compliant_score: f64,
     /// Effective violation score in `[0.0, 1.0]` (`max(whole, max_span)`).
@@ -123,7 +123,7 @@ pub(crate) struct ThresholdSweepRow {
     pub violations_escalated: usize,
     /// Count of ground-truth violations erroneously routed to `cleared` (false negatives).
     pub violations_cleared: usize,
-    /// Count of ground-truth `cleared` false alarms cleared by `try` without waking `audit`.
+    /// Count of ground-truth `cleared` false alarms cleared by `trial` without waking `audit`.
     pub false_alarms_cleared: usize,
     /// Count of ground-truth `cleared` false alarms routed to `escalated`.
     pub false_alarms_escalated: usize,
@@ -131,9 +131,9 @@ pub(crate) struct ThresholdSweepRow {
     pub false_alarms_failed: usize,
 }
 
-/// Complete `try` calibration report emitted as Markdown or JSON.
+/// Complete `trial` calibration report emitted as Markdown or JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub(crate) struct TryCalibrationReport {
+pub(crate) struct TrialCalibrationReport {
     /// Resolved decision model identifier used to generate scores.
     pub model: String,
     /// Active threshold band used to classify `cases`.
@@ -166,22 +166,22 @@ pub(crate) struct CaseScorePair {
 /// Classifies a single case using strictly affirmative-polarity threshold comparisons (`>=`).
 ///
 /// Cases originating from `dismiss.escalated` are always routed to
-/// [`PredictedTryDisposition::Escalated`] so exception nuance remains with `audit`.
+/// [`PredictedTrialDisposition::Escalated`] so exception nuance remains with `audit`.
 #[must_use]
 pub(super) fn classify_case_disposition(
     origin: CaseOrigin,
     scores: CaseScorePair,
     band: ThresholdBand,
-) -> PredictedTryDisposition {
+) -> PredictedTrialDisposition {
     if origin == CaseOrigin::DismissEscalated {
-        return PredictedTryDisposition::Escalated;
+        return PredictedTrialDisposition::Escalated;
     }
     let activates_fail = scores.effective_violates_score >= band.fail_threshold;
     let activates_clear = scores.compliant_score >= band.clear_threshold;
     match (activates_fail, activates_clear) {
-        (true, false) => PredictedTryDisposition::Failed,
-        (false, true) => PredictedTryDisposition::Cleared,
-        _ => PredictedTryDisposition::Escalated,
+        (true, false) => PredictedTrialDisposition::Failed,
+        (false, true) => PredictedTrialDisposition::Cleared,
+        _ => PredictedTrialDisposition::Escalated,
     }
 }
 
@@ -236,7 +236,7 @@ const CANDIDATE_SWEEP_BANDS: [ThresholdBand; 6] = [
 ];
 
 fn evaluate_single_case(
-    case: &super::TryCalibrationCase,
+    case: &super::TrialCalibrationCase,
     raw: Option<&CaseRawScores>,
     band: ThresholdBand,
 ) -> CaseCalibrationResult {
@@ -257,7 +257,7 @@ fn evaluate_single_case(
         .map_or(whole_violates, |s| s.violates_score);
     let effective_violates_score = whole_violates.max(max_span_violates);
     let expected_range = case.expected_range();
-    let anchor_hit = if case.expected_outcome == ExpectedTryOutcome::Violation {
+    let anchor_hit = if case.expected_outcome == ExpectedTrialOutcome::Violation {
         expected_range.map(|exp| {
             top_anchor
                 .as_ref()
@@ -290,16 +290,16 @@ fn evaluate_single_case(
     }
 }
 
-/// Computes a full [`TryCalibrationReport`] from a golden manifest and raw per-case scores.
+/// Computes a full [`TrialCalibrationReport`] from a golden manifest and raw per-case scores.
 ///
 /// Results in `cases` are stably sorted by case `id`.
 #[must_use]
-pub(crate) fn compute_try_calibration_report(
-    manifest: &TryCalibrationManifest,
+pub(crate) fn compute_trial_calibration_report(
+    manifest: &TrialCalibrationManifest,
     raw_scores: &BTreeMap<String, CaseRawScores>,
     band: ThresholdBand,
     model: &str,
-) -> TryCalibrationReport {
+) -> TrialCalibrationReport {
     let mut viol_pos = Vec::new();
     let mut viol_neg = Vec::new();
     let mut comp_pos = Vec::new();
@@ -318,15 +318,15 @@ pub(crate) fn compute_try_calibration_report(
     for item in &results {
         if item.origin == CaseOrigin::VetContested {
             match item.expected_outcome {
-                ExpectedTryOutcome::Violation => {
+                ExpectedTrialOutcome::Violation => {
                     viol_pos.push(item.effective_violates_score);
                     comp_neg.push(item.compliant_score);
                 }
-                ExpectedTryOutcome::Cleared => {
+                ExpectedTrialOutcome::Cleared => {
                     viol_neg.push(item.effective_violates_score);
                     comp_pos.push(item.compliant_score);
                 }
-                ExpectedTryOutcome::Escalated => {}
+                ExpectedTrialOutcome::Escalated => {}
             }
         }
         if let Some(hit) = item.anchor_hit {
@@ -342,7 +342,7 @@ pub(crate) fn compute_try_calibration_report(
         .map(|cand| evaluate_sweep_band(&results, cand))
         .collect();
 
-    TryCalibrationReport {
+    TrialCalibrationReport {
         model: model.to_string(),
         band,
         violates_metrics: compute_polarity_metrics(&viol_pos, &viol_neg),
@@ -382,22 +382,22 @@ fn evaluate_sweep_band(
             band,
         );
         match (item.expected_outcome, pred) {
-            (ExpectedTryOutcome::Violation, PredictedTryDisposition::Failed) => {
+            (ExpectedTrialOutcome::Violation, PredictedTrialDisposition::Failed) => {
                 row.violations_failed += 1;
             }
-            (ExpectedTryOutcome::Violation, PredictedTryDisposition::Escalated) => {
+            (ExpectedTrialOutcome::Violation, PredictedTrialDisposition::Escalated) => {
                 row.violations_escalated += 1;
             }
-            (ExpectedTryOutcome::Violation, PredictedTryDisposition::Cleared) => {
+            (ExpectedTrialOutcome::Violation, PredictedTrialDisposition::Cleared) => {
                 row.violations_cleared += 1;
             }
-            (ExpectedTryOutcome::Cleared, PredictedTryDisposition::Cleared) => {
+            (ExpectedTrialOutcome::Cleared, PredictedTrialDisposition::Cleared) => {
                 row.false_alarms_cleared += 1;
             }
-            (ExpectedTryOutcome::Cleared, PredictedTryDisposition::Escalated) => {
+            (ExpectedTrialOutcome::Cleared, PredictedTrialDisposition::Escalated) => {
                 row.false_alarms_escalated += 1;
             }
-            (ExpectedTryOutcome::Cleared, PredictedTryDisposition::Failed) => {
+            (ExpectedTrialOutcome::Cleared, PredictedTrialDisposition::Failed) => {
                 row.false_alarms_failed += 1;
             }
             _ => {}

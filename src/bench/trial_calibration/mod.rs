@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Golden labeled calibration harness for `try` stage routing, polarity, and sub-span localization
+//! Golden labeled calibration harness for `trial` stage routing, polarity, and sub-span localization
 //! (#802, #783).
 
 mod metrics;
@@ -21,9 +21,9 @@ mod tiler;
 
 use metrics::{CaseRawScores, SpanScore};
 #[cfg(test)]
-use metrics::{CaseScorePair, PredictedTryDisposition, classify_case_disposition};
-pub(crate) use metrics::{ThresholdBand, TryCalibrationReport, compute_try_calibration_report};
-pub(crate) use render::render_try_calibration_markdown;
+use metrics::{CaseScorePair, PredictedTrialDisposition, classify_case_disposition};
+pub(crate) use metrics::{ThresholdBand, TrialCalibrationReport, compute_trial_calibration_report};
+pub(crate) use render::render_trial_calibration_markdown;
 use tiler::LineRange;
 
 use crate::embedded::{find_extended_canon, find_standard_canon};
@@ -37,32 +37,32 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tiler::{render_fenced_diff_exhibit, tile_diff_subspans};
 
-/// Default repository-relative path to the golden `try` calibration manifest.
-pub(crate) const DEFAULT_TRY_CALIBRATION_MANIFEST_PATH: &str =
-    "tests/fixtures/try-calibration/manifest.yaml";
+/// Default repository-relative path to the golden `trial` calibration manifest.
+pub(crate) const DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH: &str =
+    "tests/fixtures/trial-calibration/manifest.yaml";
 
-/// Default affirmative `compliant` threshold for `try` calibration routing.
-pub(crate) const DEFAULT_TRY_CLEAR_THRESHOLD: f64 = 0.85;
+/// Default affirmative `compliant` threshold for `trial` calibration routing.
+pub(crate) const DEFAULT_TRIAL_CLEAR_THRESHOLD: f64 = 0.85;
 
-/// Default affirmative `violates` threshold for `try` calibration routing.
-pub(crate) const DEFAULT_TRY_FAIL_THRESHOLD: f64 = 0.80;
+/// Default affirmative `violates` threshold for `trial` calibration routing.
+pub(crate) const DEFAULT_TRIAL_FAIL_THRESHOLD: f64 = 0.80;
 
-/// Default per-case decision model request timeout for `try` calibration.
-pub(crate) const DEFAULT_TRY_CALIBRATION_TIMEOUT: Duration = Duration::from_secs(60);
+/// Default per-case decision model request timeout for `trial` calibration.
+pub(crate) const DEFAULT_TRIAL_CALIBRATION_TIMEOUT: Duration = Duration::from_secs(60);
 
 const WHOLE_COMPLIANT_KEY: &str = "compliant";
 const WHOLE_VIOLATES_KEY: &str = "violates";
 
-/// Ground-truth expected routing outcome for a golden `try` calibration case.
+/// Ground-truth expected routing outcome for a golden `trial` calibration case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum ExpectedTryOutcome {
+pub(crate) enum ExpectedTrialOutcome {
     Violation,
     Cleared,
     Escalated,
 }
 
-/// Upstream funnel origin of a golden `try` calibration case.
+/// Upstream funnel origin of a golden `trial` calibration case.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum CaseOrigin {
@@ -70,9 +70,9 @@ pub(crate) enum CaseOrigin {
     DismissEscalated,
 }
 
-/// Single labeled `(canon, exhibit)` case in a `try` calibration manifest.
+/// Single labeled `(canon, exhibit)` case in a `trial` calibration manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct TryCalibrationCase {
+pub(crate) struct TrialCalibrationCase {
     /// Unique stable identifier for this calibration case.
     pub id: String,
     /// Canonical embedded canon reference (`standard:<domain>/<stem>` or `extended:<domain>/<stem>`).
@@ -82,7 +82,7 @@ pub(crate) struct TryCalibrationCase {
     /// Realistic repository path presented to the decision model.
     pub virtual_path: String,
     /// Ground-truth expected outcome.
-    pub expected_outcome: ExpectedTryOutcome,
+    pub expected_outcome: ExpectedTrialOutcome,
     /// Upstream funnel origin (`vet_contested` or `dismiss_escalated`).
     pub origin: CaseOrigin,
     /// Inclusive 1-based start line of the ground-truth violation (`None` for non-violations).
@@ -96,7 +96,7 @@ pub(crate) struct TryCalibrationCase {
     pub notes: Option<String>,
 }
 
-impl TryCalibrationCase {
+impl TrialCalibrationCase {
     /// Returns the ground-truth [`LineRange`] when both start and end line coordinates are present,
     /// or `None` for non-localized or non-violating cases.
     #[must_use]
@@ -111,16 +111,16 @@ impl TryCalibrationCase {
     }
 }
 
-/// Top-level golden `try` calibration manifest (`tests/fixtures/try-calibration/manifest.yaml`).
+/// Top-level golden `trial` calibration manifest (`tests/fixtures/trial-calibration/manifest.yaml`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct TryCalibrationManifest {
+pub(crate) struct TrialCalibrationManifest {
     /// Ordered list of labeled `(canon, exhibit)` calibration cases.
-    pub cases: Vec<TryCalibrationCase>,
+    pub cases: Vec<TrialCalibrationCase>,
 }
 
-/// Narrow execution options for `execute_try_calibration`.
+/// Narrow execution options for `execute_trial_calibration`.
 #[derive(Debug, Clone)]
-pub(crate) struct TryCalibrationOptions {
+pub(crate) struct TrialCalibrationOptions {
     /// Canonical provider-prefixed decision model specifier (e.g. `"google:gemini-decision-2"`).
     pub model: String,
     /// Threshold band applied to produce the primary routing breakdown.
@@ -129,9 +129,9 @@ pub(crate) struct TryCalibrationOptions {
     pub timeout: Duration,
 }
 
-/// Error returned while loading or executing `try` calibration.
+/// Error returned while loading or executing `trial` calibration.
 #[derive(Debug)]
-pub(crate) enum TryCalibrationError {
+pub(crate) enum TrialCalibrationError {
     /// Failed to read a manifest or fixture diff file from disk.
     Io { path: PathBuf, source: io::Error },
     /// Manifest YAML failed to parse or violated structural invariants.
@@ -142,14 +142,14 @@ pub(crate) enum TryCalibrationError {
     Provider(ProviderError),
 }
 
-impl fmt::Display for TryCalibrationError {
+impl fmt::Display for TrialCalibrationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Io { path, source } => {
                 write!(f, "failed to read '{}': {source}", path.display())
             }
             Self::InvalidManifest { detail } => {
-                write!(f, "invalid try calibration manifest: {detail}")
+                write!(f, "invalid trial calibration manifest: {detail}")
             }
             Self::UnknownCanon { case_id, canon } => {
                 write!(
@@ -162,47 +162,47 @@ impl fmt::Display for TryCalibrationError {
     }
 }
 
-impl std::error::Error for TryCalibrationError {}
+impl std::error::Error for TrialCalibrationError {}
 
-impl From<ProviderError> for TryCalibrationError {
+impl From<ProviderError> for TrialCalibrationError {
     fn from(value: ProviderError) -> Self {
         Self::Provider(value)
     }
 }
 
-impl TryCalibrationManifest {
-    /// Parses and validates a YAML `try` calibration manifest.
+impl TrialCalibrationManifest {
+    /// Parses and validates a YAML `trial` calibration manifest.
     ///
     /// # Errors
     ///
-    /// Returns [`TryCalibrationError::InvalidManifest`] if YAML is malformed, `cases` is empty,
+    /// Returns [`TrialCalibrationError::InvalidManifest`] if YAML is malformed, `cases` is empty,
     /// duplicate case IDs appear, or a line range has `start_line == 0` or `end_line < start_line`.
-    pub(crate) fn parse(yaml: &str) -> Result<Self, TryCalibrationError> {
+    pub(crate) fn parse(yaml: &str) -> Result<Self, TrialCalibrationError> {
         let manifest: Self =
-            serde_yaml::from_str(yaml).map_err(|err| TryCalibrationError::InvalidManifest {
+            serde_yaml::from_str(yaml).map_err(|err| TrialCalibrationError::InvalidManifest {
                 detail: err.to_string(),
             })?;
         if manifest.cases.is_empty() {
-            return Err(TryCalibrationError::InvalidManifest {
+            return Err(TrialCalibrationError::InvalidManifest {
                 detail: "manifest must declare at least one case".to_string(),
             });
         }
         let mut seen_ids = BTreeSet::new();
         for case in &manifest.cases {
             if case.id.trim().is_empty() {
-                return Err(TryCalibrationError::InvalidManifest {
+                return Err(TrialCalibrationError::InvalidManifest {
                     detail: "case `id` must be non-empty".to_string(),
                 });
             }
             if !seen_ids.insert(case.id.clone()) {
-                return Err(TryCalibrationError::InvalidManifest {
+                return Err(TrialCalibrationError::InvalidManifest {
                     detail: format!("duplicate case id '{}'", case.id),
                 });
             }
             if let Some(range) = case.expected_range()
                 && (range.start_line == 0 || range.end_line < range.start_line)
             {
-                return Err(TryCalibrationError::InvalidManifest {
+                return Err(TrialCalibrationError::InvalidManifest {
                     detail: format!(
                         "case '{}' has invalid line range {}..{}",
                         case.id, range.start_line, range.end_line
@@ -213,14 +213,14 @@ impl TryCalibrationManifest {
         Ok(manifest)
     }
 
-    /// Loads and validates a YAML `try` calibration manifest from disk.
+    /// Loads and validates a YAML `trial` calibration manifest from disk.
     ///
     /// # Errors
     ///
-    /// Returns [`TryCalibrationError::Io`] if the file cannot be read, or
-    /// [`TryCalibrationError::InvalidManifest`] if validation fails.
-    pub(crate) fn load(path: &Path) -> Result<Self, TryCalibrationError> {
-        let raw = fs::read_to_string(path).map_err(|source| TryCalibrationError::Io {
+    /// Returns [`TrialCalibrationError::Io`] if the file cannot be read, or
+    /// [`TrialCalibrationError::InvalidManifest`] if validation fails.
+    pub(crate) fn load(path: &Path) -> Result<Self, TrialCalibrationError> {
+        let raw = fs::read_to_string(path).map_err(|source| TrialCalibrationError::Io {
             path: path.to_path_buf(),
             source,
         })?;
@@ -231,24 +231,24 @@ impl TryCalibrationManifest {
 fn resolve_embedded_canon_markdown(
     case_id: &str,
     canon_ref: &str,
-) -> Result<&'static str, TryCalibrationError> {
+) -> Result<&'static str, TrialCalibrationError> {
     if let Some(entry) = find_standard_canon(canon_ref) {
         return Ok(entry.raw_markdown);
     }
     if let Some(entry) = find_extended_canon(canon_ref) {
         return Ok(entry.raw_markdown);
     }
-    Err(TryCalibrationError::UnknownCanon {
+    Err(TrialCalibrationError::UnknownCanon {
         case_id: case_id.to_string(),
         canon: canon_ref.to_string(),
     })
 }
 
-fn build_try_calibration_request(
-    case: &TryCalibrationCase,
+fn build_trial_calibration_request(
+    case: &TrialCalibrationCase,
     canon_markdown: &str,
     patch: &str,
-    options: &TryCalibrationOptions,
+    options: &TrialCalibrationOptions,
 ) -> (DecisionRequest, Vec<tiler::SubSpanCandidate>) {
     let spans = tile_diff_subspans(patch);
     let rendered_exhibit = render_fenced_diff_exhibit(&case.virtual_path, &spans);
@@ -323,35 +323,36 @@ fn build_try_calibration_request(
         state,
         questions,
         timeout: options.timeout,
-        call_label: Some(format!("try_cal:{}", case.id)),
+        call_label: Some(format!("trial_cal:{}", case.id)),
     };
     (request, spans)
 }
 
 /// Evaluates every case in `manifest` through the supplied `provider` and produces a
-/// [`TryCalibrationReport`].
+/// [`TrialCalibrationReport`].
 ///
 /// # Errors
 ///
-/// Returns [`TryCalibrationError`] if any fixture file cannot be read, any referenced canon is
+/// Returns [`TrialCalibrationError`] if any fixture file cannot be read, any referenced canon is
 /// unknown, or the decision provider fails.
-pub(crate) fn execute_try_calibration(
-    manifest: &TryCalibrationManifest,
+pub(crate) fn execute_trial_calibration(
+    manifest: &TrialCalibrationManifest,
     repo_root: &Path,
-    options: &TryCalibrationOptions,
+    options: &TrialCalibrationOptions,
     provider: &dyn DecisionModelProvider,
-) -> Result<TryCalibrationReport, TryCalibrationError> {
+) -> Result<TrialCalibrationReport, TrialCalibrationError> {
     let mut raw_scores = BTreeMap::new();
     let mut resolved_model = options.model.clone();
 
     for case in &manifest.cases {
         let canon_markdown = resolve_embedded_canon_markdown(&case.id, &case.canon)?;
         let diff_path = repo_root.join(&case.path);
-        let patch = fs::read_to_string(&diff_path).map_err(|source| TryCalibrationError::Io {
+        let patch = fs::read_to_string(&diff_path).map_err(|source| TrialCalibrationError::Io {
             path: diff_path,
             source,
         })?;
-        let (request, spans) = build_try_calibration_request(case, canon_markdown, &patch, options);
+        let (request, spans) =
+            build_trial_calibration_request(case, canon_markdown, &patch, options);
         let response = provider.evaluate_decisions(&request)?;
         if !response.resolved_model.is_empty() {
             resolved_model = response.resolved_model.clone();
@@ -397,7 +398,7 @@ pub(crate) fn execute_try_calibration(
         );
     }
 
-    Ok(compute_try_calibration_report(
+    Ok(compute_trial_calibration_report(
         manifest,
         &raw_scores,
         options.band,
@@ -438,9 +439,9 @@ mod tests {
         #[test]
         fn golden_manifest_parses_and_resolves_all_embedded_canons_and_diffs() {
             let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-            let manifest_path = repo_root.join(DEFAULT_TRY_CALIBRATION_MANIFEST_PATH);
-            let manifest = TryCalibrationManifest::load(&manifest_path)
-                .expect("golden try-calibration manifest must load cleanly");
+            let manifest_path = repo_root.join(DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH);
+            let manifest = TrialCalibrationManifest::load(&manifest_path)
+                .expect("golden trial-calibration manifest must load cleanly");
 
             assert!(
                 !manifest.cases.is_empty(),
@@ -464,7 +465,7 @@ mod tests {
                     case.id,
                     case.path
                 );
-                if case.expected_outcome == ExpectedTryOutcome::Violation {
+                if case.expected_outcome == ExpectedTrialOutcome::Violation {
                     let expected = case.expected_range().unwrap_or_else(|| {
                         panic!(
                             "violation case '{}' must declare expected line range",
@@ -500,7 +501,7 @@ mod tests {
                     },
                     band
                 ),
-                PredictedTryDisposition::Failed
+                PredictedTrialDisposition::Failed
             );
             assert_eq!(
                 classify_case_disposition(
@@ -511,7 +512,7 @@ mod tests {
                     },
                     band
                 ),
-                PredictedTryDisposition::Cleared
+                PredictedTrialDisposition::Cleared
             );
             assert_eq!(
                 classify_case_disposition(
@@ -522,7 +523,7 @@ mod tests {
                     },
                     band
                 ),
-                PredictedTryDisposition::Escalated
+                PredictedTrialDisposition::Escalated
             );
             assert_eq!(
                 classify_case_disposition(
@@ -533,7 +534,7 @@ mod tests {
                     },
                     band
                 ),
-                PredictedTryDisposition::Escalated
+                PredictedTrialDisposition::Escalated
             );
             assert_eq!(
                 classify_case_disposition(
@@ -544,7 +545,7 @@ mod tests {
                     },
                     band
                 ),
-                PredictedTryDisposition::Escalated
+                PredictedTrialDisposition::Escalated
             );
         }
     }
@@ -553,26 +554,26 @@ mod tests {
         use super::*;
 
         #[test]
-        fn execute_try_calibration_runs_hermetically_with_stub_provider() {
+        fn execute_trial_calibration_runs_hermetically_with_stub_provider() {
             let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-            let manifest_path = repo_root.join(DEFAULT_TRY_CALIBRATION_MANIFEST_PATH);
-            let manifest = TryCalibrationManifest::load(&manifest_path)
-                .expect("golden try-calibration manifest must load");
-            let options = TryCalibrationOptions {
+            let manifest_path = repo_root.join(DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH);
+            let manifest = TrialCalibrationManifest::load(&manifest_path)
+                .expect("golden trial-calibration manifest must load");
+            let options = TrialCalibrationOptions {
                 model: "stub:decision-test".to_string(),
                 band: ThresholdBand {
-                    clear_threshold: DEFAULT_TRY_CLEAR_THRESHOLD,
-                    fail_threshold: DEFAULT_TRY_FAIL_THRESHOLD,
+                    clear_threshold: DEFAULT_TRIAL_CLEAR_THRESHOLD,
+                    fail_threshold: DEFAULT_TRIAL_FAIL_THRESHOLD,
                 },
-                timeout: DEFAULT_TRY_CALIBRATION_TIMEOUT,
+                timeout: DEFAULT_TRIAL_CALIBRATION_TIMEOUT,
             };
             let report =
-                execute_try_calibration(&manifest, repo_root, &options, &StubDecisionProvider)
-                    .expect("stubbed try calibration must succeed");
+                execute_trial_calibration(&manifest, repo_root, &options, &StubDecisionProvider)
+                    .expect("stubbed trial calibration must succeed");
             assert_eq!(report.cases.len(), manifest.cases.len());
             assert!(!report.sweep.is_empty());
-            let markdown = render_try_calibration_markdown(&report);
-            assert!(markdown.contains("Try Stage Golden Calibration Report"));
+            let markdown = render_trial_calibration_markdown(&report);
+            assert!(markdown.contains("Trial Stage Golden Calibration Report"));
         }
     }
 }

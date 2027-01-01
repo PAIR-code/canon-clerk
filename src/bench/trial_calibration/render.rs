@@ -12,20 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Markdown rendering for `try` stage golden calibration reports.
+//! Markdown rendering for `trial` stage golden calibration reports.
 
-use super::TryCalibrationReport;
+use super::TrialCalibrationReport;
 use std::fmt::Write as _;
 
 fn fmt_opt(val: Option<f64>) -> String {
     val.map_or_else(|| "n/a".to_string(), |v| format!("{v:.3}"))
 }
 
-/// Renders a human-readable Markdown summary of a [`TryCalibrationReport`].
+/// Renders a human-readable Markdown summary of a [`TrialCalibrationReport`].
 #[must_use]
-pub(crate) fn render_try_calibration_markdown(report: &TryCalibrationReport) -> String {
+pub(crate) fn render_trial_calibration_markdown(report: &TrialCalibrationReport) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "# Try Stage Golden Calibration Report\n");
+    let _ = writeln!(out, "# Trial Stage Golden Calibration Report\n");
     let _ = writeln!(out, "- **Model:** `{}`", report.model);
     let _ = writeln!(
         out,

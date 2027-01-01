@@ -15,7 +15,7 @@ set -eu
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Executes the try-stage golden calibration harness against tests/fixtures/try-calibration/manifest.yaml.
+# Executes the trial-stage golden calibration harness against tests/fixtures/trial-calibration/manifest.yaml.
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 cd "$REPO_ROOT"
@@ -24,4 +24,4 @@ if [ -d "$HOME/.cargo/bin" ]; then
     export PATH="$HOME/.cargo/bin:$PATH"
 fi
 
-exec cargo run --quiet --example try_calibration -- "$@"
+exec cargo run --quiet --example trial_calibration -- "$@"

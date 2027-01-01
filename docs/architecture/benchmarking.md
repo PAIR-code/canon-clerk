@@ -125,9 +125,9 @@ Alongside multi-trial flakiness benchmarking, the `bench` domain provides an out
 
 ---
 
-## 7. Try-Stage Golden Calibration Harness
+## 7. Trial-Stage Golden Calibration Harness
 
-To empirically calibrate affirmative-polarity compliance and violation nouls, sub-span localization, and candidate routing threshold bands ahead of the `try` stage design, the `bench` domain provides an out-of-band **Try-Stage Golden Calibration Harness** (`try_calibration` / `scripts/bench-try-calibration.sh`) backed by a labeled golden manifest (`tests/fixtures/try-calibration/manifest.yaml`):
+To empirically calibrate affirmative-polarity compliance and violation nouls, sub-span localization, and candidate routing threshold bands ahead of the `trial` stage design, the `bench` domain provides an out-of-band **Trial-Stage Golden Calibration Harness** (`trial_calibration` / `scripts/bench-trial-calibration.sh`) backed by a labeled golden manifest (`tests/fixtures/trial-calibration/manifest.yaml`):
 
 - **Affirmative-Polarity Dual-Noul Evaluation:** The harness evaluates shared-prefix `DecisionRequest` passes scoring both whole-exhibit and sub-span affirmative `compliant` and `violates` nouls across golden `vet_contested` violations, `vet_contested` false alarms, and `dismiss_escalated` exception exhibits, while `--scores-json <PATH>` lets developers re-fold saved score matrices offline at alternative threshold bands.
 - **Separation & Localization Metrics:** The harness reports exact Mann-Whitney U AUROC, class score margins, anchor localization Hit@1 against ground-truth line ranges, and a candidate threshold-band sweep table in Markdown or JSON (`--output-json`).

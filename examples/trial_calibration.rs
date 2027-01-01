@@ -12,15 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Developer runner entrypoint for the `try` stage golden calibration harness.
+//! Developer runner entrypoint for the `trial` stage golden calibration harness.
 
-use canon_clerk::bench::try_calibration_cli::{TryCalibrationCli, run_try_calibration_cli};
+use canon_clerk::bench::trial_calibration_cli::{TrialCalibrationCli, run_trial_calibration_cli};
 use clap::Parser;
 
 fn main() {
-    match TryCalibrationCli::try_parse() {
+    match TrialCalibrationCli::try_parse() {
         Ok(cli) => {
-            if let Err(err) = run_try_calibration_cli(&cli) {
+            if let Err(err) = run_trial_calibration_cli(&cli) {
                 if !err.is_silent() {
                     eprintln!("error: {err}");
                 }

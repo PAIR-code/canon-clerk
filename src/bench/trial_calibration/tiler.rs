@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Universal layout and diff-block sub-span tiler for `try` localization calibration.
+//! Universal layout and diff-block sub-span tiler for `trial` localization calibration.
 
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;

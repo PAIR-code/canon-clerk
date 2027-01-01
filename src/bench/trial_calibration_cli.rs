@@ -12,15 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Developer CLI driving adapter for `examples/try_calibration.rs`
-//! (`scripts/bench-try-calibration.sh`).
+//! Developer CLI driving adapter for `examples/trial_calibration.rs`
+//! (`scripts/bench-trial-calibration.sh`).
 
 use super::calibration_cli::CalibrationOutputFormat;
-use super::try_calibration::{
-    DEFAULT_TRY_CALIBRATION_MANIFEST_PATH, DEFAULT_TRY_CALIBRATION_TIMEOUT,
-    DEFAULT_TRY_CLEAR_THRESHOLD, DEFAULT_TRY_FAIL_THRESHOLD, ThresholdBand, TryCalibrationManifest,
-    TryCalibrationOptions, TryCalibrationReport, compute_try_calibration_report,
-    execute_try_calibration, render_try_calibration_markdown,
+use super::trial_calibration::{
+    DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH, DEFAULT_TRIAL_CALIBRATION_TIMEOUT,
+    DEFAULT_TRIAL_CLEAR_THRESHOLD, DEFAULT_TRIAL_FAIL_THRESHOLD, ThresholdBand,
+    TrialCalibrationManifest, TrialCalibrationOptions, TrialCalibrationReport,
+    compute_trial_calibration_report, execute_trial_calibration, render_trial_calibration_markdown,
 };
 use crate::ProviderTransportArgs;
 use crate::caseload::HeuristicNode;
@@ -34,26 +34,26 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-const TRY_CALIBRATION_AFTER_HELP: &str = "\
+const TRIAL_CALIBRATION_AFTER_HELP: &str = "\
 Examples:
-  ./scripts/bench-try-calibration.sh
-  ./scripts/bench-try-calibration.sh --clear-threshold 0.85 --fail-threshold 0.80 --output-json /tmp/try-report.json
-  ./scripts/bench-try-calibration.sh --scores-json /tmp/try-report.json --clear-threshold 0.90 --fail-threshold 0.85
-  cat tests/fixtures/try-calibration/manifest.yaml | ./scripts/bench-try-calibration.sh -";
+  ./scripts/bench-trial-calibration.sh
+  ./scripts/bench-trial-calibration.sh --clear-threshold 0.85 --fail-threshold 0.80 --output-json /tmp/trial-report.json
+  ./scripts/bench-trial-calibration.sh --scores-json /tmp/trial-report.json --clear-threshold 0.90 --fail-threshold 0.85
+  cat tests/fixtures/trial-calibration/manifest.yaml | ./scripts/bench-trial-calibration.sh -";
 
-/// CLI arguments for the `try` stage golden calibration harness.
+/// CLI arguments for the `trial` stage golden calibration harness.
 #[derive(Debug, Clone, Parser)]
 #[command(
-    name = "try_calibration",
-    about = "Evaluate affirmative-polarity try-stage nouls and sub-span localization against the golden calibration dataset.",
-    after_help = TRY_CALIBRATION_AFTER_HELP
+    name = "trial_calibration",
+    about = "Evaluate affirmative-polarity trial-stage nouls and sub-span localization against the golden calibration dataset.",
+    after_help = TRIAL_CALIBRATION_AFTER_HELP
 )]
-pub struct TryCalibrationCli {
-    /// Path to the golden labeled `try` calibration manifest YAML, or `-` to read YAML from stdin.
-    #[arg(default_value = DEFAULT_TRY_CALIBRATION_MANIFEST_PATH)]
+pub struct TrialCalibrationCli {
+    /// Path to the golden labeled `trial` calibration manifest YAML, or `-` to read YAML from stdin.
+    #[arg(default_value = DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH)]
     pub manifest: PathBuf,
 
-    /// Optional path to a prior JSON `TryCalibrationReport` (or `-` for stdin) to re-score offline
+    /// Optional path to a prior JSON `TrialCalibrationReport` (or `-` for stdin) to re-score offline
     /// without model calls. When omitted, executes live decision-model evaluation against the manifest.
     #[arg(long, help_heading = "Input Options")]
     pub scores_json: Option<PathBuf>,
@@ -69,11 +69,11 @@ pub struct TryCalibrationCli {
     pub provider: Option<String>,
 
     /// Affirmative `compliant` threshold in `[0.0, 1.0]` required to route a case to `cleared`.
-    #[arg(long, default_value_t = DEFAULT_TRY_CLEAR_THRESHOLD, help_heading = "Evaluation Options")]
+    #[arg(long, default_value_t = DEFAULT_TRIAL_CLEAR_THRESHOLD, help_heading = "Evaluation Options")]
     pub clear_threshold: f64,
 
     /// Affirmative `violates` threshold in `[0.0, 1.0]` required to route a case to `failed`.
-    #[arg(long, default_value_t = DEFAULT_TRY_FAIL_THRESHOLD, help_heading = "Evaluation Options")]
+    #[arg(long, default_value_t = DEFAULT_TRIAL_FAIL_THRESHOLD, help_heading = "Evaluation Options")]
     pub fail_threshold: f64,
 
     /// Output format (`markdown` or `json`).
@@ -100,12 +100,12 @@ fn validate_threshold(flag: &str, value: f64) -> Result<(), CliError> {
     Ok(())
 }
 
-fn run_live_try_calibration(
-    cli: &TryCalibrationCli,
+fn run_live_trial_calibration(
+    cli: &TrialCalibrationCli,
     cwd: &Path,
-    manifest: &TryCalibrationManifest,
+    manifest: &TrialCalibrationManifest,
     band: ThresholdBand,
-) -> Result<TryCalibrationReport, CliError> {
+) -> Result<TrialCalibrationReport, CliError> {
     let env_map: BTreeMap<String, String> = env::vars().collect();
     let stored_config = load_optional_host_stored_config(&env_map, Some(cwd))?;
     let mut node_model_overrides = BTreeMap::new();
@@ -139,33 +139,33 @@ fn run_live_try_calibration(
     let provider = build_live_model_provider(&configure_opts, &cfg, retry_policy)?;
 
     eprintln!(
-        "[try-calibration] Scoring {} golden cases using `{resolved_model}`...",
+        "[trial-calibration] Scoring {} golden cases using `{resolved_model}`...",
         manifest.cases.len()
     );
 
-    let options = TryCalibrationOptions {
+    let options = TrialCalibrationOptions {
         model: resolved_model,
         band,
-        timeout: DEFAULT_TRY_CALIBRATION_TIMEOUT,
+        timeout: DEFAULT_TRIAL_CALIBRATION_TIMEOUT,
     };
-    execute_try_calibration(manifest, cwd, &options, &provider)
+    execute_trial_calibration(manifest, cwd, &options, &provider)
         .map_err(|err| CliError::runtime(err.to_string()))
 }
 
-fn load_try_calibration_manifest(
+fn load_trial_calibration_manifest(
     cwd: &Path,
     manifest_arg: &Path,
-) -> Result<TryCalibrationManifest, CliError> {
+) -> Result<TrialCalibrationManifest, CliError> {
     if manifest_arg == Path::new("-") {
         let raw = io::read_to_string(io::stdin()).map_err(|err| {
             CliError::usage(format!(
-                "failed to read try calibration manifest from stdin: {err}\n  \
+                "failed to read trial calibration manifest from stdin: {err}\n  \
                  Hint: Pipe a valid YAML `cases:` manifest to stdin or pass a file path instead of `-`."
             ))
         })?;
-        return TryCalibrationManifest::parse(&raw).map_err(|err| {
+        return TrialCalibrationManifest::parse(&raw).map_err(|err| {
             CliError::usage(format!(
-                "{err}\n  Hint: Ensure stdin contains a valid YAML `cases:` manifest (see `{DEFAULT_TRY_CALIBRATION_MANIFEST_PATH}`)."
+                "{err}\n  Hint: Ensure stdin contains a valid YAML `cases:` manifest (see `{DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH}`)."
             ))
         });
     }
@@ -174,19 +174,19 @@ fn load_try_calibration_manifest(
     } else {
         cwd.join(manifest_arg)
     };
-    TryCalibrationManifest::load(&manifest_path).map_err(|err| {
+    TrialCalibrationManifest::load(&manifest_path).map_err(|err| {
         CliError::usage(format!(
-            "{err}\n  Hint: Pass a valid manifest path (default: `{DEFAULT_TRY_CALIBRATION_MANIFEST_PATH}`) or `-` to read from stdin."
+            "{err}\n  Hint: Pass a valid manifest path (default: `{DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH}`) or `-` to read from stdin."
         ))
     })
 }
 
-/// Runs the `try` stage golden calibration CLI end-to-end and prints the report to stdout.
+/// Runs the `trial` stage golden calibration CLI end-to-end and prints the report to stdout.
 ///
 /// # Errors
 ///
 /// Returns [`CliError`] on invalid flags, missing manifest or scores files, or provider errors.
-pub fn run_try_calibration_cli(cli: &TryCalibrationCli) -> Result<(), CliError> {
+pub fn run_trial_calibration_cli(cli: &TrialCalibrationCli) -> Result<(), CliError> {
     validate_threshold("--clear-threshold", cli.clear_threshold)?;
     validate_threshold("--fail-threshold", cli.fail_threshold)?;
     let band = ThresholdBand {
@@ -203,14 +203,14 @@ pub fn run_try_calibration_cli(cli: &TryCalibrationCli) -> Result<(), CliError> 
                 .to_string(),
         ));
     }
-    let manifest = load_try_calibration_manifest(&cwd, &cli.manifest)?;
+    let manifest = load_trial_calibration_manifest(&cwd, &cli.manifest)?;
 
     let report = if let Some(ref scores_path) = cli.scores_json {
         let raw = if scores_path == Path::new("-") {
             io::read_to_string(io::stdin()).map_err(|err| {
                 CliError::usage(format!(
                     "failed to read scores JSON from stdin: {err}\n  \
-                     Hint: Pipe a valid `TryCalibrationReport` JSON file to stdin or pass a file path via `--scores-json <PATH>`."
+                     Hint: Pipe a valid `TrialCalibrationReport` JSON file to stdin or pass a file path via `--scores-json <PATH>`."
                 ))
             })?
         } else {
@@ -222,16 +222,16 @@ pub fn run_try_calibration_cli(cli: &TryCalibrationCli) -> Result<(), CliError> 
                 ))
             })?
         };
-        let prior: TryCalibrationReport = serde_json::from_str(&raw).map_err(|err| {
+        let prior: TrialCalibrationReport = serde_json::from_str(&raw).map_err(|err| {
             CliError::usage(format!(
-                "invalid try calibration report JSON '{}': {err}\n  \
-                 Hint: Supply a valid `TryCalibrationReport` JSON file to `--scores-json <PATH>`.",
+                "invalid trial calibration report JSON '{}': {err}\n  \
+                 Hint: Supply a valid `TrialCalibrationReport` JSON file to `--scores-json <PATH>`.",
                 scores_path.display()
             ))
         })?;
-        compute_try_calibration_report(&manifest, &prior.raw_scores, band, &prior.model)
+        compute_trial_calibration_report(&manifest, &prior.raw_scores, band, &prior.model)
     } else {
-        run_live_try_calibration(cli, &cwd, &manifest, band)?
+        run_live_trial_calibration(cli, &cwd, &manifest, band)?
     };
 
     if let Some(ref out_path) = cli.output_json {
@@ -252,7 +252,7 @@ pub fn run_try_calibration_cli(cli: &TryCalibrationCli) -> Result<(), CliError> 
             .map_err(|err| CliError::runtime(format!("failed to serialize report JSON: {err}")))?;
         println!("{serialized}");
     } else {
-        print!("{}", render_try_calibration_markdown(&report));
+        print!("{}", render_trial_calibration_markdown(&report));
     }
 
     Ok(())
