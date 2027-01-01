@@ -16,10 +16,10 @@
 
 use super::DismissError;
 use super::prompts::{
-    CLAIMS_EXCEPTION_QUESTION_KEY, CONSTRUCT_PRESENT_QUESTION_KEY, DIFF_TRIGGERED_QUESTION_KEY,
+    CLAIMS_EXCEPTION_QUESTION_KEY, CONSTRUCT_PRESENT_QUESTION_KEY, DIFF_AFFECTED_QUESTION_KEYS,
     exception_claimed_question_key, exception_satisfied_question_key,
     file_claims_exception_question_key, file_construct_present_question_key,
-    file_diff_triggered_question_key, file_exception_claimed_question_key,
+    file_diff_affected_question_keys, file_exception_claimed_question_key,
     file_exception_satisfied_question_key,
 };
 use crate::caseload::{
@@ -102,10 +102,11 @@ pub(super) fn classify_unit(
         );
     }
 
-    // Positive-existence detector (`construct_affected_by_diff`: "Do the +/- diff lines add,
-    // modify, remove, or directly touch the governed construct or subject matter?") uses
-    // `< diff_triggered` to dismiss untouched pre-existing context on diff filings without an
-    // inverted double-negative prompt.
+    // Empirical calibration demonstrates that max-pooling three atomic positive-existence
+    // diff-affected detectors (`construct_added_or_modified_by_diff`,
+    // `construct_removed_by_diff`, `companion_obligation_triggered_by_diff`) and gating
+    // `diff_unaffected` dismissal on `< diff_triggered` yields cleaner score separation than
+    // an inverted `diff_unaffected` double-negative prompt.
     if unit
         .diff_triggered
         .is_some_and(|score| score < thresholds.diff_triggered)
@@ -138,9 +139,10 @@ pub(super) fn score_dismiss_slice(
             .get(&file_construct_present_question_key(file_path))
             .copied()
             .unwrap_or(whole.construct_present);
-        let diff_triggered = scores
-            .get(&file_diff_triggered_question_key(file_path))
-            .copied()
+        let diff_triggered = file_diff_affected_question_keys(file_path)
+            .into_iter()
+            .filter_map(|key| scores.get(&key).copied())
+            .reduce(f64::max)
             .or(whole.diff_triggered);
         let generic_exception_claim = scores
             .get(&file_claims_exception_question_key(file_path))
@@ -235,12 +237,15 @@ pub(super) fn extract_whole_scores(
         .copied()
         .ok_or_else(|| missing("claims-exception"))?;
     let diff_triggered = if is_diff_filing {
-        Some(
-            all_scores
-                .get(DIFF_TRIGGERED_QUESTION_KEY)
+        let mut max_score: Option<f64> = None;
+        for key in DIFF_AFFECTED_QUESTION_KEYS {
+            let score = all_scores
+                .get(key)
                 .copied()
-                .ok_or_else(|| missing("diff-triggered"))?,
-        )
+                .ok_or_else(|| missing(&format!("diff-affected `{key}`")))?;
+            max_score = Some(max_score.map_or(score, |prev| prev.max(score)));
+        }
+        max_score
     } else {
         None
     };
