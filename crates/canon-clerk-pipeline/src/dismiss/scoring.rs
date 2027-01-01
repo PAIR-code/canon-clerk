@@ -16,10 +16,10 @@
 
 use super::DismissError;
 use super::prompts::{
-    CLAIMS_EXCEPTION_QUESTION_KEY, CONSTRUCT_PRESENT_QUESTION_KEY, DIFF_TRIGGERED_QUESTION_KEY,
+    CLAIMS_EXCEPTION_QUESTION_KEY, CONSTRUCT_PRESENT_QUESTION_KEY, DIFF_AFFECTED_QUESTION_KEYS,
     exception_claimed_question_key, exception_satisfied_question_key,
     file_claims_exception_question_key, file_construct_present_question_key,
-    file_diff_triggered_question_key, file_exception_claimed_question_key,
+    file_diff_affected_question_keys, file_exception_claimed_question_key,
     file_exception_satisfied_question_key,
 };
 use crate::caseload::{
@@ -102,10 +102,11 @@ pub(super) fn classify_unit(
         );
     }
 
-    // Positive-existence detector (`construct_affected_by_diff`: "Do the +/- diff lines add,
-    // modify, remove, or directly touch the governed construct or subject matter?") uses
-    // `< diff_triggered` to dismiss untouched pre-existing context on diff filings without an
-    // inverted double-negative prompt.
+    // Empirical calibration demonstrates that max-pooling three atomic positive-existence
+    // diff-affected detectors (`construct_added_or_modified_by_diff`,
+    // `construct_removed_by_diff`, `companion_obligation_triggered_by_diff`) and gating
+    // `diff_unaffected` dismissal on `< diff_triggered` yields cleaner score separation than
+    // an inverted `diff_unaffected` double-negative prompt.
     if unit
         .diff_triggered
         .is_some_and(|score| score < thresholds.diff_triggered)
@@ -138,9 +139,10 @@ pub(super) fn score_dismiss_slice(
             .get(&file_construct_present_question_key(file_path))
             .copied()
             .unwrap_or(whole.construct_present);
-        let diff_triggered = scores
-            .get(&file_diff_triggered_question_key(file_path))
-            .copied()
+        let diff_triggered = file_diff_affected_question_keys(file_path)
+            .into_iter()
+            .filter_map(|key| scores.get(&key).copied())
+            .reduce(f64::max)
             .or(whole.diff_triggered);
         let generic_exception_claim = scores
             .get(&file_claims_exception_question_key(file_path))
@@ -205,6 +207,7 @@ pub(super) fn score_dismiss_slice(
     }
 }
 
+#[derive(Clone, Copy)]
 pub(super) struct WholeScoreContext<'a> {
     pub(super) canon_ref: &'a str,
     pub(super) model: &'a str,
@@ -235,12 +238,15 @@ pub(super) fn extract_whole_scores(
         .copied()
         .ok_or_else(|| missing("claims-exception"))?;
     let diff_triggered = if is_diff_filing {
-        Some(
-            all_scores
-                .get(DIFF_TRIGGERED_QUESTION_KEY)
+        let mut max_score: Option<f64> = None;
+        for key in DIFF_AFFECTED_QUESTION_KEYS {
+            let score = all_scores
+                .get(key)
                 .copied()
-                .ok_or_else(|| missing("diff-triggered"))?,
-        )
+                .ok_or_else(|| missing(&format!("diff-affected `{key}`")))?;
+            max_score = Some(max_score.map_or(score, |prev| prev.max(score)));
+        }
+        max_score
     } else {
         None
     };
@@ -270,4 +276,161 @@ pub(super) fn extract_whole_scores(
         generic_exception_claim,
         clauses,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dismiss::prompts::{
+        COMPANION_OBLIGATION_TRIGGERED_BY_DIFF_KEY, CONSTRUCT_ADDED_OR_MODIFIED_BY_DIFF_KEY,
+        CONSTRUCT_REMOVED_BY_DIFF_KEY, file_companion_obligation_triggered_by_diff_key,
+        file_construct_added_or_modified_by_diff_key, file_construct_removed_by_diff_key,
+    };
+
+    fn sample_thresholds() -> DismissThresholds {
+        DismissThresholds {
+            construct_present: 0.20,
+            diff_triggered: 0.20,
+            exception_claim: 0.50,
+            exception_satisfied: 0.80,
+        }
+    }
+
+    fn base_whole_scores(add_mod: f64, removed: f64, companion: f64) -> BTreeMap<String, f64> {
+        BTreeMap::from([
+            (CONSTRUCT_PRESENT_QUESTION_KEY.to_string(), 0.90),
+            (CLAIMS_EXCEPTION_QUESTION_KEY.to_string(), 0.05),
+            (CONSTRUCT_ADDED_OR_MODIFIED_BY_DIFF_KEY.to_string(), add_mod),
+            (CONSTRUCT_REMOVED_BY_DIFF_KEY.to_string(), removed),
+            (
+                COMPANION_OBLIGATION_TRIGGERED_BY_DIFF_KEY.to_string(),
+                companion,
+            ),
+        ])
+    }
+
+    mod diff_affected_max_pooling {
+        use super::*;
+
+        #[test]
+        fn test_extract_whole_scores_max_pools_across_all_three_diff_nouls() {
+            let ctx = WholeScoreContext {
+                canon_ref: ".canons/rule.canon.md",
+                model: "test-model",
+            };
+
+            let cases = [
+                (0.82, 0.05, 0.04, 0.82),
+                (0.06, 0.77, 0.03, 0.77),
+                (0.04, 0.02, 0.91, 0.91),
+            ];
+            for (add_mod, removed, companion, expected) in cases {
+                let scores = base_whole_scores(add_mod, removed, companion);
+                let unit =
+                    extract_whole_scores(&scores, 0, true, ctx).expect("whole scores extract");
+                assert_eq!(unit.diff_triggered, Some(expected));
+            }
+        }
+
+        #[test]
+        fn test_extract_whole_scores_requires_all_diff_nouls_on_diff_filing() {
+            let ctx = WholeScoreContext {
+                canon_ref: ".canons/rule.canon.md",
+                model: "test-model",
+            };
+            for missing_key in DIFF_AFFECTED_QUESTION_KEYS {
+                let mut scores = base_whole_scores(0.80, 0.10, 0.10);
+                scores.remove(missing_key);
+                let err = extract_whole_scores(&scores, 0, true, ctx)
+                    .expect_err("missing diff-affected noul must fail");
+                assert!(err.to_string().contains(missing_key));
+            }
+        }
+
+        #[test]
+        fn test_score_dismiss_slice_max_pools_per_file_diff_nouls_and_gates_dismissal() {
+            let slice = VettingExhibitSlice {
+                state: "diff".to_string(),
+                file_paths: vec![
+                    "src/added.rs".to_string(),
+                    "src/removed.rs".to_string(),
+                    "src/companion.rs".to_string(),
+                    "src/untouched.rs".to_string(),
+                ],
+                spans: Vec::new(),
+            };
+            let mut scores = base_whole_scores(0.85, 0.75, 0.90);
+            for (path, add_mod, removed, companion) in [
+                ("src/added.rs", 0.85, 0.05, 0.03),
+                ("src/removed.rs", 0.04, 0.75, 0.02),
+                ("src/companion.rs", 0.03, 0.02, 0.90),
+                ("src/untouched.rs", 0.08, 0.05, 0.04),
+            ] {
+                scores.insert(file_construct_present_question_key(path), 0.90);
+                scores.insert(file_claims_exception_question_key(path), 0.05);
+                scores.insert(file_construct_added_or_modified_by_diff_key(path), add_mod);
+                scores.insert(file_construct_removed_by_diff_key(path), removed);
+                scores.insert(
+                    file_companion_obligation_triggered_by_diff_key(path),
+                    companion,
+                );
+            }
+
+            let whole = extract_whole_scores(
+                &scores,
+                0,
+                true,
+                WholeScoreContext {
+                    canon_ref: ".canons/rule.canon.md",
+                    model: "test-model",
+                },
+            )
+            .expect("whole scores extract");
+            let eval = score_dismiss_slice(
+                &slice,
+                0,
+                whole,
+                &scores,
+                sample_thresholds(),
+                "test-model".to_string(),
+            );
+
+            assert_eq!(
+                eval.exhibits["src/added.rs"].disposition,
+                ExhibitDisposition::Retained
+            );
+            assert_eq!(
+                eval.exhibits["src/added.rs"].diff_triggered_score,
+                Some(0.85)
+            );
+            assert_eq!(
+                eval.exhibits["src/removed.rs"].disposition,
+                ExhibitDisposition::Retained
+            );
+            assert_eq!(
+                eval.exhibits["src/removed.rs"].diff_triggered_score,
+                Some(0.75)
+            );
+            assert_eq!(
+                eval.exhibits["src/companion.rs"].disposition,
+                ExhibitDisposition::Retained
+            );
+            assert_eq!(
+                eval.exhibits["src/companion.rs"].diff_triggered_score,
+                Some(0.90)
+            );
+            assert_eq!(
+                eval.exhibits["src/untouched.rs"].disposition,
+                ExhibitDisposition::Dismissed
+            );
+            assert_eq!(
+                eval.exhibits["src/untouched.rs"].dismissal_reason,
+                Some(DismissalReason::DiffUnaffected)
+            );
+            assert_eq!(
+                eval.exhibits["src/untouched.rs"].diff_triggered_score,
+                Some(0.08)
+            );
+        }
+    }
 }
