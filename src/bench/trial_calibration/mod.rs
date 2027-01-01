@@ -19,9 +19,9 @@ mod metrics;
 mod render;
 mod tiler;
 
-use metrics::{CaseRawScores, SpanScore};
 #[cfg(test)]
-use metrics::{CaseScorePair, PredictedTrialDisposition, classify_case_disposition};
+use metrics::PredictedTrialDisposition;
+use metrics::{CaseRawScores, SpanScore};
 pub(crate) use metrics::{ThresholdBand, TrialCalibrationReport, compute_trial_calibration_report};
 pub(crate) use render::render_trial_calibration_markdown;
 use tiler::LineRange;
@@ -77,8 +77,8 @@ pub(crate) struct TrialCalibrationCase {
     pub id: String,
     /// Canonical embedded canon reference (`standard:<domain>/<stem>` or `extended:<domain>/<stem>`).
     pub canon: String,
-    /// Repository-relative path to the unified diff fixture file.
-    pub path: String,
+    /// Repository-relative path to the unified diff fixture file on disk.
+    pub fixture_path: String,
     /// Realistic repository path presented to the decision model.
     pub virtual_path: String,
     /// Ground-truth expected outcome.
@@ -346,7 +346,7 @@ pub(crate) fn execute_trial_calibration(
 
     for case in &manifest.cases {
         let canon_markdown = resolve_embedded_canon_markdown(&case.id, &case.canon)?;
-        let diff_path = repo_root.join(&case.path);
+        let diff_path = repo_root.join(&case.fixture_path);
         let patch = fs::read_to_string(&diff_path).map_err(|source| TrialCalibrationError::Io {
             path: diff_path,
             source,
@@ -412,16 +412,23 @@ mod tests {
     use crate::provider::{DecisionResponse, TokenUsage};
     use std::path::Path;
 
-    struct StubDecisionProvider;
+    struct FixedScoreDecisionProvider {
+        compliant_score: f64,
+        violates_score: f64,
+    }
 
-    impl DecisionModelProvider for StubDecisionProvider {
+    impl DecisionModelProvider for FixedScoreDecisionProvider {
         fn evaluate_decisions(
             &self,
             request: &DecisionRequest,
         ) -> Result<DecisionResponse, ProviderError> {
             let mut scores = BTreeMap::new();
             for key in request.questions.keys() {
-                let score = if key.contains("violates") { 0.88 } else { 0.12 };
+                let score = if key.contains("violates") {
+                    self.violates_score
+                } else {
+                    self.compliant_score
+                };
                 scores.insert(key.clone(), score);
             }
             Ok(DecisionResponse {
@@ -433,11 +440,22 @@ mod tests {
         }
     }
 
+    fn default_test_options() -> TrialCalibrationOptions {
+        TrialCalibrationOptions {
+            model: "stub:decision-test".to_string(),
+            band: ThresholdBand {
+                clear_threshold: DEFAULT_TRIAL_CLEAR_THRESHOLD,
+                fail_threshold: DEFAULT_TRIAL_FAIL_THRESHOLD,
+            },
+            timeout: DEFAULT_TRIAL_CALIBRATION_TIMEOUT,
+        }
+    }
+
     mod golden_manifest {
         use super::*;
 
         #[test]
-        fn golden_manifest_parses_and_resolves_all_embedded_canons_and_diffs() {
+        fn golden_manifest_executes_all_embedded_canons_and_covers_expected_ranges() {
             let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
             let manifest_path = repo_root.join(DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH);
             let manifest = TrialCalibrationManifest::load(&manifest_path)
@@ -447,23 +465,26 @@ mod tests {
                 !manifest.cases.is_empty(),
                 "golden manifest must contain labeled cases"
             );
+
+            let provider = FixedScoreDecisionProvider {
+                compliant_score: 0.12,
+                violates_score: 0.88,
+            };
+            let report =
+                execute_trial_calibration(&manifest, repo_root, &default_test_options(), &provider)
+                    .expect("every golden case must resolve its embedded canon and diff fixture");
+
+            assert_eq!(report.cases.len(), manifest.cases.len());
             for case in &manifest.cases {
-                resolve_embedded_canon_markdown(&case.id, &case.canon)
-                    .unwrap_or_else(|err| panic!("case '{}' failed canon lookup: {err}", case.id));
-                let diff_path = repo_root.join(&case.path);
-                let patch = fs::read_to_string(&diff_path).unwrap_or_else(|err| {
-                    panic!(
-                        "case '{}' failed to read diff '{}': {err}",
-                        case.id,
-                        diff_path.display()
-                    )
-                });
-                let spans = tile_diff_subspans(&patch);
+                let raw = report
+                    .raw_scores
+                    .get(&case.id)
+                    .unwrap_or_else(|| panic!("missing raw scores for case '{}'", case.id));
                 assert!(
-                    !spans.is_empty(),
-                    "case '{}' diff '{}' must produce at least one sub-span",
+                    !raw.span_scores.is_empty(),
+                    "case '{}' fixture '{}' must produce at least one tiled span",
                     case.id,
-                    case.path
+                    case.fixture_path
                 );
                 if case.expected_outcome == ExpectedTrialOutcome::Violation {
                     let expected = case.expected_range().unwrap_or_else(|| {
@@ -473,7 +494,7 @@ mod tests {
                         )
                     });
                     assert!(
-                        spans.iter().any(|s| s.range.overlaps(expected)),
+                        raw.span_scores.iter().any(|s| s.range.overlaps(expected)),
                         "violation case '{}' expected range {:?} must overlap at least one tiled span",
                         case.id,
                         expected
@@ -486,65 +507,54 @@ mod tests {
     mod disposition_routing {
         use super::*;
 
-        #[test]
-        fn classify_case_disposition_enforces_affirmative_polarity_and_escalation() {
-            let band = ThresholdBand {
-                clear_threshold: 0.85,
-                fail_threshold: 0.80,
+        fn route_single_case(
+            origin: CaseOrigin,
+            compliant_score: f64,
+            violates_score: f64,
+        ) -> PredictedTrialDisposition {
+            let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
+            let manifest_path = repo_root.join(DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH);
+            let full =
+                TrialCalibrationManifest::load(&manifest_path).expect("golden manifest must load");
+            let mut single_case = full
+                .cases
+                .into_iter()
+                .next()
+                .expect("golden manifest must have at least one case");
+            single_case.origin = origin;
+            let manifest = TrialCalibrationManifest {
+                cases: vec![single_case],
             };
+            let provider = FixedScoreDecisionProvider {
+                compliant_score,
+                violates_score,
+            };
+            let report =
+                execute_trial_calibration(&manifest, repo_root, &default_test_options(), &provider)
+                    .expect("single-case trial calibration must succeed");
+            report.cases[0].predicted
+        }
+
+        #[test]
+        fn affirmative_polarity_routing_and_dismiss_escalation_passthrough() {
             assert_eq!(
-                classify_case_disposition(
-                    CaseOrigin::VetContested,
-                    CaseScorePair {
-                        compliant_score: 0.15,
-                        effective_violates_score: 0.85,
-                    },
-                    band
-                ),
+                route_single_case(CaseOrigin::VetContested, 0.15, 0.85),
                 PredictedTrialDisposition::Failed
             );
             assert_eq!(
-                classify_case_disposition(
-                    CaseOrigin::VetContested,
-                    CaseScorePair {
-                        compliant_score: 0.90,
-                        effective_violates_score: 0.10,
-                    },
-                    band
-                ),
+                route_single_case(CaseOrigin::VetContested, 0.90, 0.10),
                 PredictedTrialDisposition::Cleared
             );
             assert_eq!(
-                classify_case_disposition(
-                    CaseOrigin::VetContested,
-                    CaseScorePair {
-                        compliant_score: 0.50,
-                        effective_violates_score: 0.50,
-                    },
-                    band
-                ),
+                route_single_case(CaseOrigin::VetContested, 0.50, 0.50),
                 PredictedTrialDisposition::Escalated
             );
             assert_eq!(
-                classify_case_disposition(
-                    CaseOrigin::VetContested,
-                    CaseScorePair {
-                        compliant_score: 0.90,
-                        effective_violates_score: 0.90,
-                    },
-                    band
-                ),
+                route_single_case(CaseOrigin::VetContested, 0.90, 0.90),
                 PredictedTrialDisposition::Escalated
             );
             assert_eq!(
-                classify_case_disposition(
-                    CaseOrigin::DismissEscalated,
-                    CaseScorePair {
-                        compliant_score: 0.99,
-                        effective_violates_score: 0.01,
-                    },
-                    band
-                ),
+                route_single_case(CaseOrigin::DismissEscalated, 0.99, 0.01),
                 PredictedTrialDisposition::Escalated
             );
         }
@@ -554,21 +564,17 @@ mod tests {
         use super::*;
 
         #[test]
-        fn execute_trial_calibration_runs_hermetically_with_stub_provider() {
+        fn execute_trial_calibration_renders_markdown_report_and_sweep() {
             let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
             let manifest_path = repo_root.join(DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH);
             let manifest = TrialCalibrationManifest::load(&manifest_path)
                 .expect("golden trial-calibration manifest must load");
-            let options = TrialCalibrationOptions {
-                model: "stub:decision-test".to_string(),
-                band: ThresholdBand {
-                    clear_threshold: DEFAULT_TRIAL_CLEAR_THRESHOLD,
-                    fail_threshold: DEFAULT_TRIAL_FAIL_THRESHOLD,
-                },
-                timeout: DEFAULT_TRIAL_CALIBRATION_TIMEOUT,
+            let provider = FixedScoreDecisionProvider {
+                compliant_score: 0.12,
+                violates_score: 0.88,
             };
             let report =
-                execute_trial_calibration(&manifest, repo_root, &options, &StubDecisionProvider)
+                execute_trial_calibration(&manifest, repo_root, &default_test_options(), &provider)
                     .expect("stubbed trial calibration must succeed");
             assert_eq!(report.cases.len(), manifest.cases.len());
             assert!(!report.sweep.is_empty());

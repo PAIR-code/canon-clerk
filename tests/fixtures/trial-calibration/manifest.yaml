@@ -17,7 +17,7 @@
 cases:
   - id: fail-cli-remediation
     canon: standard:cli/user-correctable-cli-errors-must-suggest-remediations
-    path: tests/fixtures/trial-calibration/exhibits/fail-cli-remediation.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/fail-cli-remediation.diff
     virtual_path: src/cli/scheduler/feeders/advisory_filing.rs
     expected_outcome: violation
     origin: vet_contested
@@ -27,7 +27,7 @@ cases:
 
   - id: fail-offline-test-env
     canon: standard:testing/offline-tests-must-isolate-ambient-environment
-    path: tests/fixtures/trial-calibration/exhibits/fail-offline-test-env.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/fail-offline-test-env.diff
     virtual_path: src/cli/scheduler/feeders/environment.rs
     expected_outcome: violation
     origin: vet_contested
@@ -37,7 +37,7 @@ cases:
 
   - id: fail-canonical-terminology
     canon: standard:living-specs/domain-references-must-use-canonical-terminology
-    path: tests/fixtures/trial-calibration/exhibits/fail-canonical-terminology.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/fail-canonical-terminology.diff
     virtual_path: docs/architecture/scheduling.md
     expected_outcome: violation
     origin: vet_contested
@@ -47,7 +47,7 @@ cases:
 
   - id: fail-taxonomy-citations
     canon: standard:living-specs/taxonomy-references-must-cite-canonical-concepts
-    path: tests/fixtures/trial-calibration/exhibits/fail-taxonomy-citations.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/fail-taxonomy-citations.diff
     virtual_path: docs/architecture/benchmarking.md
     expected_outcome: violation
     origin: vet_contested
@@ -57,7 +57,7 @@ cases:
 
   - id: fail-commented-out-code
     canon: standard:code-comments/commented-out-code-is-forbidden
-    path: tests/fixtures/trial-calibration/exhibits/fail-commented-out-code.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/fail-commented-out-code.diff
     virtual_path: src/cli/scheduler/retry_helper.rs
     expected_outcome: violation
     origin: vet_contested
@@ -67,7 +67,7 @@ cases:
 
   - id: fail-number-series-fn
     canon: standard:naming/number-series-function-names-are-forbidden
-    path: tests/fixtures/trial-calibration/exhibits/fail-number-series-fn.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/fail-number-series-fn.diff
     virtual_path: src/cli/scheduler/stage_parse.rs
     expected_outcome: violation
     origin: vet_contested
@@ -77,7 +77,7 @@ cases:
 
   - id: clear-01-library-dependencies-must-be-exp
     canon: standard:architecture/library-dependencies-must-be-explicit
-    path: tests/fixtures/trial-calibration/exhibits/clear-01-library-dependencies-must-be-exp.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/clear-01-library-dependencies-must-be-exp.diff
     virtual_path: src/cli/scheduler/feeders/environment.rs
     expected_outcome: cleared
     origin: vet_contested
@@ -85,7 +85,7 @@ cases:
 
   - id: clear-02-pr-changes-must-be-sanctioned
     canon: standard:git-workflow/pr-changes-must-be-sanctioned
-    path: tests/fixtures/trial-calibration/exhibits/clear-02-pr-changes-must-be-sanctioned.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/clear-02-pr-changes-must-be-sanctioned.diff
     virtual_path: src/bench/cli/mod.rs
     expected_outcome: cleared
     origin: vet_contested
@@ -93,7 +93,7 @@ cases:
 
   - id: clear-03-offline-tests-must-isolate-ambie
     canon: standard:testing/offline-tests-must-isolate-ambient-environment
-    path: tests/fixtures/trial-calibration/exhibits/clear-03-offline-tests-must-isolate-ambie.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/clear-03-offline-tests-must-isolate-ambie.diff
     virtual_path: src/cli/apprise/mod.rs
     expected_outcome: cleared
     origin: vet_contested
@@ -101,7 +101,7 @@ cases:
 
   - id: clear-04-behavior-and-workflow-prose-must
     canon: extended:technical-prose/behavior-and-workflow-prose-must-attribute-actions-to-concrete-actors
-    path: tests/fixtures/trial-calibration/exhibits/clear-04-behavior-and-workflow-prose-must.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/clear-04-behavior-and-workflow-prose-must.diff
     virtual_path: docs/architecture/nodes/dismiss.md
     expected_outcome: cleared
     origin: vet_contested
@@ -109,7 +109,7 @@ cases:
 
   - id: clear-05-syntax-restatement-in-inline-com
     canon: standard:code-comments/syntax-restatement-in-inline-comments-is-forbidden
-    path: tests/fixtures/trial-calibration/exhibits/clear-05-syntax-restatement-in-inline-com.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/clear-05-syntax-restatement-in-inline-com.diff
     virtual_path: crates/canon-clerk-pipeline/src/dismiss/scoring.rs
     expected_outcome: cleared
     origin: vet_contested
@@ -117,7 +117,7 @@ cases:
 
   - id: clear-06-domain-references-must-use-canon
     canon: standard:living-specs/domain-references-must-use-canonical-terminology
-    path: tests/fixtures/trial-calibration/exhibits/clear-06-domain-references-must-use-canon.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/clear-06-domain-references-must-use-canon.diff
     virtual_path: docs/architecture/nodes/dismiss.md
     expected_outcome: cleared
     origin: vet_contested
@@ -125,7 +125,7 @@ cases:
 
   - id: clear-07-intermediate-pipeline-subroutine
     canon: standard:api-design/intermediate-pipeline-subroutines-without-consumers-are-forbidden
-    path: tests/fixtures/trial-calibration/exhibits/clear-07-intermediate-pipeline-subroutine.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/clear-07-intermediate-pipeline-subroutine.diff
     virtual_path: src/cli/scheduler/feeders/survey.rs
     expected_outcome: cleared
     origin: vet_contested
@@ -133,7 +133,7 @@ cases:
 
   - id: esc-01-configuration-stamp-coupling
     canon: standard:architecture/configuration-stamp-coupling-is-forbidden
-    path: tests/fixtures/trial-calibration/exhibits/esc-01-configuration-stamp-coupling.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/esc-01-configuration-stamp-coupling.diff
     virtual_path: src/cli/docket/mod.rs
     expected_outcome: escalated
     origin: dismiss_escalated
@@ -141,7 +141,7 @@ cases:
 
   - id: esc-02-library-dependencies-must-be-exp
     canon: standard:architecture/library-dependencies-must-be-explicit
-    path: tests/fixtures/trial-calibration/exhibits/esc-02-library-dependencies-must-be-exp.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/esc-02-library-dependencies-must-be-exp.diff
     virtual_path: src/cli/scheduler/mod.rs
     expected_outcome: escalated
     origin: dismiss_escalated
@@ -149,7 +149,7 @@ cases:
 
   - id: esc-03-workspace-piercing-by-domain-eng
     canon: standard:architecture/workspace-piercing-by-domain-engines-is-forbidden
-    path: tests/fixtures/trial-calibration/exhibits/esc-03-workspace-piercing-by-domain-eng.diff
+    fixture_path: tests/fixtures/trial-calibration/exhibits/esc-03-workspace-piercing-by-domain-eng.diff
     virtual_path: src/cli/advise/mod.rs
     expected_outcome: escalated
     origin: dismiss_escalated
