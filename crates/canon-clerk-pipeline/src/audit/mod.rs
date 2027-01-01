@@ -1095,8 +1095,8 @@ mod tests {
                 for key in request.questions.keys() {
                     let val = if key == "governed_construct_present"
                         || key.starts_with("file_construct_present:")
-                        || key == "diff_triggered"
-                        || key.starts_with("file_diff_triggered:")
+                        || key == "construct_affected_by_diff"
+                        || key.starts_with("file_construct_affected_by_diff:")
                         || key == "evidence_sufficient"
                     {
                         0.95

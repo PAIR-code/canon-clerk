@@ -74,7 +74,7 @@ impl CaseDismissalDisposition {
 pub enum DismissalReason {
     /// Governed construct or trigger condition is absent/untouched.
     ConstructAbsent,
-    /// On a diff filing, the `+`/`-` diff lines did not contribute to or trigger a violation.
+    /// On a diff filing, the `+`/`-` diff lines did not introduce, modify, remove, or trigger the governed construct.
     DiffUnaffected,
     /// A declared `Exception` clause is objectively evidenced and satisfied.
     SanctionedException,
@@ -140,7 +140,7 @@ pub struct ExhibitDismissalAssessment {
         deserialize_with = "deserialize_optional_vetting_score"
     )]
     pub construct_present_score: Option<f64>,
-    /// Diff-triggered violation score in `[0.0, 1.0]` (diff filings only).
+    /// Diff-triggered governed-construct touch score in `[0.0, 1.0]` (diff filings only).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -209,7 +209,7 @@ pub struct CanonDismissalAssessment {
         deserialize_with = "deserialize_optional_vetting_score"
     )]
     pub construct_present_score: Option<f64>,
-    /// Conservative disjunctive maximum diff-triggered violation score across slices/files (diff filings only).
+    /// Conservative disjunctive maximum diff-triggered governed-construct touch score across slices/files (diff filings only).
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

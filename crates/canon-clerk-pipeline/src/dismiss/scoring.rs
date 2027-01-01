@@ -102,9 +102,10 @@ pub(super) fn classify_unit(
         );
     }
 
-    // Conditional positive-existence detector (`diff_triggered`: "Assuming a violation exists, do
-    // the +/- diff lines contribute to or trigger it?") uses `< diff_triggered` to dismiss
-    // untouched pre-existing context on diff filings without an inverted double-negative prompt.
+    // Positive-existence detector (`construct_affected_by_diff`: "Do the +/- diff lines add,
+    // modify, remove, or directly touch the governed construct or subject matter?") uses
+    // `< diff_triggered` to dismiss untouched pre-existing context on diff filings without an
+    // inverted double-negative prompt.
     if unit
         .diff_triggered
         .is_some_and(|score| score < thresholds.diff_triggered)

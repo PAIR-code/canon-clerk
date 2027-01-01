@@ -18,7 +18,7 @@
 use crate::vet::slices::VettingExhibitSlice;
 
 pub(super) const CONSTRUCT_PRESENT_QUESTION_KEY: &str = "governed_construct_present";
-pub(super) const DIFF_TRIGGERED_QUESTION_KEY: &str = "diff_triggered";
+pub(super) const DIFF_TRIGGERED_QUESTION_KEY: &str = "construct_affected_by_diff";
 pub(super) const CLAIMS_EXCEPTION_QUESTION_KEY: &str = "claims_exception";
 
 const CONSTRUCT_PRESENT_NOUL_INSTRUCTION: &str = "\
@@ -33,12 +33,19 @@ Question: Is the Governing Canon Statute's governed construct or trigger conditi
 - Answer NO ONLY if the governed construct and trigger condition are completely absent/untouched in these exhibits.";
 
 const DIFF_TRIGGERED_NOUL_INSTRUCTION: &str = "\
-Assuming a violation of the Governing Canon Statute's Normative Invariant (`What`) exists in `state`, \
-inspect the added (`+`) and removed (`-`) diff lines versus untouched context lines.\n\
-- Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff contributions.\n\n\
-Question: Assuming a violation exists in `state`, do the added (`+`) or removed (`-`) diff lines contribute to or trigger it?\n\
-- Answer YES if any `+` or `-` line introduces, modifies, worsens, or triggers the violation (including an unfulfilled companion-update obligation).\n\
-- Answer NO if the violation exists solely in untouched pre-existing context lines.";
+Inspect the added (`+`) and removed (`-`) diff lines versus untouched context lines in `state` relative to the \
+Governing Canon Statute's Normative Invariant (`What`).\n\
+- Focus strictly on whether any `+` or `-` line adds, modifies, removes, or directly touches the code, documentation, \
+  or subject matter governed by this canon (ignoring whether the diff complies with or violates the invariant).\n\
+- For companion-update or omission invariants (e.g., 'when adding/changing X, also update Y'), the governed construct IS \
+  affected whenever a `+` or `-` line adds or modifies X.\n\
+- Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff-affected.\n\n\
+Question: Do the added (`+`) or removed (`-`) diff lines add, modify, remove, or directly touch the code, documentation, \
+or subject matter governed by the Governing Canon Statute?\n\
+- Answer YES if any `+` or `-` line adds, modifies, removes, or touches the governed construct or subject matter \
+  (even if the diff is completely compliant).\n\
+- Answer NO ONLY if the governed construct or subject matter appears solely in untouched pre-existing context lines \
+  (or is absent).";
 
 const CLAIMS_EXCEPTION_NOUL_INSTRUCTION: &str = "\
 Inspect the Admitted Exhibits (and any metadata exhibits) in `state` relative to the Governing Canon Statute.\n\
@@ -65,7 +72,7 @@ pub(super) fn file_construct_present_question_key(file_path: &str) -> String {
 }
 
 pub(super) fn file_diff_triggered_question_key(file_path: &str) -> String {
-    format!("file_diff_triggered:{file_path}")
+    format!("file_construct_affected_by_diff:{file_path}")
 }
 
 pub(super) fn file_claims_exception_question_key(file_path: &str) -> String {
@@ -128,12 +135,18 @@ fn file_construct_present_noul_instruction(file_path: &str) -> String {
 
 fn file_diff_triggered_noul_instruction(file_path: &str) -> String {
     format!(
-        "Assuming a violation of the Governing Canon Statute's Normative Invariant (`What`) exists in `{file_path}` in `state`, \
-         inspect the added (`+`) and removed (`-`) diff lines versus untouched context lines.\n\
-         - Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff contributions.\n\
-         Question: Assuming a violation exists in `{file_path}`, do the added (`+`) or removed (`-`) diff lines contribute to or trigger it?\n\
-         - Answer YES if any `+` or `-` line in `{file_path}` introduces, modifies, worsens, or triggers the violation.\n\
-         - Answer NO if the violation exists solely in untouched pre-existing context lines."
+        "Inspect ONLY the added (`+`) and removed (`-`) diff lines versus untouched context lines in `{file_path}` \
+         in `state` relative to the Governing Canon Statute's Normative Invariant (`What`).\n\
+         - Focus strictly on whether any `+` or `-` line in `{file_path}` adds, modifies, removes, or directly touches \
+           the code, documentation, or subject matter governed by this canon (ignoring whether the diff complies with \
+           or violates the invariant, and including companion-update antecedents).\n\
+         - Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff-affected.\n\
+         Question: Do the added (`+`) or removed (`-`) diff lines in `{file_path}` add, modify, remove, or directly touch \
+         the code, documentation, or subject matter governed by the Governing Canon Statute?\n\
+         - Answer YES if any `+` or `-` line in `{file_path}` adds, modifies, removes, or touches the governed construct \
+           or subject matter (even if the diff is completely compliant).\n\
+         - Answer NO ONLY if the governed construct or subject matter appears solely in untouched pre-existing context \
+           lines in `{file_path}` (or is absent)."
     )
 }
 
@@ -251,4 +264,53 @@ pub(super) fn build_dismiss_noul_items(
         }
     }
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_slice(file_paths: &[&str]) -> VettingExhibitSlice {
+        VettingExhibitSlice {
+            state: "diff".to_string(),
+            file_paths: file_paths.iter().map(|p| (*p).to_string()).collect(),
+            spans: Vec::new(),
+        }
+    }
+
+    mod diff_triggered_prompts {
+        use super::*;
+
+        #[test]
+        fn test_diff_filing_emits_governed_construct_scoped_diff_triggered_prompts() {
+            let slice = sample_slice(&["AGENTS.md"]);
+            let items = build_dismiss_noul_items(&slice, &[], true);
+
+            let whole = items
+                .iter()
+                .find(|(k, _)| k == DIFF_TRIGGERED_QUESTION_KEY)
+                .map(|(_, v)| v.as_str())
+                .expect("diff_triggered noul emitted for diff filing");
+            let file = items
+                .iter()
+                .find(|(k, _)| k == &file_diff_triggered_question_key("AGENTS.md"))
+                .map(|(_, v)| v.as_str())
+                .expect("file_diff_triggered noul emitted for diff filing");
+
+            for prompt in [whole, file] {
+                assert!(prompt.contains("governed construct or subject matter"));
+                assert!(prompt.contains("even if the diff is completely compliant"));
+                assert!(!prompt.contains("Assuming a violation"));
+            }
+        }
+
+        #[test]
+        fn test_non_diff_filing_omits_diff_triggered_prompts() {
+            let slice = sample_slice(&["AGENTS.md"]);
+            let items = build_dismiss_noul_items(&slice, &[], false);
+
+            assert!(!items.iter().any(|(k, _)| k == DIFF_TRIGGERED_QUESTION_KEY
+                || k.starts_with("file_construct_affected_by_diff:")));
+        }
+    }
 }

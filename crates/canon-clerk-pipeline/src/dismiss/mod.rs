@@ -459,25 +459,34 @@ Test modules MAY call `.unwrap()`.\n";
 
             let mut scores = BTreeMap::new();
             scores.insert("governed_construct_present".to_string(), 0.90);
-            scores.insert("diff_triggered".to_string(), 0.90);
+            scores.insert("construct_affected_by_diff".to_string(), 0.90);
             scores.insert("claims_exception".to_string(), 0.10);
             scores.insert("exception_claimed:0".to_string(), 0.10);
             scores.insert("exception_satisfied:0".to_string(), 0.10);
 
             scores.insert("file_construct_present:src/absent.rs".to_string(), 0.05);
-            scores.insert("file_diff_triggered:src/absent.rs".to_string(), 0.05);
+            scores.insert(
+                "file_construct_affected_by_diff:src/absent.rs".to_string(),
+                0.05,
+            );
             scores.insert("file_claims_exception:src/absent.rs".to_string(), 0.02);
             scores.insert("file_exception_claimed:0:src/absent.rs".to_string(), 0.02);
             scores.insert("file_exception_satisfied:0:src/absent.rs".to_string(), 0.02);
 
             scores.insert("file_construct_present:src/clean.rs".to_string(), 0.90);
-            scores.insert("file_diff_triggered:src/clean.rs".to_string(), 0.80);
+            scores.insert(
+                "file_construct_affected_by_diff:src/clean.rs".to_string(),
+                0.80,
+            );
             scores.insert("file_claims_exception:src/clean.rs".to_string(), 0.05);
             scores.insert("file_exception_claimed:0:src/clean.rs".to_string(), 0.05);
             scores.insert("file_exception_satisfied:0:src/clean.rs".to_string(), 0.05);
 
             scores.insert("file_construct_present:src/waiver.rs".to_string(), 0.95);
-            scores.insert("file_diff_triggered:src/waiver.rs".to_string(), 0.90);
+            scores.insert(
+                "file_construct_affected_by_diff:src/waiver.rs".to_string(),
+                0.90,
+            );
             scores.insert("file_claims_exception:src/waiver.rs".to_string(), 0.40);
             scores.insert("file_exception_claimed:0:src/waiver.rs".to_string(), 0.88);
             scores.insert("file_exception_satisfied:0:src/waiver.rs".to_string(), 0.15);
@@ -525,12 +534,15 @@ Test modules MAY call `.unwrap()`.\n";
 
             let mut scores = BTreeMap::new();
             scores.insert("governed_construct_present".to_string(), 0.92);
-            scores.insert("diff_triggered".to_string(), 0.85);
+            scores.insert("construct_affected_by_diff".to_string(), 0.85);
             scores.insert("claims_exception".to_string(), 0.90);
             scores.insert("exception_claimed:0".to_string(), 0.91);
             scores.insert("exception_satisfied:0".to_string(), 0.95);
             scores.insert("file_construct_present:src/tests.rs".to_string(), 0.92);
-            scores.insert("file_diff_triggered:src/tests.rs".to_string(), 0.85);
+            scores.insert(
+                "file_construct_affected_by_diff:src/tests.rs".to_string(),
+                0.85,
+            );
             scores.insert("file_claims_exception:src/tests.rs".to_string(), 0.90);
             scores.insert("file_exception_claimed:0:src/tests.rs".to_string(), 0.91);
             scores.insert("file_exception_satisfied:0:src/tests.rs".to_string(), 0.95);
