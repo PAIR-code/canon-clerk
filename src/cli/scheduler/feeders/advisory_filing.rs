@@ -45,7 +45,8 @@ pub(crate) fn resolve_advisory_intake(
     if !intake_opts.has_designated_source() {
         let existing = incoming.ok_or_else(|| {
             CliError::usage(format!(
-                "Missing upstream caseload or filing inputs for `{stage_name}`."
+                "Missing upstream caseload or filing inputs for `{stage_name}`.\n  \
+                 Hint: Supply `--intent \"...\"`, `--github-issue [<NUMBER>]`, target paths (`src/...`), a diff (`--diff -`), or an upstream `--caseload <PATH|->` with `.intake` populated."
             ))
         })?;
         return Ok(FilingIntakeResult {
