@@ -459,6 +459,34 @@ mod tests {
         }
     }
 
+    fn create_synthetic_fixture(
+        origin: CaseOrigin,
+    ) -> (tempfile::TempDir, TrialCalibrationManifest) {
+        let dir = tempfile::tempdir().expect("managed temp dir must be created");
+        let diff_rel = "synthetic.diff";
+        let patch = "@@ -1,2 +1,5 @@\n fn existing() {}\n+\n+pub fn added() {\n+    // synthetic line\n+}\n";
+        fs::write(dir.path().join(diff_rel), patch).expect("synthetic diff fixture must write");
+        let canon = crate::embedded::standard_canons()
+            .first()
+            .expect("embedded standard corpus must be non-empty")
+            .source_ref
+            .to_string();
+        let manifest = TrialCalibrationManifest {
+            cases: vec![TrialCalibrationCase {
+                id: "synthetic-case".to_string(),
+                canon,
+                fixture_path: diff_rel.to_string(),
+                virtual_path: "src/synthetic.rs".to_string(),
+                expected_outcome: ExpectedTrialOutcome::Violation,
+                origin,
+                expected_start_line: Some(3),
+                expected_end_line: Some(5),
+                notes: None,
+            }],
+        };
+        (dir, manifest)
+    }
+
     mod golden_manifest {
         use super::*;
 
@@ -519,22 +547,14 @@ mod tests {
             origin: CaseOrigin,
             provider: FixedScoreDecisionProvider,
         ) -> PredictedTrialDisposition {
-            let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-            let manifest_path = repo_root.join(DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH);
-            let full =
-                TrialCalibrationManifest::load(&manifest_path).expect("golden manifest must load");
-            let mut single_case = full
-                .cases
-                .into_iter()
-                .next()
-                .expect("golden manifest must have at least one case");
-            single_case.origin = origin;
-            let manifest = TrialCalibrationManifest {
-                cases: vec![single_case],
-            };
-            let report =
-                execute_trial_calibration(&manifest, repo_root, &default_test_options(), &provider)
-                    .expect("single-case trial calibration must succeed");
+            let (dir, manifest) = create_synthetic_fixture(origin);
+            let report = execute_trial_calibration(
+                &manifest,
+                dir.path(),
+                &default_test_options(),
+                &provider,
+            )
+            .expect("single-case trial calibration must succeed");
             report.cases[0].predicted
         }
 
@@ -598,17 +618,18 @@ mod tests {
 
         #[test]
         fn execute_trial_calibration_renders_markdown_report_and_sweep() {
-            let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-            let manifest_path = repo_root.join(DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH);
-            let manifest = TrialCalibrationManifest::load(&manifest_path)
-                .expect("golden trial-calibration manifest must load");
+            let (dir, manifest) = create_synthetic_fixture(CaseOrigin::VetContested);
             let provider = FixedScoreDecisionProvider {
                 compliant_score: 0.12,
                 violates_score: 0.88,
             };
-            let report =
-                execute_trial_calibration(&manifest, repo_root, &default_test_options(), &provider)
-                    .expect("stubbed trial calibration must succeed");
+            let report = execute_trial_calibration(
+                &manifest,
+                dir.path(),
+                &default_test_options(),
+                &provider,
+            )
+            .expect("stubbed trial calibration must succeed");
             assert_eq!(report.cases.len(), manifest.cases.len());
             assert!(!report.sweep.is_empty());
             let markdown = render_trial_calibration_markdown(&report);
