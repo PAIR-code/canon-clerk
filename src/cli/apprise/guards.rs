@@ -24,7 +24,6 @@ use crate::caseload::{Caseload, HeuristicNode, normalize_unit_score};
 use crate::cli::CliError;
 use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::check_retired_tuning_env_vars;
-use crate::cli::scheduler::feeders::load_optional_host_stored_config;
 use crate::cli::scheduler::has_provider_overrides;
 use crate::cli::screen::resolve_screen_threshold;
 use crate::configure::StoredConfig;
@@ -34,25 +33,21 @@ use std::collections::BTreeMap;
 pub(super) fn validate_apprise_preflight(
     args: &AppriseArgs,
     env: &BTreeMap<String, String>,
-) -> Result<(Option<StoredConfig>, AppriseThresholds), CliError> {
+    stored_ref: Option<&StoredConfig>,
+) -> Result<AppriseThresholds, CliError> {
     ensure_stage_prefixed_threshold_flags(args)?;
     args.provider.validate_thinking_flags()?;
     ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
-    let stored_config = load_optional_host_stored_config(env)?;
-    let screen = resolve_screen_threshold(args.screen_threshold, env, stored_config.as_ref())?;
+    let screen = resolve_screen_threshold(args.screen_threshold, env, stored_ref)?;
     let _validated_survey = args.survey.resolve_options(env)?;
-    let apprise = resolve_apprise_threshold(args.apprise_threshold, env, stored_config.as_ref())?;
+    let apprise = resolve_apprise_threshold(args.apprise_threshold, env, stored_ref)?;
     let _validated_batch_size =
-        resolve_apprise_batch_size(args.apprise_batch_size, env, stored_config.as_ref())?;
+        resolve_apprise_batch_size(args.apprise_batch_size, env, stored_ref)?;
     let _validated_concurrency =
-        resolve_apprise_concurrency(args.apprise_concurrency, env, stored_config.as_ref())?;
-    let _validated_retry = args
-        .transport
-        .resolve_retry_policy(env, stored_config.as_ref())?;
-    let _validated_timeout = args
-        .transport
-        .resolve_explicit_timeout(env, stored_config.as_ref())?;
-    Ok((stored_config, AppriseThresholds { screen, apprise }))
+        resolve_apprise_concurrency(args.apprise_concurrency, env, stored_ref)?;
+    let _validated_retry = args.transport.resolve_retry_policy(env, stored_ref)?;
+    let _validated_timeout = args.transport.resolve_explicit_timeout(env, stored_ref)?;
+    Ok(AppriseThresholds { screen, apprise })
 }
 
 pub(super) fn ensure_stage_prefixed_threshold_flags(args: &AppriseArgs) -> Result<(), CliError> {

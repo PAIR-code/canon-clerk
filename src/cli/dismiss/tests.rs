@@ -122,6 +122,25 @@ fn isolated_env_with_xdg(xdg_root: &Path) -> BTreeMap<String, String> {
     env
 }
 
+fn run_dismiss_via_live_env(
+    args: &DismissArgs,
+    env: BTreeMap<String, String>,
+    workspace: &WorkspaceSnapshot,
+    provider: &dyn StructuredModelProvider,
+    stdin: &mut dyn Read,
+    stdout: &mut dyn Write,
+) -> Result<Caseload, CliError> {
+    let ws_dir = TempDir::new().expect("create isolated workspace dir");
+    let live = LiveCliContext::from_env(ws_dir.path().to_path_buf(), env)?;
+    let backend = ClosureBackend::Hermetic {
+        workspace,
+        provider,
+    };
+    let telemetry = TelemetrySession::noop();
+    let ctx = live.scheduler_context(&backend, &telemetry);
+    run_dismiss_inner(args, stdin, stdout, &ctx)
+}
+
 mod host_stored_config_loading {
     use super::*;
 
@@ -162,18 +181,10 @@ mod host_stored_config_loading {
         let mut stdin = Cursor::new(b"");
         let mut stdout = Vec::new();
 
-        let caseload = run_dismiss_with_host_config_and_backend(
-            &args,
-            &env,
-            &ClosureBackend::Hermetic {
-                workspace: &ws,
-                provider: &provider,
-            },
-            &mut stdin,
-            &mut stdout,
-            &TelemetrySession::noop(),
-        )
-        .expect("dismiss must resolve credentials and node settings from host StoredConfig");
+        let caseload =
+            run_dismiss_via_live_env(&args, env, &ws, &provider, &mut stdin, &mut stdout).expect(
+                "dismiss must resolve credentials and node settings from host StoredConfig",
+            );
 
         let cfg = caseload.config.as_ref().expect("config snapshot populated");
         assert_eq!(
@@ -213,20 +224,10 @@ mod host_stored_config_loading {
         let mut stdin = Cursor::new(b"");
         let mut stdout = Vec::new();
 
-        let caseload = run_dismiss_with_host_config_and_backend(
-            &args,
-            &env,
-            &ClosureBackend::Hermetic {
-                workspace: &ws,
-                provider: &provider,
-            },
-            &mut stdin,
-            &mut stdout,
-            &TelemetrySession::noop(),
-        )
-        .expect(
-            "dismiss should short-circuit cleanly when stored docket threshold drops all cases",
-        );
+        let caseload =
+            run_dismiss_via_live_env(&args, env, &ws, &provider, &mut stdin, &mut stdout).expect(
+                "dismiss should short-circuit cleanly when stored docket threshold drops all cases",
+            );
 
         let docket = caseload.docket.as_ref().expect("docket populated");
         assert_eq!(docket.threshold, Some(0.95));
@@ -247,18 +248,8 @@ mod host_stored_config_loading {
         let mut stdin = Cursor::new(b"");
         let mut stdout = Vec::new();
 
-        let err = run_dismiss_with_host_config_and_backend(
-            &args,
-            &env,
-            &ClosureBackend::Hermetic {
-                workspace: &ws,
-                provider: &provider,
-            },
-            &mut stdin,
-            &mut stdout,
-            &TelemetrySession::noop(),
-        )
-        .expect_err("missing host config and missing env API key must fail");
+        let err = run_dismiss_via_live_env(&args, env, &ws, &provider, &mut stdin, &mut stdout)
+            .expect_err("missing host config and missing env API key must fail");
 
         assert_eq!(err.exit_code(), 2);
         assert!(err.to_string().contains("GEMINI_API_KEY"));
@@ -280,18 +271,8 @@ mod host_stored_config_loading {
         let mut stdin = Cursor::new(b"");
         let mut stdout = Vec::new();
 
-        let err = run_dismiss_with_host_config_and_backend(
-            &args,
-            &env,
-            &ClosureBackend::Hermetic {
-                workspace: &ws,
-                provider: &provider,
-            },
-            &mut stdin,
-            &mut stdout,
-            &TelemetrySession::noop(),
-        )
-        .expect_err("malformed config.json must fail with usage error");
+        let err = run_dismiss_via_live_env(&args, env, &ws, &provider, &mut stdin, &mut stdout)
+            .expect_err("malformed config.json must fail with usage error");
 
         assert_eq!(err.exit_code(), 2);
     }
@@ -347,18 +328,9 @@ mod precedence_and_injection_boundaries {
         let mut stdin = Cursor::new(b"");
         let mut stdout = Vec::new();
 
-        let caseload = run_dismiss_with_host_config_and_backend(
-            &args,
-            &env,
-            &ClosureBackend::Hermetic {
-                workspace: &ws,
-                provider: &provider,
-            },
-            &mut stdin,
-            &mut stdout,
-            &TelemetrySession::noop(),
-        )
-        .expect("env and CLI flags must override stored config");
+        let caseload =
+            run_dismiss_via_live_env(&args, env, &ws, &provider, &mut stdin, &mut stdout)
+                .expect("env and CLI flags must override stored config");
 
         let docket = caseload.docket.as_ref().expect("docket populated");
         assert_eq!(docket.threshold, Some(0.60));

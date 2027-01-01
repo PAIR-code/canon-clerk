@@ -30,7 +30,6 @@ use crate::cli::node_args::check_retired_tuning_env_vars;
 use crate::cli::scheduler::adjudication::{
     AdjudicationPlan, AdjudicationTarget, AdmitStageConfig, DocketStageConfig,
 };
-use crate::cli::scheduler::feeders::load_optional_host_stored_config;
 use crate::cli::scheduler::has_provider_overrides;
 use crate::configure::StoredConfig;
 use crate::intake::IntakeOptions;
@@ -46,9 +45,8 @@ pub(super) struct AdmitCascadeThresholds {
 pub(super) fn resolve_admit_cli_params(
     args: &AdmitArgs,
     env: &BTreeMap<String, String>,
-) -> Result<(AdmitCascadeThresholds, Option<StoredConfig>), CliError> {
-    let stored = load_optional_host_stored_config(env)?;
-    let stored_ref = stored.as_ref();
+    stored_ref: Option<&StoredConfig>,
+) -> Result<AdmitCascadeThresholds, CliError> {
     let thresholds = AdmitCascadeThresholds {
         docket_threshold: resolve_docket_threshold(args.docket_threshold, env, stored_ref)?,
         admit_threshold: resolve_admit_threshold(args.admit_threshold, env, stored_ref)?,
@@ -58,7 +56,7 @@ pub(super) fn resolve_admit_cli_params(
     let _ = args.transport.resolve_explicit_timeout(env, stored_ref)?;
     let _ = resolve_docket_concurrency(args.docket_concurrency, env, stored_ref)?;
     let _ = resolve_admit_concurrency(args.admit_concurrency, env, stored_ref)?;
-    Ok((thresholds, stored))
+    Ok(thresholds)
 }
 
 pub(super) fn build_admit_plan(

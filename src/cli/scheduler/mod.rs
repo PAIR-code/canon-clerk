@@ -33,10 +33,11 @@ use crate::discover::WorkspaceSnapshot;
 use crate::intake::IntakeOptions;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
-use feeders::map_discover_error;
+use feeders::{load_optional_host_stored_config, map_discover_error};
 use std::collections::BTreeMap;
+use std::env;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Execution backend for converged CLI closures (`docket`, `admit`, `dismiss`, `vet`, `audit`, `screen`, `apprise`, `advise`, `classify`).
 pub(crate) enum ClosureBackend<'a> {
@@ -60,6 +61,81 @@ pub(crate) struct SchedulerContext<'a> {
     pub(crate) backend: &'a ClosureBackend<'a>,
     /// Telemetry session recording per-stage timings and provider usage.
     pub(crate) telemetry: &'a TelemetrySession<'a>,
+}
+
+/// Live-process CLI bootstrap state capturing the workspace root, environment variables,
+/// and optional pre-loaded host `StoredConfig` (`~/.config/canon-clerk/config.json`).
+#[derive(Debug)]
+pub(crate) struct LiveCliContext {
+    /// Workspace root directory on disk.
+    pub(crate) workspace_root: PathBuf,
+    /// Captured process environment variables (or injected map in offline live-boundary tests).
+    pub(crate) env: BTreeMap<String, String>,
+    /// Pre-loaded host `config.json`, or `None` when no host config file exists.
+    pub(crate) stored_config: Option<StoredConfig>,
+}
+
+impl LiveCliContext {
+    /// Captures the current working directory, process environment variables, and optional host
+    /// `config.json` in a single live-boundary bootstrap step.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CliError`] with exit code `1` if the current working directory cannot be
+    /// resolved, or exit code `2` if the host `config.json` violates workspace isolation, POSIX
+    /// permissions, JSON syntax, or schema validation.
+    pub(crate) fn from_process() -> Result<Self, CliError> {
+        let workspace_root = env::current_dir().map_err(|err| {
+            CliError::runtime(format!(
+                "Failed to determine current working directory: {err}"
+            ))
+        })?;
+        let env_map: BTreeMap<String, String> = env::vars().collect();
+        Self::from_env(workspace_root, env_map)
+    }
+
+    /// Constructs a live CLI context from an explicit `workspace_root` and `env` map, loading and
+    /// validating the optional host `config.json` resolved from `env` (`XDG_CONFIG_HOME`, `HOME`,
+    /// or `APPDATA`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CliError`] with exit code `2` if the resolved host `config.json` lies inside
+    /// `workspace_root`, fails POSIX permission checks, cannot be read or parsed, or fails schema
+    /// validation.
+    pub(crate) fn from_env(
+        workspace_root: PathBuf,
+        env: BTreeMap<String, String>,
+    ) -> Result<Self, CliError> {
+        let stored_config = load_optional_host_stored_config(&env, Some(&workspace_root))?;
+        Ok(Self {
+            workspace_root,
+            env,
+            stored_config,
+        })
+    }
+
+    /// Returns a [`ClosureBackend::LiveDisk`] borrowing `self.workspace_root`.
+    pub(crate) fn live_backend(&self) -> ClosureBackend<'_> {
+        ClosureBackend::LiveDisk {
+            workspace_root: &self.workspace_root,
+        }
+    }
+
+    /// Builds a [`SchedulerContext`] borrowing `self.env`, `backend`, and `telemetry` alongside
+    /// the pre-loaded optional host `StoredConfig`.
+    pub(crate) fn scheduler_context<'a>(
+        &'a self,
+        backend: &'a ClosureBackend<'a>,
+        telemetry: &'a TelemetrySession<'a>,
+    ) -> SchedulerContext<'a> {
+        SchedulerContext {
+            env: &self.env,
+            stored_config: self.stored_config.clone(),
+            backend,
+            telemetry,
+        }
+    }
 }
 
 /// Returns `true` if any explicit CLI provider, reasoning, or credential override flag was passed.
@@ -472,6 +548,115 @@ mod tests {
                     .cloned(),
                 Some(vec!["scripts/helper".to_string()])
             );
+        }
+    }
+
+    mod live_cli_context {
+        use super::*;
+        use std::fs;
+
+        fn write_xdg_config(xdg_root: &Path, json_body: &str) {
+            let cfg_dir = xdg_root.join("canon-clerk");
+            fs::create_dir_all(&cfg_dir).expect("create config dir");
+            let cfg_path = cfg_dir.join("config.json");
+            fs::write(&cfg_path, json_body).expect("write config.json");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&cfg_path, fs::Permissions::from_mode(0o600))
+                    .expect("restrict config.json permissions to 0o600");
+            }
+        }
+
+        #[test]
+        fn from_env_returns_none_when_no_config_env_vars_are_present() {
+            let ws_dir = tempfile::tempdir().expect("temp workspace");
+            let live = LiveCliContext::from_env(ws_dir.path().to_path_buf(), BTreeMap::new())
+                .expect("empty env must not pierce ambient host config");
+            assert_eq!(live.workspace_root, ws_dir.path());
+            assert!(live.stored_config.is_none());
+        }
+
+        #[test]
+        fn from_env_returns_none_when_xdg_dir_has_no_config_file() {
+            let ws_dir = tempfile::tempdir().expect("temp workspace");
+            let xdg_dir = tempfile::tempdir().expect("temp xdg");
+            let env = BTreeMap::from([(
+                "XDG_CONFIG_HOME".to_string(),
+                xdg_dir.path().display().to_string(),
+            )]);
+            let live = LiveCliContext::from_env(ws_dir.path().to_path_buf(), env)
+                .expect("missing config.json returns Ok(None)");
+            assert!(live.stored_config.is_none());
+        }
+
+        #[test]
+        fn from_env_loads_valid_host_config_and_wires_scheduler_context() {
+            let ws_dir = tempfile::tempdir().expect("temp workspace");
+            let xdg_dir = tempfile::tempdir().expect("temp xdg");
+            write_xdg_config(
+                xdg_dir.path(),
+                r#"{
+                    "defaults": { "provider": "google" },
+                    "providers": { "google": { "apiKey": "live-ctx-test-key" } },
+                    "nodes": { "docket": { "threshold": 0.72 } }
+                }"#,
+            );
+            let env = BTreeMap::from([(
+                "XDG_CONFIG_HOME".to_string(),
+                xdg_dir.path().display().to_string(),
+            )]);
+
+            let live = LiveCliContext::from_env(ws_dir.path().to_path_buf(), env)
+                .expect("valid host config must load");
+            let stored = live
+                .stored_config
+                .as_ref()
+                .expect("stored_config populated");
+            assert_eq!(stored.default_provider(), Some("google"));
+
+            let backend = live.live_backend();
+            assert!(matches!(
+                backend,
+                ClosureBackend::LiveDisk { workspace_root } if workspace_root == ws_dir.path()
+            ));
+            let telemetry = TelemetrySession::noop();
+            let ctx = live.scheduler_context(&backend, &telemetry);
+            assert_eq!(ctx.stored_config, live.stored_config);
+            assert_eq!(
+                ctx.env.get("XDG_CONFIG_HOME").map(String::as_str),
+                Some(xdg_dir.path().to_string_lossy().as_ref())
+            );
+        }
+
+        #[test]
+        fn from_env_fails_with_usage_exit_code_on_malformed_config() {
+            let ws_dir = tempfile::tempdir().expect("temp workspace");
+            let xdg_dir = tempfile::tempdir().expect("temp xdg");
+            write_xdg_config(xdg_dir.path(), "{ invalid json");
+            let env = BTreeMap::from([(
+                "XDG_CONFIG_HOME".to_string(),
+                xdg_dir.path().display().to_string(),
+            )]);
+
+            let err = LiveCliContext::from_env(ws_dir.path().to_path_buf(), env)
+                .expect_err("malformed config.json must fail");
+            assert_eq!(err.exit_code(), 2);
+        }
+
+        #[test]
+        fn from_env_rejects_host_config_located_inside_workspace_root() {
+            let ws_dir = tempfile::tempdir().expect("temp workspace");
+            let nested_xdg = ws_dir.path().join(".xdg");
+            write_xdg_config(&nested_xdg, r#"{ "defaults": { "provider": "google" } }"#);
+            let env = BTreeMap::from([(
+                "XDG_CONFIG_HOME".to_string(),
+                nested_xdg.display().to_string(),
+            )]);
+
+            let err = LiveCliContext::from_env(ws_dir.path().to_path_buf(), env)
+                .expect_err("config inside workspace_root must be rejected");
+            assert_eq!(err.exit_code(), 2);
         }
     }
 }

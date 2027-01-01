@@ -31,7 +31,9 @@ use crate::cli::scheduler::feeders::{
     CascadeDiscoverRequest, resolve_cascade_discover, resolve_cascade_intake,
     resolve_closure_validate,
 };
-use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
+use crate::cli::scheduler::{
+    ClosureBackend, LiveCliContext, SchedulerContext, materialize_closure_snapshot,
+};
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
@@ -42,7 +44,6 @@ use guards::{
 };
 use render::{AdmitWatermarks, render_admit_output};
 use std::collections::BTreeMap;
-use std::env;
 use std::io::{Read, Write};
 
 const ADMIT_EXAMPLES: &str = "\
@@ -202,17 +203,17 @@ pub fn run_admit_with_telemetry(
     provider: &dyn StructuredModelProvider,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    run_admit_core(
-        args,
-        stdin,
-        stdout,
+    let backend = ClosureBackend::Hermetic {
+        workspace,
+        provider,
+    };
+    let ctx = SchedulerContext {
         env,
-        ClosureBackend::Hermetic {
-            workspace,
-            provider,
-        },
+        stored_config: None,
+        backend: &backend,
         telemetry,
-    )
+    };
+    run_admit_core(args, stdin, stdout, &ctx)
 }
 
 /// Executes `canon-clerk admit` hermetically against an in-memory [`WorkspaceSnapshot`],
@@ -243,22 +244,10 @@ pub fn run_admit_live_with_telemetry(
     stdout: &mut dyn Write,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    let cwd = env::current_dir().map_err(|err| {
-        CliError::runtime(format!(
-            "Failed to determine current working directory: {err}"
-        ))
-    })?;
-    let env_map: BTreeMap<String, String> = env::vars().collect();
-    run_admit_core(
-        args,
-        stdin,
-        stdout,
-        &env_map,
-        ClosureBackend::LiveDisk {
-            workspace_root: &cwd,
-        },
-        telemetry,
-    )
+    let live = LiveCliContext::from_process()?;
+    let backend = live.live_backend();
+    let ctx = live.scheduler_context(&backend, telemetry);
+    run_admit_core(args, stdin, stdout, &ctx)
 }
 
 /// Executes `canon-clerk admit` using the current working directory, process environment,
@@ -275,27 +264,25 @@ fn run_admit_core(
     args: &AdmitArgs,
     stdin: &mut dyn Read,
     stdout: &mut dyn Write,
-    env: &BTreeMap<String, String>,
-    backend: ClosureBackend<'_>,
-    telemetry: &TelemetrySession<'_>,
+    ctx: &SchedulerContext<'_>,
 ) -> Result<Caseload, CliError> {
     ensure_stage_prefixed_threshold_flags(args)?;
     args.provider.validate_thinking_flags()?;
     ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
-    let (thresholds, stored_config) = resolve_admit_cli_params(args, env)?;
+    let thresholds = resolve_admit_cli_params(args, ctx.env, ctx.stored_config.as_ref())?;
     let docket_threshold = thresholds.docket_threshold;
     let admit_threshold = thresholds.admit_threshold;
 
     let incoming = args.io.read_caseload(stdin)?;
     let intake_opts = args
         .filing
-        .resolve_intake_options_with_env(stdin, env)?
+        .resolve_intake_options_with_env(stdin, ctx.env)?
         .intake;
 
     if can_fast_forward_completed_admit(args, &intake_opts, incoming.as_ref())
         && let Some(completed) = incoming
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         args.io.write_output_caseload(&completed)?;
         let wm = pre_populated_watermarks(docket_threshold, admit_threshold);
         render_admit_output(args, &completed, &wm, stdout)?;
@@ -304,9 +291,9 @@ fn run_admit_core(
 
     enforce_filing_and_case_guard(&intake_opts, &args.canons, incoming.as_ref())?;
 
-    let intake_res = resolve_cascade_intake("admit", &intake_opts, incoming, telemetry)?;
+    let intake_res = resolve_cascade_intake("admit", &intake_opts, incoming, ctx.telemetry)?;
     let (mut snapshot, inline_canons) =
-        materialize_closure_snapshot(&backend, &args.canons, stdin, &intake_res.caseload)?;
+        materialize_closure_snapshot(ctx.backend, &args.canons, stdin, &intake_res.caseload)?;
     let total_workspace_canons = Some(snapshot.canons.len());
 
     let (caseload_after_discover, discover_disp) = resolve_cascade_discover(
@@ -317,7 +304,7 @@ fn run_admit_core(
             intake_changed: intake_res.intake_changed,
         },
         intake_res.caseload,
-        telemetry,
+        ctx.telemetry,
     )?;
 
     if caseload_after_discover
@@ -325,7 +312,7 @@ fn run_admit_core(
         .as_ref()
         .is_some_and(|d| d.candidate_canons.is_empty())
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         return finish_zero_candidate_admit(
             args,
             caseload_after_discover,
@@ -338,14 +325,14 @@ fn run_admit_core(
     }
 
     let (caseload_after_validate, validate_disp) =
-        resolve_closure_validate(caseload_after_discover, &snapshot, telemetry)?;
+        resolve_closure_validate(caseload_after_discover, &snapshot, ctx.telemetry)?;
 
     if caseload_after_validate
         .validation
         .as_ref()
         .is_some_and(|v| v.has_errors)
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         return handle_validation_failure(
             args,
             &caseload_after_validate,
@@ -359,20 +346,14 @@ fn run_admit_core(
     }
 
     let plan = build_admit_plan(args, thresholds)?;
-    let ctx = SchedulerContext {
-        env,
-        stored_config,
-        backend: &backend,
-        telemetry,
-    };
     let AdjudicationOutcome::Completed {
         caseload,
         dispositions,
-    } = run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, &ctx)?
+    } = run_adjudication_cascade(&plan, caseload_after_validate, &mut snapshot, ctx)?
     else {
         return Err(CliError::runtime("Unexpected skip outcome on `admit`."));
     };
-    telemetry.finish_pipeline();
+    ctx.telemetry.finish_pipeline();
     args.io.write_output_caseload(&caseload)?;
     let wm = AdmitWatermarks {
         intake: intake_res.disposition,
@@ -672,11 +653,7 @@ mod tests {
         fn test_zero_candidate_and_invalid_canon_precede_gemini_api_key() {
             let ws = sample_workspace();
             let provider = StageRoutingProvider::new(json!({}), json!({}));
-            let mut empty_env = BTreeMap::new();
-            empty_env.insert(
-                "XDG_CONFIG_HOME".to_string(),
-                "/nonexistent-canon-clerk-xdg-dir".to_string(),
-            );
+            let empty_env = BTreeMap::new();
 
             // 1. 0-candidate run succeeds (exit 0) without GEMINI_API_KEY
             let zero_args = parse_admit(&["canon-clerk", "admit", "README.md"]);

@@ -24,7 +24,6 @@ use crate::cli::docket::guards::{
     resolve_docket_threshold,
 };
 use crate::cli::node_args::check_retired_tuning_env_vars;
-use crate::cli::scheduler::feeders::load_optional_host_stored_config;
 use crate::cli::scheduler::has_provider_overrides;
 use crate::cli::telemetry::resolve_verbose_flag;
 use crate::configure::StoredConfig;
@@ -44,10 +43,9 @@ pub(super) struct VetCascadeThresholds {
 pub(super) fn resolve_and_validate_vet_cli_params(
     args: &VetArgs,
     env: &BTreeMap<String, String>,
-) -> Result<(VetCascadeThresholds, Option<StoredConfig>), CliError> {
+    stored_ref: Option<&StoredConfig>,
+) -> Result<VetCascadeThresholds, CliError> {
     let _ = resolve_verbose_flag(args.verbose, env)?;
-    let stored = load_optional_host_stored_config(env)?;
-    let stored_ref = stored.as_ref();
     let thresholds = VetCascadeThresholds {
         docket_threshold: resolve_docket_threshold(args.docket_threshold, env, stored_ref)?,
         admit_threshold: resolve_admit_threshold(args.admit_threshold, env, stored_ref)?,
@@ -59,7 +57,7 @@ pub(super) fn resolve_and_validate_vet_cli_params(
     let _ = resolve_vet_concurrency(args.vet_concurrency, env, stored_ref)?;
     let _ = args.transport.resolve_retry_policy(env, stored_ref)?;
     let _ = args.transport.resolve_explicit_timeout(env, stored_ref)?;
-    Ok((thresholds, stored))
+    Ok(thresholds)
 }
 
 pub(super) fn ensure_stage_prefixed_threshold_flags(args: &VetArgs) -> Result<(), CliError> {

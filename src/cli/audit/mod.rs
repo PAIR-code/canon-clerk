@@ -28,7 +28,7 @@ use crate::cli::args::{
 };
 use crate::cli::io::ensure_stage_stdin;
 use crate::cli::node_args::{AuditNodeModelArgs, RejectedUnqualifiedTuningArgs};
-use crate::cli::scheduler::ClosureBackend;
+use crate::cli::scheduler::{ClosureBackend, LiveCliContext, SchedulerContext};
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::{RecordingTelemetrySink, TeeTelemetrySink, TelemetrySession};
@@ -40,7 +40,6 @@ use guards::{
 };
 use pipeline::execute_audit_pipeline;
 use std::collections::BTreeMap;
-use std::env;
 use std::io::{Read, Write};
 
 const AUDIT_EXAMPLES: &str = "\
@@ -281,17 +280,17 @@ pub fn run_audit_with_telemetry(
     provider: &dyn StructuredModelProvider,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    run_audit_core(
-        args,
-        stdin,
-        stdout,
+    let backend = ClosureBackend::Hermetic {
+        workspace,
+        provider,
+    };
+    let ctx = SchedulerContext {
         env,
-        ClosureBackend::Hermetic {
-            workspace,
-            provider,
-        },
+        stored_config: None,
+        backend: &backend,
         telemetry,
-    )
+    };
+    run_audit_core(args, stdin, stdout, &ctx)
 }
 
 /// Executes `canon-clerk audit` hermetically against an in-memory [`WorkspaceSnapshot`],
@@ -322,22 +321,10 @@ pub fn run_audit_live_with_telemetry(
     stdout: &mut dyn Write,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    let cwd = env::current_dir().map_err(|err| {
-        CliError::runtime(format!(
-            "Failed to determine current working directory: {err}"
-        ))
-    })?;
-    let env_map: BTreeMap<String, String> = env::vars().collect();
-    run_audit_core(
-        args,
-        stdin,
-        stdout,
-        &env_map,
-        ClosureBackend::LiveDisk {
-            workspace_root: &cwd,
-        },
-        telemetry,
-    )
+    let live = LiveCliContext::from_process()?;
+    let backend = live.live_backend();
+    let ctx = live.scheduler_context(&backend, telemetry);
+    run_audit_core(args, stdin, stdout, &ctx)
 }
 
 /// Executes `canon-clerk audit` using the current working directory, process environment,
@@ -354,35 +341,36 @@ fn run_audit_core(
     args: &AuditArgs,
     stdin: &mut dyn Read,
     stdout: &mut dyn Write,
-    env: &BTreeMap<String, String>,
-    backend: ClosureBackend<'_>,
-    telemetry: &TelemetrySession<'_>,
+    ctx: &SchedulerContext<'_>,
 ) -> Result<Caseload, CliError> {
     ensure_stage_prefixed_threshold_flags(args)?;
     args.provider.validate_thinking_flags()?;
     ensure_stage_stdin(&args.filing, &args.canons, &args.io)?;
-    let (thresholds, stored_config) = resolve_and_validate_audit_cli_params(args, env)?;
-    let bypass_label = args.github_check.resolve_bypass_label(env)?;
-    let report_url = args.github_check.resolve_report_url(env)?;
+    let thresholds =
+        resolve_and_validate_audit_cli_params(args, ctx.env, ctx.stored_config.as_ref())?;
+    let bypass_label = args.github_check.resolve_bypass_label(ctx.env)?;
+    let report_url = args.github_check.resolve_report_url(ctx.env)?;
     let mut incoming = args.io.read_caseload(stdin)?;
-    let resolved_filing = args.filing.resolve_intake_options_with_env(stdin, env)?;
+    let resolved_filing = args
+        .filing
+        .resolve_intake_options_with_env(stdin, ctx.env)?;
     let github_target = args.github_check.resolve_target(
         args.filing.github_repo.as_deref(),
         resolved_filing.fetched_pr_head_sha.as_deref(),
-        env,
+        ctx.env,
     )?;
     let should_capture_telemetry =
-        should_capture_audit_telemetry(args, env, github_target.as_ref());
+        should_capture_audit_telemetry(args, ctx.env, github_target.as_ref());
     let recorded_sink = RecordingTelemetrySink::new();
-    let tee_sink = TeeTelemetrySink::new(telemetry.sink(), &recorded_sink);
-    let tee_session = TelemetrySession::new(&tee_sink, telemetry.clock());
+    let tee_sink = TeeTelemetrySink::new(ctx.telemetry.sink(), &recorded_sink);
+    let tee_session = TelemetrySession::new(&tee_sink, ctx.telemetry.clock());
     let active_telemetry = if should_capture_telemetry {
         &tee_session
     } else {
-        telemetry
+        ctx.telemetry
     };
     let mut output_ctx = AuditOutputContext {
-        env,
+        env: ctx.env,
         stdout,
         github_target: github_target.as_ref(),
         report_url: report_url.as_deref(),
@@ -404,16 +392,19 @@ fn run_audit_core(
     let intake_opts = resolved_filing.intake;
     enforce_filing_and_case_guard(&intake_opts, &args.canons, incoming.as_ref())?;
 
+    let active_ctx = SchedulerContext {
+        env: ctx.env,
+        stored_config: ctx.stored_config.clone(),
+        backend: ctx.backend,
+        telemetry: active_telemetry,
+    };
     execute_audit_pipeline(
         args,
         stdin,
-        env,
-        &backend,
+        &active_ctx,
         &intake_opts,
         incoming,
-        stored_config,
         thresholds,
-        active_telemetry,
         should_capture_telemetry.then_some(&recorded_sink),
         &mut output_ctx,
     )
@@ -670,11 +661,7 @@ mod tests {
         fn test_zero_candidate_and_validation_failure_precede_gemini_api_key() {
             let ws = sample_workspace();
             let provider = FullCascadeProvider::new(json!({}), json!({}), json!({}));
-            let mut empty_env = BTreeMap::new();
-            empty_env.insert(
-                "XDG_CONFIG_HOME".to_string(),
-                "/nonexistent-canon-clerk-xdg-dir".to_string(),
-            );
+            let empty_env = BTreeMap::new();
 
             let zero_args = parse_audit(&["canon-clerk", "audit", "README.md"]);
             let mut stdout = Vec::new();
@@ -722,11 +709,7 @@ mod tests {
         fn test_conflicting_or_invalid_thinking_flags_fail_fast_with_exit_code_2() {
             let ws = sample_workspace();
             let provider = FullCascadeProvider::new(json!({}), json!({}), json!({}));
-            let mut env = BTreeMap::new();
-            env.insert(
-                "XDG_CONFIG_HOME".to_string(),
-                "/nonexistent-canon-clerk-xdg-dir".to_string(),
-            );
+            let env = BTreeMap::new();
 
             for (argv, expected_substr) in [
                 (
@@ -1434,13 +1417,8 @@ mod tests {
             let diff = "--- a/src/cli/audit.rs\n+++ b/src/cli/audit.rs\n@@ -1,3 +1,4 @@\n pub struct AuditArgs {\n+    // comment\n     #[arg(long = \"audit-threshold\")]\n     pub threshold: f64,\n";
 
             // 1a. TYPESAFE_API_KEY alone without `--provider` defaults to `google` and exits 2 asking for GEMINI_API_KEY
-            let ts_only_env = BTreeMap::from([
-                (ENV_TYPESAFE_API_KEY.to_string(), "ts-secret".to_string()),
-                (
-                    "XDG_CONFIG_HOME".to_string(),
-                    "/nonexistent-canon-clerk-xdg-dir".to_string(),
-                ),
-            ]);
+            let ts_only_env =
+                BTreeMap::from([(ENV_TYPESAFE_API_KEY.to_string(), "ts-secret".to_string())]);
             let provider_unused = HybridCascadeProvider {
                 decision_calls: Mutex::new(0),
                 audit_calls: Mutex::new(0),
@@ -1482,13 +1460,8 @@ mod tests {
 
             // 2. GEMINI_API_KEY alone with zero model flags auto-selects google:gemini-decision-1 + google:gemini-4-carbon,
             //    automatically executes pre-trial `vet` before `audit`, and escalates contested cases to Carbon
-            let google_only_env = BTreeMap::from([
-                (ENV_GEMINI_API_KEY.to_string(), "gemini-secret".to_string()),
-                (
-                    "XDG_CONFIG_HOME".to_string(),
-                    "/nonexistent-canon-clerk-xdg-dir".to_string(),
-                ),
-            ]);
+            let google_only_env =
+                BTreeMap::from([(ENV_GEMINI_API_KEY.to_string(), "gemini-secret".to_string())]);
             let google_dec_provider = HybridCascadeProvider {
                 decision_calls: Mutex::new(0),
                 audit_calls: Mutex::new(0),
@@ -1542,10 +1515,6 @@ mod tests {
             let hybrid_env = BTreeMap::from([
                 (ENV_TYPESAFE_API_KEY.to_string(), "ts-secret".to_string()),
                 (ENV_GEMINI_API_KEY.to_string(), "gemini-secret".to_string()),
-                (
-                    "XDG_CONFIG_HOME".to_string(),
-                    "/nonexistent-canon-clerk-xdg-dir".to_string(),
-                ),
             ]);
             let hybrid_provider = HybridCascadeProvider {
                 decision_calls: Mutex::new(0),
@@ -1602,10 +1571,8 @@ mod tests {
 
             let ws = sample_workspace();
             let diff = "--- a/src/cli/audit.rs\n+++ b/src/cli/audit.rs\n@@ -1,3 +1,4 @@\n pub struct AuditArgs {\n+    // comment\n     #[arg(long = \"audit-threshold\")]\n     pub threshold: f64,\n";
-            let ts_only_env = BTreeMap::from([
-                (ENV_TYPESAFE_API_KEY.to_string(), "ts-secret".to_string()),
-                ("XDG_CONFIG_HOME".to_string(), "/nonexistent".to_string()),
-            ]);
+            let ts_only_env =
+                BTreeMap::from([(ENV_TYPESAFE_API_KEY.to_string(), "ts-secret".to_string())]);
             let vet_provider = HybridCascadeProvider {
                 decision_calls: Mutex::new(0),
                 audit_calls: Mutex::new(0),
@@ -1639,10 +1606,8 @@ mod tests {
             assert_eq!(vet_err.exit_code(), 1);
             assert!(!vet_json.is_empty());
 
-            let google_only_env = BTreeMap::from([
-                (ENV_GEMINI_API_KEY.to_string(), "gemini-secret".to_string()),
-                ("XDG_CONFIG_HOME".to_string(), "/nonexistent".to_string()),
-            ]);
+            let google_only_env =
+                BTreeMap::from([(ENV_GEMINI_API_KEY.to_string(), "gemini-secret".to_string())]);
             let audit_handoff_provider = HybridCascadeProvider {
                 decision_calls: Mutex::new(0),
                 audit_calls: Mutex::new(0),
@@ -1727,24 +1692,31 @@ mod tests {
             fs::set_permissions(&cfg_file, fs::Permissions::from_mode(0o600)).expect("chmod 0600");
 
             let ws = sample_workspace();
+            let ws_dir = tempfile::tempdir().expect("isolated workspace dir");
             let diff = "--- a/src/cli/audit.rs\n+++ b/src/cli/audit.rs\n@@ -1,3 +1,4 @@\n pub struct AuditArgs {\n+    // comment\n     #[arg(long = \"audit-threshold\")]\n     pub threshold: f64,\n";
             let env = BTreeMap::from([(
                 "XDG_CONFIG_HOME".to_string(),
                 xdg_dir.path().display().to_string(),
             )]);
+            let live = LiveCliContext::from_env(ws_dir.path().to_path_buf(), env)
+                .expect("load isolated host config via LiveCliContext");
             let hybrid_provider = HybridCascadeProvider {
                 decision_calls: Mutex::new(0),
                 audit_calls: Mutex::new(0),
                 vet_score: 0.35,
             };
+            let backend = ClosureBackend::Hermetic {
+                workspace: &ws,
+                provider: &hybrid_provider,
+            };
+            let telemetry = TelemetrySession::noop();
+            let ctx = live.scheduler_context(&backend, &telemetry);
             let mut stdout = Vec::new();
-            let caseload = run_audit_with_snapshot_and_provider(
+            let caseload = run_audit_core(
                 &parse_audit(&["canon-clerk", "audit", "--diff", "-"]),
                 &mut Cursor::new(diff.as_bytes()),
                 &mut stdout,
-                &ws,
-                &env,
-                &hybrid_provider,
+                &ctx,
             )
             .expect("hybrid custom local-dev screening + google audit succeeds");
 

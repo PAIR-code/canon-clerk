@@ -32,7 +32,9 @@ use crate::cli::scheduler::feeders::{
     CascadeDiscoverRequest, SurveySource, resolve_advisory_discover, resolve_advisory_intake,
     resolve_closure_validate,
 };
-use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
+use crate::cli::scheduler::{
+    ClosureBackend, LiveCliContext, SchedulerContext, materialize_closure_snapshot,
+};
 use crate::cli::survey::SurveyPolicyArgs;
 use crate::discover::WorkspaceSnapshot;
 use crate::provider::StructuredModelProvider;
@@ -47,7 +49,6 @@ use render::{
     pre_populated_watermarks, render_apprise_output,
 };
 use std::collections::BTreeMap;
-use std::env;
 use std::io::{Read, Write};
 
 const APPRISE_EXAMPLES: &str = "\
@@ -209,17 +210,17 @@ pub fn run_apprise_with_telemetry(
     provider: &dyn StructuredModelProvider,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    run_apprise_core(
-        args,
-        stdin,
-        stdout,
+    let backend = ClosureBackend::Hermetic {
+        workspace,
+        provider,
+    };
+    let ctx = SchedulerContext {
         env,
-        ClosureBackend::Hermetic {
-            workspace,
-            provider,
-        },
+        stored_config: None,
+        backend: &backend,
         telemetry,
-    )
+    };
+    run_apprise_core(args, stdin, stdout, &ctx)
 }
 
 /// Executes `canon-clerk apprise` hermetically against an in-memory [`WorkspaceSnapshot`],
@@ -250,22 +251,10 @@ pub fn run_apprise_live_with_telemetry(
     stdout: &mut dyn Write,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
-    let cwd = env::current_dir().map_err(|err| {
-        CliError::runtime(format!(
-            "Failed to determine current working directory: {err}"
-        ))
-    })?;
-    let env_map: BTreeMap<String, String> = env::vars().collect();
-    run_apprise_core(
-        args,
-        stdin,
-        stdout,
-        &env_map,
-        ClosureBackend::LiveDisk {
-            workspace_root: &cwd,
-        },
-        telemetry,
-    )
+    let live = LiveCliContext::from_process()?;
+    let backend = live.live_backend();
+    let ctx = live.scheduler_context(&backend, telemetry);
+    run_apprise_core(args, stdin, stdout, &ctx)
 }
 
 /// Executes `canon-clerk apprise` using the current working directory, process environment,
@@ -282,22 +271,20 @@ fn run_apprise_core(
     args: &AppriseArgs,
     stdin: &mut dyn Read,
     stdout: &mut dyn Write,
-    env: &BTreeMap<String, String>,
-    backend: ClosureBackend<'_>,
-    telemetry: &TelemetrySession<'_>,
+    ctx: &SchedulerContext<'_>,
 ) -> Result<Caseload, CliError> {
-    let (stored_config, thresholds) = validate_apprise_preflight(args, env)?;
+    let thresholds = validate_apprise_preflight(args, ctx.env, ctx.stored_config.as_ref())?;
 
     let incoming = args.io.read_caseload(stdin)?;
     let intake_opts = args
         .filing
-        .resolve_intake_options_with_issue_and_env(args.github_issue.github_issue, stdin, env)?
+        .resolve_intake_options_with_issue_and_env(args.github_issue.github_issue, stdin, ctx.env)?
         .intake;
 
     if can_fast_forward_completed_apprisal(args, &intake_opts, incoming.as_ref())
         && let Some(completed) = incoming
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         args.io.write_output_caseload(&completed)?;
         let wm = pre_populated_watermarks(thresholds);
         render_apprise_output(args, &completed, &wm, stdout)?;
@@ -306,11 +293,11 @@ fn run_apprise_core(
 
     enforce_intent_required_guard(&intake_opts, incoming.as_ref())?;
 
-    let intake_res = resolve_advisory_intake("apprise", &intake_opts, incoming, telemetry)?;
+    let intake_res = resolve_advisory_intake("apprise", &intake_opts, incoming, ctx.telemetry)?;
     let intake_disp = intake_res.disposition;
 
     let (mut snapshot, inline_canons) =
-        materialize_closure_snapshot(&backend, &args.canons, stdin, &intake_res.caseload)?;
+        materialize_closure_snapshot(ctx.backend, &args.canons, stdin, &intake_res.caseload)?;
     let total_workspace_canons = Some(snapshot.canons.len());
 
     let (caseload_after_discover, discover_disp) = resolve_advisory_discover(
@@ -321,7 +308,7 @@ fn run_apprise_core(
             intake_changed: intake_res.intake_changed,
         },
         intake_res.caseload,
-        telemetry,
+        ctx.telemetry,
     )?;
 
     if caseload_after_discover
@@ -329,7 +316,7 @@ fn run_apprise_core(
         .as_ref()
         .is_some_and(|d| d.candidate_canons.is_empty())
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         return finish_zero_candidate_apprisal(
             args,
             caseload_after_discover,
@@ -341,14 +328,14 @@ fn run_apprise_core(
     }
 
     let (caseload_after_validate, validate_disp) =
-        resolve_closure_validate(caseload_after_discover, &snapshot, telemetry)?;
+        resolve_closure_validate(caseload_after_discover, &snapshot, ctx.telemetry)?;
 
     if caseload_after_validate
         .validation
         .as_ref()
         .is_some_and(|v| v.has_errors)
     {
-        telemetry.finish_pipeline();
+        ctx.telemetry.finish_pipeline();
         return handle_validation_failure(
             args,
             &caseload_after_validate,
@@ -360,15 +347,9 @@ fn run_apprise_core(
         );
     }
 
-    let plan = build_apprise_plan(args, &backend, thresholds)?;
-    let ctx = SchedulerContext {
-        env,
-        stored_config,
-        backend: &backend,
-        telemetry,
-    };
-    let outcome = run_advisory_cascade(&plan, caseload_after_validate, Some(&mut snapshot), &ctx)?;
-    telemetry.finish_pipeline();
+    let plan = build_apprise_plan(args, ctx.backend, thresholds)?;
+    let outcome = run_advisory_cascade(&plan, caseload_after_validate, Some(&mut snapshot), ctx)?;
+    ctx.telemetry.finish_pipeline();
 
     finalize_apprise_outcome(
         args,
@@ -513,10 +494,6 @@ mod tests {
         env.insert(
             ENV_GEMINI_API_KEY.to_string(),
             "synthetic-apprise-cli-test-key".to_string(),
-        );
-        env.insert(
-            "XDG_CONFIG_HOME".to_string(),
-            "/nonexistent-canon-clerk-xdg-dir".to_string(),
         );
         env
     }
@@ -1636,16 +1613,10 @@ mod tests {
             };
 
             // 1. Unpinned GEMINI_API_KEY selects google:gemini-decision-1 and evaluates all 60 in 1 pass (256-noul budget)
-            let unpinned_google_env = BTreeMap::from([
-                (
-                    ENV_GEMINI_API_KEY.to_string(),
-                    "test-gemini-key".to_string(),
-                ),
-                (
-                    "XDG_CONFIG_HOME".to_string(),
-                    "/nonexistent-canon-clerk-xdg-dir".to_string(),
-                ),
-            ]);
+            let unpinned_google_env = BTreeMap::from([(
+                ENV_GEMINI_API_KEY.to_string(),
+                "test-gemini-key".to_string(),
+            )]);
             run_apprise_with_snapshot_and_provider(
                 &base_args,
                 &mut Cursor::new(b""),

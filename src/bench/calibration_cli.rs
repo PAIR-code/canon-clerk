@@ -177,7 +177,7 @@ fn run_live_calibration(
     catalog: &SemanticClassCatalog,
 ) -> Result<CalibrationReport, CliError> {
     let env_map: BTreeMap<String, String> = env::vars().collect();
-    let stored_config = load_optional_host_stored_config(&env_map)?;
+    let stored_config = load_optional_host_stored_config(&env_map, Some(cwd))?;
     let mut node_model_overrides = BTreeMap::new();
     if let Some(ref model) = cli.model {
         node_model_overrides.insert(HeuristicNode::Classify, model.clone());
