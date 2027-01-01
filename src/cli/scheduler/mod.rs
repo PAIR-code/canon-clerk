@@ -16,12 +16,13 @@
 //!
 //! Pure DAG stage execution lives in `canon-clerk-core` and `canon-clerk-pipeline`.
 //! This crate-internal module owns the driving-adapter orchestration layer:
-//! - Domain-role feeders (`Filing`, `Environment`; `Survey` and `Inventory` as consumed)
+//! - Domain-role feeders (`Filing`, `Environment`, `Survey`; `Inventory` as consumed)
 //! - Workspace snapshot materialization and incoming-metadata merging
-//! - Statically typed per-track cascade spines (`adjudication`), fast-forward invalidation,
-//!   guarded JIT `configure`, and `StageDisposition` watermark derivation.
+//! - Statically typed per-track cascade spines (`adjudication`, `advisory`), fast-forward
+//!   invalidation, guarded JIT `configure`, and `StageDisposition` watermark derivation.
 
 pub(crate) mod adjudication;
+pub(crate) mod advisory;
 pub(crate) mod feeders;
 
 use crate::caseload::{Caseload, CaseloadConfig, CaseloadIntake, normalize_commit_messages};

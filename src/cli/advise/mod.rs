@@ -19,22 +19,29 @@ mod guards;
 #[cfg(test)]
 mod loopback_test_server;
 mod render;
-mod short_circuit;
-mod stages;
 
-use crate::caseload::Caseload;
+use crate::caseload::{Caseload, ScreeningOutcome};
 use crate::cli::CliError;
 use crate::cli::apprise::guards::enforce_intent_required_guard;
-use crate::cli::apprise::stages::{resolve_apprise_discover, resolve_apprise_intake};
+use crate::cli::apprise::render::AppriseThresholds;
 use crate::cli::args::{
     CanonSelectionArgs, CaseloadIoArgs, FilingSourceArgs, GithubIssueArgs, ProviderConfigArgs,
     ProviderTransportArgs,
 };
 use crate::cli::node_args::{AdviseNodeModelArgs, RejectedUnqualifiedTuningArgs};
-use crate::cli::scheduler::feeders::resolve_closure_validate;
-use crate::cli::scheduler::{ClosureBackend, materialize_closure_snapshot};
+use crate::cli::provenance::StageDisposition;
+use crate::cli::scheduler::advisory::{
+    AdvisoryOutcome, AdvisoryPlan, AdvisoryTarget, AppriseStageConfig, ScreenStageConfig,
+    run_advisory_cascade,
+};
+use crate::cli::scheduler::feeders::{
+    CascadeDiscoverRequest, SurveySource, resolve_advisory_discover, resolve_advisory_intake,
+    resolve_closure_validate,
+};
+use crate::cli::scheduler::{ClosureBackend, SchedulerContext, materialize_closure_snapshot};
 use crate::cli::survey::SurveyPolicyArgs;
 use crate::discover::WorkspaceSnapshot;
+use crate::github::GithubIssueCommentTarget;
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::TelemetrySession;
 use clap::{Args, ValueEnum};
@@ -43,11 +50,9 @@ use github_comment::{
 };
 use guards::{can_fast_forward_completed_advisory, validate_advise_preflight};
 use render::{
-    finish_zero_candidate_advisory, handle_validation_failure, pre_populated_watermarks,
-    render_advise_output,
+    AdviseWatermarks, finish_zero_candidate_advisory, handle_validation_failure,
+    pre_populated_watermarks, render_advise_output,
 };
-use short_circuit::finalize_advise_jit_outcome;
-use stages::execute_jit_apprisal_and_advise;
 use std::collections::BTreeMap;
 use std::env;
 use std::io::{Read, Write};
@@ -354,19 +359,21 @@ fn run_advise_core(
 
     enforce_intent_required_guard(&intake_opts, incoming.as_ref())?;
 
-    let (caseload_after_intake, intake_disp, target_changed) =
-        resolve_apprise_intake(&intake_opts, incoming, telemetry)?;
+    let intake_res = resolve_advisory_intake("advise", &intake_opts, incoming, telemetry)?;
+    let intake_disp = intake_res.disposition;
 
     let (mut snapshot, inline_canons) =
-        materialize_closure_snapshot(&backend, &args.canons, stdin, &caseload_after_intake)?;
+        materialize_closure_snapshot(&backend, &args.canons, stdin, &intake_res.caseload)?;
     let total_workspace_canons = Some(snapshot.canons.len());
 
-    let (caseload_after_discover, discover_disp) = resolve_apprise_discover(
-        &args.canons,
-        &inline_canons,
-        caseload_after_intake,
-        &snapshot,
-        target_changed,
+    let (caseload_after_discover, discover_disp) = resolve_advisory_discover(
+        &CascadeDiscoverRequest {
+            canons: &args.canons,
+            inline_canons: &inline_canons,
+            snapshot: &snapshot,
+            intake_changed: intake_res.intake_changed,
+        },
+        intake_res.caseload,
         telemetry,
     )?;
 
@@ -412,21 +419,19 @@ fn run_advise_core(
         );
     }
 
-    let jit = execute_jit_apprisal_and_advise(
-        args,
+    let plan = build_advise_plan(args, &backend, thresholds)?;
+    let ctx = SchedulerContext {
         env,
         stored_config,
-        thresholds,
-        caseload_after_validate,
-        &mut snapshot,
-        &backend,
+        backend: &backend,
         telemetry,
-    )?;
+    };
+    let outcome = run_advisory_cascade(&plan, caseload_after_validate, Some(&mut snapshot), &ctx)?;
     telemetry.finish_pipeline();
 
-    finalize_advise_jit_outcome(
+    finalize_advise_outcome(
         args,
-        jit,
+        outcome,
         intake_disp,
         discover_disp,
         validate_disp,
@@ -435,6 +440,138 @@ fn run_advise_core(
         comment_target.as_ref(),
         stdout,
     )
+}
+
+fn build_advise_plan<'a>(
+    args: &'a AdviseArgs,
+    backend: &'a ClosureBackend<'a>,
+    thresholds: AppriseThresholds,
+) -> Result<AdvisoryPlan<'a>, CliError> {
+    Ok(AdvisoryPlan {
+        target: AdvisoryTarget::Advise,
+        survey: &args.survey,
+        survey_source: SurveySource::from_backend(backend),
+        provider: &args.provider,
+        node_models: args.models.resolve_node_models()?,
+        transport: &args.transport,
+        screen: ScreenStageConfig {
+            threshold: thresholds.screen,
+            has_cli_overrides: args.screen_threshold.is_some()
+                || args.models.screen_model.is_some(),
+        },
+        apprise: Some(AppriseStageConfig {
+            threshold: thresholds.apprise,
+            batch_size: args.apprise_batch_size,
+            concurrency: args.apprise_concurrency,
+            has_cli_overrides: args.apprise_threshold.is_some()
+                || args.apprise_batch_size.is_some()
+                || args.apprise_concurrency.is_some()
+                || args.models.apprise_model.is_some(),
+        }),
+    })
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Internal finalizer threading CLI args, scheduler outcome, watermarks, thresholds, comment target, and stdout"
+)]
+fn finalize_advise_outcome(
+    args: &AdviseArgs,
+    outcome: AdvisoryOutcome,
+    intake_disp: StageDisposition,
+    discover_disp: StageDisposition,
+    validate_disp: StageDisposition,
+    total_workspace_canons: Option<usize>,
+    thresholds: AppriseThresholds,
+    comment_target: Option<&GithubIssueCommentTarget>,
+    stdout: &mut dyn Write,
+) -> Result<Caseload, CliError> {
+    match outcome {
+        AdvisoryOutcome::Completed {
+            caseload,
+            dispositions,
+        } => {
+            args.io.write_output_caseload(&caseload)?;
+            let wm = AdviseWatermarks {
+                intake: intake_disp,
+                discover: discover_disp,
+                validate: validate_disp,
+                survey: dispositions.survey,
+                configure: dispositions.configure,
+                screen: dispositions.screen,
+                apprise: dispositions.apprise,
+                advise: dispositions.advise,
+                total_workspace_canons,
+                thresholds,
+            };
+            render_advise_output(args, &caseload, &wm, stdout)?;
+            publish_github_issue_comment_if_enabled(
+                args.io.output_caseload.as_deref(),
+                &caseload,
+                comment_target,
+            )?;
+            Ok(caseload)
+        }
+        AdvisoryOutcome::ShortCircuitedNonEligible {
+            caseload,
+            dispositions,
+        } => {
+            args.io.write_output_caseload(&caseload)?;
+            let wm = AdviseWatermarks {
+                intake: intake_disp,
+                discover: discover_disp,
+                validate: validate_disp,
+                survey: dispositions.survey,
+                configure: dispositions.configure,
+                screen: dispositions.screen,
+                apprise: StageDisposition::SkippedScreenNonEligible,
+                advise: StageDisposition::SkippedScreenNonEligible,
+                total_workspace_canons,
+                thresholds,
+            };
+            render_advise_output(args, &caseload, &wm, stdout)?;
+            publish_github_issue_comment_if_enabled(
+                args.io.output_caseload.as_deref(),
+                &caseload,
+                comment_target,
+            )?;
+            Ok(caseload)
+        }
+        AdvisoryOutcome::HaltedAdversarial {
+            caseload,
+            dispositions,
+        } => {
+            args.io.write_output_caseload(&caseload)?;
+            let wm = AdviseWatermarks {
+                intake: intake_disp,
+                discover: discover_disp,
+                validate: validate_disp,
+                survey: dispositions.survey,
+                configure: dispositions.configure,
+                screen: dispositions.screen,
+                apprise: StageDisposition::HaltedScreenAdversarial,
+                advise: StageDisposition::HaltedScreenAdversarial,
+                total_workspace_canons,
+                thresholds,
+            };
+            render_advise_output(args, &caseload, &wm, stdout)?;
+            let good_faith = caseload
+                .screening
+                .as_ref()
+                .map_or(0.0, |s| s.scores.good_faith);
+            let outcome_str = caseload
+                .screening
+                .as_ref()
+                .map_or(ScreeningOutcome::Adversarial.as_str(), |s| {
+                    s.outcome.as_str()
+                });
+            Err(CliError::runtime(format!(
+                "Prospective inquiry screened as `{outcome_str}` (good_faith {good_faith:.2} < {:.2}); halting `advise` before downstream evaluation.\n  \
+                 Hint: Run `canon-clerk screen --json` to inspect `.screening` scores, revise the inquiry if it was flagged in error, or adjust `--screen-threshold <FLOAT>` (`CANON_CLERK_SCREEN_THRESHOLD`).",
+                thresholds.screen
+            )))
+        }
+    }
 }
 
 #[cfg(test)]

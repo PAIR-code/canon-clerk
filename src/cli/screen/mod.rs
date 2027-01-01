@@ -21,22 +21,22 @@ pub(crate) use guards::{
     map_screen_error, resolve_screen_threshold, screen_disposition_for_outcome,
 };
 
-use crate::caseload::{Caseload, CaseloadSurvey, HeuristicNode};
+use crate::caseload::Caseload;
 use crate::cli::CliError;
 use crate::cli::args::{CaseloadIoArgs, ProviderConfigArgs, ProviderTransportArgs};
 use crate::cli::node_args::{RejectedUnqualifiedTuningArgs, ScreenNodeModelArgs};
 use crate::cli::provenance::StageDisposition;
-use crate::cli::scheduler::feeders::{
-    EnvironmentOptionsRequest, build_live_model_provider, load_optional_host_stored_config,
-    resolve_closure_environment_options, run_environment_configure,
+use crate::cli::scheduler::advisory::{
+    AdvisoryOutcome, AdvisoryPlan, AdvisoryTarget, ScreenStageConfig, run_advisory_cascade,
 };
-use crate::cli::scheduler::has_provider_overrides;
-use crate::cli::survey::{SurveyPolicyArgs, map_survey_error};
-use crate::configure::{ConfigureScope, can_fast_forward_existing_config};
-use crate::intake::{IntakeError, IntakeOptions, execute_intake};
+use crate::cli::scheduler::feeders::{
+    SurveySource, load_optional_host_stored_config, map_intake_error,
+};
+use crate::cli::scheduler::{ClosureBackend, SchedulerContext, has_provider_overrides};
+use crate::cli::survey::SurveyPolicyArgs;
+use crate::discover::WorkspaceSnapshot;
+use crate::intake::{IntakeOptions, execute_intake};
 use crate::provider::StructuredModelProvider;
-use crate::screen::{ScreenOptions, execute_screen};
-use crate::survey::execute_survey_on_disk;
 use crate::telemetry::{PipelineStage, TelemetrySession};
 use clap::{Args, ValueEnum};
 use guards::{resolve_screen_intent, validate_screen_flags};
@@ -166,20 +166,10 @@ pub struct ScreenArgs {
 
 impl Eq for ScreenArgs {}
 
-enum ScreenBackend<'a> {
-    LiveDisk {
-        workspace_root: &'a Path,
-    },
-    Hermetic {
-        workspace_root: Option<&'a Path>,
-        provider: &'a dyn StructuredModelProvider,
-    },
-}
-
 /// Executes `canon-clerk screen` hermetically with an explicit provider and optional workspace root for `survey`.
 ///
 /// When `workspace_root` is `None` and the incoming `--caseload` does not already contain a populated `.survey`,
-/// `survey` emits an empty [`CaseloadSurvey`] without touching disk (causing `screen` to run ungrounded with
+/// `survey` emits an empty [`crate::caseload::CaseloadSurvey`] without touching disk (causing `screen` to run ungrounded with
 /// `survey_grounded: false` and `scores.in_scope` omitted).
 ///
 /// # Errors
@@ -196,15 +186,18 @@ pub fn run_screen_with_provider(
     provider: &dyn StructuredModelProvider,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
+    let empty_snapshot = WorkspaceSnapshot::default();
+    let backend = ClosureBackend::Hermetic {
+        workspace: &empty_snapshot,
+        provider,
+    };
     run_screen_core(
         args,
         stdin,
         stdout,
         env,
-        ScreenBackend::Hermetic {
-            workspace_root,
-            provider,
-        },
+        &backend,
+        SurveySource::from_optional_disk(workspace_root),
         telemetry,
     )
 }
@@ -228,14 +221,16 @@ pub fn run_screen_live_with_telemetry(
         ))
     })?;
     let env_map: BTreeMap<String, String> = env::vars().collect();
+    let backend = ClosureBackend::LiveDisk {
+        workspace_root: &cwd,
+    };
     run_screen_core(
         args,
         stdin,
         stdout,
         &env_map,
-        ScreenBackend::LiveDisk {
-            workspace_root: &cwd,
-        },
+        &backend,
+        SurveySource::Disk(&cwd),
         telemetry,
     )
 }
@@ -254,28 +249,21 @@ pub fn run_screen(
     run_screen_live_with_telemetry(args, stdin, stdout, &TelemetrySession::noop())
 }
 
-fn resolve_screen_intake_and_survey(
-    args: &ScreenArgs,
+fn resolve_screen_intake(
     cli_intent: Option<String>,
     incoming: Option<Caseload>,
-    survey_opts: &crate::survey::SurveyOptions,
-    backend: &ScreenBackend<'_>,
     telemetry: &TelemetrySession<'_>,
-) -> Result<(Caseload, StageDisposition, StageDisposition), CliError> {
-    let (caseload_after_intake, intake_disp) = if let Some(intent_text) = cli_intent {
+) -> Result<(Caseload, StageDisposition), CliError> {
+    if let Some(intent_text) = cli_intent {
         let intake_opts = IntakeOptions {
             intent: Some(intent_text),
             ..IntakeOptions::default()
         };
         let mut updated = telemetry.run_stage(PipelineStage::Intake, |_scope| {
-            execute_intake(&intake_opts, incoming).map_err(|err| match err {
-                IntakeError::MissingInputSource | IntakeError::MalformedDiff(_) => {
-                    CliError::usage(err.to_string())
-                }
-            })
+            execute_intake(&intake_opts, incoming).map_err(map_intake_error)
         })?;
         updated.screening = None;
-        (updated, StageDisposition::Executed)
+        Ok((updated, StageDisposition::Executed))
     } else {
         let existing = incoming.ok_or_else(|| {
             CliError::usage(
@@ -283,100 +271,8 @@ fn resolve_screen_intake_and_survey(
                  Hint: Pass inquiry text as a positional argument (`canon-clerk screen \"...\"`), `--github-issue [<NUMBER>]`, or `--caseload <PATH|->`.",
             )
         })?;
-        (existing, StageDisposition::PrePopulated)
-    };
-
-    let (caseload_after_survey, survey_disp) = if caseload_after_intake.survey.is_some()
-        && !args.survey.has_explicit_overrides()
-    {
-        (caseload_after_intake, StageDisposition::PrePopulated)
-    } else {
-        let mut base = caseload_after_intake;
-        base.screening = None;
-        let surveyed = telemetry.run_stage(PipelineStage::Survey, |_scope| match backend {
-            ScreenBackend::LiveDisk { workspace_root } => {
-                execute_survey_on_disk(survey_opts, Some(base), workspace_root)
-                    .map_err(map_survey_error)
-            }
-            ScreenBackend::Hermetic {
-                workspace_root: Some(root),
-                ..
-            } => execute_survey_on_disk(survey_opts, Some(base), root).map_err(map_survey_error),
-            ScreenBackend::Hermetic {
-                workspace_root: None,
-                ..
-            } => Ok(base.with_survey(CaseloadSurvey::default())),
-        })?;
-        (surveyed, StageDisposition::Executed)
-    };
-
-    Ok((caseload_after_survey, intake_disp, survey_disp))
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "Internal stage helper threading CLI args, env, stored config, retry policy, threshold, caseload, backend, and telemetry"
-)]
-fn run_screen_configure_and_stage(
-    args: &ScreenArgs,
-    env: &BTreeMap<String, String>,
-    stored_config: Option<crate::configure::StoredConfig>,
-    retry_policy: crate::provider::RetryPolicy,
-    threshold: f64,
-    caseload_after_survey: Caseload,
-    backend: &ScreenBackend<'_>,
-    telemetry: &TelemetrySession<'_>,
-) -> Result<(Caseload, StageDisposition), CliError> {
-    let configure_options = resolve_closure_environment_options(EnvironmentOptionsRequest {
-        provider: &args.provider,
-        node_models: args.models.resolve_node_models()?,
-        scope: ConfigureScope::closure([HeuristicNode::Screen]),
-        stored_config,
-        env,
-    })?;
-    let config_was_present =
-        can_fast_forward_existing_config(&configure_options, caseload_after_survey.config.as_ref());
-    let mut configured =
-        run_environment_configure(&configure_options, Some(caseload_after_survey), telemetry)?;
-    configured.screening = None;
-    let configure_disp = if config_was_present {
-        StageDisposition::PrePopulated
-    } else {
-        StageDisposition::Executed
-    };
-
-    let cfg_snapshot = configured.config.clone().unwrap_or_default();
-    let screen_model = cfg_snapshot
-        .model_for(HeuristicNode::Screen)
-        .unwrap_or(crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL);
-    let timeout = args.transport.resolve_timeout_for_model(
-        env,
-        configure_options.stored_config.as_ref(),
-        screen_model,
-    )?;
-    let screen_opts = ScreenOptions {
-        model: screen_model.to_string(),
-        threshold,
-        timeout,
-    };
-    let live_instance;
-    let active_provider: &dyn StructuredModelProvider = match backend {
-        ScreenBackend::Hermetic { provider, .. } => *provider,
-        ScreenBackend::LiveDisk { .. } => {
-            live_instance =
-                build_live_model_provider(&configure_options, &cfg_snapshot, retry_policy)?;
-            &live_instance
-        }
-    };
-
-    let final_caseload = telemetry
-        .run_stage(PipelineStage::Screen, |scope| {
-            let instrumented = scope.instrument_provider(active_provider);
-            execute_screen(&screen_opts, configured, &instrumented)
-        })
-        .map_err(map_screen_error)?;
-
-    Ok((final_caseload, configure_disp))
+        Ok((existing, StageDisposition::PrePopulated))
+    }
 }
 
 fn run_screen_core(
@@ -384,15 +280,16 @@ fn run_screen_core(
     stdin: &mut dyn Read,
     stdout: &mut dyn Write,
     env: &BTreeMap<String, String>,
-    backend: ScreenBackend<'_>,
+    backend: &ClosureBackend<'_>,
+    survey_source: SurveySource<'_>,
     telemetry: &TelemetrySession<'_>,
 ) -> Result<Caseload, CliError> {
     validate_screen_flags(args)?;
     args.provider.validate_thinking_flags()?;
     let stored_config = load_optional_host_stored_config(env)?;
     let threshold = resolve_screen_threshold(args.screen_threshold, env, stored_config.as_ref())?;
-    let survey_opts = args.survey.resolve_options(env)?;
-    let retry_policy = args
+    let _validated_survey = args.survey.resolve_options(env)?;
+    let _validated_retry = args
         .transport
         .resolve_retry_policy(env, stored_config.as_ref())?;
     let _validated_timeout = args
@@ -439,40 +336,52 @@ fn run_screen_core(
         ));
     }
 
-    let (caseload_after_survey, intake_disp, survey_disp) = resolve_screen_intake_and_survey(
-        args,
-        cli_intent,
-        incoming,
-        &survey_opts,
-        &backend,
-        telemetry,
-    )?;
+    let (caseload_after_intake, intake_disp) =
+        resolve_screen_intake(cli_intent, incoming, telemetry)?;
 
-    let (final_caseload, configure_disp) = run_screen_configure_and_stage(
-        args,
+    let plan = AdvisoryPlan {
+        target: AdvisoryTarget::Screen,
+        survey: &args.survey,
+        survey_source,
+        provider: &args.provider,
+        node_models: args.models.resolve_node_models()?,
+        transport: &args.transport,
+        screen: ScreenStageConfig {
+            threshold,
+            has_cli_overrides: args.screen_threshold.is_some() || args.models.has_overrides(),
+        },
+        apprise: None,
+    };
+    let ctx = SchedulerContext {
         env,
         stored_config,
-        retry_policy,
-        threshold,
-        caseload_after_survey,
-        &backend,
+        backend,
         telemetry,
-    )?;
+    };
+    let outcome = run_advisory_cascade(&plan, caseload_after_intake, None, &ctx)?;
+    let (final_caseload, dispositions) = match outcome {
+        AdvisoryOutcome::Completed {
+            caseload,
+            dispositions,
+        }
+        | AdvisoryOutcome::ShortCircuitedNonEligible {
+            caseload,
+            dispositions,
+        }
+        | AdvisoryOutcome::HaltedAdversarial {
+            caseload,
+            dispositions,
+        } => (caseload, dispositions),
+    };
 
     telemetry.finish_pipeline();
     args.io.write_output_caseload(&final_caseload)?;
 
-    let screen_disp = final_caseload
-        .screening
-        .as_ref()
-        .map_or(StageDisposition::Executed, |s| {
-            screen_disposition_for_outcome(s.outcome)
-        });
     let wm = ScreenWatermarks {
         intake: intake_disp,
-        survey: survey_disp,
-        configure: configure_disp,
-        screen: screen_disp,
+        survey: dispositions.survey,
+        configure: dispositions.configure,
+        screen: dispositions.screen,
         threshold,
     };
     render_screen_output(args, &final_caseload, &wm, stdout)?;
