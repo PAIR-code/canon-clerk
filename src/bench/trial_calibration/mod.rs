@@ -229,32 +229,36 @@ impl TrialCalibrationManifest {
 }
 
 fn resolve_embedded_canon_markdown(
-    case_id: &str,
-    canon_ref: &str,
+    case: &TrialCalibrationCase,
 ) -> Result<&'static str, TrialCalibrationError> {
-    if let Some(entry) = find_standard_canon(canon_ref) {
+    if let Some(entry) = find_standard_canon(&case.canon) {
         return Ok(entry.raw_markdown);
     }
-    if let Some(entry) = find_extended_canon(canon_ref) {
+    if let Some(entry) = find_extended_canon(&case.canon) {
         return Ok(entry.raw_markdown);
     }
     Err(TrialCalibrationError::UnknownCanon {
-        case_id: case_id.to_string(),
-        canon: canon_ref.to_string(),
+        case_id: case.id.clone(),
+        canon: case.canon.clone(),
     })
 }
 
+struct TrialRequestInput<'a> {
+    case: &'a TrialCalibrationCase,
+    canon_markdown: &'a str,
+    patch: &'a str,
+}
+
 fn build_trial_calibration_request(
-    case: &TrialCalibrationCase,
-    canon_markdown: &str,
-    patch: &str,
+    input: &TrialRequestInput<'_>,
     options: &TrialCalibrationOptions,
 ) -> (DecisionRequest, Vec<tiler::SubSpanCandidate>) {
-    let spans = tile_diff_subspans(patch);
+    let case = input.case;
+    let spans = tile_diff_subspans(input.patch);
     let rendered_exhibit = render_fenced_diff_exhibit(&case.virtual_path, &spans);
     let state = format!(
         "## Governing Canon Statute (`{}`)\n\n{}\n\n## Admitted Diff Exhibit\n\n{}",
-        case.canon, canon_markdown, rendered_exhibit
+        case.canon, input.canon_markdown, rendered_exhibit
     );
 
     let mut questions = BTreeMap::new();
@@ -345,14 +349,18 @@ pub(crate) fn execute_trial_calibration(
     let mut resolved_model = options.model.clone();
 
     for case in &manifest.cases {
-        let canon_markdown = resolve_embedded_canon_markdown(&case.id, &case.canon)?;
+        let canon_markdown = resolve_embedded_canon_markdown(case)?;
         let diff_path = repo_root.join(&case.fixture_path);
         let patch = fs::read_to_string(&diff_path).map_err(|source| TrialCalibrationError::Io {
             path: diff_path,
             source,
         })?;
-        let (request, spans) =
-            build_trial_calibration_request(case, canon_markdown, &patch, options);
+        let request_input = TrialRequestInput {
+            case,
+            canon_markdown,
+            patch: &patch,
+        };
+        let (request, spans) = build_trial_calibration_request(&request_input, options);
         let response = provider.evaluate_decisions(&request)?;
         if !response.resolved_model.is_empty() {
             resolved_model = response.resolved_model.clone();
@@ -509,8 +517,7 @@ mod tests {
 
         fn route_single_case(
             origin: CaseOrigin,
-            compliant_score: f64,
-            violates_score: f64,
+            provider: FixedScoreDecisionProvider,
         ) -> PredictedTrialDisposition {
             let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
             let manifest_path = repo_root.join(DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH);
@@ -525,10 +532,6 @@ mod tests {
             let manifest = TrialCalibrationManifest {
                 cases: vec![single_case],
             };
-            let provider = FixedScoreDecisionProvider {
-                compliant_score,
-                violates_score,
-            };
             let report =
                 execute_trial_calibration(&manifest, repo_root, &default_test_options(), &provider)
                     .expect("single-case trial calibration must succeed");
@@ -538,23 +541,53 @@ mod tests {
         #[test]
         fn affirmative_polarity_routing_and_dismiss_escalation_passthrough() {
             assert_eq!(
-                route_single_case(CaseOrigin::VetContested, 0.15, 0.85),
+                route_single_case(
+                    CaseOrigin::VetContested,
+                    FixedScoreDecisionProvider {
+                        compliant_score: 0.15,
+                        violates_score: 0.85,
+                    },
+                ),
                 PredictedTrialDisposition::Failed
             );
             assert_eq!(
-                route_single_case(CaseOrigin::VetContested, 0.90, 0.10),
+                route_single_case(
+                    CaseOrigin::VetContested,
+                    FixedScoreDecisionProvider {
+                        compliant_score: 0.90,
+                        violates_score: 0.10,
+                    },
+                ),
                 PredictedTrialDisposition::Cleared
             );
             assert_eq!(
-                route_single_case(CaseOrigin::VetContested, 0.50, 0.50),
+                route_single_case(
+                    CaseOrigin::VetContested,
+                    FixedScoreDecisionProvider {
+                        compliant_score: 0.50,
+                        violates_score: 0.50,
+                    },
+                ),
                 PredictedTrialDisposition::Escalated
             );
             assert_eq!(
-                route_single_case(CaseOrigin::VetContested, 0.90, 0.90),
+                route_single_case(
+                    CaseOrigin::VetContested,
+                    FixedScoreDecisionProvider {
+                        compliant_score: 0.90,
+                        violates_score: 0.90,
+                    },
+                ),
                 PredictedTrialDisposition::Escalated
             );
             assert_eq!(
-                route_single_case(CaseOrigin::DismissEscalated, 0.99, 0.01),
+                route_single_case(
+                    CaseOrigin::DismissEscalated,
+                    FixedScoreDecisionProvider {
+                        compliant_score: 0.99,
+                        violates_score: 0.01,
+                    },
+                ),
                 PredictedTrialDisposition::Escalated
             );
         }
