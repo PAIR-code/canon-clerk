@@ -8,6 +8,8 @@ Welcome! This document provides orientation, architectural anchors, and operatio
 
 > **Canon:** *(n)*. A source code or repository change rule that is: **semantic**, **atomic**, **falsifiable**, **bounded**, **grounded**, **salient**, and **correctable**.
 
+**Design Philosophy (AI-Ergonomics First):** The primary users and beneficiaries of `canon-clerk` are AI coding agents running on frontier models. Accordingly, **AI-ergonomics—especially on cold-read—are a first-class design concern**: when weighing design, CLI, schema, output, or documentation trade-offs, favor clarity, self-describing surfaces, and unambiguous defaults for an agent encountering the tool or codebase for the first time.
+
 **Primary Repository:** `PAIR-code/canon-clerk`
 
 ## 2. Workspace Orientation: Super-Root vs. Worktree Checkout
