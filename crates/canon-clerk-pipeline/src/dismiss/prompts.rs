@@ -33,12 +33,18 @@ Question: Is the Governing Canon Statute's governed construct or trigger conditi
 - Answer NO ONLY if the governed construct and trigger condition are completely absent/untouched in these exhibits.";
 
 const DIFF_TRIGGERED_NOUL_INSTRUCTION: &str = "\
-Assuming a violation of the Governing Canon Statute's Normative Invariant (`What`) exists in `state`, \
-inspect the added (`+`) and removed (`-`) diff lines versus untouched context lines.\n\
-- Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff contributions.\n\n\
-Question: Assuming a violation exists in `state`, do the added (`+`) or removed (`-`) diff lines contribute to or trigger it?\n\
-- Answer YES if any `+` or `-` line introduces, modifies, worsens, or triggers the violation (including an unfulfilled companion-update obligation).\n\
-- Answer NO if the violation exists solely in untouched pre-existing context lines.";
+Inspect the added (`+`) and removed (`-`) diff lines versus untouched context lines in `state` relative to the \
+Governing Canon Statute's Normative Invariant (`What`).\n\
+- Focus strictly on whether any `+` or `-` line introduces, modifies, removes, or triggers the canon's governed \
+  construct or trigger condition (ignoring whether the diff complies with the invariant).\n\
+- For companion-update or omission invariants (e.g., 'when adding/changing X, also update Y'), the diff triggers \
+  the construct whenever a `+` or `-` line introduces or modifies the trigger change X.\n\
+- Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff touches.\n\n\
+Question: Do the added (`+`) or removed (`-`) diff lines introduce, modify, remove, or trigger the Governing Canon \
+Statute's governed construct or trigger condition?\n\
+- Answer YES if any `+` or `-` line introduces, modifies, removes, or touches the governed construct or trigger condition.\n\
+- Answer NO ONLY if the governed construct and trigger condition exist solely in untouched pre-existing context lines \
+  (or are absent).";
 
 const CLAIMS_EXCEPTION_NOUL_INSTRUCTION: &str = "\
 Inspect the Admitted Exhibits (and any metadata exhibits) in `state` relative to the Governing Canon Statute.\n\
@@ -128,12 +134,18 @@ fn file_construct_present_noul_instruction(file_path: &str) -> String {
 
 fn file_diff_triggered_noul_instruction(file_path: &str) -> String {
     format!(
-        "Assuming a violation of the Governing Canon Statute's Normative Invariant (`What`) exists in `{file_path}` in `state`, \
-         inspect the added (`+`) and removed (`-`) diff lines versus untouched context lines.\n\
-         - Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff contributions.\n\
-         Question: Assuming a violation exists in `{file_path}`, do the added (`+`) or removed (`-`) diff lines contribute to or trigger it?\n\
-         - Answer YES if any `+` or `-` line in `{file_path}` introduces, modifies, worsens, or triggers the violation.\n\
-         - Answer NO if the violation exists solely in untouched pre-existing context lines."
+        "Inspect ONLY the added (`+`) and removed (`-`) diff lines versus untouched context lines in `{file_path}` \
+         in `state` relative to the Governing Canon Statute's Normative Invariant (`What`).\n\
+         - Focus strictly on whether any `+` or `-` line in `{file_path}` introduces, modifies, removes, or triggers \
+           the canon's governed construct or trigger condition (ignoring whether the diff complies with the invariant, \
+           and including trigger changes for companion-update invariants).\n\
+         - Untouched context lines (lines without `+` or `-` markers) are pre-existing and do NOT count as diff touches.\n\
+         Question: Do the added (`+`) or removed (`-`) diff lines in `{file_path}` introduce, modify, remove, or trigger \
+         the Governing Canon Statute's governed construct or trigger condition?\n\
+         - Answer YES if any `+` or `-` line in `{file_path}` introduces, modifies, removes, or touches the governed \
+           construct or trigger condition.\n\
+         - Answer NO ONLY if the governed construct and trigger condition exist solely in untouched pre-existing context \
+           lines in `{file_path}` (or are absent)."
     )
 }
 
@@ -251,4 +263,57 @@ pub(super) fn build_dismiss_noul_items(
         }
     }
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_slice(file_paths: &[&str]) -> VettingExhibitSlice {
+        VettingExhibitSlice {
+            state: "diff".to_string(),
+            file_paths: file_paths.iter().map(|p| (*p).to_string()).collect(),
+            spans: Vec::new(),
+        }
+    }
+
+    mod diff_triggered_prompts {
+        use super::*;
+
+        #[test]
+        fn test_diff_filing_emits_governed_construct_scoped_diff_triggered_prompts() {
+            let slice = sample_slice(&["AGENTS.md"]);
+            let items = build_dismiss_noul_items(&slice, &[], true);
+
+            let whole = items
+                .iter()
+                .find(|(k, _)| k == DIFF_TRIGGERED_QUESTION_KEY)
+                .map(|(_, v)| v.as_str())
+                .expect("diff_triggered noul emitted for diff filing");
+            let file = items
+                .iter()
+                .find(|(k, _)| k == &file_diff_triggered_question_key("AGENTS.md"))
+                .map(|(_, v)| v.as_str())
+                .expect("file_diff_triggered noul emitted for diff filing");
+
+            for prompt in [whole, file] {
+                assert!(prompt.contains("governed construct or trigger condition"));
+                assert!(prompt.contains("ignoring whether the diff complies with the invariant"));
+                assert!(!prompt.contains("Assuming a violation"));
+            }
+        }
+
+        #[test]
+        fn test_non_diff_filing_omits_diff_triggered_prompts() {
+            let slice = sample_slice(&["AGENTS.md"]);
+            let items = build_dismiss_noul_items(&slice, &[], false);
+
+            assert!(
+                !items
+                    .iter()
+                    .any(|(k, _)| k == DIFF_TRIGGERED_QUESTION_KEY
+                        || k.starts_with("file_diff_triggered:"))
+            );
+        }
+    }
 }
