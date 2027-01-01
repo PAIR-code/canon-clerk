@@ -60,74 +60,54 @@ pub(super) struct SubSpanCandidate {
     pub(super) lines: Vec<DiffLine>,
 }
 
-/// Parses a unified diff patch into ordered post-image [`DiffLine`] records.
+/// Parses a unified diff patch into ordered post-image [`DiffLine`] records using `diffy`.
 ///
 /// Deleted (`-`) lines are skipped so line numbers remain monotonically anchored to the
 /// post-image coordinate space used by `audit` annotations.
 pub(super) fn parse_post_image_diff_lines(patch: &str) -> Vec<DiffLine> {
-    let mut out = Vec::new();
-    let mut cur_line: usize = 1;
+    let normalized = if patch.starts_with("--- ") || patch.starts_with("diff ") {
+        if patch.ends_with('\n') {
+            patch.to_string()
+        } else {
+            format!("{patch}\n")
+        }
+    } else if patch.ends_with('\n') {
+        format!("--- a/exhibit\n+++ b/exhibit\n{patch}")
+    } else {
+        format!("--- a/exhibit\n+++ b/exhibit\n{patch}\n")
+    };
 
-    for raw in patch.lines() {
-        if let Some(hunk_start) = parse_hunk_new_start(raw) {
-            cur_line = hunk_start;
-            continue;
-        }
-        if raw.starts_with("--- ")
-            || raw.starts_with("+++ ")
-            || raw.starts_with("diff --git")
-            || raw.starts_with("index ")
-            || raw.starts_with('\\')
-        {
-            continue;
-        }
-        let Some(first) = raw.chars().next() else {
-            continue;
-        };
-        match first {
-            '-' => {}
-            '+' => {
-                out.push(DiffLine {
-                    line_num: cur_line,
-                    prefix: '+',
-                    text: raw[1..].to_string(),
-                });
-                cur_line += 1;
-            }
-            ' ' => {
-                out.push(DiffLine {
-                    line_num: cur_line,
-                    prefix: ' ',
-                    text: raw[1..].to_string(),
-                });
-                cur_line += 1;
-            }
-            _ => {
-                out.push(DiffLine {
-                    line_num: cur_line,
-                    prefix: ' ',
-                    text: raw.to_string(),
-                });
-                cur_line += 1;
+    let Ok(parsed) = diffy::Patch::from_str(&normalized) else {
+        return Vec::new();
+    };
+
+    let mut out = Vec::new();
+    for hunk in parsed.hunks() {
+        let mut cur_line = hunk.new_range().start().max(1);
+        for line in hunk.lines() {
+            match line {
+                diffy::Line::Delete(_) => {}
+                diffy::Line::Insert(text) => {
+                    out.push(DiffLine {
+                        line_num: cur_line,
+                        prefix: '+',
+                        text: text.trim_end_matches(['\r', '\n']).to_string(),
+                    });
+                    cur_line += 1;
+                }
+                diffy::Line::Context(text) => {
+                    out.push(DiffLine {
+                        line_num: cur_line,
+                        prefix: ' ',
+                        text: text.trim_end_matches(['\r', '\n']).to_string(),
+                    });
+                    cur_line += 1;
+                }
             }
         }
     }
 
     out
-}
-
-fn parse_hunk_new_start(line: &str) -> Option<usize> {
-    if !line.starts_with("@@ ") {
-        return None;
-    }
-    let plus_pos = line.find('+')?;
-    let after_plus = &line[plus_pos + 1..];
-    let digits: String = after_plus
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    let parsed = digits.parse::<usize>().ok()?;
-    Some(parsed.max(1))
 }
 
 fn is_comment_or_annotation_line(text: &str) -> bool {

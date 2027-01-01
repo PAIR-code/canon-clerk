@@ -116,6 +116,7 @@ dependencies = [
  "canon-clerk-provider",
  "canon-clerk-report",
  "clap",
+ "diffy",
  "regex",
  "reqwest",
  "serde",

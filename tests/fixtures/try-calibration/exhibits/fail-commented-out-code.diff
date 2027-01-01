@@ -1,4 +1,4 @@
-@@ -12,6 +12,15 @@ pub(crate) fn compute_backoff_ms(attempt: u32) -> u64 {
+@@ -12,4 +12,13 @@ pub(crate) fn compute_backoff_ms(attempt: u32) -> u64 {
      let base = 250u64;
      let clamped = attempt.min(6);
      base.saturating_mul(1u64 << clamped)

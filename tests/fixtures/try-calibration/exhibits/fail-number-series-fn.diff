@@ -1,4 +1,4 @@
-@@ -14,6 +14,15 @@ pub(crate) fn normalize_stage_name(raw: &str) -> String {
+@@ -14,2 +14,10 @@ pub(crate) fn normalize_stage_name(raw: &str) -> String {
      raw.trim().to_ascii_lowercase()
  }
 +
