@@ -23,13 +23,19 @@ use crate::discover::{DiscoverOptions, execute_discover};
 use crate::intake::{IntakeOptions, execute_intake};
 use crate::telemetry::{PipelineStage, TelemetrySession};
 
-/// Executes `intake` within an Advisory cascade (`apprise`, `advise`), fast-forwarding if
-/// `.intake` is pre-populated and preserving existing `.intake.intent` when only target paths
-/// or diffs are supplied.
+/// Executes `intake` within an Advisory cascade (`apprise`, `advise`).
+///
+/// Fast-forwards with [`StageDisposition::PrePopulated`] whenever no CLI filing sources are
+/// designated (`!intake_opts.has_designated_source()`) and an `incoming` caseload is supplied.
+/// When filing sources are designated, preserves any existing `.intake.intent` whenever
+/// `intake_opts.intent` is unset and invalidates downstream Advisory sections affected by the
+/// update (`.apprisal`, `.advisory`, plus `.screening` when intent changes and `.discovery` /
+/// `.validation` when targets change).
 ///
 /// # Errors
-/// Returns [`CliError`] (usage exit code `2`) if neither filing inputs nor an incoming caseload
-/// are supplied, or if unified diff parsing fails.
+/// Returns [`CliError`] (usage exit code `2`) if neither filing sources nor an incoming caseload
+/// are supplied, or if `execute_intake` fails with a missing input source or malformed unified
+/// diff.
 pub(crate) fn resolve_advisory_intake(
     stage_name: &str,
     intake_opts: &IntakeOptions,
@@ -106,12 +112,18 @@ fn execute_advisory_intake_body(
     })
 }
 
-/// Executes `discover` within an Advisory cascade (`apprise`, `advise`), automatically enabling
-/// `all_canons` when the prospective inquiry has no explicit target paths or diffs.
+/// Executes `discover` within an Advisory cascade (`apprise`, `advise`).
+///
+/// Fast-forwards with [`StageDisposition::PrePopulated`] when `caseload.discovery` is already
+/// populated, `!request.intake_changed`, and `request.canons.is_empty()`. Otherwise invalidates
+/// `.discovery`, `.validation`, `.apprisal`, and `.advisory` and runs discovery, automatically
+/// enabling `all_canons` when `.intake` is absent or carries no target scope
+/// (`scope != IntakeScope::AllTargets`, empty `target_paths`, and empty `diffs`).
 ///
 /// # Errors
-/// Returns [`CliError`] with usage exit code `2` on invalid canon globs, path-escape violations,
-/// or malformed policy files, and runtime exit code `1` on workspace I/O errors.
+/// Returns [`CliError`] with usage exit code `2` on missing inputs, invalid canon globs,
+/// path-escape violations, or malformed policy files, and runtime exit code `1` on workspace I/O
+/// errors.
 pub(crate) fn resolve_advisory_discover(
     request: &CascadeDiscoverRequest<'_>,
     mut caseload: Caseload,
