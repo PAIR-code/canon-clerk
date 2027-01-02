@@ -519,7 +519,8 @@ mod tests {
                     HeuristicNode::Docket,
                     HeuristicNode::Admit,
                     HeuristicNode::Dismiss,
-                    HeuristicNode::Vet
+                    HeuristicNode::Vet,
+                    HeuristicNode::Trial,
                 ]
             );
             assert_eq!(prb.targets[0].latency_ms, 88);
@@ -551,7 +552,7 @@ mod tests {
             let stylish_str = String::from_utf8(stylish_out).expect("utf8");
             assert!(stylish_str.contains("Endpoint Health Check (HEALTHY):"));
             assert!(stylish_str.contains(
-                "google:gemini-decision-2 [screen, apprise, classify, docket, admit, dismiss, vet] : ok (88ms"
+                "google:gemini-decision-2 [screen, apprise, classify, docket, admit, dismiss, vet, trial] : ok (88ms"
             ));
             assert!(stylish_str.contains("google:gemini-4-carbon [advise, audit] : ok (194ms"));
 
@@ -570,7 +571,7 @@ mod tests {
             .expect("compact probe");
             let compact_str = String::from_utf8(compact_out).expect("utf8");
             assert!(compact_str.contains(
-                "google:gemini-decision-2\tscreen,apprise,classify,docket,admit,dismiss,vet\tok\t88ms\tgemini-decision-2"
+                "google:gemini-decision-2\tscreen,apprise,classify,docket,admit,dismiss,vet,trial\tok\t88ms\tgemini-decision-2"
             ));
             assert!(
                 compact_str
@@ -614,7 +615,7 @@ mod tests {
             let ts_rendered = String::from_utf8(ts_out).expect("utf8");
             assert_eq!(
                 ts_rendered.trim(),
-                "typesafe:jev-latest\tscreen,apprise,classify,docket,admit,dismiss,vet\tok\t99ms\tjev-1.14.0"
+                "typesafe:jev-latest\tscreen,apprise,classify,docket,admit,dismiss,vet,trial\tok\t99ms\tjev-1.14.0"
             );
             assert!(!ts_rendered.contains(ts_secret));
             assert_eq!(ts_caseload.probe.expect("probe").targets.len(), 1);

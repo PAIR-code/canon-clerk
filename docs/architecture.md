@@ -11,7 +11,7 @@ Canon Clerk is an automated review gate that enforces declarative engineering ru
 
 Evaluation is orchestrated across a **Directed Acyclic Graph (DAG)** organized around a central, cumulative state container: **The Caseload**.
 
-Rather than disjoint subcommands producing disparate outputs, Canon Clerk treats the entire evaluation as a functional state machine where subcommands serve as named **terminal stop points** along the DAG, formulated as crisp, single-word **imperative verbs**:
+Rather than disjoint subcommands producing disparate outputs, Canon Clerk treats the entire evaluation as a functional state machine where subcommands serve as named **terminal stop points** along the DAG, typically formulated as crisp, single-word **imperative verbs** (and domain stage nouns where clearer, such as `trial`):
 
 ```mermaid
 flowchart TD
@@ -23,7 +23,7 @@ flowchart TD
     validate --> classify["classify (lazy semantic)"]
     configure --> classify
     classify --> docket
-    docket --> admit --> dismiss --> vet --> audit
+    docket --> admit --> dismiss --> vet --> trial --> audit
 
     intake --> screen["screen (inquiry firewall)"]
     survey --> screen
@@ -54,7 +54,7 @@ The complete architectural specification is partitioned across the following ded
 - **[Caseload Reporting & Pipeline Visualization (`report`)](architecture/report.md):** Read-only projection command outside the Caseload DAG transforming archived or piped `Caseload` envelopes (and optional `--telemetry` JSONL logs) into zero-dependency inline-SVG HTML reports, GFM + Mermaid summaries, or JSON projections.
 
 ### Node-by-Node Stage Specifications (`docs/architecture/nodes/`)
-Comprehensive specifications for each imperative verb stage:
+Comprehensive specifications for each pipeline stage:
 
 - **[intake](architecture/nodes/intake.md):** Universal front door parsing diffs, target paths/globs, prospective intent queries, or whole-repo target scope (`--all-targets`) into `FileArtifact` records (Filing Feeder).
 - **[discover](architecture/nodes/discover.md):** Path filter evaluating `trigger-policy-chain:` rules and declarative `<scope>/.canons/policy-chains.yaml` allow/deny policy against modified files, short-circuiting on zero matches, or compiling the full corpus via `--all-canons` (Filing Feeder).
@@ -67,9 +67,10 @@ Comprehensive specifications for each imperative verb stage:
 - **[classify](architecture/nodes/classify.md):** Lazy amortized semantic exhibit classification resolving `semantic-class:` trigger modifiers against the built-in `canons/semantic-classes.yaml` catalog merged downward with workspace-scoped `<scope>/.canons/semantic-classes.yaml` catalogs (Adjudication Track; also runnable standalone over `{intake, configure, classify}`).
 - **[docket](architecture/nodes/docket.md):** Macro triage establishing subject-matter jurisdiction (`colorability_score >= 0.5`) over in-flight changes (Adjudication Track).
 - **[admit](architecture/nodes/admit.md):** Micro triage establishing evidentiary admissibility (`admissibility_score >= 0.5`) per active case (Adjudication Track).
-- **[dismiss](architecture/nodes/dismiss.md):** Pre-trial procedural dismissal and exemption screening dropping non-applicable, diff-unaffected, or sanctioned-exception exhibits and escalating unsanctioned exception claims directly to `audit` (Adjudication Track).
-- **[vet](architecture/nodes/vet.md):** Pre-trial prima facie merits compliance vetting (`vetting_score >= 0.8`) clearing uncontested cases and binding contested cases over for trial (Adjudication Track).
-- **[audit](architecture/nodes/audit.md):** Generative substantive adjudication rendering decrees, evaluating exceptions, and generating line annotations for contested cases (Adjudication Track).
+- **[dismiss](architecture/nodes/dismiss.md):** Pre-trial procedural dismissal and exemption screening dropping non-applicable, diff-unaffected, or sanctioned-exception exhibits and escalating unsanctioned exception claims into `trial` (Adjudication Track).
+- **[vet](architecture/nodes/vet.md):** Pre-trial prima facie merits compliance vetting (`vetting_score >= 0.8`) clearing uncontested cases and binding contested cases over for `trial` (Adjudication Track).
+- **[trial](architecture/nodes/trial.md):** Discriminative judgement and language-agnostic sub-span localization separating `vet`-contested false alarms (`cleared`), confirmed localized violations (`failed`), and ambiguous or `dismiss`-escalated disputes (`escalated`) as the single canonical manifest feeding `audit` (Adjudication Track).
+- **[audit](architecture/nodes/audit.md):** Generative substantive adjudication consuming `.trial`—rendering exegesis-first decrees and remediations for pre-localized `failed` cases and full substantive adjudication for `escalated` cases (Adjudication Track).
 - **[screen](architecture/nodes/screen.md):** Pre-apprise prospective inquiry firewall and eligibility screener gating `good_faith`, `in_scope` (grounded in `.survey`), `actionable`, and inquiry `kind` (Advisory Track).
 - **[apprise](architecture/nodes/apprise.md):** Prospective design-time procedural notice identifying governing canons intersecting prospective intent (Advisory Track).
 - **[advise](architecture/nodes/advise.md):** Generative advisory opinion capstone synthesizing applicable canons, `.survey` repo identity, and deduplicated `references:` into a cold-read pre-flight brief (Advisory Track).
@@ -91,9 +92,10 @@ Comprehensive specifications for each imperative verb stage:
 | `classify` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens (lazy; 0 calls if unreferenced) | Multi-label `scores >= --classify-threshold` (symmetric default); exits 0 if all canons pruned; fails fast (exit 2) on invalid scoped `semantic-classes.yaml` or unknown slug |
 | `docket` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `colorability_score >= 0.5`; exits 0 if empty |
 | `admit` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `admissibility_score >= 0.5`; exits 0 if no exhibits |
-| `dismiss` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Construct absent, diff-unaffected, or sanctioned `Exception` $\implies$ dismissed; unsanctioned exception $\implies$ escalated to `audit`; else retained for `vet` |
+| `dismiss` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Construct absent, diff-unaffected, or sanctioned `Exception` $\implies$ dismissed; unsanctioned exception $\implies$ escalated into `trial`; else retained for `vet` |
 | `vet` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | `vetting_score >= 0.8` $\implies$ vetted (0), else contested (1) |
-| `audit` | Adjudication Track | [`Generator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, contested only | `compliance_score >= 0.5` $\implies$ pass (0), else fail (1) |
+| `trial` | Adjudication Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Dual affirmative scores (`compliant_score` / `violates_score`): `cleared` (0), localized `failed` (1), or `escalated` (1, including `dismiss.escalated` passthrough) |
+| `audit` | Adjudication Track | [`Generator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, `trial` `failed` & `escalated` only | Consumes `.trial`: exegesis-first on `failed`, full adjudication on `escalated`; `compliance_score >= 0.5` $\implies$ pass (0), else fail (1) |
 | `screen` | Advisory Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Screens `outcome` & `kind`; standalone exits 0; downstream halts `adversarial` (exit 1) & short-circuits `out_of_scope`/`non_actionable` (exit 0) |
 | `apprise` | Advisory Track | [`Discriminator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | 0 output tokens | Determines prospective governing canons; exits 0 (or 1 if `screen` halts `adversarial`) |
 | `advise` | Advisory Track | [`Generator`](architecture/providers.md#2-canonical-providermodel-grammar--protocol-bound-capabilities) | Generative, single-turn synthesis | Synthesizes applicable canons into cold-read advisory brief; exits 0 (or 1 if `screen` halts `adversarial`) |

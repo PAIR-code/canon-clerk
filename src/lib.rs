@@ -21,7 +21,7 @@ pub use canon_clerk_core::{
     canon, caseload, census, discover, embedded, intake, policy, sample, survey, validate,
 };
 pub use canon_clerk_pipeline::{
-    admit, advise, apprise, audit, classify, dismiss, docket, screen, vet,
+    admit, advise, apprise, audit, classify, dismiss, docket, screen, trial, vet,
 };
 pub use canon_clerk_provider::{configure, github, probe, provider, telemetry};
 pub use canon_clerk_report::report;
@@ -69,18 +69,19 @@ pub use caseload::{
     ActiveExhibits, AdmissibilityStatus, AdvisoryGuidanceGroup, AdvisoryGuidanceItem,
     AdvisoryOmission, AdvisoryProvenance, AdvisoryRisk, AnnotationLevel, ApprisalStatus,
     CASELOAD_SCHEMA_VERSION, CanonAdjudication, CanonApprisalAssessment, CanonDismissalAssessment,
-    CanonDocketAssessment, CanonVettingAssessment, CaseDismissalDisposition, Caseload,
-    CaseloadAdvisory, CaseloadApprisal, CaseloadCensus, CaseloadClassification, CaseloadConfig,
-    CaseloadDiscovery, CaseloadDismissal, CaseloadDocket, CaseloadEvidence, CaseloadIntake,
-    CaseloadProbe, CaseloadSample, CaseloadScreening, CaseloadSurvey, CaseloadValidation,
-    CaseloadVerdict, CaseloadVetting, CensusDirectoryRollup, CensusEntry, CensusEntryKind,
-    CensusInaccessibleEntry, CensusInaccessibleReason, CodeAnnotation, ColorabilityStatus,
-    ContentOmissionReason, ContestedSpan, DEFAULT_ADVISE_THINKING_LEVEL,
-    DEFAULT_AUDIT_THINKING_LEVEL, DEFAULT_CENSUS_MAX_FILES, DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
-    DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_LOCAL_DISCRIMINATOR_MODEL,
-    DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER, DEFAULT_SAMPLE_MAX_FILE_CHARS,
-    DEFAULT_SAMPLE_MAX_FILES, DEFAULT_SAMPLE_MAX_TOTAL_CHARS, DEFAULT_SAMPLE_SEED,
-    DEFAULT_SURVEY_MAX_FILE_CHARS, DEFAULT_SURVEY_MAX_TOTAL_CHARS,
+    CanonDocketAssessment, CanonTrialAssessment, CanonVettingAssessment, CaseDismissalDisposition,
+    Caseload, CaseloadAdvisory, CaseloadApprisal, CaseloadCensus, CaseloadClassification,
+    CaseloadConfig, CaseloadDiscovery, CaseloadDismissal, CaseloadDocket, CaseloadEvidence,
+    CaseloadIntake, CaseloadProbe, CaseloadSample, CaseloadScreening, CaseloadSurvey,
+    CaseloadTrial, CaseloadValidation, CaseloadVerdict, CaseloadVetting, CensusDirectoryRollup,
+    CensusEntry, CensusEntryKind, CensusInaccessibleEntry, CensusInaccessibleReason,
+    CodeAnnotation, ColorabilityStatus, ContentOmissionReason, ContestedSpan,
+    DEFAULT_ADVISE_THINKING_LEVEL, DEFAULT_AUDIT_THINKING_LEVEL, DEFAULT_CENSUS_MAX_FILES,
+    DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL,
+    DEFAULT_LOCAL_DISCRIMINATOR_MODEL, DEFAULT_PROBE_THINKING_LEVEL, DEFAULT_PROVIDER,
+    DEFAULT_SAMPLE_MAX_FILE_CHARS, DEFAULT_SAMPLE_MAX_FILES, DEFAULT_SAMPLE_MAX_TOTAL_CHARS,
+    DEFAULT_SAMPLE_SEED, DEFAULT_SURVEY_MAX_FILE_CHARS, DEFAULT_SURVEY_MAX_TOTAL_CHARS,
+    DEFAULT_TRIAL_CLEAR_THRESHOLD, DEFAULT_TRIAL_FAIL_THRESHOLD,
     DEFAULT_TYPESAFE_DISCRIMINATOR_MODEL, DiscoveryMode, DismissalReason, ExceptionClauseScores,
     ExhibitAssessment, ExhibitChunkAssessment, ExhibitDismissalAssessment, ExhibitDisposition,
     ExhibitVettingScores, FileArtifact, FileChangeStatus, HeuristicNode, InquiryKind, IntakeScope,
@@ -88,11 +89,12 @@ pub use caseload::{
     ResolvedNodeConfig, SalienceScores, SalienceStatus, SalienceThresholds,
     SampleDirectoryCoverage, SampleEntry, SampleSkipReason, SampleSkippedEntry, SampleStopReason,
     SampleStrategy, ScreeningOutcome, ScreeningScores, SurveyFile, SurveyOmissionReason,
-    TYPESAFE_PROVIDER, ThinkingLevel, ValidationOutcome, ValidationResult, ValidationSubjectKind,
+    TYPESAFE_PROVIDER, ThinkingLevel, TrialAnchor, TrialDisposition, TrialEscalationReason,
+    TrialOrigin, TrialThresholdBand, ValidationOutcome, ValidationResult, ValidationSubjectKind,
     VerdictStatus, VettingRevetOutcome, VettingStatus, WorkspaceState,
-    canonicalize_contested_spans, normalize_admissibility_score, normalize_colorability_score,
-    normalize_compliance_score, normalize_screening_score, normalize_unit_score,
-    normalize_vetting_score, sort_annotations,
+    canonicalize_contested_spans, canonicalize_trial_anchors, normalize_admissibility_score,
+    normalize_colorability_score, normalize_compliance_score, normalize_screening_score,
+    normalize_trial_score, normalize_unit_score, normalize_vetting_score, sort_annotations,
 };
 pub use census::{
     CensusError, CensusOptions, DEFAULT_CENSUS_MAX_FILES_NONZERO, ENV_CENSUS_MAX_DEPTH,
@@ -114,11 +116,12 @@ pub use cli::{
     ProviderConfigArgs, ProviderTransportArgs, RejectedUnqualifiedTuningArgs, ResolvedFilingSource,
     SampleArgs, SampleFormat, SampleStrategyArg, ScreenArgs, ScreenFormat, ScreenNodeModelArgs,
     StageDisposition, StderrProgressSink, StderrTelemetryOptions, SurveyArgs, SurveyFormat,
-    SurveyPolicyArgs, UnqualifiedTuningHints, ValidateArgs, ValidateFormat, VetArgs, VetFormat,
-    VetNodeModelArgs, WorkspaceStateArg, build_cli_telemetry_sink, init_logging, map_survey_error,
-    open_jsonl_log_sink, resolve_log_file_path, resolve_verbose_flag, run, run_admit,
-    run_admit_live_with_telemetry, run_admit_with_snapshot_and_provider, run_admit_with_telemetry,
-    run_advise, run_advise_live_with_telemetry, run_advise_with_snapshot_and_provider,
+    SurveyPolicyArgs, TrialArgs, TrialFormat, TrialNodeModelArgs, UnqualifiedTuningHints,
+    ValidateArgs, ValidateFormat, VetArgs, VetFormat, VetNodeModelArgs, WorkspaceStateArg,
+    build_cli_telemetry_sink, init_logging, map_survey_error, open_jsonl_log_sink,
+    resolve_log_file_path, resolve_verbose_flag, run, run_admit, run_admit_live_with_telemetry,
+    run_admit_with_snapshot_and_provider, run_admit_with_telemetry, run_advise,
+    run_advise_live_with_telemetry, run_advise_with_snapshot_and_provider,
     run_advise_with_telemetry, run_apprise, run_apprise_live_with_telemetry,
     run_apprise_with_snapshot_and_provider, run_apprise_with_telemetry, run_audit,
     run_audit_live_with_telemetry, run_audit_with_snapshot_and_provider, run_audit_with_telemetry,
@@ -130,8 +133,9 @@ pub use cli::{
     run_probe_with_env_and_prober, run_probe_with_telemetry, run_sample_with_env_and_telemetry,
     run_screen, run_screen_live_with_telemetry, run_screen_with_provider, run_survey,
     run_survey_in_workspace, run_survey_with_env_and_telemetry, run_survey_with_telemetry,
-    run_validate, run_validate_in_workspace, run_validate_with_telemetry, run_vet,
-    run_vet_live_with_telemetry, run_vet_with_snapshot_and_provider, run_vet_with_telemetry,
+    run_trial_live_with_telemetry, run_trial_with_snapshot_and_provider, run_validate,
+    run_validate_in_workspace, run_validate_with_telemetry, run_vet, run_vet_live_with_telemetry,
+    run_vet_with_snapshot_and_provider, run_vet_with_telemetry,
 };
 pub use configure::{
     AuthPolicy, ConfigureError, ConfigureOptions, ConfigureScope, DEFAULT_LOCAL_BASE_URL,
@@ -218,6 +222,10 @@ pub use telemetry::{
     NoopTelemetrySink, PipelineStage, RecordingTelemetrySink, StageScope, SteppingTelemetryClock,
     SystemTelemetryClock, TelemetryClock, TelemetryEvent, TelemetrySession, TelemetrySink,
     format_unix_millis_iso8601,
+};
+pub use trial::{
+    DEFAULT_TRIAL_MAX_CONCURRENT_CALLS, ENV_TRIAL_CLEAR_THRESHOLD, ENV_TRIAL_CONCURRENCY,
+    ENV_TRIAL_FAIL_THRESHOLD, TrialError, TrialOptions, execute_trial,
 };
 pub use validate::{
     ValidateError, ValidateOptions, execute_validate, execute_validate_on_disk, lint_canon_source,

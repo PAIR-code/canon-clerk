@@ -41,11 +41,7 @@ use tiler::{render_fenced_diff_exhibit, tile_diff_subspans};
 pub(crate) const DEFAULT_TRIAL_CALIBRATION_MANIFEST_PATH: &str =
     "tests/fixtures/trial-calibration/manifest.yaml";
 
-/// Default affirmative `compliant` threshold for `trial` calibration routing.
-pub(crate) const DEFAULT_TRIAL_CLEAR_THRESHOLD: f64 = 0.85;
-
-/// Default affirmative `violates` threshold for `trial` calibration routing.
-pub(crate) const DEFAULT_TRIAL_FAIL_THRESHOLD: f64 = 0.80;
+pub(crate) use crate::caseload::{DEFAULT_TRIAL_CLEAR_THRESHOLD, DEFAULT_TRIAL_FAIL_THRESHOLD};
 
 /// Default per-case decision model request timeout for `trial` calibration.
 pub(crate) const DEFAULT_TRIAL_CALIBRATION_TIMEOUT: Duration = Duration::from_secs(60);

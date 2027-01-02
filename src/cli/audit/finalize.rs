@@ -71,7 +71,11 @@ pub(super) fn try_preflight_short_circuits(
         && let Some(completed) = incoming.take()
     {
         telemetry.finish_pipeline();
-        let wm = AuditWatermarks::pre_populated(thresholds, completed.vetting.is_some());
+        let wm = AuditWatermarks::pre_populated(
+            thresholds,
+            completed.vetting.is_some(),
+            completed.trial.is_some(),
+        );
         return Some(finalize_verdict_and_exit_code(
             args, completed, &wm, output_ctx,
         ));
@@ -242,11 +246,14 @@ pub(super) fn finalize_cascade_result(
                 admit: dispositions.admit,
                 dismiss: dispositions.dismiss,
                 vet: dispositions.vet,
+                trial: dispositions.trial,
                 audit: dispositions.audit,
                 total_workspace_canons,
                 docket_threshold: thresholds.docket_threshold,
                 admit_threshold: thresholds.admit_threshold,
                 vet_threshold: thresholds.vet_threshold,
+                trial_clear_threshold: thresholds.trial_thresholds.clear_threshold,
+                trial_fail_threshold: thresholds.trial_thresholds.fail_threshold,
                 audit_threshold: thresholds.audit_threshold,
             };
             finalize_verdict_and_exit_code(args, caseload, &wm, output_ctx)

@@ -32,6 +32,7 @@ mod diff_context_args;
 pub mod discover;
 pub mod dismiss;
 pub mod docket;
+mod error;
 mod github_args;
 pub(crate) mod hydration;
 pub mod intake;
@@ -47,6 +48,8 @@ pub mod screen;
 pub mod survey;
 pub mod telemetry;
 mod transport_args;
+pub mod trial;
+mod trial_node_args;
 mod tuning_args;
 pub mod validate;
 pub mod vet;
@@ -92,6 +95,7 @@ pub use docket::{
     DocketArgs, DocketFormat, run_docket, run_docket_live_with_telemetry,
     run_docket_with_snapshot_and_provider, run_docket_with_telemetry,
 };
+pub use error::CliError;
 pub use intake::{IntakeArgs, run_intake, run_intake_with_telemetry};
 pub use io::{
     ensure_single_stdin_source, ensure_single_stdin_source_with_canons, ensure_stage_stdin,
@@ -100,7 +104,7 @@ pub use io::{
 pub use node_args::{
     AdmitNodeModelArgs, AdviseNodeModelArgs, AllNodeModelArgs, AppriseNodeModelArgs,
     AuditNodeModelArgs, DismissNodeModelArgs, DocketNodeModelArgs, RejectedUnqualifiedTuningArgs,
-    ScreenNodeModelArgs, UnqualifiedTuningHints, VetNodeModelArgs,
+    ScreenNodeModelArgs, TrialNodeModelArgs, UnqualifiedTuningHints, VetNodeModelArgs,
 };
 pub use probe::{
     ProbeArgs, ProbeFormat, run_probe, run_probe_live_with_telemetry,
@@ -121,6 +125,9 @@ pub use telemetry::{
     StderrTelemetryOptions, build_cli_telemetry_sink, build_log_env_filter, open_jsonl_log_sink,
     resolve_log_file_path, resolve_log_filter_directive, resolve_verbose_flag,
 };
+pub use trial::{
+    TrialArgs, TrialFormat, run_trial_live_with_telemetry, run_trial_with_snapshot_and_provider,
+};
 pub use validate::{
     ValidateArgs, ValidateFormat, run_validate, run_validate_in_workspace,
     run_validate_with_telemetry,
@@ -133,7 +140,6 @@ pub use vet::{
 use crate::telemetry::{SystemTelemetryClock, TelemetrySession};
 use clap::{CommandFactory, Parser, Subcommand};
 use std::collections::BTreeMap;
-use std::fmt;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
@@ -230,6 +236,8 @@ pub enum Commands {
     Dismiss(DismissArgs),
     /// Prima facie compliance vetting: clear uncontested compliant cases prior to judicial audit.
     Vet(VetArgs),
+    /// Discriminative judgement & anchor localization between vet and audit.
+    Trial(TrialArgs),
     /// Judicial adjudication: evaluate admitted exhibits against canon statutes and render verdicts.
     Audit(AuditArgs),
     /// Read-only projection: render an accumulated Caseload into an HTML or Markdown pipeline report.
@@ -255,6 +263,7 @@ impl Commands {
             | Self::Admit(_)
             | Self::Dismiss(_)
             | Self::Vet(_)
+            | Self::Trial(_)
             | Self::Audit(_)
             | Self::Report(_) => false,
         }
@@ -265,6 +274,7 @@ impl Commands {
             Self::Validate(args) => args.verbose |= verbose,
             Self::Apprise(args) => args.verbose |= verbose,
             Self::Vet(args) => args.verbose |= verbose,
+            Self::Trial(args) => args.verbose |= verbose,
             Self::Audit(args) => args.verbose |= verbose,
             Self::Intake(_)
             | Self::Discover(_)
@@ -283,61 +293,6 @@ impl Commands {
         }
     }
 }
-
-/// Structured CLI error carrying a standardized POSIX exit code (`1` runtime/predicate, `2` usage/input).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CliError {
-    exit_code: i32,
-    message: String,
-    silent: bool,
-}
-
-impl CliError {
-    /// Constructs a usage or input error that terminates with exit code `2`.
-    pub fn usage(message: impl Into<String>) -> Self {
-        Self {
-            exit_code: 2,
-            message: message.into(),
-            silent: false,
-        }
-    }
-
-    /// Constructs a runtime execution error that terminates with exit code `1`.
-    pub fn runtime(message: impl Into<String>) -> Self {
-        Self {
-            exit_code: 1,
-            message: message.into(),
-            silent: false,
-        }
-    }
-
-    /// Constructs a silent non-zero exit (used for `-q` / `--quiet` predicate mode).
-    pub fn silent(exit_code: i32) -> Self {
-        Self {
-            exit_code,
-            message: String::new(),
-            silent: true,
-        }
-    }
-
-    /// Returns the shell exit code associated with this error.
-    pub fn exit_code(&self) -> i32 {
-        self.exit_code
-    }
-
-    /// Returns `true` if this error should exit without printing an `error:` prefix to stderr.
-    pub fn is_silent(&self) -> bool {
-        self.silent
-    }
-}
-
-impl fmt::Display for CliError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.message)
-    }
-}
-
-impl std::error::Error for CliError {}
 
 impl Cli {
     /// Renders the standardized help screen as a String.
@@ -482,6 +437,12 @@ fn dispatch_subcommand(
         Commands::Vet(args) => {
             run_vet_live_with_telemetry(args, stdin, stdout, session)?;
         }
+        Commands::Trial(args) => {
+            let code = run_trial_live_with_telemetry(args, stdin, stdout, session)?;
+            if code != 0 {
+                return Err(CliError::silent(code));
+            }
+        }
         Commands::Audit(args) => {
             run_audit_live_with_telemetry(args, stdin, stdout, session)?;
         }
@@ -579,6 +540,7 @@ mod tests {
                     | Commands::Admit(_)
                     | Commands::Dismiss(_)
                     | Commands::Vet(_)
+                    | Commands::Trial(_)
                     | Commands::Audit(_)
                     | Commands::Report(_),
                 )

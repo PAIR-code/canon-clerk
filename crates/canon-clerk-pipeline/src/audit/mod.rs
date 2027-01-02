@@ -50,7 +50,7 @@ use crate::provider::{GenerationRequest, StructuredModelProvider};
 use crate::spans::{DEFAULT_DIFF_HEAD_LINES, DiffHeadBudget};
 use decode::decode_case_adjudication;
 use fold::fold_case_slice_adjudications;
-use prompt::{AUDIT_SYSTEM_INSTRUCTION, build_audit_schema};
+use prompt::{AUDIT_SYSTEM_INSTRUCTION, build_audit_schema, format_exegesis_anchor_guidance};
 use slices::{MAX_AUDIT_TRIAL_CHARS, build_audit_case_slices};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -138,22 +138,55 @@ fn validate_audit_options(options: &AuditOptions) -> Result<f64, AuditError> {
     Ok(threshold)
 }
 
-fn partition_vetted_and_trial_refs(
-    dismissal: Option<&crate::caseload::CaseloadDismissal>,
+fn partition_carried_and_audit_refs(
+    trial: Option<&crate::caseload::CaseloadTrial>,
     vetting: Option<&crate::caseload::CaseloadVetting>,
     evidence: &crate::caseload::CaseloadEvidence,
     threshold: f64,
 ) -> (Vec<CanonAdjudication>, Vec<String>) {
-    let escalated_set: BTreeSet<&str> = dismissal
-        .map(|dm| dm.escalated_cases.iter().map(String::as_str).collect())
-        .unwrap_or_default();
+    if let Some(tr) = trial {
+        let mut carried: Vec<CanonAdjudication> = Vec::new();
+        if let Some(vt) = vetting {
+            for canon_ref in &vt.vetted_cases {
+                if tr.cases.contains_key(canon_ref) {
+                    continue;
+                }
+                if let Some(a) = vt.cases.get(canon_ref) {
+                    let compliance_score = a.folded_compliance_score();
+                    carried.push(CanonAdjudication {
+                        canon_path: canon_ref.clone(),
+                        compliance_summary: a.vetting_summary.clone(),
+                        compliance_score,
+                        status: VerdictStatus::from_score(compliance_score, threshold),
+                        remediation: None,
+                        annotations: Vec::new(),
+                    });
+                }
+            }
+        }
+        for canon_ref in &tr.cleared_cases {
+            if let Some(a) = tr.cases.get(canon_ref) {
+                let compliance_score = a.compliant_score.unwrap_or(1.0);
+                carried.push(CanonAdjudication {
+                    canon_path: canon_ref.clone(),
+                    compliance_summary: a.trial_summary.clone(),
+                    compliance_score,
+                    status: VerdictStatus::from_score(compliance_score, threshold),
+                    remediation: None,
+                    annotations: Vec::new(),
+                });
+            }
+        }
+        let mut audit_refs: BTreeSet<String> = tr.failed_cases.iter().cloned().collect();
+        audit_refs.extend(tr.escalated_cases.iter().cloned());
+        return (carried, audit_refs.into_iter().collect());
+    }
 
     match vetting {
         Some(vt) => {
             let carried = vt
                 .vetted_cases
                 .iter()
-                .filter(|canon_ref| !escalated_set.contains(canon_ref.as_str()))
                 .filter_map(|canon_ref| {
                     vt.cases.get(canon_ref).map(|a| {
                         let compliance_score = a.folded_compliance_score();
@@ -168,50 +201,16 @@ fn partition_vetted_and_trial_refs(
                     })
                 })
                 .collect();
-            let mut trial_refs: BTreeSet<String> = vt.contested_cases.iter().cloned().collect();
-            for canon_ref in escalated_set {
-                trial_refs.insert(canon_ref.to_string());
-            }
-            (carried, trial_refs.into_iter().collect())
+            (carried, vt.contested_cases.clone())
         }
-        None => {
-            if let Some(dm) = dismissal {
-                let mut trial_refs: BTreeSet<String> = dm.retained_cases.iter().cloned().collect();
-                for canon_ref in &dm.escalated_cases {
-                    trial_refs.insert(canon_ref.clone());
-                }
-                (Vec::new(), trial_refs.into_iter().collect())
-            } else {
-                (Vec::new(), evidence.active_cases.clone())
-            }
-        }
+        None => (Vec::new(), evidence.active_cases.clone()),
     }
 }
 
 fn contested_exhibit_subset_for(
-    dismissal: Option<&crate::caseload::CaseloadDismissal>,
     vetting: Option<&crate::caseload::CaseloadVetting>,
     canon_ref: &str,
 ) -> Option<BTreeSet<String>> {
-    if let Some(dm_case) = dismissal.and_then(|dm| dm.cases.get(canon_ref)) {
-        let mut surviving: BTreeSet<String> = dm_case.escalated_exhibits.iter().cloned().collect();
-        match vetting.and_then(|vt| vt.cases.get(canon_ref)) {
-            Some(vt_case) => {
-                if vt_case.vetting_status == crate::caseload::VettingStatus::Contested {
-                    if !vt_case.contested_exhibits.is_empty() {
-                        surviving.extend(vt_case.contested_exhibits.iter().cloned());
-                    } else {
-                        surviving.extend(dm_case.retained_exhibits.iter().cloned());
-                    }
-                }
-            }
-            None => {
-                surviving.extend(dm_case.retained_exhibits.iter().cloned());
-            }
-        }
-        return (!surviving.is_empty()).then_some(surviving);
-    }
-
     let assessment = vetting?.cases.get(canon_ref)?;
     if assessment.contested_exhibits.is_empty() {
         None
@@ -220,14 +219,26 @@ fn contested_exhibit_subset_for(
     }
 }
 
-fn contested_spans_by_file_for(
+fn hot_spans_by_file_for(
+    trial: Option<&crate::caseload::CaseloadTrial>,
     vetting: Option<&crate::caseload::CaseloadVetting>,
     canon_ref: &str,
 ) -> BTreeMap<String, Vec<(usize, usize)>> {
-    let Some(assessment) = vetting.and_then(|v| v.cases.get(canon_ref)) else {
-        return BTreeMap::new();
-    };
     let mut grouped: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
+    if let Some(tr_case) = trial.and_then(|t| t.cases.get(canon_ref))
+        && !tr_case.anchors.is_empty()
+    {
+        for anchor in &tr_case.anchors {
+            grouped
+                .entry(anchor.path.clone())
+                .or_default()
+                .push((anchor.start_line, anchor.end_line));
+        }
+        return grouped;
+    }
+    let Some(assessment) = vetting.and_then(|v| v.cases.get(canon_ref)) else {
+        return grouped;
+    };
     for span in &assessment.contested_spans {
         grouped
             .entry(span.path.clone())
@@ -273,8 +284,8 @@ pub fn execute_audit(
         return Ok(caseload.with_verdict(CaseloadVerdict::default().with_threshold(threshold)));
     }
 
-    let (mut adjudications, trial_canon_refs) = partition_vetted_and_trial_refs(
-        caseload.dismissal.as_ref(),
+    let (mut adjudications, trial_canon_refs) = partition_carried_and_audit_refs(
+        caseload.trial.as_ref(),
         caseload.vetting.as_ref(),
         evidence,
         threshold,
@@ -291,19 +302,28 @@ pub fn execute_audit(
                 })?;
         let admitted = evidence.admitted_exhibits_for(canon_ref);
         if !admitted.is_empty() {
-            let contested_subset = contested_exhibit_subset_for(
-                caseload.dismissal.as_ref(),
+            let contested_subset =
+                contested_exhibit_subset_for(caseload.vetting.as_ref(), canon_ref);
+            let contested_spans = hot_spans_by_file_for(
+                caseload.trial.as_ref(),
                 caseload.vetting.as_ref(),
                 canon_ref,
             );
-            let contested_spans = contested_spans_by_file_for(caseload.vetting.as_ref(), canon_ref);
-            active_trials.push((
-                canon_ref.clone(),
+            let prelocalized_anchors: Vec<crate::caseload::TrialAnchor> = caseload
+                .trial
+                .as_ref()
+                .and_then(|tr| tr.cases.get(canon_ref))
+                .filter(|a| a.disposition == crate::caseload::TrialDisposition::Failed)
+                .map(|a| a.anchors.clone())
+                .unwrap_or_default();
+            active_trials.push(ActiveTrialEntry {
+                canon_ref: canon_ref.clone(),
                 canon,
-                admitted,
+                admitted_exhibits: admitted,
                 contested_subset,
                 contested_spans,
-            ));
+                prelocalized_anchors,
+            });
         }
     }
 
@@ -347,13 +367,14 @@ pub fn execute_audit(
         .with_verdict(CaseloadVerdict::from_adjudications(adjudications).with_threshold(threshold)))
 }
 
-type ActiveTrialEntry<'a> = (
-    String,
-    &'a crate::canon::Canon,
-    Vec<&'a crate::caseload::ExhibitAssessment>,
-    Option<BTreeSet<String>>,
-    BTreeMap<String, Vec<(usize, usize)>>,
-);
+struct ActiveTrialEntry<'a> {
+    canon_ref: String,
+    canon: &'a crate::canon::Canon,
+    admitted_exhibits: Vec<&'a crate::caseload::ExhibitAssessment>,
+    contested_subset: Option<BTreeSet<String>>,
+    contested_spans: BTreeMap<String, Vec<(usize, usize)>>,
+    prelocalized_anchors: Vec<crate::caseload::TrialAnchor>,
+}
 
 fn prepare_all_trial_calls(
     active_trials: Vec<ActiveTrialEntry<'_>>,
@@ -367,7 +388,15 @@ fn prepare_all_trial_calls(
     let mut prepared_calls = Vec::with_capacity(active_trials.len());
     let mut case_slice_counts = Vec::with_capacity(active_trials.len());
 
-    for (canon_ref, canon, admitted_exhibits, contested_subset, contested_spans) in active_trials {
+    for entry in active_trials {
+        let ActiveTrialEntry {
+            canon_ref,
+            canon,
+            admitted_exhibits,
+            contested_subset,
+            contested_spans,
+            prelocalized_anchors,
+        } = entry;
         let slices = build_audit_case_slices(
             &canon_ref,
             canon,
@@ -380,8 +409,13 @@ fn prepare_all_trial_calls(
             MAX_AUDIT_TRIAL_CHARS,
             DiffHeadBudget(options.diff_head_lines),
         );
+        let anchor_guidance = (!prelocalized_anchors.is_empty())
+            .then(|| format_exegesis_anchor_guidance(&prelocalized_anchors));
         let slice_count = slices.len();
-        for (idx, slice) in slices.into_iter().enumerate() {
+        for (idx, mut slice) in slices.into_iter().enumerate() {
+            if let Some(guidance) = &anchor_guidance {
+                slice.user_prompt.push_str(guidance);
+            }
             let slice_index = idx + 1;
             let call_label = if slice_count > 1 {
                 format!("{canon_ref} [slice {slice_index}/{slice_count}]")
@@ -1058,8 +1092,15 @@ mod tests {
                 })),
             );
             let provider = RoutingAuditProvider::new(routes);
+            let caseload = crate::trial::execute_trial(
+                &crate::trial::TrialOptions::default(),
+                caseload,
+                &ws,
+                &provider,
+            )
+            .expect("trial passthrough for dismiss.escalated");
             let out = execute_audit(&AuditOptions::default(), caseload, &ws, &provider)
-                .expect("audit with dismissal");
+                .expect("audit with trial");
             assert_eq!(provider.captured_requests().len(), 1);
             let verdict = out.verdict.expect("verdict");
             assert_eq!(

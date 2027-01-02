@@ -19,12 +19,14 @@
 //! [`AdjudicationPlan`] from its `clap::Args` and delegates closure orchestration, invalidation,
 //! JIT `configure`, lazy `classify`, short-circuits, and `StageDisposition` watermarks here.
 
+mod fold;
 mod options;
+mod short_circuit;
 mod steps;
 
 pub(crate) use options::{
     AdjudicationPlan, AdmitStageConfig, AuditStageConfig, DismissStageConfig, DocketStageConfig,
-    VetStageConfig,
+    TrialStageConfig, VetStageConfig,
 };
 
 use super::feeders::{
@@ -32,10 +34,7 @@ use super::feeders::{
     run_environment_configure_checked,
 };
 use super::{ClosureBackend, SchedulerContext, is_provider_changed};
-use crate::caseload::{
-    Caseload, CaseloadConfig, CaseloadDismissal, CaseloadEvidence, CaseloadVerdict,
-    CaseloadVetting, HeuristicNode,
-};
+use crate::caseload::{Caseload, CaseloadConfig, HeuristicNode};
 use crate::cli::CliError;
 use crate::cli::audit::OnMissingCredentials;
 use crate::cli::hydration::materialize_base_workspace_references;
@@ -48,9 +47,8 @@ use crate::discover::WorkspaceSnapshot;
 use crate::provider::{MultiModelProvider, RetryPolicy, StructuredModelProvider};
 use crate::telemetry::TelemetrySession;
 use options::resolve_stage_options;
-use steps::{
-    StageExecContext, execute_configured_spine, fold_vetted_to_verdict, maybe_run_lazy_classify,
-};
+use short_circuit::{clear_target_sections, try_pre_populated_short_circuit};
+use steps::{StageExecContext, execute_configured_spine, maybe_run_lazy_classify};
 
 /// Terminal Adjudication Track stage requested by the caller.
 ///
@@ -62,6 +60,7 @@ pub(crate) enum AdjudicationTarget {
     Admit,
     Dismiss,
     Vet,
+    Trial,
     Audit,
 }
 
@@ -71,11 +70,15 @@ impl AdjudicationTarget {
     }
 
     pub(super) const fn includes_dismiss(self) -> bool {
-        matches!(self, Self::Dismiss | Self::Vet | Self::Audit)
+        matches!(self, Self::Dismiss | Self::Vet | Self::Trial | Self::Audit)
     }
 
     pub(super) const fn includes_vet(self) -> bool {
-        matches!(self, Self::Vet | Self::Audit)
+        matches!(self, Self::Vet | Self::Trial | Self::Audit)
+    }
+
+    pub(super) const fn includes_trial(self) -> bool {
+        matches!(self, Self::Trial | Self::Audit)
     }
 
     pub(super) const fn includes_audit(self) -> bool {
@@ -91,6 +94,7 @@ pub(crate) struct AdjudicationDispositions {
     pub(crate) admit: StageDisposition,
     pub(crate) dismiss: StageDisposition,
     pub(crate) vet: StageDisposition,
+    pub(crate) trial: StageDisposition,
     pub(crate) audit: StageDisposition,
 }
 
@@ -114,6 +118,7 @@ pub(super) struct PrePopulatedStages {
     pub(super) evidence: bool,
     pub(super) dismissal: bool,
     pub(super) vetting: bool,
+    pub(super) trial: bool,
 }
 
 impl PrePopulatedStages {
@@ -124,6 +129,7 @@ impl PrePopulatedStages {
         let admit_overrides = plan.admit.is_some_and(|a| a.has_cli_overrides);
         let dismiss_model_override = plan.dismiss.is_some_and(|d| d.has_model_override);
         let vet_overrides = plan.vet.is_some_and(|v| v.has_cli_overrides);
+        let trial_overrides = plan.trial.is_some_and(|t| t.has_cli_overrides);
 
         let docket = plan.target.includes_admit()
             && caseload.docket.is_some()
@@ -138,16 +144,19 @@ impl PrePopulatedStages {
             && caseload.dismissal.is_some()
             && evidence
             && !dismiss_model_override;
-        let vetting = plan.target.includes_audit()
+        let vetting = plan.target.includes_trial()
             && caseload.vetting.is_some()
             && evidence
             && !vet_overrides;
+        let trial =
+            plan.target.includes_audit() && caseload.trial.is_some() && vetting && !trial_overrides;
 
         Self {
             docket,
             evidence,
             dismissal,
             vetting,
+            trial,
         }
     }
 
@@ -167,6 +176,9 @@ impl PrePopulatedStages {
         }
         if target.includes_vet() && !self.vetting {
             nodes.push(HeuristicNode::Vet);
+        }
+        if target.includes_trial() && !self.trial {
+            nodes.push(HeuristicNode::Trial);
         }
         if target.includes_audit() {
             nodes.push(HeuristicNode::Audit);
@@ -290,138 +302,6 @@ pub(crate) fn run_adjudication_cascade(
     )
 }
 
-fn clear_target_sections(
-    target: AdjudicationTarget,
-    pre: PrePopulatedStages,
-    caseload: &mut Caseload,
-) {
-    match target {
-        AdjudicationTarget::Docket => {
-            caseload.docket = None;
-        }
-        AdjudicationTarget::Admit => {
-            caseload.evidence = None;
-        }
-        AdjudicationTarget::Dismiss => {
-            caseload.dismissal = None;
-            caseload.vetting = None;
-            caseload.verdict = None;
-        }
-        AdjudicationTarget::Vet => {
-            if !pre.dismissal {
-                caseload.dismissal = None;
-            }
-            caseload.vetting = None;
-            caseload.verdict = None;
-        }
-        AdjudicationTarget::Audit => {
-            caseload.verdict = None;
-        }
-    }
-}
-
-fn try_pre_populated_short_circuit(
-    plan: &AdjudicationPlan<'_>,
-    caseload: &Caseload,
-    pre: PrePopulatedStages,
-) -> Option<AdjudicationOutcome> {
-    if plan.target == AdjudicationTarget::Audit
-        && pre.vetting
-        && !has_escalated_cases(caseload)
-        && let Some(vetting) = caseload.vetting.as_ref()
-        && vetting.is_all_vetted()
-    {
-        let audit_threshold = plan.audit.map_or(0.5, |a| a.threshold);
-        let disp = StageDisposition::SkippedAllVetted;
-        return Some(AdjudicationOutcome::Completed {
-            caseload: caseload
-                .clone()
-                .with_verdict(fold_vetted_to_verdict(vetting, audit_threshold)),
-            dispositions: AdjudicationDispositions {
-                configure: presence_disp(caseload.config.is_some(), disp),
-                docket: presence_disp(caseload.docket.is_some(), disp),
-                admit: presence_disp(caseload.evidence.is_some(), disp),
-                dismiss: presence_disp(caseload.dismissal.is_some(), disp),
-                vet: StageDisposition::PrePopulated,
-                audit: disp,
-            },
-        });
-    }
-
-    if plan.target.includes_dismiss()
-        && pre.evidence
-        && caseload
-            .evidence
-            .as_ref()
-            .is_some_and(|ev| ev.active_cases.is_empty())
-    {
-        let disp = StageDisposition::SkippedZeroEvidence;
-        let mut out = caseload.clone();
-        if plan.target == AdjudicationTarget::Dismiss {
-            out = out.with_dismissal(CaseloadDismissal::default());
-        } else if plan.target == AdjudicationTarget::Vet {
-            out = out
-                .with_dismissal(CaseloadDismissal::default())
-                .with_vetting(CaseloadVetting::default());
-        } else if plan.target == AdjudicationTarget::Audit {
-            out = out.with_verdict(CaseloadVerdict::default());
-        }
-        return Some(AdjudicationOutcome::Completed {
-            caseload: out,
-            dispositions: AdjudicationDispositions {
-                configure: presence_disp(caseload.config.is_some(), disp),
-                docket: presence_disp(caseload.docket.is_some(), disp),
-                admit: StageDisposition::PrePopulated,
-                dismiss: disp,
-                vet: disp,
-                audit: disp,
-            },
-        });
-    }
-
-    if plan.target.includes_admit()
-        && !pre.evidence
-        && pre.docket
-        && caseload
-            .docket
-            .as_ref()
-            .is_some_and(|d| d.active_docket.is_empty())
-    {
-        let disp = StageDisposition::SkippedEmptyDocket;
-        let mut out = caseload.clone().with_evidence(CaseloadEvidence::default());
-        if plan.target == AdjudicationTarget::Dismiss {
-            out = out.with_dismissal(CaseloadDismissal::default());
-        } else if plan.target == AdjudicationTarget::Vet {
-            out = out
-                .with_dismissal(CaseloadDismissal::default())
-                .with_vetting(CaseloadVetting::default());
-        } else if plan.target == AdjudicationTarget::Audit {
-            out = out.with_verdict(CaseloadVerdict::default());
-        }
-        return Some(AdjudicationOutcome::Completed {
-            caseload: out,
-            dispositions: AdjudicationDispositions {
-                configure: presence_disp(caseload.config.is_some(), disp),
-                docket: StageDisposition::PrePopulated,
-                admit: disp,
-                dismiss: disp,
-                vet: disp,
-                audit: disp,
-            },
-        });
-    }
-
-    None
-}
-
-const fn presence_disp(present: bool, fallback: StageDisposition) -> StageDisposition {
-    if present {
-        StageDisposition::PrePopulated
-    } else {
-        fallback
-    }
-}
-
 pub(super) fn has_escalated_cases(caseload: &Caseload) -> bool {
     caseload
         .dismissal
@@ -534,6 +414,11 @@ mod tests {
             }),
             vet: Some(VetStageConfig {
                 threshold: 0.8,
+                concurrency: None,
+                has_cli_overrides: false,
+            }),
+            trial: Some(TrialStageConfig {
+                thresholds: crate::caseload::TrialThresholdBand::default(),
                 concurrency: None,
                 has_cli_overrides: false,
             }),

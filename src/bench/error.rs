@@ -61,6 +61,8 @@ pub enum BenchmarkStage {
     Admit,
     /// Cascade Spine: Prima facie compliance vetting (`vet`).
     Vet,
+    /// Cascade Spine: Discriminative judgement and anchor localization (`trial`).
+    Trial,
     /// Cascade Spine: Substantive per-case compliance adjudication (`audit`).
     Audit,
 }
@@ -73,6 +75,7 @@ impl BenchmarkStage {
             Self::Docket => "docket",
             Self::Admit => "admit",
             Self::Vet => "vet",
+            Self::Trial => "trial",
             Self::Audit => "audit",
         }
     }
@@ -84,6 +87,7 @@ impl BenchmarkStage {
             Self::Docket => HeuristicNode::Docket,
             Self::Admit => HeuristicNode::Admit,
             Self::Vet => HeuristicNode::Vet,
+            Self::Trial => HeuristicNode::Trial,
             Self::Audit => HeuristicNode::Audit,
         }
     }
@@ -95,27 +99,30 @@ impl BenchmarkStage {
             Self::Docket => PipelineStage::Docket,
             Self::Admit => PipelineStage::Admit,
             Self::Vet => PipelineStage::Vet,
+            Self::Trial => PipelineStage::Trial,
             Self::Audit => PipelineStage::Audit,
         }
     }
 
-    /// Returns the stage's affirmative status wire string (`"applicable"`, `"docketed"`, `"admitted"`, `"vetted"`, `"pass"`).
+    /// Returns the stage's affirmative status wire string (`"applicable"`, `"docketed"`, `"admitted"`, `"vetted"`, `"cleared"`, `"pass"`).
     pub const fn positive_status_label(self) -> &'static str {
         match self {
             Self::Apprise => "applicable",
             Self::Docket => "docketed",
             Self::Admit => "admitted",
             Self::Vet => "vetted",
+            Self::Trial => "cleared",
             Self::Audit => "pass",
         }
     }
 
-    /// Returns the stage's negative status wire string (`"dismissed"`, `"excluded"`, `"contested"`, `"fail"`).
+    /// Returns the stage's negative status wire string (`"dismissed"`, `"excluded"`, `"contested"`, `"failed"`, `"fail"`).
     pub const fn negative_status_label(self) -> &'static str {
         match self {
             Self::Apprise | Self::Docket => "dismissed",
             Self::Admit => "excluded",
             Self::Vet => "contested",
+            Self::Trial => "failed",
             Self::Audit => "fail",
         }
     }
@@ -127,6 +134,7 @@ impl BenchmarkStage {
             Self::Docket => "Docketed",
             Self::Admit => "Admitted",
             Self::Vet => "Vetted",
+            Self::Trial => "Cleared",
             Self::Audit => "Passed",
         }
     }
@@ -137,17 +145,19 @@ impl BenchmarkStage {
             Self::Apprise | Self::Docket => "Dismissed",
             Self::Admit => "Excluded",
             Self::Vet => "Contested",
+            Self::Trial => "Failed",
             Self::Audit => "Failed",
         }
     }
 
-    /// Returns the default gate score threshold for the stage (`0.80` for `vet`, `0.50` otherwise).
+    /// Returns the default gate score threshold for the stage (`0.80` for `vet`/`trial`, `0.50` otherwise).
     pub const fn default_threshold(self) -> f64 {
         match self {
             Self::Apprise => DEFAULT_APPRISE_THRESHOLD,
             Self::Docket => DEFAULT_DOCKET_THRESHOLD,
             Self::Admit => DEFAULT_ADMIT_THRESHOLD,
             Self::Vet => DEFAULT_VET_THRESHOLD,
+            Self::Trial => crate::caseload::DEFAULT_TRIAL_CLEAR_THRESHOLD,
             Self::Audit => DEFAULT_AUDIT_THRESHOLD,
         }
     }
@@ -204,6 +214,8 @@ pub enum ConsistencyBenchError {
     Admit(AdmitError),
     /// Underlying `vet` domain execution error.
     Vet(VetError),
+    /// Underlying `trial` domain execution error.
+    Trial(crate::trial::TrialError),
     /// Underlying `audit` domain execution error.
     Audit(AuditError),
 }
@@ -225,6 +237,7 @@ impl ConsistencyBenchError {
             | Self::Docket(_)
             | Self::Admit(_)
             | Self::Vet(_)
+            | Self::Trial(_)
             | Self::Audit(_) => 2,
         }
     }
@@ -280,6 +293,7 @@ impl fmt::Display for ConsistencyBenchError {
             Self::Docket(err) => write!(f, "{err}"),
             Self::Admit(err) => write!(f, "{err}"),
             Self::Vet(err) => write!(f, "{err}"),
+            Self::Trial(err) => write!(f, "{err}"),
             Self::Audit(err) => write!(f, "{err}"),
         }
     }

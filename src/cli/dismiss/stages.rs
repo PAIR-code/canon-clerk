@@ -227,6 +227,7 @@ fn build_dismiss_plan<'a>(
             has_model_override: args.models.dismiss_model.is_some(),
         }),
         vet: None,
+        trial: None,
         audit: None,
     })
 }

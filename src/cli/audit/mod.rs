@@ -76,7 +76,7 @@ pub enum OnMissingCredentials {
 /// Output presentation format for `canon-clerk audit`.
 #[derive(ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AuditFormat {
-    /// Human-readable 8-stage Pipeline Funnel Provenance receipt, Verdict summary, and failing decrees.
+    /// Human-readable 10-stage Pipeline Funnel Provenance receipt, Verdict summary, and failing decrees.
     Stylish,
     /// Full cumulative `Caseload` JSON envelope.
     Json,
@@ -121,6 +121,35 @@ pub struct AuditArgs {
         help = "Maximum concurrent in-flight per-case trial calls (default: 4; fallback env: CANON_CLERK_AUDIT_CONCURRENCY)"
     )]
     pub audit_concurrency: Option<usize>,
+
+    /// Upstream affirmative `compliant` clearance threshold for `trial` in `[0.0, 1.0]`; when omitted, falls back to `CANON_CLERK_TRIAL_CLEAR_THRESHOLD`, `nodes.trial.clearThreshold`, then `0.80`.
+    #[arg(
+        long = "trial-clear-threshold",
+        value_name = "FLOAT",
+        allow_hyphen_values = true,
+        help_heading = "Trial Options",
+        help = "Upstream trial affirmative compliant clearance threshold in [0.0, 1.0] (default: 0.80; fallback env: CANON_CLERK_TRIAL_CLEAR_THRESHOLD)"
+    )]
+    pub trial_clear_threshold: Option<f64>,
+
+    /// Upstream affirmative `violates` failure threshold for `trial` in `[0.0, 1.0]`; when omitted, falls back to `CANON_CLERK_TRIAL_FAIL_THRESHOLD`, `nodes.trial.failThreshold`, then `0.80`.
+    #[arg(
+        long = "trial-fail-threshold",
+        value_name = "FLOAT",
+        allow_hyphen_values = true,
+        help_heading = "Trial Options",
+        help = "Upstream trial affirmative violates failure threshold in [0.0, 1.0] (default: 0.80; fallback env: CANON_CLERK_TRIAL_FAIL_THRESHOLD)"
+    )]
+    pub trial_fail_threshold: Option<f64>,
+
+    /// Upstream maximum concurrent in-flight per-case `trial` calls (`>= 1`); when omitted, falls back to `CANON_CLERK_TRIAL_CONCURRENCY`, `nodes.trial.concurrency`, then the stage default concurrency cap.
+    #[arg(
+        long = "trial-concurrency",
+        value_name = "COUNT",
+        help_heading = "Trial Options",
+        help = "Maximum concurrent upstream trial calls (fallback env: CANON_CLERK_TRIAL_CONCURRENCY)"
+    )]
+    pub trial_concurrency: Option<usize>,
 
     /// Upstream prima facie compliance vetting threshold in `[0.0, 1.0]` (default: `0.80`; env: `CANON_CLERK_VET_THRESHOLD`).
     #[arg(
@@ -1281,9 +1310,10 @@ mod tests {
             let tty_stderr = String::from_utf8(tty_sink.into_inner()).expect("utf8 stderr");
             let stderr_lines: Vec<&str> = tty_stderr.lines().collect();
             assert_eq!(
-                stderr_lines[0], "[telemetry] -> audit started",
-                "handoff into audit must immediately announce stage entry before trials return: {tty_stderr}"
+                stderr_lines[0], "[telemetry] -> trial started",
+                "vet handoff into audit must immediately announce trial entry: {tty_stderr}"
             );
+            assert!(tty_stderr.contains("[telemetry] -> audit started"));
             assert!(tty_stderr.contains("[telemetry] [audit 1/2]"));
             assert!(tty_stderr.contains("[telemetry] [audit 2/2]"));
             assert!(tty_stderr.contains("[telemetry] ok audit"));
@@ -1485,7 +1515,8 @@ mod tests {
                     (HeuristicNode::Docket, dec.clone()),
                     (HeuristicNode::Admit, dec.clone()),
                     (HeuristicNode::Dismiss, dec.clone()),
-                    (HeuristicNode::Vet, dec),
+                    (HeuristicNode::Vet, dec.clone()),
+                    (HeuristicNode::Trial, dec),
                     (HeuristicNode::Audit, gen_cfg),
                 ]),
             };
@@ -1620,6 +1651,8 @@ mod tests {
                     "audit",
                     "--caseload",
                     "-",
+                    "--trial-model",
+                    crate::caseload::DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
                     "--audit-model",
                     DEFAULT_GOOGLE_GENERATOR_MODEL,
                 ]),
@@ -1632,7 +1665,7 @@ mod tests {
             .expect("partial-closure audit handoff with only GEMINI_API_KEY succeeds");
             assert_eq!(
                 *audit_handoff_provider.decision_calls.lock().expect("lock"),
-                0
+                1
             );
             assert_eq!(*audit_handoff_provider.audit_calls.lock().expect("lock"), 1);
             let final_cfg = final_caseload.config.expect("final config");
@@ -1647,7 +1680,7 @@ mod tests {
             let receipt = String::from_utf8(handoff_stdout).expect("utf8");
             assert!(
                 receipt.contains(
-                    "✓ configure : docket, admit, dismiss, vet 'typesafe:jev-latest'; audit 'google:gemini-4-carbon'"
+                    "✓ configure : docket, admit, dismiss, vet 'typesafe:jev-latest'; trial 'google:gemini-decision-2'; audit 'google:gemini-4-carbon'"
                 ),
                 "unexpected provenance receipt:\n{receipt}"
             );

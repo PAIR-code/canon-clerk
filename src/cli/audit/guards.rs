@@ -30,6 +30,9 @@ use crate::cli::docket::guards::{
 use crate::cli::node_args::check_retired_tuning_env_vars;
 use crate::cli::scheduler::has_provider_overrides;
 use crate::cli::telemetry::resolve_verbose_flag;
+use crate::cli::trial::guards::{
+    TrialThresholdOverrides, resolve_trial_concurrency, resolve_trial_threshold_band,
+};
 use crate::cli::vet::guards::{resolve_vet_concurrency, resolve_vet_threshold};
 use crate::configure::StoredConfig;
 use crate::intake::IntakeOptions;
@@ -40,6 +43,7 @@ pub(crate) struct AuditCascadeThresholds {
     pub(crate) docket_threshold: f64,
     pub(crate) admit_threshold: f64,
     pub(crate) vet_threshold: f64,
+    pub(crate) trial_thresholds: crate::caseload::TrialThresholdBand,
     pub(crate) audit_threshold: f64,
 }
 
@@ -53,12 +57,21 @@ pub(super) fn resolve_and_validate_audit_cli_params(
         docket_threshold: resolve_docket_threshold(args.docket_threshold, env, stored_ref)?,
         admit_threshold: resolve_admit_threshold(args.admit_threshold, env, stored_ref)?,
         vet_threshold: resolve_vet_threshold(args.vet_threshold, env, stored_ref)?,
+        trial_thresholds: resolve_trial_threshold_band(
+            TrialThresholdOverrides {
+                clear: args.trial_clear_threshold,
+                fail: args.trial_fail_threshold,
+            },
+            env,
+            stored_ref,
+        )?,
         audit_threshold: resolve_audit_threshold(args.audit_threshold, env, stored_ref)?,
     };
     let _ = resolve_docket_batch_size(args.docket_batch_size, env, stored_ref)?;
     let _ = resolve_docket_concurrency(args.docket_concurrency, env, stored_ref)?;
     let _ = resolve_admit_concurrency(args.admit_concurrency, env, stored_ref)?;
     let _ = resolve_vet_concurrency(args.vet_concurrency, env, stored_ref)?;
+    let _ = resolve_trial_concurrency(args.trial_concurrency, env, stored_ref)?;
     let _ = resolve_audit_concurrency(args.audit_concurrency, env, stored_ref)?;
     let _ = args.transport.resolve_retry_policy(env, stored_ref)?;
     let _ = args.transport.resolve_explicit_timeout(env, stored_ref)?;

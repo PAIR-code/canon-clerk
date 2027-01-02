@@ -19,6 +19,7 @@ mod profile_schema;
 mod protocol;
 mod providers;
 pub mod store;
+mod store_fs;
 mod thinking;
 
 pub use error::ConfigureError;

@@ -161,6 +161,14 @@ fn build_audit_plan(
             concurrency: args.vet_concurrency,
             has_cli_overrides: has_vet_cli_overrides(args),
         }),
+        trial: Some(crate::cli::scheduler::adjudication::TrialStageConfig {
+            thresholds: thresholds.trial_thresholds,
+            concurrency: args.trial_concurrency,
+            has_cli_overrides: args.trial_clear_threshold.is_some()
+                || args.trial_fail_threshold.is_some()
+                || args.trial_concurrency.is_some()
+                || args.models.trial_model.is_some(),
+        }),
         audit: Some(AuditStageConfig {
             threshold: thresholds.audit_threshold,
             concurrency: args.audit_concurrency,

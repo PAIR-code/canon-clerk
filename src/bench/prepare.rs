@@ -109,6 +109,7 @@ const fn default_concurrency_for_stage(stage: BenchmarkStage) -> usize {
         BenchmarkStage::Admit => DEFAULT_ADMIT_MAX_CONCURRENT_CALLS,
         BenchmarkStage::Docket => DEFAULT_DOCKET_MAX_CONCURRENT_CALLS,
         BenchmarkStage::Vet => DEFAULT_VET_MAX_CONCURRENT_CALLS,
+        BenchmarkStage::Trial => crate::trial::DEFAULT_TRIAL_MAX_CONCURRENT_CALLS,
         BenchmarkStage::Audit => DEFAULT_AUDIT_MAX_CONCURRENT_CALLS,
     }
 }
@@ -133,6 +134,7 @@ fn resolve_effective_concurrency(
         BenchmarkStage::Admit => ENV_ADMIT_CONCURRENCY,
         BenchmarkStage::Docket => ENV_DOCKET_CONCURRENCY,
         BenchmarkStage::Vet => ENV_VET_CONCURRENCY,
+        BenchmarkStage::Trial => crate::trial::ENV_TRIAL_CONCURRENCY,
         BenchmarkStage::Audit => ENV_AUDIT_CONCURRENCY,
     };
     for key in [ENV_BENCH_CONCURRENCY, stage_key] {
@@ -179,6 +181,7 @@ fn resolve_batch_sweep_values(
         BenchmarkStage::Docket
         | BenchmarkStage::Admit
         | BenchmarkStage::Vet
+        | BenchmarkStage::Trial
         | BenchmarkStage::Audit => (ENV_DOCKET_BATCH_SIZE, HeuristicNode::Docket),
     };
     if let Some(raw) = non_empty_env(env, stage_key) {
@@ -296,16 +299,23 @@ pub(crate) fn clear_stage_and_downstream(
             caseload.evidence = None;
             caseload.dismissal = None;
             caseload.vetting = None;
+            caseload.trial = None;
             caseload.verdict = None;
         }
         BenchmarkStage::Admit => {
             caseload.evidence = None;
             caseload.dismissal = None;
             caseload.vetting = None;
+            caseload.trial = None;
             caseload.verdict = None;
         }
         BenchmarkStage::Vet => {
             caseload.vetting = None;
+            caseload.trial = None;
+            caseload.verdict = None;
+        }
+        BenchmarkStage::Trial => {
+            caseload.trial = None;
             caseload.verdict = None;
         }
         BenchmarkStage::Audit => {
@@ -391,6 +401,7 @@ fn resolve_upstream_discover(
         BenchmarkStage::Docket
         | BenchmarkStage::Admit
         | BenchmarkStage::Vet
+        | BenchmarkStage::Trial
         | BenchmarkStage::Audit => canons.all_canons,
     };
 

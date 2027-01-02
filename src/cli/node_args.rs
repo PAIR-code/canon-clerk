@@ -19,7 +19,7 @@ use crate::cli::CliError;
 use clap::Args;
 use std::collections::BTreeMap;
 
-/// Full 9-node `--<node>-model` argument group for `configure`, `probe`, and `consistency_bench`.
+/// Full 10-node `--<node>-model` argument group for `configure`, `probe`, and `consistency_bench`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct AllNodeModelArgs {
     /// Canonical `<provider>:<model>` override for `screen` (when omitted, falls back to `CANON_CLERK_SCREEN_MODEL`, `nodes.screen.model`, then the active provider's default discriminator).
@@ -94,6 +94,15 @@ pub struct AllNodeModelArgs {
     )]
     pub vet_model: Option<String>,
 
+    /// Canonical `<provider>:<model>` override for `trial` (when omitted, falls back to `CANON_CLERK_TRIAL_MODEL`, `nodes.trial.model`, then the active provider's default discriminator).
+    #[arg(
+        long = "trial-model",
+        value_name = "PROVIDER:MODEL",
+        help_heading = "Model & Reasoning Options",
+        help = "Canonical <provider>:<model> override for trial (fallback env: CANON_CLERK_TRIAL_MODEL)"
+    )]
+    pub trial_model: Option<String>,
+
     /// Canonical `<provider>:<model>` override for `audit` (env: `CANON_CLERK_AUDIT_MODEL`).
     #[arg(
         long = "audit-model",
@@ -116,6 +125,7 @@ impl AllNodeModelArgs {
         insert_opt(&mut map, HeuristicNode::Admit, &self.admit_model);
         insert_opt(&mut map, HeuristicNode::Dismiss, &self.dismiss_model);
         insert_opt(&mut map, HeuristicNode::Vet, &self.vet_model);
+        insert_opt(&mut map, HeuristicNode::Trial, &self.trial_model);
         insert_opt(&mut map, HeuristicNode::Audit, &self.audit_model);
         map
     }
@@ -130,6 +140,7 @@ impl AllNodeModelArgs {
             || self.admit_model.is_some()
             || self.dismiss_model.is_some()
             || self.vet_model.is_some()
+            || self.trial_model.is_some()
             || self.audit_model.is_some()
     }
 }
@@ -196,6 +207,8 @@ pub struct VetNodeModelArgs {
     pub rejected_apprise_model: Option<String>,
     #[arg(long = "advise-model", hide = true, allow_hyphen_values = true)]
     pub rejected_advise_model: Option<String>,
+    #[arg(long = "trial-model", hide = true, allow_hyphen_values = true)]
+    pub rejected_trial_model: Option<String>,
     #[arg(long = "audit-model", hide = true, allow_hyphen_values = true)]
     pub rejected_audit_model: Option<String>,
 }
@@ -211,6 +224,7 @@ impl VetNodeModelArgs {
             ("--screen-model", &self.rejected_screen_model),
             ("--apprise-model", &self.rejected_apprise_model),
             ("--advise-model", &self.rejected_advise_model),
+            ("--trial-model", &self.rejected_trial_model),
             ("--audit-model", &self.rejected_audit_model),
         ] {
             reject_out_of_closure_model_flag(
@@ -239,7 +253,9 @@ impl VetNodeModelArgs {
     }
 }
 
-/// Closure-scoped `[docket, admit, dismiss, vet, audit]` model argument group for `canon-clerk audit`.
+pub use crate::cli::trial_node_args::TrialNodeModelArgs;
+
+/// Closure-scoped `[docket, admit, dismiss, vet, trial, audit]` model argument group for `canon-clerk audit`.
 #[derive(Args, Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuditNodeModelArgs {
     /// Canonical `<provider>:<model>` override for `audit` (env: `CANON_CLERK_AUDIT_MODEL`).
@@ -250,6 +266,15 @@ pub struct AuditNodeModelArgs {
         help = "Canonical <provider>:<model> override for audit (fallback env: CANON_CLERK_AUDIT_MODEL)"
     )]
     pub audit_model: Option<String>,
+
+    /// Canonical `<provider>:<model>` override for upstream `trial` (when omitted, falls back to `CANON_CLERK_TRIAL_MODEL`, `nodes.trial.model`, then the active provider's default discriminator).
+    #[arg(
+        long = "trial-model",
+        value_name = "PROVIDER:MODEL",
+        help_heading = "Model & Reasoning Options",
+        help = "Canonical <provider>:<model> override for upstream trial (fallback env: CANON_CLERK_TRIAL_MODEL)"
+    )]
+    pub trial_model: Option<String>,
 
     /// Canonical `<provider>:<model>` override for upstream `vet` (env: `CANON_CLERK_VET_MODEL`).
     #[arg(
@@ -330,6 +355,7 @@ impl AuditNodeModelArgs {
         insert_opt(&mut map, HeuristicNode::Admit, &self.admit_model);
         insert_opt(&mut map, HeuristicNode::Dismiss, &self.dismiss_model);
         insert_opt(&mut map, HeuristicNode::Vet, &self.vet_model);
+        insert_opt(&mut map, HeuristicNode::Trial, &self.trial_model);
         insert_opt(&mut map, HeuristicNode::Audit, &self.audit_model);
         Ok(map)
     }
@@ -341,6 +367,7 @@ impl AuditNodeModelArgs {
             || self.admit_model.is_some()
             || self.dismiss_model.is_some()
             || self.vet_model.is_some()
+            || self.trial_model.is_some()
             || self.audit_model.is_some()
     }
 }

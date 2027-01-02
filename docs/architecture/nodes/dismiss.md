@@ -30,7 +30,7 @@ flowchart LR
     Params --> Dismiss
 
     Dismiss --> Vet["vet (Prima Facie Vetting)<br/><i>(Retained Exhibits Only)</i><br/><code>.vetting</code>"]
-    Dismiss --> Audit["audit (Judicial Adjudication)<br/><i>(Escalated Exhibits Bypass vet)</i><br/><code>.verdict</code>"]
+    Dismiss --> Trial["trial (Discriminative Trial)<br/><i>(Escalated Exhibits Passthrough)</i><br/><code>.trial</code>"]
     Dismiss -. "standalone CLI" .-> DismissReport["Dismissal Manifest<br/><i>(Dismissed / Retained / Escalated, Exit 0)</i>"]
     Dismiss -. "empty docket or zero admitted exhibits" .-> ZeroCases["Fast Exit (0 Active Cases)<br/><i>(Exit 0, prunes vet & audit)</i>"]
     Dismiss -. "missing filing" .-> UsageError["Usage Error<br/><i>(Case-or-Controversy guard, Exit 2)</i>"]

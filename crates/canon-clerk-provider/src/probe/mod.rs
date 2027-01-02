@@ -437,6 +437,7 @@ mod tests {
                     HeuristicNode::Admit,
                     HeuristicNode::Dismiss,
                     HeuristicNode::Vet,
+                    HeuristicNode::Trial,
                 ]
             );
             assert_eq!(probe.targets[1].model, DEFAULT_GOOGLE_GENERATOR_MODEL);

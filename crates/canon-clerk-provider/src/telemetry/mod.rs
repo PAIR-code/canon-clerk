@@ -66,6 +66,8 @@ pub enum PipelineStage {
     Dismiss,
     /// Cascade Spine: Prima facie compliance vetting (`vetting_score`).
     Vet,
+    /// Cascade Spine: Discriminative judgement and sub-span localization (`trial`).
+    Trial,
     /// Cascade Spine: Substantive per-case compliance adjudication (`compliance_score`).
     Audit,
 }
@@ -90,12 +92,13 @@ impl PipelineStage {
             Self::Admit => "admit",
             Self::Dismiss => "dismiss",
             Self::Vet => "vet",
+            Self::Trial => "trial",
             Self::Audit => "audit",
         }
     }
 
     /// Returns `true` when this stage invokes remote provider endpoints (`probe`, `screen`,
-    /// `apprise`, `docket`, `admit`, `vet`, `audit`) rather than executing purely locally in milliseconds.
+    /// `apprise`, `docket`, `admit`, `dismiss`, `vet`, `trial`, `audit`) rather than executing purely locally in milliseconds.
     pub const fn is_remote(self) -> bool {
         matches!(
             self,
@@ -108,6 +111,7 @@ impl PipelineStage {
                 | Self::Admit
                 | Self::Dismiss
                 | Self::Vet
+                | Self::Trial
                 | Self::Audit
         )
     }

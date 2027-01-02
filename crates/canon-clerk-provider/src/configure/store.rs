@@ -15,6 +15,9 @@
 //! Host user-level configuration file (`~/.config/canon-clerk/config.json`) loader, `{ providers, defaults, nodes }`
 //! schema validators, and workspace/permission security guards (`docs/architecture/nodes/configure.md` §3–4).
 
+pub use super::store_fs::resolve_default_config_path;
+use super::store_fs::{is_path_inside_workspace, verify_posix_permissions};
+
 use crate::caseload::{
     DEFAULT_GOOGLE_DISCRIMINATOR_MODEL, DEFAULT_GOOGLE_GENERATOR_MODEL, DEFAULT_PROVIDER,
     HeuristicNode, TYPESAFE_PROVIDER,
@@ -24,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Provider profile entry under `providers.<slug>` in `~/.config/canon-clerk/config.json`.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
@@ -146,6 +149,26 @@ pub struct StoredNodeConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub threshold: Option<f64>,
 
+    /// Optional affirmative `compliant` clearance threshold in `[0.0, 1.0]` (`trial` only);
+    /// when omitted (`None`), falls back to the built-in `trial` clear threshold default (`0.80`).
+    #[serde(
+        default,
+        rename = "clearThreshold",
+        alias = "clear_threshold",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub clear_threshold: Option<f64>,
+
+    /// Optional affirmative `violates` failure threshold in `[0.0, 1.0]` (`trial` only);
+    /// when omitted (`None`), falls back to the built-in `trial` fail threshold default (`0.80`).
+    #[serde(
+        default,
+        rename = "failThreshold",
+        alias = "fail_threshold",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub fail_threshold: Option<f64>,
+
     /// Maximum candidate canons per call (`apprise` and `docket` only).
     #[serde(
         default,
@@ -248,6 +271,16 @@ impl StoredConfig {
         self.nodes.get(&node).and_then(|n| n.threshold)
     }
 
+    /// Returns `nodes.<node>.clearThreshold`, if present.
+    pub fn node_clear_threshold(&self, node: HeuristicNode) -> Option<f64> {
+        self.nodes.get(&node).and_then(|n| n.clear_threshold)
+    }
+
+    /// Returns `nodes.<node>.failThreshold`, if present.
+    pub fn node_fail_threshold(&self, node: HeuristicNode) -> Option<f64> {
+        self.nodes.get(&node).and_then(|n| n.fail_threshold)
+    }
+
     /// Returns `nodes.<node>.batchSize`, if present.
     pub fn node_batch_size(&self, node: HeuristicNode) -> Option<usize> {
         self.nodes.get(&node).and_then(|n| n.batch_size)
@@ -286,43 +319,6 @@ impl StoredConfig {
         }
         Ok(())
     }
-}
-
-/// Resolves the canonical user-level configuration file path outside the workspace:
-/// - `$XDG_CONFIG_HOME/canon-clerk/config.json` when `XDG_CONFIG_HOME` is set and non-empty
-/// - `$HOME/.config/canon-clerk/config.json` on Unix / macOS
-/// - `%APPDATA%\canon-clerk\config.json` on Windows
-pub fn resolve_default_config_path(env: &BTreeMap<String, String>) -> Option<PathBuf> {
-    if let Some(xdg) = env
-        .get("XDG_CONFIG_HOME")
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-    {
-        return Some(PathBuf::from(xdg).join("canon-clerk").join("config.json"));
-    }
-
-    if let Some(home) = env.get("HOME").map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        return Some(
-            PathBuf::from(home)
-                .join(".config")
-                .join("canon-clerk")
-                .join("config.json"),
-        );
-    }
-
-    if let Some(appdata) = env
-        .get("APPDATA")
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-    {
-        return Some(
-            PathBuf::from(appdata)
-                .join("canon-clerk")
-                .join("config.json"),
-        );
-    }
-
-    None
 }
 
 /// Loads and validates a user-level configuration file from `config_path`.
@@ -465,40 +461,10 @@ pub(crate) fn parse_stored_config_str(
     Ok(parsed)
 }
 
-fn is_path_inside_workspace(config_path: &Path, workspace_root: &Path) -> bool {
-    let canonical_ws =
-        fs::canonicalize(workspace_root).unwrap_or_else(|_| workspace_root.to_path_buf());
-    let canonical_cfg = fs::canonicalize(config_path).unwrap_or_else(|_| config_path.to_path_buf());
-    canonical_cfg.starts_with(&canonical_ws)
-}
-
-#[cfg(unix)]
-fn verify_posix_permissions(config_path: &Path) -> Result<(), ConfigureError> {
-    use std::os::unix::fs::PermissionsExt;
-
-    let metadata =
-        fs::metadata(config_path).map_err(|err| ConfigureError::MalformedConfigFile {
-            path: config_path.display().to_string(),
-            message: err.to_string(),
-        })?;
-    let mode = metadata.permissions().mode() & 0o777;
-    if (mode & 0o077) != 0 {
-        return Err(ConfigureError::InsecureConfigPermissions {
-            path: config_path.display().to_string(),
-            mode_octal: format!("0o{mode:03o}"),
-        });
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn verify_posix_permissions(_config_path: &Path) -> Result<(), ConfigureError> {
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn unique_temp_dir(label: &str) -> tempfile::TempDir {
         tempfile::Builder::new()

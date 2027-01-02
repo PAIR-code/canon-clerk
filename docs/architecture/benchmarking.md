@@ -22,6 +22,7 @@ The **Consistency & Flakiness Benchmark** domain service (`bench`) provides a re
 | **`docket`** | `.docket` | 1D (`canon_path`) | Active | Active (`docketed` vs. `dismissed`) |
 | **`admit`** | `.evidence` | 2D `(canon_path, exhibit_path)` | Active | Active (`admitted` vs. `excluded`) |
 | **`vet`** | `.vetting` | 1D (`canon_path`) | Active | Active (`vetted` vs. `contested`) |
+| **`trial`** | `.trial` | 1D (`canon_path`) | Active | Active (`cleared` vs. `failed` vs. `escalated`) |
 | **`audit`** | `.verdict` | 1D (`canon_path`) | Active | Active (`pass` vs. `fail`) |
 
 ---
@@ -83,7 +84,7 @@ flowchart TD
 
 ### 1D Canon Keys vs. 2D Exhibit Keys
 Different Caseload stages assess different evidentiary units:
-- **1D Canon Scope (`apprise`, `docket`, `vet`, `audit`):** Each trial yields one score, derived status, and rationale summary per candidate or active canon (`canon_path`). The optional `exhibit_path` attribute is omitted from serialized JSON records.
+- **1D Canon Scope (`apprise`, `docket`, `vet`, `trial`, `audit`):** Each trial yields one score, derived status, and rationale summary per candidate or active canon (`canon_path`). The optional `exhibit_path` attribute is omitted from serialized JSON records.
 - **2D Canon–Exhibit Scope (`admit`):** Micro evidentiary triage evaluates individual candidate exhibits per active case (`(canon_path, exhibit_path)`). Serialized subject records populate both `canon_path` and `exhibit_path`, and human-readable reports render the composite identifier as `<canon_path> :: <exhibit_path>`.
 
 ### Exhibit Assessment Extraction & Upstream Cascade Preparation

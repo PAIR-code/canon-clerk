@@ -383,6 +383,7 @@ fn build_docket_plan(args: &DocketArgs, threshold: f64) -> Result<AdjudicationPl
         admit: None,
         dismiss: None,
         vet: None,
+        trial: None,
         audit: None,
     })
 }

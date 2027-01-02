@@ -20,8 +20,8 @@ use super::model::{
 };
 use super::telemetry_join::summarize_telemetry;
 use crate::caseload::{
-    AdmissibilityStatus, CanonAdjudication, Caseload, ColorabilityStatus, VerdictStatus,
-    VettingStatus,
+    AdmissibilityStatus, CanonAdjudication, Caseload, ColorabilityStatus, TrialDisposition,
+    VerdictStatus, VettingStatus,
 };
 use crate::telemetry::TelemetryEvent;
 use std::collections::{BTreeMap, BTreeSet};
@@ -233,6 +233,12 @@ fn project_canon(
         .map(|&(ms, tok)| (Some(ms), Some(tok)))
         .unwrap_or((None, None));
 
+    let trial_case = caseload.trial.as_ref().and_then(|t| t.cases.get(id));
+    let trial_disposition = trial_case.map(|t| t.disposition);
+    let trial_compliant_score = trial_case.and_then(|t| t.compliant_score);
+    let trial_violates_score = trial_case.and_then(|t| t.violates_score);
+    let trial_anchor_count = trial_case.map_or(0, |t| t.anchors.len());
+
     CanonLifecycle {
         canon_path: id.to_string(),
         short_name: short_canon_name(id),
@@ -250,6 +256,10 @@ fn project_canon(
         vet_evidence_sufficient_score,
         vet_revet_outcome,
         vetted,
+        trial_disposition,
+        trial_compliant_score,
+        trial_violates_score,
+        trial_anchor_count,
         audit_score,
         audit_status,
         audit_summary,
@@ -391,6 +401,12 @@ fn accumulate_funnel(lc: &CanonLifecycle, thresholds: &StageThresholds, funnel: 
                 }
             }
         }
+        None => {}
+    }
+    match lc.trial_disposition {
+        Some(TrialDisposition::Cleared) => funnel.trial_cleared += 1,
+        Some(TrialDisposition::Failed) => funnel.trial_failed += 1,
+        Some(TrialDisposition::Escalated) => funnel.trial_escalated += 1,
         None => {}
     }
     match lc.audit_status {

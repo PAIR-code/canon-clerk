@@ -98,11 +98,13 @@ pub fn execute_consistency_bench_observed(
         .map_or(0, |d| d.candidate_canons.len());
     let stage_model = resolved_stage_model(options);
     let mut base_caseload = clear_stage_and_downstream(options.stage, caseload.clone());
-    let needs_upstream_evidence =
-        matches!(options.stage, BenchmarkStage::Vet | BenchmarkStage::Audit);
+    let needs_upstream_evidence = matches!(
+        options.stage,
+        BenchmarkStage::Vet | BenchmarkStage::Trial | BenchmarkStage::Audit
+    );
     if matches!(
         options.stage,
-        BenchmarkStage::Admit | BenchmarkStage::Vet | BenchmarkStage::Audit
+        BenchmarkStage::Admit | BenchmarkStage::Vet | BenchmarkStage::Trial | BenchmarkStage::Audit
     ) && base_caseload.docket.is_none()
         && !(needs_upstream_evidence && base_caseload.evidence.is_some())
     {
@@ -209,7 +211,8 @@ fn resolved_stage_model(options: &ConsistencyBenchOptions) -> String {
             BenchmarkStage::Apprise
             | BenchmarkStage::Docket
             | BenchmarkStage::Admit
-            | BenchmarkStage::Vet => DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
+            | BenchmarkStage::Vet
+            | BenchmarkStage::Trial => DEFAULT_GOOGLE_DISCRIMINATOR_MODEL,
         }
         .to_string()
     })
@@ -233,85 +236,15 @@ fn execute_single_trial(
     let session = TelemetrySession::new(&sink, clock);
 
     let stage = options.stage;
-    let enriched = match stage {
-        BenchmarkStage::Apprise => {
-            let opts = AppriseOptions {
-                model: stage_model.to_string(),
-                threshold: spec.threshold,
-                timeout: std::time::Duration::from_millis(spec.timeout_ms),
-                max_canons_per_call: spec.max_canons_per_call,
-                max_concurrent_calls: spec.max_concurrent_calls,
-            };
-            session
-                .run_stage(PipelineStage::Apprise, |scope| {
-                    let instrumented = scope.instrument_provider(provider);
-                    execute_apprise(&opts, base_caseload.clone(), workspace, &instrumented)
-                })
-                .map_err(ConsistencyBenchError::Apprise)?
-        }
-        BenchmarkStage::Docket => {
-            let opts = DocketOptions {
-                model: stage_model.to_string(),
-                threshold: spec.threshold,
-                timeout: std::time::Duration::from_millis(spec.timeout_ms),
-                max_canons_per_call: spec.max_canons_per_call,
-                max_concurrent_calls: spec.max_concurrent_calls,
-            };
-            session
-                .run_stage(PipelineStage::Docket, |scope| {
-                    let instrumented = scope.instrument_provider(provider);
-                    execute_docket(&opts, base_caseload.clone(), workspace, &instrumented)
-                })
-                .map_err(ConsistencyBenchError::Docket)?
-        }
-        BenchmarkStage::Admit => {
-            let opts = AdmitOptions {
-                model: stage_model.to_string(),
-                threshold: spec.threshold,
-                timeout: std::time::Duration::from_millis(spec.timeout_ms),
-                max_concurrent_calls: spec.max_concurrent_calls,
-                ..AdmitOptions::default()
-            };
-            session
-                .run_stage(PipelineStage::Admit, |scope| {
-                    let instrumented = scope.instrument_provider(provider);
-                    execute_admit(&opts, base_caseload.clone(), workspace, &instrumented)
-                })
-                .map_err(ConsistencyBenchError::Admit)?
-        }
-        BenchmarkStage::Vet => {
-            let opts = VetOptions {
-                model: stage_model.to_string(),
-                threshold: spec.threshold,
-                timeout: std::time::Duration::from_millis(spec.timeout_ms),
-                max_concurrent_calls: spec.max_concurrent_calls,
-                ..VetOptions::default()
-            };
-            session
-                .run_stage(PipelineStage::Vet, |scope| {
-                    let instrumented = scope.instrument_provider(provider);
-                    execute_vet(&opts, base_caseload.clone(), workspace, &instrumented)
-                })
-                .map_err(ConsistencyBenchError::Vet)?
-        }
-        BenchmarkStage::Audit => {
-            let opts = AuditOptions {
-                model: stage_model.to_string(),
-                thinking_level: options.audit_thinking_level,
-                reasoning_budget: options.audit_reasoning_budget,
-                threshold: spec.threshold,
-                timeout: std::time::Duration::from_millis(spec.timeout_ms),
-                max_concurrent_calls: spec.max_concurrent_calls,
-                ..AuditOptions::default()
-            };
-            session
-                .run_stage(PipelineStage::Audit, |scope| {
-                    let instrumented = scope.instrument_provider(provider);
-                    execute_audit(&opts, base_caseload.clone(), workspace, &instrumented)
-                })
-                .map_err(ConsistencyBenchError::Audit)?
-        }
-    };
+    let enriched = execute_bench_stage(
+        options,
+        stage_model,
+        spec,
+        base_caseload,
+        workspace,
+        provider,
+        &session,
+    )?;
 
     let (duration_ms, usage) = extract_stage_finish_metrics(&sink, stage.pipeline_stage());
     let assessments = extract_stage_assessments(stage, &enriched, spec.threshold)?;
@@ -322,6 +255,169 @@ fn execute_single_trial(
         usage,
         assessments,
     })
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Stage dispatch helper binding bench options, model, config spec, caseload, workspace, provider, and telemetry session"
+)]
+fn execute_bench_stage(
+    options: &ConsistencyBenchOptions,
+    stage_model: &str,
+    spec: &ConsistencyConfigSpec,
+    base_caseload: &Caseload,
+    workspace: &WorkspaceSnapshot,
+    provider: &dyn StructuredModelProvider,
+    session: &TelemetrySession<'_>,
+) -> Result<Caseload, ConsistencyBenchError> {
+    let model = stage_model.to_string();
+    let timeout = std::time::Duration::from_millis(spec.timeout_ms);
+    let caseload = base_caseload.clone();
+    match options.stage {
+        BenchmarkStage::Apprise => {
+            let opts = AppriseOptions {
+                model,
+                threshold: spec.threshold,
+                timeout,
+                max_canons_per_call: spec.max_canons_per_call,
+                max_concurrent_calls: spec.max_concurrent_calls,
+            };
+            session
+                .run_stage(PipelineStage::Apprise, |scope| {
+                    execute_apprise(
+                        &opts,
+                        caseload,
+                        workspace,
+                        &scope.instrument_provider(provider),
+                    )
+                })
+                .map_err(ConsistencyBenchError::Apprise)
+        }
+        BenchmarkStage::Docket => {
+            let opts = DocketOptions {
+                model,
+                threshold: spec.threshold,
+                timeout,
+                max_canons_per_call: spec.max_canons_per_call,
+                max_concurrent_calls: spec.max_concurrent_calls,
+            };
+            session
+                .run_stage(PipelineStage::Docket, |scope| {
+                    execute_docket(
+                        &opts,
+                        caseload,
+                        workspace,
+                        &scope.instrument_provider(provider),
+                    )
+                })
+                .map_err(ConsistencyBenchError::Docket)
+        }
+        BenchmarkStage::Admit => {
+            let opts = AdmitOptions {
+                model,
+                threshold: spec.threshold,
+                timeout,
+                max_concurrent_calls: spec.max_concurrent_calls,
+                ..AdmitOptions::default()
+            };
+            session
+                .run_stage(PipelineStage::Admit, |scope| {
+                    execute_admit(
+                        &opts,
+                        caseload,
+                        workspace,
+                        &scope.instrument_provider(provider),
+                    )
+                })
+                .map_err(ConsistencyBenchError::Admit)
+        }
+        BenchmarkStage::Vet => {
+            let opts = VetOptions {
+                model,
+                threshold: spec.threshold,
+                timeout,
+                max_concurrent_calls: spec.max_concurrent_calls,
+                ..VetOptions::default()
+            };
+            session
+                .run_stage(PipelineStage::Vet, |scope| {
+                    execute_vet(
+                        &opts,
+                        caseload,
+                        workspace,
+                        &scope.instrument_provider(provider),
+                    )
+                })
+                .map_err(ConsistencyBenchError::Vet)
+        }
+        BenchmarkStage::Trial | BenchmarkStage::Audit => execute_bench_trial_or_audit(
+            options, model, spec, timeout, caseload, workspace, provider, session,
+        ),
+    }
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Stage dispatch continuation for Trial and Audit"
+)]
+fn execute_bench_trial_or_audit(
+    options: &ConsistencyBenchOptions,
+    model: String,
+    spec: &ConsistencyConfigSpec,
+    timeout: std::time::Duration,
+    caseload: Caseload,
+    workspace: &WorkspaceSnapshot,
+    provider: &dyn StructuredModelProvider,
+    session: &TelemetrySession<'_>,
+) -> Result<Caseload, ConsistencyBenchError> {
+    match options.stage {
+        BenchmarkStage::Trial => {
+            let opts = crate::trial::TrialOptions {
+                model,
+                thresholds: crate::caseload::TrialThresholdBand {
+                    clear_threshold: spec.threshold,
+                    fail_threshold: spec.threshold,
+                },
+                timeout,
+                max_concurrent_calls: spec
+                    .max_concurrent_calls
+                    .and_then(std::num::NonZeroUsize::new),
+                ..crate::trial::TrialOptions::default()
+            };
+            session
+                .run_stage(PipelineStage::Trial, |scope| {
+                    crate::trial::execute_trial(
+                        &opts,
+                        caseload,
+                        workspace,
+                        &scope.instrument_provider(provider),
+                    )
+                })
+                .map_err(ConsistencyBenchError::Trial)
+        }
+        BenchmarkStage::Audit => {
+            let opts = AuditOptions {
+                model,
+                thinking_level: options.audit_thinking_level,
+                reasoning_budget: options.audit_reasoning_budget,
+                threshold: spec.threshold,
+                timeout,
+                max_concurrent_calls: spec.max_concurrent_calls,
+                ..AuditOptions::default()
+            };
+            session
+                .run_stage(PipelineStage::Audit, |scope| {
+                    execute_audit(
+                        &opts,
+                        caseload,
+                        workspace,
+                        &scope.instrument_provider(provider),
+                    )
+                })
+                .map_err(ConsistencyBenchError::Audit)
+        }
+        _ => unreachable!("only Trial and Audit are routed to execute_bench_trial_or_audit"),
+    }
 }
 
 fn extract_stage_finish_metrics(
