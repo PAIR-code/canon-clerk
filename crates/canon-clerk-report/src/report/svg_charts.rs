@@ -253,6 +253,10 @@ mod tests {
             vet_evidence_sufficient_score: None,
             vet_revet_outcome: None,
             vetted: None,
+            trial_disposition: None,
+            trial_compliant_score: None,
+            trial_violates_score: None,
+            trial_anchor_count: 0,
             audit_score: None,
             audit_status: None,
             audit_summary: None,
@@ -390,6 +394,8 @@ mod tests {
             vet_exception_satisfied: 0.90,
             vet_diff_triggered: 0.20,
             vet_evidence_sufficient: 0.50,
+            trial_clear: 0.80,
+            trial_fail: 0.80,
             audit: 0.60,
         };
         let sections = render_score_sections(&model);

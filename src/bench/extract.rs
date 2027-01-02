@@ -93,6 +93,7 @@ pub(crate) fn extract_stage_assessments(
         BenchmarkStage::Docket => extract_docket(caseload),
         BenchmarkStage::Admit => extract_admit(caseload),
         BenchmarkStage::Vet => extract_vet(caseload),
+        BenchmarkStage::Trial => extract_trial(caseload),
         BenchmarkStage::Audit => extract_audit(caseload),
     }
 }
@@ -211,6 +212,32 @@ fn extract_vet(
                 is_positive: entry.vetting_status == crate::caseload::VettingStatus::Vetted,
                 score,
                 summary: entry.vetting_summary.clone(),
+            },
+        );
+    }
+    Ok(out)
+}
+
+fn extract_trial(
+    caseload: &Caseload,
+) -> Result<BTreeMap<SubjectKey, ExtractedAssessment>, ConsistencyBenchError> {
+    let trial = caseload
+        .trial
+        .as_ref()
+        .ok_or(ConsistencyBenchError::MissingStagePayload {
+            stage: BenchmarkStage::Trial,
+            namespace: ".trial",
+        })?;
+
+    let mut out = BTreeMap::new();
+    for (canon_path, item) in &trial.cases {
+        out.insert(
+            SubjectKey::canon(canon_path.clone()),
+            ExtractedAssessment {
+                status: item.disposition.as_str().to_string(),
+                is_positive: item.disposition == crate::caseload::TrialDisposition::Cleared,
+                score: item.compliant_score.or(item.violates_score).unwrap_or(0.5),
+                summary: item.trial_summary.clone(),
             },
         );
     }

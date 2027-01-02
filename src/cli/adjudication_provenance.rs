@@ -12,9 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Provenance receipt writers for adjudication stages (`dismiss`, `vet`, and `audit`).
+//! Provenance receipt writers for adjudication stages (`dismiss`, `vet`, `trial`, and `audit`).
 
-use crate::caseload::{CaseloadDismissal, CaseloadEvidence, CaseloadVerdict, CaseloadVetting};
+use crate::caseload::{
+    CaseloadDismissal, CaseloadEvidence, CaseloadTrial, CaseloadVerdict, CaseloadVetting,
+};
 use crate::cli::provenance::{StageDisposition, fast_forward_suffix, glyph_for};
 use std::io::Write;
 
@@ -27,6 +29,7 @@ pub(crate) fn skipped_fast_forward_reason(disp: StageDisposition) -> Option<&'st
         StageDisposition::SkippedAllDismissed => Some("all active cases dismissed"),
         StageDisposition::SkippedNoRetainedCases => Some("zero retained cases for vet"),
         StageDisposition::SkippedAllVetted => Some("all active cases vetted"),
+        StageDisposition::SkippedAllCleared => Some("all contested cases cleared by trial"),
         _ => None,
     }
 }
@@ -90,6 +93,41 @@ pub(crate) fn write_vet_provenance(
     )
 }
 
+/// Writes the `trial` provenance line across `trial` and `audit` cascade closures.
+pub(crate) fn write_trial_provenance(
+    trial: Option<&CaseloadTrial>,
+    disp: StageDisposition,
+    thresholds: crate::caseload::TrialThresholdBand,
+    stdout: &mut dyn Write,
+) -> std::io::Result<()> {
+    if let Some(reason) = skipped_fast_forward_reason(disp) {
+        return writeln!(stdout, "  ⊘ trial     : (fast-forward: {reason})");
+    }
+    if disp == StageDisposition::SkippedAbsentTrial {
+        return writeln!(stdout, "  ⊘ trial     : skipped (not present on caseload)");
+    }
+    let suffix = fast_forward_suffix(disp);
+    let (cleared, failed, escalated) = trial.map_or((0, 0, 0), |t| {
+        (
+            t.cleared_cases.len(),
+            t.failed_cases.len(),
+            t.escalated_cases.len(),
+        )
+    });
+    let glyph = if failed > 0 {
+        "✗"
+    } else if cleared == 0 && escalated == 0 && disp == StageDisposition::Executed {
+        "⊘"
+    } else {
+        glyph_for(disp)
+    };
+    writeln!(
+        stdout,
+        "  {glyph} trial     : {cleared} cleared, {failed} failed, {escalated} escalated (clear {:.2} / fail {:.2}){suffix}",
+        thresholds.clear_threshold, thresholds.fail_threshold
+    )
+}
+
 /// Writes the `audit` provenance line for the judicial adjudication closure.
 pub(crate) fn write_audit_provenance(
     verdict: Option<&CaseloadVerdict>,
@@ -134,6 +172,13 @@ pub(crate) fn write_audit_provenance(
             writeln!(
                 stdout,
                 "  ⊘ audit     : {vetted} vetted, 0 trials scheduled (fast-forward: all active cases vetted)"
+            )
+        }
+        StageDisposition::SkippedAllCleared => {
+            let passed = verdict.map_or(0, CaseloadVerdict::passed_count);
+            writeln!(
+                stdout,
+                "  ⊘ audit     : {passed} passed, 0 trials scheduled (fast-forward: all contested cases cleared by trial)"
             )
         }
         _ => {

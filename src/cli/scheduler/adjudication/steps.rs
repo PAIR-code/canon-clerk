@@ -14,6 +14,7 @@
 
 //! Stage option resolution and sequential execution steps for the Adjudication Track spine.
 
+use super::fold::fold_vetted_and_cleared_to_verdict;
 use super::options::ResolvedAdjudicationOptions;
 use super::{
     AdjudicationDispositions, AdjudicationOutcome, AdjudicationTarget, PrePopulatedStages,
@@ -22,8 +23,7 @@ use super::{
 use crate::admit::{AdmitOptions, execute_admit};
 use crate::audit::execute_audit;
 use crate::caseload::{
-    CanonAdjudication, Caseload, CaseloadDismissal, CaseloadEvidence, CaseloadVerdict,
-    CaseloadVetting, VerdictStatus,
+    Caseload, CaseloadDismissal, CaseloadEvidence, CaseloadTrial, CaseloadVerdict, CaseloadVetting,
 };
 use crate::cli::CliError;
 use crate::cli::classify::{ClassifyStageArgs, run_lazy_pipeline_classify};
@@ -38,6 +38,7 @@ use crate::dismiss::{DismissOptions, execute_dismiss};
 use crate::docket::{DocketOptions, execute_docket};
 use crate::provider::StructuredModelProvider;
 use crate::telemetry::{PipelineStage, TelemetrySession};
+use crate::trial::{TrialOptions, execute_trial};
 use crate::vet::{VetOptions, execute_vet};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -88,6 +89,7 @@ pub(super) fn execute_configured_spine(
         admit: StageDisposition::Executed,
         dismiss: StageDisposition::Executed,
         vet: StageDisposition::Executed,
+        trial: StageDisposition::Executed,
         audit: StageDisposition::Executed,
     };
 
@@ -168,8 +170,11 @@ fn short_circuit_empty_docket(
     if target.includes_dismiss() {
         out = out.with_dismissal(CaseloadDismissal::default());
     }
-    if target == AdjudicationTarget::Vet {
+    if target == AdjudicationTarget::Vet || target == AdjudicationTarget::Trial {
         out = out.with_vetting(CaseloadVetting::default());
+    }
+    if target == AdjudicationTarget::Trial {
+        out = out.with_trial(CaseloadTrial::default());
     }
     if target.includes_audit() {
         out = out.with_verdict(CaseloadVerdict::default());
@@ -177,6 +182,7 @@ fn short_circuit_empty_docket(
     disps.admit = StageDisposition::SkippedEmptyDocket;
     disps.dismiss = StageDisposition::SkippedEmptyDocket;
     disps.vet = StageDisposition::SkippedEmptyDocket;
+    disps.trial = StageDisposition::SkippedEmptyDocket;
     disps.audit = StageDisposition::SkippedEmptyDocket;
     AdjudicationOutcome::Completed {
         caseload: out,
@@ -190,14 +196,18 @@ fn short_circuit_zero_evidence(
     mut disps: AdjudicationDispositions,
 ) -> AdjudicationOutcome {
     let mut out = caseload.with_dismissal(CaseloadDismissal::default());
-    if target == AdjudicationTarget::Vet {
+    if target == AdjudicationTarget::Vet || target == AdjudicationTarget::Trial {
         out = out.with_vetting(CaseloadVetting::default());
+    }
+    if target == AdjudicationTarget::Trial {
+        out = out.with_trial(CaseloadTrial::default());
     }
     if target.includes_audit() {
         out = out.with_verdict(CaseloadVerdict::default());
     }
     disps.dismiss = StageDisposition::SkippedZeroEvidence;
     disps.vet = StageDisposition::SkippedZeroEvidence;
+    disps.trial = StageDisposition::SkippedZeroEvidence;
     disps.audit = StageDisposition::SkippedZeroEvidence;
     AdjudicationOutcome::Completed {
         caseload: out,
@@ -218,11 +228,14 @@ fn execute_vet_and_audit_tail(
         .as_ref()
         .is_some_and(CaseloadDismissal::is_all_dismissed)
     {
-        let mut out = after_dismiss.with_vetting(CaseloadVetting::default());
+        let mut out = after_dismiss
+            .with_vetting(CaseloadVetting::default())
+            .with_trial(CaseloadTrial::default());
         if let Some(audit_opts) = opts.audit.as_ref() {
             out = out.with_verdict(CaseloadVerdict::default().with_threshold(audit_opts.threshold));
         }
         disps.vet = StageDisposition::SkippedAllDismissed;
+        disps.trial = StageDisposition::SkippedAllDismissed;
         disps.audit = StageDisposition::SkippedAllDismissed;
         return Ok(AdjudicationOutcome::Completed {
             caseload: out,
@@ -256,18 +269,64 @@ fn execute_vet_and_audit_tail(
         });
     }
 
+    execute_trial_and_audit_tail(target, after_vet, pre, opts, disps, exec)
+}
+
+fn execute_trial_and_audit_tail(
+    target: AdjudicationTarget,
+    after_vet: Caseload,
+    pre: PrePopulatedStages,
+    opts: &ResolvedAdjudicationOptions,
+    mut disps: AdjudicationDispositions,
+    exec: &mut StageExecContext<'_>,
+) -> Result<AdjudicationOutcome, CliError> {
+    let trial_opts = opts
+        .trial
+        .as_ref()
+        .ok_or_else(|| CliError::runtime("Adjudication scheduler missing `trial` options."))?;
+    let (after_trial, trial_disp) = if !pre.trial
+        && !has_escalated_cases(&after_vet)
+        && after_vet
+            .vetting
+            .as_ref()
+            .is_some_and(CaseloadVetting::is_all_vetted)
+    {
+        (
+            after_vet.with_trial(CaseloadTrial::default().with_thresholds(trial_opts.thresholds)),
+            StageDisposition::SkippedAllVetted,
+        )
+    } else {
+        run_trial_step(after_vet, pre.trial, trial_opts, exec)?
+    };
+    disps.trial = trial_disp;
+
+    if target == AdjudicationTarget::Trial {
+        return Ok(AdjudicationOutcome::Completed {
+            caseload: after_trial,
+            dispositions: disps,
+        });
+    }
+
     let audit_opts = opts
         .audit
         .as_ref()
         .ok_or_else(|| CliError::runtime("Adjudication scheduler missing `audit` options."))?;
-    if !has_escalated_cases(&after_vet)
-        && let Some(vetting) = after_vet.vetting.as_ref()
-        && vetting.is_all_vetted()
+    if let Some(trial) = after_trial.trial.as_ref()
+        && trial.failed_cases.is_empty()
+        && trial.escalated_cases.is_empty()
     {
-        let verdict = fold_vetted_to_verdict(vetting, audit_opts.threshold);
-        disps.audit = StageDisposition::SkippedAllVetted;
+        let verdict = fold_vetted_and_cleared_to_verdict(
+            after_trial.vetting.as_ref(),
+            trial,
+            audit_opts.threshold,
+        );
+        disps.audit = if trial.cleared_cases.is_empty() {
+            StageDisposition::SkippedAllVetted
+        } else {
+            StageDisposition::SkippedAllCleared
+        };
         return Ok(AdjudicationOutcome::Completed {
-            caseload: after_vet.with_verdict(verdict),
+            caseload: after_trial.with_verdict(verdict),
             dispositions: disps,
         });
     }
@@ -276,7 +335,7 @@ fn execute_vet_and_audit_tail(
         .telemetry
         .run_stage(PipelineStage::Audit, |scope| {
             let instrumented = scope.instrument_provider(exec.provider);
-            execute_audit(audit_opts, after_vet, exec.snapshot, &instrumented)
+            execute_audit(audit_opts, after_trial, exec.snapshot, &instrumented)
         })
         .map_err(|err| CliError::usage(err.to_string()))?;
 
@@ -383,6 +442,7 @@ fn run_vet_step(
     }
     let mut cleared = after_dismiss;
     cleared.vetting = None;
+    cleared.trial = None;
     let vetted = exec
         .telemetry
         .run_stage(PipelineStage::Vet, |scope| {
@@ -393,27 +453,23 @@ fn run_vet_step(
     Ok((vetted, StageDisposition::Executed))
 }
 
-/// Folds vetted prima-facie assessments into a passing [`CaseloadVerdict`] with zero `audit` model calls.
-pub(super) fn fold_vetted_to_verdict(
-    vetting: &CaseloadVetting,
-    audit_threshold: f64,
-) -> CaseloadVerdict {
-    let adjudications: Vec<CanonAdjudication> = vetting
-        .vetted_cases
-        .iter()
-        .filter_map(|canon_ref| {
-            vetting.cases.get(canon_ref).map(|assessment| {
-                let compliance_score = assessment.folded_compliance_score();
-                CanonAdjudication {
-                    canon_path: canon_ref.clone(),
-                    compliance_summary: assessment.vetting_summary.clone(),
-                    compliance_score,
-                    status: VerdictStatus::from_score(compliance_score, audit_threshold),
-                    remediation: None,
-                    annotations: Vec::new(),
-                }
-            })
+fn run_trial_step(
+    after_vet: Caseload,
+    trial_pre: bool,
+    trial_opts: &TrialOptions,
+    exec: &StageExecContext<'_>,
+) -> Result<(Caseload, StageDisposition), CliError> {
+    if trial_pre {
+        return Ok((after_vet, StageDisposition::PrePopulated));
+    }
+    let mut cleared = after_vet;
+    cleared.trial = None;
+    let trialed = exec
+        .telemetry
+        .run_stage(PipelineStage::Trial, |scope| {
+            let instrumented = scope.instrument_provider(exec.provider);
+            execute_trial(trial_opts, cleared, exec.snapshot, &instrumented)
         })
-        .collect();
-    CaseloadVerdict::from_adjudications(adjudications).with_threshold(audit_threshold)
+        .map_err(|err| CliError::usage(err.to_string()))?;
+    Ok((trialed, StageDisposition::Executed))
 }

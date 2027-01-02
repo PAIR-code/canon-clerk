@@ -124,13 +124,16 @@ fn required_closure_nodes(
                 vec![HeuristicNode::Docket, HeuristicNode::Admit]
             }
         }
-        BenchmarkStage::Vet | BenchmarkStage::Audit => {
+        BenchmarkStage::Vet | BenchmarkStage::Trial | BenchmarkStage::Audit => {
             let mut nodes = Vec::new();
             if !has_evidence && !has_docket {
                 nodes.push(HeuristicNode::Docket);
             }
             if !has_evidence {
                 nodes.push(HeuristicNode::Admit);
+            }
+            if stage == BenchmarkStage::Trial && !incoming.is_some_and(|c| c.vetting.is_some()) {
+                nodes.push(HeuristicNode::Vet);
             }
             nodes.push(stage.heuristic_node());
             nodes
@@ -220,6 +223,7 @@ fn resolve_threshold(
         BenchmarkStage::Docket => Some(ENV_DOCKET_THRESHOLD),
         BenchmarkStage::Admit => Some(ENV_ADMIT_THRESHOLD),
         BenchmarkStage::Vet => Some(ENV_VET_THRESHOLD),
+        BenchmarkStage::Trial => Some(crate::trial::ENV_TRIAL_CLEAR_THRESHOLD),
         BenchmarkStage::Audit => Some(ENV_AUDIT_THRESHOLD),
     };
     for key in [Some(ENV_BENCH_THRESHOLD), stage_env].into_iter().flatten() {

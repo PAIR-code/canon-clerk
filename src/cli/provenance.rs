@@ -47,6 +47,10 @@ pub enum StageDisposition {
     SkippedAbsentVetting,
     /// Downstream `audit` skipped because upstream `vet` cleared all active cases (`contested_cases` empty).
     SkippedAllVetted,
+    /// Downstream `audit` skipped because upstream `trial` cleared all contested cases (`failed_cases` and `escalated_cases` empty).
+    SkippedAllCleared,
+    /// `trial` was absent on a pre-populated `.verdict` Caseload replay.
+    SkippedAbsentTrial,
     /// `screen` executed and short-circuited (`out_of_scope` or `non_actionable`).
     ScreenNonEligible,
     /// `screen` executed and tripped the adversarial firewall (`adversarial`).
@@ -74,6 +78,8 @@ pub(crate) fn glyph_for(disp: StageDisposition) -> &'static str {
         | StageDisposition::SkippedNoRetainedCases
         | StageDisposition::SkippedAbsentVetting
         | StageDisposition::SkippedAllVetted
+        | StageDisposition::SkippedAllCleared
+        | StageDisposition::SkippedAbsentTrial
         | StageDisposition::ScreenNonEligible
         | StageDisposition::SkippedScreenNonEligible
         | StageDisposition::HaltedScreenAdversarial
@@ -392,5 +398,5 @@ pub(crate) fn write_admit_provenance(
 
 pub(crate) use crate::cli::adjudication_provenance::{
     skipped_fast_forward_reason, write_audit_provenance, write_dismiss_provenance,
-    write_vet_provenance,
+    write_trial_provenance, write_vet_provenance,
 };

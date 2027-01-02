@@ -50,7 +50,7 @@ pub(super) fn populate_stage_disk_contents(
 ) {
     if !matches!(
         stage,
-        BenchmarkStage::Admit | BenchmarkStage::Vet | BenchmarkStage::Audit
+        BenchmarkStage::Admit | BenchmarkStage::Vet | BenchmarkStage::Trial | BenchmarkStage::Audit
     ) {
         return;
     }
@@ -58,7 +58,10 @@ pub(super) fn populate_stage_disk_contents(
         return;
     };
     snapshot.populate_file_contents_from_disk(workspace_root, &disc.target_files);
-    if matches!(stage, BenchmarkStage::Vet | BenchmarkStage::Audit) {
+    if matches!(
+        stage,
+        BenchmarkStage::Vet | BenchmarkStage::Trial | BenchmarkStage::Audit
+    ) {
         let mut ref_paths = Vec::new();
         for canon_ref in &disc.candidate_canons {
             if let Some(canon) = snapshot.canons.get(canon_ref) {

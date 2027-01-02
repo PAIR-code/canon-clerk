@@ -451,6 +451,7 @@ fn build_vet_plan(
             concurrency: args.vet_concurrency,
             has_cli_overrides: false,
         }),
+        trial: None,
         audit: None,
     })
 }

@@ -16,7 +16,10 @@
 
 use crate::admit::DEFAULT_ADMIT_THRESHOLD;
 use crate::audit::DEFAULT_AUDIT_THRESHOLD;
-use crate::caseload::{Caseload, DEFAULT_CLASSIFY_THRESHOLD};
+use crate::caseload::{
+    Caseload, DEFAULT_CLASSIFY_THRESHOLD, DEFAULT_TRIAL_CLEAR_THRESHOLD,
+    DEFAULT_TRIAL_FAIL_THRESHOLD,
+};
 use crate::dismiss::{
     DEFAULT_DISMISS_CONSTRUCT_PRESENT_THRESHOLD, DEFAULT_DISMISS_DIFF_TRIGGERED_THRESHOLD,
     DEFAULT_DISMISS_EXCEPTION_CLAIM_THRESHOLD, DEFAULT_DISMISS_EXCEPTION_SATISFIED_THRESHOLD,
@@ -47,6 +50,10 @@ pub struct StageThresholds {
     pub vet_diff_triggered: f64,
     /// Effective `vet` context-enriched re-vet promotion threshold in `[0.0, 1.0]`.
     pub vet_evidence_sufficient: f64,
+    /// Effective `trial` affirmative `compliant` clearance threshold in `[0.0, 1.0]`.
+    pub trial_clear: f64,
+    /// Effective `trial` affirmative `violates` failure threshold in `[0.0, 1.0]`.
+    pub trial_fail: f64,
     /// Effective `audit` substantive compliance threshold in `[0.0, 1.0]`.
     pub audit: f64,
 }
@@ -98,6 +105,16 @@ impl StageThresholds {
                 .as_ref()
                 .and_then(|x| x.evidence_sufficient_threshold)
                 .unwrap_or(DEFAULT_VET_EVIDENCE_SUFFICIENT_THRESHOLD),
+            trial_clear: caseload
+                .trial
+                .as_ref()
+                .and_then(|x| x.clear_threshold)
+                .unwrap_or(DEFAULT_TRIAL_CLEAR_THRESHOLD),
+            trial_fail: caseload
+                .trial
+                .as_ref()
+                .and_then(|x| x.fail_threshold)
+                .unwrap_or(DEFAULT_TRIAL_FAIL_THRESHOLD),
             audit: caseload
                 .verdict
                 .as_ref()
@@ -126,6 +143,8 @@ pub struct ExecutedStages {
     pub admit: bool,
     /// Whether the `vet` stage executed.
     pub vet: bool,
+    /// Whether the `trial` stage executed.
+    pub trial: bool,
     /// Whether the `audit` stage executed.
     pub audit: bool,
 }
@@ -138,6 +157,7 @@ impl ExecutedStages {
             docket: caseload.docket.is_some(),
             admit: caseload.evidence.is_some(),
             vet: caseload.vetting.is_some(),
+            trial: caseload.trial.is_some(),
             audit: caseload.verdict.is_some(),
         }
     }

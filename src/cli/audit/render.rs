@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Terminal 9-stage Funnel Provenance receipt and `stylish`/`compact`/`json`/`github` output formatters for `canon-clerk audit`.
+//! Terminal 10-stage Funnel Provenance receipt and `stylish`/`compact`/`json`/`github` output formatters for `canon-clerk audit`.
 
 use super::github_check::{append_github_step_summary, resolve_markdown_repo_context};
 use super::guards::AuditCascadeThresholds;
@@ -25,8 +25,8 @@ use crate::cli::args::SortOrder;
 use crate::cli::provenance::{
     StageDisposition, write_admit_provenance, write_audit_provenance,
     write_closure_configure_provenance, write_discover_provenance, write_dismiss_provenance,
-    write_docket_provenance, write_filing_intake_provenance, write_validate_provenance,
-    write_vet_provenance,
+    write_docket_provenance, write_filing_intake_provenance, write_trial_provenance,
+    write_validate_provenance, write_vet_provenance,
 };
 use crate::cli::telemetry::resolve_verbose_flag;
 use crate::github::GithubCheckTarget;
@@ -35,7 +35,7 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
-/// Complete provenance watermarks across the 9-stage `[intake, discover, validate, configure, docket, admit, dismiss, vet, audit]` closure.
+/// Complete provenance watermarks across the 10-stage `[intake, discover, validate, configure, docket, admit, dismiss, vet, trial, audit]` closure.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct AuditWatermarks {
     pub intake: StageDisposition,
@@ -46,11 +46,14 @@ pub(super) struct AuditWatermarks {
     pub admit: StageDisposition,
     pub dismiss: StageDisposition,
     pub vet: StageDisposition,
+    pub trial: StageDisposition,
     pub audit: StageDisposition,
     pub total_workspace_canons: Option<usize>,
     pub docket_threshold: f64,
     pub admit_threshold: f64,
     pub vet_threshold: f64,
+    pub trial_clear_threshold: f64,
+    pub trial_fail_threshold: f64,
     pub audit_threshold: f64,
 }
 
@@ -58,6 +61,7 @@ impl AuditWatermarks {
     pub(super) const fn pre_populated(
         thresholds: AuditCascadeThresholds,
         vet_was_present: bool,
+        trial_was_present: bool,
     ) -> Self {
         Self {
             intake: StageDisposition::PrePopulated,
@@ -72,11 +76,18 @@ impl AuditWatermarks {
             } else {
                 StageDisposition::SkippedAbsentVetting
             },
+            trial: if trial_was_present {
+                StageDisposition::PrePopulated
+            } else {
+                StageDisposition::SkippedAbsentTrial
+            },
             audit: StageDisposition::PrePopulated,
             total_workspace_canons: None,
             docket_threshold: thresholds.docket_threshold,
             admit_threshold: thresholds.admit_threshold,
             vet_threshold: thresholds.vet_threshold,
+            trial_clear_threshold: thresholds.trial_thresholds.clear_threshold,
+            trial_fail_threshold: thresholds.trial_thresholds.fail_threshold,
             audit_threshold: thresholds.audit_threshold,
         }
     }
@@ -95,11 +106,14 @@ impl AuditWatermarks {
             admit: StageDisposition::SkippedZeroCandidates,
             dismiss: StageDisposition::SkippedZeroCandidates,
             vet: StageDisposition::SkippedZeroCandidates,
+            trial: StageDisposition::SkippedZeroCandidates,
             audit: StageDisposition::SkippedZeroCandidates,
             total_workspace_canons,
             docket_threshold: thresholds.docket_threshold,
             admit_threshold: thresholds.admit_threshold,
             vet_threshold: thresholds.vet_threshold,
+            trial_clear_threshold: thresholds.trial_thresholds.clear_threshold,
+            trial_fail_threshold: thresholds.trial_thresholds.fail_threshold,
             audit_threshold: thresholds.audit_threshold,
         }
     }
@@ -119,11 +133,14 @@ impl AuditWatermarks {
             admit: StageDisposition::SkippedValidationFailed,
             dismiss: StageDisposition::SkippedValidationFailed,
             vet: StageDisposition::SkippedValidationFailed,
+            trial: StageDisposition::SkippedValidationFailed,
             audit: StageDisposition::SkippedValidationFailed,
             total_workspace_canons,
             docket_threshold: thresholds.docket_threshold,
             admit_threshold: thresholds.admit_threshold,
             vet_threshold: thresholds.vet_threshold,
+            trial_clear_threshold: thresholds.trial_thresholds.clear_threshold,
+            trial_fail_threshold: thresholds.trial_thresholds.fail_threshold,
             audit_threshold: thresholds.audit_threshold,
         }
     }
@@ -335,6 +352,7 @@ fn write_seven_stage_provenance(
             HeuristicNode::Admit,
             HeuristicNode::Dismiss,
             HeuristicNode::Vet,
+            HeuristicNode::Trial,
             HeuristicNode::Audit,
         ],
         wm.configure,
@@ -358,6 +376,15 @@ fn write_seven_stage_provenance(
         caseload.evidence.as_ref(),
         wm.vet,
         wm.vet_threshold,
+        out,
+    )?;
+    write_trial_provenance(
+        caseload.trial.as_ref(),
+        wm.trial,
+        crate::caseload::TrialThresholdBand {
+            clear_threshold: wm.trial_clear_threshold,
+            fail_threshold: wm.trial_fail_threshold,
+        },
         out,
     )?;
     write_audit_provenance(
@@ -475,6 +502,7 @@ mod sort_tests {
             docket_threshold: 0.50,
             admit_threshold: 0.50,
             vet_threshold: 0.80,
+            trial_thresholds: crate::caseload::TrialThresholdBand::default(),
             audit_threshold: 0.50,
         }
     }
@@ -503,7 +531,7 @@ mod sort_tests {
             fail("b-severe.canon.md", 0.10, "src/b.rs", 5),
         ]);
         let caseload = Caseload::default().with_verdict(verdict);
-        let wm = AuditWatermarks::pre_populated(sample_thresholds(), true);
+        let wm = AuditWatermarks::pre_populated(sample_thresholds(), true, true);
         let env = BTreeMap::new();
 
         let mut stylish = Vec::new();

@@ -83,6 +83,7 @@ pub(super) fn build_admit_plan(
         }),
         dismiss: None,
         vet: None,
+        trial: None,
         audit: None,
     })
 }

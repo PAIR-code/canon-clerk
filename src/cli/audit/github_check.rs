@@ -404,8 +404,10 @@ mod tests {
                     docket_threshold: 0.50,
                     admit_threshold: 0.50,
                     vet_threshold: 0.80,
+                    trial_thresholds: crate::caseload::TrialThresholdBand::default(),
                     audit_threshold: 0.50,
                 },
+                true,
                 true,
             );
             let args = AuditArgs {

@@ -338,6 +338,7 @@ mod tests {
             docket: true,
             admit: true,
             vet: true,
+            trial: false,
             audit: true,
         }
     }
@@ -563,14 +564,9 @@ mod tests {
                 corpus_count: Some(30),
                 untriggered: Some(6),
                 candidates: 24,
-                classify_forwarded: None,
-                classify_pruned: None,
                 docketed: 24,
-                dismissed: 0,
                 admitted_cases: 24,
-                excluded_cases: 0,
                 admitted_exhibits: 24,
-                excluded_exhibits: 0,
                 vetted: 18,
                 contested: 6,
                 vet_insufficient_evidence: 2,
@@ -584,6 +580,7 @@ mod tests {
                 audit_insufficient_failed: 1,
                 audit_exception_passed: 2,
                 audit_exception_failed: 2,
+                ..FunnelCounts::default()
             },
             // Zero-candidate corpus pruning: 172 -> 0 candidates (172 un-triggered)
             FunnelCounts {
@@ -774,6 +771,7 @@ mod tests {
                 docket: true,
                 admit: false,
                 vet: false,
+                trial: false,
                 audit: false,
             };
             let rendered = render_sankey(&docket_only);
@@ -796,6 +794,7 @@ mod tests {
                 docket: true,
                 admit: true,
                 vet: false,
+                trial: false,
                 audit: false,
             };
             let rendered = render_sankey(&admit_only);
@@ -821,6 +820,7 @@ mod tests {
                 docket: true,
                 admit: true,
                 vet: true,
+                trial: false,
                 audit: false,
             };
             let rendered = render_sankey(&vet_only);
@@ -897,6 +897,7 @@ mod tests {
                 docket: true,
                 admit: true,
                 vet: true,
+                trial: false,
                 audit: false,
             };
             let rendered = render_sankey(&model);
@@ -923,6 +924,7 @@ mod tests {
                 docket: true,
                 admit: true,
                 vet: false,
+                trial: false,
                 audit: true,
             };
             let rendered = render_sankey(&legacy);

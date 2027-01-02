@@ -831,6 +831,8 @@ mod tests {
                     vet_exception_satisfied: 0.88,
                     vet_diff_triggered: 0.20,
                     vet_evidence_sufficient: 0.50,
+                    trial_clear: 0.80,
+                    trial_fail: 0.80,
                     audit: 0.60,
                 }
             );
@@ -1263,6 +1265,9 @@ mod tests {
                     vet_prima_facie_compliant: 3,
                     vet_exception_satisfied: 3,
                     vet_de_facto_compliant: 12,
+                    trial_cleared: 0,
+                    trial_failed: 0,
+                    trial_escalated: 0,
                     audit_passed: 3,
                     audit_failed: 3,
                     audit_insufficient_passed: 2,

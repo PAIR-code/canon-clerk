@@ -18,7 +18,7 @@ pub use super::model_thresholds::{ExecutedStages, StageThresholds};
 use super::telemetry_join::TelemetrySummary;
 use crate::caseload::{
     CaseloadClassification, CodeAnnotation, ExhibitChunkAssessment, ExhibitVettingScores,
-    VerdictStatus, VettingRevetOutcome,
+    TrialDisposition, VerdictStatus, VettingRevetOutcome,
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -171,6 +171,18 @@ pub struct CanonLifecycle {
     pub vet_revet_outcome: Option<VettingRevetOutcome>,
     /// Whether `vet` cleared (`true`) or contested (`false`) this case.
     pub vetted: Option<bool>,
+    /// Optional discriminative `trial` disposition when `.trial` evaluated this canon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial_disposition: Option<TrialDisposition>,
+    /// Optional `trial` affirmative `compliant` score in `[0.0, 1.0]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial_compliant_score: Option<f64>,
+    /// Optional `trial` affirmative `violates` score in `[0.0, 1.0]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trial_violates_score: Option<f64>,
+    /// Number of localized violation anchors emitted by `trial` for this canon.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub trial_anchor_count: usize,
     /// Substantive `audit` compliance score, if adjudicated in `audit`.
     pub audit_score: Option<f64>,
     /// Substantive `audit` pass/fail status, if adjudicated in `audit`.
@@ -287,6 +299,10 @@ impl CanonLifecycle {
     }
 }
 
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
+
 /// Aggregate funnel counts across pipeline stages.
 #[derive(Serialize, Debug, Clone, Default, PartialEq, Eq)]
 pub struct FunnelCounts {
@@ -330,6 +346,15 @@ pub struct FunnelCounts {
     pub vet_exception_satisfied: usize,
     /// Vetted cases cleared because the governed construct was absent.
     pub vet_de_facto_compliant: usize,
+    /// Cases cleared deterministically by `trial` without waking `audit`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub trial_cleared: usize,
+    /// Cases confirmed as localized violations by `trial` (sent to exegesis-first `audit`).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub trial_failed: usize,
+    /// Cases escalated by `trial` (including `dismiss.escalated` passthroughs) to full `audit`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub trial_escalated: usize,
     /// Contested trials that passed `audit`.
     pub audit_passed: usize,
     /// Contested trials that failed `audit`.
