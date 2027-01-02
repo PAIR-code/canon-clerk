@@ -7,25 +7,25 @@
 
 ## 1. Architectural Role & Cross-Cutting Scope
 
-Canon Clerk evaluates filings across three exhibit-consuming stages—`admit` (micro admissibility screening), `vet` (prima facie compliance vetting), and `audit` (substantive judicial adjudication)—against unified diff patches, workspace file snapshots, static `references:`, and filing metadata planes.
+Canon Clerk evaluates filings across the exhibit-consuming stages of the [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) against unified diff patches, workspace file snapshots, static `references:`, and filing metadata planes.
 
-All three stages materialize exhibits from diffs or workspace snapshots, reconstruct them against pre-patch workspaces, index them with 1-based line coordinates, segment them into topological spans or structural breadcrumb skeletons, bound them to prompt character ceilings, and render them alongside filing metadata planes. Exhibit-plane availability (`file_text` vs. `diff` and filing metadata planes) is governed by [`SPEC.md` §4.2](../../SPEC.md#42-deterministic-derivation-rules): on delta filings with `.intake.diffs`, both `file_text` and `diff` canons render unified diff hunks with head-context expansion (§2) rather than full-file dumps; on static snapshot filings, `file_text` canons render UTF-8 file snapshots while `diff`-requiring canons are pruned upstream in `discover`. Related contracts reside in:
+All exhibit-consuming stages materialize exhibits from diffs or workspace snapshots, reconstruct them against pre-patch workspaces, index them with 1-based line coordinates, segment them into topological spans or structural breadcrumb skeletons, bound them to prompt character ceilings, and render them alongside filing metadata planes. Exhibit-plane availability (`file_text` vs. `diff` and filing metadata planes) is governed by [`SPEC.md` §4.2](../../SPEC.md#42-deterministic-derivation-rules): on delta filings with `.intake.diffs`, both `file_text` and `diff` canons render unified diff hunks with head-context expansion (§2) rather than full-file dumps; on static snapshot filings, `file_text` canons render UTF-8 file snapshots while `diff`-requiring canons are pruned upstream in `discover`. Related contracts reside in:
 - **[`nodes/intake.md`](nodes/intake.md):** Tendered exhibit ingestion, `FileArtifact` parsing, `--workspace-state` flag capture, and `Caseload` `.intake` schema.
 - **[`nodes/configure.md`](nodes/configure.md):** User-level `~/.config/canon-clerk/config.json` `{ providers, defaults, nodes }` schema and runtime configuration hygiene.
-- **[`providers.md`](providers.md):** `DecisionBudgetProfile` context/batching matrices governing discriminative slice packing in `admit` and `vet`.
+- **[`providers.md`](providers.md):** `DecisionBudgetProfile` context/batching matrices governing discriminative slice packing in `admit`, `vet`, and `trial`.
 - **[`github.md`](github.md):** Native `--github-pr` ingestion and the `pull_request_target` $\to$ `--workspace-state base` default heuristic.
-- **[`nodes/admit.md`](nodes/admit.md), [`nodes/vet.md`](nodes/vet.md), and [`nodes/audit.md`](nodes/audit.md):** Stage-specific gating, scoring, fallback, and `CodeAnnotation` contracts.
+- **[`overview.md` §2](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) & `nodes/`:** Stage-specific gating, scoring, fallback, and `CodeAnnotation` contracts for each exhibit-consuming stage.
 
 ---
 
 ## 2. Diff Exhibit Head-Context Budget
 
-To eliminate **diff-keyhole blind spots** on small files and top-of-file preambles (license headers, YAML frontmatter, imports, `README.md` leads, and living-spec headers) when evaluating unified diffs (`--diff`, `--github-pr`), exhibit-rendering stages (`admit`, `vet`, `audit`) apply a shared, runtime-only **head-context budget** (`N` post-image lines) to `Modified`, `Renamed`, and `Copied` file exhibits:
+To eliminate **diff-keyhole blind spots** on small files and top-of-file preambles (license headers, YAML frontmatter, imports, `README.md` leads, and living-spec headers) when evaluating unified diffs (`--diff`, `--github-pr`), exhibit-consuming stages of the [Adjudication Track](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track) apply a shared, runtime-only **head-context budget** (`N` post-image lines) to `Modified`, `Renamed`, and `Copied` file exhibits:
 
 1. **Configuration Cascade (Runtime-Only, Never Persisted on `Caseload`):**
    - **Precedence:** CLI `--diff-head-lines <LINES>` $\succ$ environment `CANON_CLERK_DIFF_HEAD_LINES` $\succ$ `~/.config/canon-clerk/config.json` `defaults.diffHeadLines` (alias `diff_head_lines`) $\succ$ built-in head-context default.
    - **Disable Mode:** Setting `0` disables head-context expansion completely and renders raw unified diff hunks verbatim. Invalid (negative or non-integer) values fail fast with exit code `2` and an actionable `Hint:`.
-   - **CLI Surface:** Accepted on `admit`, `vet`, and `audit` (single shared threshold across all three stages).
+   - **CLI Surface:** Accepted on exhibit-consuming Adjudication Track CLI commands as a single shared head-context budget across all exhibit-consuming stages.
 2. **Unified Merge & Elision Semantics:**
    - **Small files ($\text{total\_lines} \le N$):** Head lines `1..=total_lines` merge with all diff hunks in the file, producing a complete post-patch annotated diff (`+`/`-` change markers and exact 1-based post-image line numbers preserved, zero duplicated lines).
    - **Large files ($\text{total\_lines} > N$):** Post-image lines `1..=N` are merged with any overlapping diff hunks; when the first hunk below line `N` starts at line $M > N + 1$, a single line-range elision marker (`// ... [L<N+1>..L<M-1> elided]`, or `<!-- ... [L<N+1>..L<M-1> elided] -->` for Markdown) separates the head prefix from the remaining `@@ ... @@` hunks.

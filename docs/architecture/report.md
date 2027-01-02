@@ -8,7 +8,7 @@
 
 ## 1. Domain Concept & Architectural Role
 
-Canon Clerk's evaluation pipeline performs multi-stage filtering and adjudication across `discover`, `classify`, `docket`, `admit`, `vet`, and `audit`. Because the cumulative `Caseload` envelope preserves every executed stage's substantive decisions—including `classify`-pruned canons, dismissed canons, excluded exhibits, prima facie vetting outcomes, and structured line annotations—an entire run can be projected offline into diagnostic and persuasive visual reports.
+Canon Clerk's evaluation pipeline performs multi-stage filtering and adjudication across the [Caseload DAG](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track). Because the cumulative `Caseload` envelope preserves every executed stage's substantive decisions—including candidate discovery, semantic pruning, case dismissal, exhibit admissibility, prima facie vetting, discriminative trial dispositions and localized anchors, and judicial annotations—an entire run can be projected offline into diagnostic and persuasive visual reports.
 
 Unlike Canon Clerk's [Caseload DAG stage verbs](overview.md#2-dag-topology-feeder-branches--adjudication-track--advisory-track), **`report` is a read-only projection command outside the Caseload DAG**:
 

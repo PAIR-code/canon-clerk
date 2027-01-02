@@ -29,7 +29,7 @@ flowchart LR
     Admit --> Vet["vet<br/><b>(Current Node)</b><br/><code>.vetting</code>"]
     Params --> Vet
 
-    Vet --> Audit["audit (Judicial Adjudication)<br/><i>(Contested Cases Only)</i><br/><code>.verdict</code>"]
+    Vet --> Trial["trial (Discriminative Trial)<br/><i>(Contested Cases Only)</i><br/><code>.trial</code>"]
     Vet -. "standalone CLI (0 contested)" .-> VettedGate["Compliant Pre-Flight Gate<br/><i>(All cases vetted, Exit 0)</i>"]
     Vet -. "standalone CLI (≥1 contested)" .-> ContestedGate["Contested Filing Gate<br/><i>(Bound over for audit, Exit 1)</i>"]
     Vet -. "empty docket or zero admitted exhibits" .-> ZeroCases["Fast Exit (0 Active Cases)<br/><i>(Exit 0, prunes audit trials)</i>"]
