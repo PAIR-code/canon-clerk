@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.census`, `.sample`, `.probe`, `.screening`, `.apprisal`, `.advisory`, `.classification`, `.docket`, `.evidence`, `.dismissal`, `.vetting`, `.verdict`).
+//! Core data plane models for the cumulative `Caseload` state container (`.intake`, `.discovery`, `.validation`, `.config`, `.survey`, `.census`, `.sample`, `.probe`, `.screening`, `.apprisal`, `.advisory`, `.classification`, `.docket`, `.evidence`, `.dismissal`, `.vetting`, `.trial`, `.verdict`).
 
 mod advisory;
 mod apprisal;
@@ -28,6 +28,7 @@ mod probe;
 mod sample;
 mod screening;
 mod survey;
+mod trial;
 mod validation;
 mod verdict;
 mod vetting;
@@ -84,6 +85,11 @@ pub use screening::{
 pub use survey::{
     CaseloadSurvey, DEFAULT_SURVEY_MAX_FILE_CHARS, DEFAULT_SURVEY_MAX_TOTAL_CHARS, SurveyFile,
     SurveyOmissionReason,
+};
+pub use trial::{
+    CanonTrialAssessment, CaseloadTrial, DEFAULT_TRIAL_CLEAR_THRESHOLD,
+    DEFAULT_TRIAL_FAIL_THRESHOLD, TrialAnchor, TrialDisposition, TrialEscalationReason,
+    TrialOrigin, TrialThresholdBand, canonicalize_trial_anchors, normalize_trial_score,
 };
 pub use validation::{
     AnnotationLevel, CaseloadValidation, CodeAnnotation, ValidationOutcome, ValidationResult,
@@ -160,6 +166,9 @@ pub struct Caseload {
     /// Vetting: Prima facie merits compliance vetting assessments and vetted/contested case partition.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vetting: Option<CaseloadVetting>,
+    /// Trial: Discriminative judgement, localized violation anchors, and canonical manifest feeding `audit`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trial: Option<CaseloadTrial>,
     /// Verdict: Final compliance decrees and line annotations.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verdict: Option<CaseloadVerdict>,
@@ -192,6 +201,7 @@ impl Caseload {
             evidence: None,
             dismissal: None,
             vetting: None,
+            trial: None,
             verdict: None,
         }
     }
@@ -341,6 +351,12 @@ impl Caseload {
     /// Returns a new `Caseload` with the `.vetting` namespace populated, preserving all other stage fields.
     pub fn with_vetting(mut self, vetting: CaseloadVetting) -> Self {
         self.vetting = Some(vetting);
+        self
+    }
+
+    /// Returns a new `Caseload` with the `.trial` namespace populated, preserving all other stage fields.
+    pub fn with_trial(mut self, trial: CaseloadTrial) -> Self {
+        self.trial = Some(trial);
         self
     }
 
