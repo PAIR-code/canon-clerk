@@ -23,6 +23,7 @@ pub mod dismiss;
 pub mod docket;
 pub mod screen;
 pub mod spans;
+pub mod trial;
 pub mod vet;
 
 pub(crate) use canon_clerk_core::{canon, caseload, discover, embedded, intake, policy};
@@ -62,6 +63,10 @@ pub use screen::{
     DEFAULT_SCREEN_THRESHOLD, ENV_SCREEN_THRESHOLD, ScreenError, ScreenOptions, execute_screen,
 };
 pub use spans::{DEFAULT_DIFF_HEAD_LINES, ENV_DIFF_HEAD_LINES, MAX_HEAD_CONTEXT_CHARS};
+pub use trial::{
+    DEFAULT_TRIAL_MAX_CONCURRENT_CALLS, ENV_TRIAL_CLEAR_THRESHOLD, ENV_TRIAL_CONCURRENCY,
+    ENV_TRIAL_FAIL_THRESHOLD, TrialError, TrialOptions, execute_trial,
+};
 pub use vet::{
     DEFAULT_VET_MAX_CONCURRENT_CALLS, DEFAULT_VET_THRESHOLD, ENV_VET_CONCURRENCY,
     ENV_VET_THRESHOLD, VetError, VetOptions, execute_vet,

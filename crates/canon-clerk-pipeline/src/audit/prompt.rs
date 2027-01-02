@@ -55,6 +55,25 @@ Evaluation Rules (The Four-Step Judicial Decision Tree):
    - Reason first in `compliance_summary` before emitting `compliance_score`, then populate `remediation` strictly on non-compliant verdicts.
    - Commit decisively to `[0.80, 1.0]` (Pass) or `[0.0, 0.20]` (Fail); avoid ambiguous boundary scores in `0.35 - 0.65`.";
 
+/// Formats pre-localized violation anchor guidance appended in exegesis-first mode (`trial` `failed` cases).
+pub(super) fn format_exegesis_anchor_guidance(anchors: &[crate::caseload::TrialAnchor]) -> String {
+    let mut out = String::from(
+        "\n\n## Exegesis-First Mode: Pre-Localized Violation Anchors (Confirmed by `trial`)\n\
+         The discriminative `trial` stage has already confirmed a violation of the Governing Canon \
+         at the following pre-localized 1-based line coordinates. Focus strictly on explaining WHY \
+         these lines violate the canon in `compliance_summary`, writing actionable `remediation`, \
+         and emitting `annotations` anchored to these coordinates (with `compliance_score <= 0.20`):\n",
+    );
+    for anchor in anchors {
+        let _ = writeln!(
+            out,
+            "- `{}` L{}..L{} (trial violation_score={:.2})",
+            anchor.path, anchor.start_line, anchor.end_line, anchor.violation_score
+        );
+    }
+    out
+}
+
 /// Builds a constant-size (`O(1)`) reason-first JSON Schema enforcing
 /// `compliance_summary`, `compliance_score`, optional `remediation`, then `annotations` (`docs/architecture/nodes/audit.md` §4.5).
 pub(super) fn build_audit_schema() -> Value {
